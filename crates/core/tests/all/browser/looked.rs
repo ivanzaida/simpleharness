@@ -103,12 +103,16 @@ async fn live_browser_never_shows_a_password_even_when_the_page_makes_it_readabl
 #[tokio::test]
 #[ignore = "needs a browser"]
 async fn live_browser_never_shows_a_code_however_the_page_writes_its_kind() {
-  let page = "<input aria-label=Code autocomplete='section-a ONE-TIME-CODE' value=hidden-code>";
-  let site = Site::of(&[("/", page)]).await;
   let chat = Chat::new(Mode::Write);
-  let answer = chat.shows(&(goto(&site, "/") + "show(await page.look());")).await;
-  assert!(answer.contains("\"Code\" filled"), "{answer}");
-  assert!(!answer.contains("hidden-code"), "{answer}");
+  for kind in ["section-a ONE-TIME-CODE", "billing CC-Number", "cc-csc"] {
+    let field = format!("<input id=code aria-label=Code autocomplete='{kind}' value=hidden-code>");
+    let page = field + "<button onclick=\"code.autocomplete = 'off'\">Rename</button>";
+    let site = Site::of(&[("/", &page)]).await;
+    let code = goto(&site, "/") + "show(await page.look()); await page.click('text=Rename'); show(await page.look());";
+    let answer = chat.shows(&code).await;
+    assert_eq!(answer.matches("\"Code\" filled").count(), 2, "{kind}: {answer}");
+    assert!(!answer.contains("hidden-code"), "{kind}: {answer}");
+  }
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@
   const [valueOf, typeOf] = [read("value"), read("type")];
   const attribute = (field, name) => Element.prototype.getAttribute.call(field, name) ?? "";
   const isField = (node) => node instanceof HTMLInputElement;
-  const isKind = (type, autocomplete) => type.toLowerCase() === "password" || /password|one-time-code/i.test(autocomplete);
+  const isKind = (type, autocomplete) => type.toLowerCase() === "password" || /password|one-time-code|cc-number|cc-csc/i.test(autocomplete);
 
   const own = `${performance.timeOrigin}-${Math.random()}`;
   const known = new WeakSet();
@@ -20,7 +20,9 @@
   const closed = new Set();
   let next = 1;
 
-  const isGiven = (field) => given.has(field) && given.get(field) === valueOf(field);
+  // A page groups the digits of what was written in its own way.
+  const ungrouped = (value) => (/^[\d\s.\u2010-\u2015-]+$/.test(value) ? value.replace(/\D/g, "") : value);
+  const isGiven = (field) => given.has(field) && ungrouped(given.get(field)) === ungrouped(valueOf(field));
   const says = (what) => globalThis.simpleharnessHears?.(JSON.stringify(what));
   const tell = (number, value) => says({ holds: { field: `${own}-${number}`, value } });
   const holds = (field) => {

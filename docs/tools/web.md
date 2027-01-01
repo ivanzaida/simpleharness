@@ -158,7 +158,8 @@ such as the controls that come nearest to a selector that fits nothing.
 [4 button "Go on" disabled]
 ```
 
-What is hidden is left out, and what stands in a password field is never shown, also when the page has a button that makes it readable. A
+What is hidden is left out, and what stands in a field for a password, a one-time code, the number of a card or its CVC is never shown,
+also when the page has a button that makes it readable or calls the field something else later. A
 control keeps its number for as long as it is there, and a number is never given to another one. Frames of the same site are looked into,
 others are only named. A long page comes in parts of at most 36 KB.
 
@@ -234,8 +235,12 @@ another one is stopped, and the agent is told so, without the name of the other 
 page has come, also when you take it over or the call is stopped. In a page that an agent has opened a step can lead to another site, and then you are
 asked before anything is done or read there.
 
-What you type into a field for a password or a one-time code reaches no agent, also when you or the page make it readable, when the
-page shows it elsewhere or has it in its next address: `***` stands there, and `text=` finds nothing of it. As long as such a field in
+What you type into a field for a password, a one-time code, the number of a card or its CVC reaches no agent, also when you or the page
+make it readable, when the page shows it elsewhere or has it in its next address: `***` stands there, and `text=` finds nothing of it. The
+number of a card is found however its digits are grouped, and its last four alone stay readable. What is shorter than four characters, as
+most CVCs are, is hidden in its field and where it is a whole value in an address, but not in the text of a page, where a price can be the
+same. Except for a password, a field is known only by its `autocomplete`, such as `one-time-code`, `cc-number` or `cc-csc`: one for a card
+that does not say so there is read like any other. As long as such a field in
 sight has something in it that the agent has not written itself, there is no picture, for the eye that the browser puts into the field
 leaves no sign by which one could tell. The same holds for a frame of another site that you have typed in.
 

@@ -594,6 +594,47 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
 
   let stage = super::super::stage();
   let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  other.is_done(Does::Fill {
+    on: text("Card"),
+    text: "4000123412341234".into(),
+    within: None,
+  });
+  let all = other.asks_for_all();
+  assert!(all.contains("Pays 4000123412341234 or 4000-1234-1234-1234"), "its own: {all}");
+  assert!(all.contains("Picture {"), "its own: {all}");
+
+  let card = (300.0, 136.0);
+  other.presses(card.0, card.1);
+  other.own.screen.key("Ctrl+A");
+  other.types("4929123456787301");
+  let all = is_hidden(&mut other, "the number of a card");
+  assert!(all.contains("Pays *** or ***, ending in 7301"), "{all}");
+  assert!(all.contains("paid ***") && all.contains("card=***"), "{all}");
+  assert!(all.contains(r#"text field \"Card\" filled"#), "{all}");
+  for digits in ["4929", "5678"] {
+    assert!(!all.contains(digits), "{digits}: {all}");
+  }
+  for guess in ["4929123456787301", "Pays 4929", "4929-1234"] {
+    let is_so = other.does(Does::WaitForText {
+      text: guess.into(),
+      is_there: true,
+      within: 100,
+    });
+    assert!(matches!(is_so, Err(WhyNot::TooLate)), "{guess}: {is_so:?}");
+  }
+  drop(other);
+
+  let stage = super::super::stage();
+  let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  other.presses(300.0, 186.0);
+  other.types("737");
+  let all = is_hidden(&mut other, "the security code of a card");
+  assert!(all.contains(r#"text field \"Security code\" filled"#), "{all}");
+  assert!(!all.contains("737"), "{all}");
+  drop(other);
+
+  let stage = super::super::stage();
+  let mut other = Real::shows(&stage, &folder, &site.page("/import"));
   other.presses(60.0, 136.0);
   other.types("993311");
   let all = other.asks_for_all();

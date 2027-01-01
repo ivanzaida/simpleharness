@@ -7,8 +7,8 @@ pub const NO_ANSWER: &str = "The page does not answer: a script of it works with
 pub const NOT_DRAWN: &str = "There is no picture, for the page answers but draws nothing. It may still wait for something that it \
                          needs first, such as a stylesheet. `look()` says what is there.";
 pub const NOT_UNDERSTOOD: &str = "What the page shows was not understood.";
-pub const NO_PICTURE: &str = "There is no picture, for one would show what the user has typed for nobody else: a password, a code, or \
-                          something in a frame of another site. `look()` says all the rest. It is there again once the page \
+pub const NO_PICTURE: &str = "There is no picture, for one would show what the user has typed for nobody else: a password, a code, \
+                          a card, or something in a frame of another site. `look()` says all the rest. It is there again once the page \
                           has gone on, or that is no longer in sight.";
 pub const BROKE_OFF: &str = "The page went on, or broke, in the middle of it, so nobody knows whether it was still done. Look at it \
                          before you do it again.";

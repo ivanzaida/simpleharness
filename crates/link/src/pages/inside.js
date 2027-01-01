@@ -263,16 +263,19 @@
   };
 
   const secrets = new WeakSet();
+  const isForASecret = (autocomplete) => /password|one-time-code|cc-number|cc-csc/i.test(autocomplete);
   const isSecret = (element) => {
     if (localName(element) !== "input") return false;
-    const known = element.type === "password" || besideTheChat?.isSecret(element) || /password|one-time-code/i.test(attribute(element, "autocomplete") ?? "");
+    const known = element.type === "password" || besideTheChat?.isSecret(element) || isForASecret(attribute(element, "autocomplete") ?? "");
     if (known) secrets.add(element);
     return known || secrets.has(element);
   };
   // A page can turn a password field into an ordinary one at any moment, so that one sees what one types.
-  const changesOfType = new MutationObserver((changes) => {
-    for (const { target, oldValue } of changes) {
-      if (localName(target) === "input" && oldValue?.toLowerCase() === "password") secrets.add(target);
+  const changesOfKind = new MutationObserver((changes) => {
+    for (const { target, attributeName, oldValue } of changes) {
+      const was = oldValue ?? "";
+      const wasSecret = attributeName === "type" ? was.toLowerCase() === "password" : isForASecret(was);
+      if (localName(target) === "input" && wasSecret) secrets.add(target);
     }
   });
   const watched = new WeakSet();
@@ -281,7 +284,7 @@
       for (const field of allIn(root, "input")) isSecret(field);
       if (watched.has(root)) continue;
       watched.add(root);
-      changesOfType.observe(root, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
+      changesOfKind.observe(root, { subtree: true, attributeFilter: ["type", "autocomplete"], attributeOldValue: true });
     }
   };
   const whatHasFocus = () => {

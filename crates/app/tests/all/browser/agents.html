@@ -11,6 +11,8 @@
 <input style="top: 120px" id="code" autocomplete="ONE-TIME-CODE" aria-label="Code">
 <input style="top: 170px" id="twin" aria-label="Twin">
 <div style="display: none" id="copy"></div>
+<input style="top: 120px; left: 260px" id="card" autocomplete="billing CC-Number" aria-label="Card">
+<input style="top: 170px; left: 260px" id="cvc" autocomplete="cc-csc" aria-label="Security code">
 <select style="top: 220px" id="port"><option>Harbour<option value="s">Skerry</select>
 <label style="top: 220px; left: 260px" for="port">Port</label>
 <input style="top: 270px" id="day" type="date" aria-label="Day">
@@ -29,4 +31,14 @@
 <div style="top: 1500px">Far below</div>
 <script>
   word.oninput = () => { twin.value = copy.textContent = word.value; port.options[1].text = `Port ${word.value}`; saved.textContent = `You typed ${word.value}`; console.error(`typed ${word.value}`) };
+  card.oninput = () => {
+    const digits = card.value.replace(/\D/g, "");
+    const by = (between) => digits.replace(/(.{4})(?=.)/g, `$1${between}`);
+    card.value = by(" ");
+    card.autocomplete = "off";
+    if (digits.length < 16) return;
+    saved.textContent = `Pays ${digits} or ${by("-")}, ending in ${digits.slice(-4)}`;
+    console.error(`paid ${by("-")}`);
+    history.replaceState({}, "", `?card=${by(" ")}`);
+  };
 </script>

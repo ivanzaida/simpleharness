@@ -1,10 +1,15 @@
-((typed = []) => ({
+((typed = [], numberIn = (digits) => new RegExp([...digits].join("(?:[\\s.+\\u2010-\\u2015-]|%20|%C2%A0)*"), "gi")) => ({
   // Without what watches from the start on nobody knows what a field has been.
   isSecret: (field) => field.ownerDocument.defaultView?.secrets?.knows(field) ?? true,
   knows: (all) => (typed = all),
   // What is looked for is looked for in this, or one could ask letter by letter for what the person has typed.
   hides: (text) => {
-    for (const [beginning, value] of typed) {
+    for (const { number, text: written } of typed) {
+      if (number) {
+        text = text.replace(numberIn(number), "***");
+        continue;
+      }
+      const [beginning, value] = written;
       for (let at = text.indexOf(beginning); at >= 0; at = text.indexOf(beginning, at + 3)) {
         let end = at + beginning.length;
         while (end - at < value.length && text[end] === value[end - at]) end += 1;
@@ -65,6 +70,8 @@
       // The eye of the browser itself makes a field readable without a sign of it in the document. So one with something in it
       // counts as read, however it looks.
       wouldShow(values, isWhole) {
+        const numbers = typed.flatMap(({ number }) => (number ? [numberIn(number)] : []));
+        const hasNumber = (text) => numbers.some((number) => text.search(number) >= 0);
         for (const root of of.roots()) {
           const closed = root.defaultView?.secrets?.closed() ?? [];
           if (closed.some((element) => isAnywhere(element) || isInSight(element, isWhole))) return true;
@@ -72,7 +79,8 @@
             if (field.value && of.isSecret(field) && !secretsOf(field)?.isGiven(field) && isInSight(field, isWhole)) return true;
           }
           for (const field of of.allIn(root, "input, textarea")) {
-            if (values.some((value) => field.value?.includes(value)) && isInSight(field, isWhole)) return true;
+            const held = field.value ?? "";
+            if ((hasNumber(held) || values.some((value) => held.includes(value))) && isInSight(field, isWhole)) return true;
           }
           for (const frame of of.allIn(root, "iframe, frame")) {
             if (!of.documentIn(frame) && secretsOf(frame)?.hadFocus(frame) && isInSight(frame, isWhole)) return true;
@@ -81,7 +89,7 @@
         if (!values.length) return false;
         const { out } = of.look(of.bodyOf(document) ?? document.documentElement);
         const words = out.map((piece) => (typeof piece === "string" ? piece : ` ${piece.name} `)).join("");
-        return values.some((value) => words.includes(of.flat(value)));
+        return hasNumber(words) || values.some((value) => words.includes(of.flat(value)));
       },
       gives(number, value) {
         const field = of.elementOf(number);
