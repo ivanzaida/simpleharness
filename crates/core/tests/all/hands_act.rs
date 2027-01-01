@@ -14,10 +14,11 @@ use simpleharness_core::hands::{
 };
 use simpleharness_core::question::Who;
 use simpleharness_link::on_screen::Act as Told;
+use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::UI::Accessibility::{
   IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_NamePropertyId,
 };
-use windows::Win32::UI::Controls::{DTM_SETFORMATW, EM_SETPASSWORDCHAR};
+use windows::Win32::UI::Controls::{DTM_GETSYSTEMTIME, DTM_SETFORMATW, DTM_SETSYSTEMTIME, EM_SETPASSWORDCHAR};
 use windows::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext,
 };
@@ -353,15 +354,7 @@ fn hands_use_the_other_controls_of_windows_without_the_mouse_and_keyboard() {
   assert_eq!(room.act(click(at(date, 8))).unwrap().way, Way::Message);
   did_it(&room, key("up"), states);
   assert_ne!(text(date), before);
-  ask_with(date, DTM_SETFORMATW, 0, "yyyy-MM-dd");
-  for value in ["2032-02-29", "2033-01-31", "2033-04-30", "2033-04-30"] {
-    assert_eq!(room.act(set(room.control(date), value)), done(Way::Message, true));
-    assert_eq!(text(date), value);
-  }
-  for invalid in ["2033-02-29", "03/04/2033", "2033-01-01 00:00"] {
-    assert!(why(room.act(set(room.control(date), invalid))).contains("YYYY-MM-DD"));
-    assert_eq!(text(date), "2033-04-30");
-  }
+  set_dates(&room, date);
   did_it(&room, click(at(rows, 8)), states);
   did_it(&room, key("down"), states);
   assert_eq!(states()[6], 1);
@@ -389,6 +382,55 @@ fn hands_use_the_other_controls_of_windows_without_the_mouse_and_keyboard() {
   did_it(&room, click(third), states);
   assert_eq!(states()[4], 0);
   assert!(room.desk.sent().is_empty() && room.desk.brought().is_empty());
+}
+
+fn set_dates(room: &Room, date: Handle) {
+  // Only this test owns both ends of a message that takes a SYSTEMTIME pointer.
+  let start = |format: &str, month| {
+    ask_with(date, DTM_SETFORMATW, 0, format);
+    let time = SYSTEMTIME {
+      wYear: 2030,
+      wMonth: month,
+      wDay: 5,
+      ..Default::default()
+    };
+    assert_ne!(ask(date, DTM_SETSYSTEMTIME, 0, &raw const time as isize), 0);
+  };
+  let native_date = || {
+    let mut time = SYSTEMTIME::default();
+    assert_eq!(ask(date, DTM_GETSYSTEMTIME, 0, &raw mut time as isize), 0);
+    format!("{:04}-{:02}-{:02}", time.wYear, time.wMonth, time.wDay)
+  };
+  let enter = |value| room.act(set(room.control(date), value));
+  start("yyyy-dd-MM", 4);
+  assert_eq!(text(date), "2030-05-04");
+  for value in ["2030-07-10", "2030-05-04"] {
+    assert!(why(enter(value)).contains("month"));
+    assert_eq!(native_date(), "2030-04-05");
+  }
+  assert!(why(enter("2031-07-21")).contains("changed in part"));
+  let after = native_date();
+  assert!(after.starts_with("2030-") && after.ends_with("-05"), "{after}");
+  start("MM/dd/yyyy", 4);
+  assert!(why(enter("2031-07-21")).contains("YYYY-MM-DD"));
+  assert_eq!(native_date(), "2030-04-05");
+  start("yyyy-MM-dd", 2);
+  assert!(why(enter("2031-07-31")).contains("month"));
+  assert_eq!(native_date(), "2030-02-05");
+  start("yyyy-MM-dd", 4);
+  for value in ["2032-02-29", "2033-01-31", "2033-04-30", "2033-04-30"] {
+    assert_eq!(enter(value), done(Way::Message, true));
+    assert_eq!(native_date(), value);
+    assert_eq!(text(date), value);
+  }
+  for invalid in ["2033-02-29", "03/04/2033", "2033-01-01 00:00"] {
+    assert!(why(enter(invalid)).contains("YYYY-MM-DD"));
+    assert_eq!(native_date(), "2033-04-30");
+  }
+  assert_eq!(enter("2030-07-10"), done(Way::Message, true));
+  assert_eq!(native_date(), "2030-07-10");
+  assert_eq!(enter("2030-07-07"), done(Way::Message, true));
+  assert_eq!(native_date(), "2030-07-07");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use std::iter;
 use std::time::Duration;
 
+use jiff::civil::Date;
 use simpleharness_link::on_screen::WINDOW_PROPERTY;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -111,21 +112,27 @@ pub fn class(window: Handle) -> String {
   String::from_utf16_lossy(&name[..length as usize]).to_lowercase()
 }
 
-pub fn valid_iso_date(value: &str) -> bool {
-  value.len() == 10
-    && value
-      .parse::<jiff::civil::Date>()
-      .is_ok_and(|date| date.year() >= 1601 && date.to_string() == value)
+pub fn iso_date(value: &str) -> Option<Date> {
+  if value.len() != 10 {
+    return None;
+  }
+  let date = value.parse::<Date>().ok()?;
+  (date.year() >= 1601 && date.to_string() == value).then_some(date)
 }
 
-pub fn iso_date(window: Handle) -> Option<String> {
+pub fn is_date_picker(window: Handle) -> bool {
   let class = class(window);
   let kind = class
     .strip_prefix("windowsforms10.")
     .and_then(|name| name.split('.').next())
     .unwrap_or(&class);
+  kind == "sysdatetimepick32"
+}
+
+// A custom yyyy-dd-MM can give the same text. The last field alone need not be a day.
+pub fn displayed_date(window: Handle) -> Option<Date> {
   // The checkbox of an optional date occupies the place of the first segment.
-  if kind != "sysdatetimepick32"
+  if !is_date_picker(window)
     || style(window) & windows::Win32::UI::Controls::DTS_SHOWNONE != 0
     || extended_style(window).contains(WS_EX_LAYOUTRTL)
   {
@@ -148,8 +155,7 @@ pub fn iso_date(window: Handle) -> Option<String> {
   if ok.0 == 0 || length != 10 {
     return None;
   }
-  let value = String::from_utf16(&text[..length]).ok()?;
-  valid_iso_date(&value).then_some(value)
+  iso_date(&String::from_utf16(&text[..length]).ok()?)
 }
 
 pub fn style(window: Handle) -> u32 {

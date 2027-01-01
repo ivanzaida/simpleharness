@@ -1,3 +1,4 @@
+use jiff::civil::Date;
 use windows::Win32::Foundation::{ERROR_NOT_ENOUGH_QUOTA, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL, TB_ENDTRACK, TB_THUMBPOSITION, TBS_VERT};
@@ -174,22 +175,38 @@ impl Taker {
       "edit" | "richedit50w" | "richedit20w" => self.write(value, sent).map(Some),
       "combobox" | "listbox" => self.choose_if_it_can(value, sent),
       "msctls_trackbar32" => self.slide(value, sent).map(Some),
-      "sysdatetimepick32" => self.set_date(value, sent),
+      "sysdatetimepick32" => self.set_date(value, sent).map(Some),
       _ => Ok(None),
     }
   }
 
-  fn set_date(&self, value: &str, sent: &mut Option<Way>) -> Result<Option<Went>, Trouble> {
+  fn set_date(&self, value: &str, sent: &mut Option<Way>) -> Result<Went, Trouble> {
     let window = self.window.into();
-    let Some(before) = window::iso_date(window) else {
-      return Ok(None);
+    let Some(wanted) = window::iso_date(value) else {
+      return Err(super::refused("The date must be a valid YYYY-MM-DD."));
     };
-    if !window::valid_iso_date(value) {
-      return Err(Trouble::Refused("The date must be a valid YYYY-MM-DD.".into()));
-    }
-    if before == value {
+    let Some(before) = window::displayed_date(window) else {
+      return Err(super::refused("This date picker does not show a supported YYYY-MM-DD date."));
+    };
+    // With yyyy-dd-MM even an exact match could be a different date. Only a value above 12 proves the order.
+    let check_day = if before.day() <= 12 && wanted.month() != wanted.day() {
+      if wanted.day() <= 12 {
+        return Err(super::refused(
+          "The date picker does not tell which field is the month. No date was entered.",
+        ));
+      }
+      let Ok(date) = Date::new(before.year(), before.month(), wanted.day()) else {
+        return Err(super::refused(
+          "The requested day does not fit the displayed month. The field order is unclear. No date was entered.",
+        ));
+      };
+      Some(date)
+    } else {
+      None
+    };
+    if before == wanted {
       *sent = Some(Way::Message);
-      return Ok(Some(Went::ReadBack));
+      return Ok(Went::ReadBack);
     }
     let mut size = RECT::default();
     // SAFETY: the rectangle lives until the call returns.
@@ -201,26 +218,52 @@ impl Taker {
       x: 8,
       y: size.bottom / 2,
     });
-    *sent = Some(Way::Message);
-    self.send(WM_LBUTTONDOWN, 1, first)?;
-    self.send(WM_LBUTTONUP, 0, first)?;
-    for (index, part) in value.split('-').enumerate() {
-      if index != 0 {
-        let about = self.about(VK_RIGHT);
-        self.send(WM_KEYDOWN, VK_RIGHT.0.into(), about)?;
-        self.send(WM_KEYUP, VK_RIGHT.0.into(), about | 0xC000_0000)?;
-      }
+    let select_year = || {
+      self.send(WM_LBUTTONDOWN, 1, first)?;
+      self.send(WM_LBUTTONUP, 0, first)
+    };
+    let next = || {
+      let about = self.about(VK_RIGHT);
+      self.send(WM_KEYDOWN, VK_RIGHT.0.into(), about)?;
+      self.send(WM_KEYUP, VK_RIGHT.0.into(), about | 0xC000_0000)
+    };
+    let unconfirmed = || {
+      super::refused("The date control did not confirm the requested date. It may have changed in part.")
+    };
+    let enter = |part: &str| {
       for digit in part.chars() {
         self.sign(digit)?;
       }
-      let end = [4, 7, 10][index];
-      if window::iso_date(window).is_none_or(|now| now[..end] != value[..end]) {
-        return Err(Trouble::Refused(
-          "The date control did not confirm the requested date. It may have changed in part.".into(),
-        ));
+      window::displayed_date(window).ok_or_else(unconfirmed)
+    };
+    *sent = Some(Way::Message);
+    select_year()?;
+    if let Some(expected) = check_day {
+      next()?;
+      next()?;
+      if enter(&value[8..])? != expected {
+        return Err(unconfirmed());
+      }
+      if expected == wanted {
+        return Ok(Went::ReadBack);
+      }
+      select_year()?;
+    }
+    if enter(&value[..4])?.year() != wanted.year() {
+      return Err(unconfirmed());
+    }
+    next()?;
+    let now = enter(&value[5..7])?;
+    if now.year() != wanted.year() || now.month() != wanted.month() {
+      return Err(unconfirmed());
+    }
+    if now != wanted {
+      next()?;
+      if enter(&value[8..])? != wanted {
+        return Err(unconfirmed());
       }
     }
-    Ok(Some(Went::ReadBack))
+    Ok(Went::ReadBack)
   }
 
   /// As if it was typed over all that was there. A long field says nothing to its program of a text that is only set.
