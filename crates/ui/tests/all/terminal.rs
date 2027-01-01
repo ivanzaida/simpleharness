@@ -7,7 +7,8 @@ use lurq::core::Signal;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::question::Who;
 use simpleharness_link::terminal::{Cursor, Input, Modes, Mouse, Running, Runs, Shape, Shell, Size, Types};
-use simpleharness_ui::keys::Stroke;
+use simpleharness_link::told::Told;
+use simpleharness_ui::keys::{IS_A_MAC, Stroke};
 use simpleharness_ui::terminal::{AboveTask, Closes, Closing, Does, Recorded, Screen as Kept, Terminal};
 
 use crate::support::Screen;
@@ -189,7 +190,7 @@ fn terminal_keeps_all_keys_but_f6() {
     .into();
   let said = stage.types(|screen| {
     for key in ["a", "Ctrl+Enter", "Ctrl+K", "Esc", "Tab", "F5", "F6"] {
-      screen.key(key);
+      screen.stroke(Stroke::on(key, false));
     }
   });
   assert_eq!(said, ["a", "\n", "\x0b", "\x1b", "\t", "\x1b[15~"]);
@@ -225,6 +226,18 @@ fn ctrl_c_copies_what_is_selected_and_else_interrupts() {
     let again = if is_a_mac { vec![] } else { vec![typed("\x03")] };
     assert_eq!(stage.stroke("Ctrl+C", is_a_mac), again);
   }
+}
+
+#[test]
+fn a_copy_never_interrupts() {
+  let mut stage = Stage::on(recorded("first line\nsecond"), IS_A_MAC);
+  stage.hears(|screen| screen.drag(cell(0, 0), cell(5, 0)));
+  assert_eq!(stage.hears(|screen| screen.hold("Ctrl+C", 3)), []);
+  assert_eq!(stage.screen.copied().as_deref(), Some("first"));
+  stage.hears(|screen| screen.drag(cell(20, 1), cell(30, 1)));
+  assert_eq!(stage.stroke("Ctrl+C", IS_A_MAC), []);
+  assert_eq!(stage.screen.copied().as_deref(), Some("first"));
+  assert_eq!(stage.interrupts(), [typed("\x03")]);
 }
 
 #[test]
@@ -341,6 +354,13 @@ fn what_runs_for_two_seconds_can_go_to_the_background() {
   assert!(!stage.screen.is_there("terminal-to-background"));
   stage.change(|terminal| terminal.shell = Shell::Works(runs(now - 5000, 1)));
   assert!(stage.screen.is_there("terminal-to-background"));
+  stage.change(|terminal| terminal.shell = Shell::Works(Runs::Unknown));
+  assert!(stage.screen.is_there("terminal-to-background"));
+  let next = stage.screen.backstage.clock.now();
+  stage.change(|terminal| terminal.shell = Shell::Works(runs(next, 1)));
+  assert!(!stage.screen.is_there("terminal-to-background"));
+  stage.screen.wait(Duration::from_millis(2100));
+  assert!(stage.screen.is_there("terminal-to-background"));
 }
 
 #[test]
@@ -375,6 +395,16 @@ fn closing_asks_what_becomes_of_what_runs() {
   );
   stage.screen.picture("terminal-closing");
   let heard = stage.hears(|screen| screen.click("terminal-close-and-end"));
+  assert_eq!(heard, [Does::Closes(Closes::AndEnds)]);
+  let heard = stage.hears(|screen| {
+    screen.begins_to_write_in("terminal-close-and-end");
+    for key in ["Ctrl+Enter", "Ctrl+Space", "Shift+Enter", "Alt+Enter"] {
+      screen.stroke(Stroke::on(key, false));
+    }
+    screen.stroke(Stroke::on("Ctrl+Enter", true));
+  });
+  assert_eq!(heard, []);
+  let heard = stage.hears(|screen| screen.key("Enter"));
   assert_eq!(heard, [Does::Closes(Closes::AndEnds)]);
   let heard = stage.hears(|screen| screen.click("terminal-keep-open"));
   assert_eq!(heard, [Does::Closes(Closes::Keep)]);
@@ -415,6 +445,12 @@ fn strips_say_why_and_what_can_be_done() {
       Shell::Ended(None),
       Types::All,
       "The shell has ended Start again",
+      Does::StartAgain,
+    ),
+    (
+      Shell::NotStarted(Told::said("No such file")),
+      Types::All,
+      "The shell did not start No such file Try again",
       Does::StartAgain,
     ),
     (

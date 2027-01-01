@@ -168,7 +168,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "ui/src/sent/fold.rs",
     &["[Cut here", "[This is the first ", "[This is part "],
   ),
-  ("ui/src/terminal.rs", &["terminal {}", "Ctrl+Enter"]),
+  ("ui/src/terminal.rs", &["terminal {}"]),
   ("ui/src/terminal/hands.rs", &["Ctrl+C", "Ctrl+V"]),
   ("ui/src/theme.rs", &["Inter Variable", "JetBrains Mono"]),
   ("ui/src/usage.rs", &["CNY"]),

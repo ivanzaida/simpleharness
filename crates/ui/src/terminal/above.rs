@@ -10,7 +10,6 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
-use simpleharness_link::terminal::Runs;
 use simpleharness_link::visible::written_out;
 
 use super::Does;
@@ -30,8 +29,7 @@ const LONG: Duration = Duration::from_secs(2);
 #[derive(Clone)]
 pub(super) struct Above {
   pub folder: Arc<str>,
-  /// `None` once the shell does not work.
-  pub runs: Option<Runs>,
+  pub runs_since: Option<u64>,
   pub is_asked: bool,
   pub screen: ElementRef,
   pub on_press: Arc<dyn Fn(Does) + Send + Sync>,
@@ -39,19 +37,15 @@ pub(super) struct Above {
 
 impl PartialEq for Above {
   fn eq(&self, other: &Self) -> bool {
-    (&self.folder, &self.runs, self.is_asked) == (&other.folder, &other.runs, other.is_asked)
+    (&self.folder, self.runs_since, self.is_asked) == (&other.folder, other.runs_since, other.is_asked)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
 
 impl From<Above> for Element {
   fn from(above: Above) -> Self {
-    let runs = matches!(above.runs, Some(Runs::Programs(_) | Runs::Unknown));
-    let key = if runs {
-      "terminal-above-running"
-    } else {
-      "terminal-above"
-    };
+    // What runs after it has two seconds of its own.
+    let key = format!("{:?}", above.runs_since);
     Element::component_keyed::<LineAbove>(key, above)
   }
 }
@@ -65,11 +59,8 @@ impl Component for LineAbove {
 
   fn create(ctx: &mut Ctx) -> Self {
     let now = Clock::of(ctx).now();
-    let for_now = match &ctx.props::<Above>().runs {
-      None | Some(Runs::Nothing) => None,
-      Some(Runs::Unknown) => Some(Duration::ZERO),
-      Some(Runs::Programs(running)) => Some(Duration::from_millis(now.saturating_sub(running.since))),
-    };
+    let since = ctx.props::<Above>().runs_since;
+    let for_now = since.map(|since| Duration::from_millis(now.saturating_sub(since)));
     let has_run_long = ctx.signal(for_now.is_some_and(|for_now| for_now >= LONG));
     if let Some(left) = for_now.and_then(|for_now| LONG.checked_sub(for_now)) {
       let has_run_long = has_run_long.clone();

@@ -19,6 +19,8 @@ use crate::keys::{Keys, Stroke};
 use crate::signals::set;
 use crate::theme::Space;
 
+type KeyCode = String;
+
 const NOTCH: f32 = 40.0;
 const LINES_OF_A_NOTCH: f32 = 3.0;
 
@@ -34,7 +36,8 @@ pub(super) struct Hands {
   focus: FocusHandle,
   window: WindowHandle,
   /// Only what went down here counts while it is held: another one still was for what had the focus before.
-  down: Mutex<HashSet<String>>,
+  down: Mutex<HashSet<KeyCode>>,
+  has_copied: Mutex<Option<KeyCode>>,
   pointer: Mutex<Pressed>,
   /// Less than a whole line, from a touchpad.
   wheel: Mutex<f32>,
@@ -70,6 +73,7 @@ impl Hands {
         .use_context::<WindowHandle>()
         .expect("lurq gives every component its window"),
       down: Mutex::default(),
+      has_copied: Mutex::default(),
       pointer: Mutex::default(),
       wheel: Mutex::default(),
     }
@@ -89,18 +93,24 @@ impl Hands {
     let was_for_another = match event.repeat {
       true => !lock(&self.down).contains(&event.code),
       false => {
+        *lock(&self.has_copied) = None;
         lock(&self.down).insert(event.code.clone());
         self.keys.is_held()
       }
     };
-    if was_for_another {
+    // What is selected has gone with the copy, and while the key is held it would interrupt.
+    if was_for_another || lock(&self.has_copied).as_ref() == Some(&event.code) {
       return;
     }
     let is = |written: &str| Stroke::on(written, self.is_a_mac).is(event);
     if is("Ctrl+C")
       && let Some(text) = self.screen.selected()
     {
-      self.window.copy_to_clipboard(text);
+      // Of blank cells alone there is nothing to copy.
+      if !text.is_empty() {
+        self.window.copy_to_clipboard(text);
+      }
+      *lock(&self.has_copied) = Some(event.code.clone());
       self.screen.forget_selection();
       return;
     }
@@ -301,7 +311,6 @@ impl Hands {
     }
   }
 
-  /// The cell nearest to this place, before the first view `None`.
   fn at(&self, x: f32, y: f32) -> Option<At> {
     let size = self.screen.size()?;
     let of = self.element.bounds();

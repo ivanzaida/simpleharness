@@ -9,6 +9,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::question::Who;
 use simpleharness_link::terminal::{Cursor, Modes, Mouse, Running, Runs, Shape, Shell, Size, Types};
+use simpleharness_link::told::Told;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::terminal::{AboveTask, Closing, Does, Recorded, Screen, Terminal};
@@ -193,6 +194,22 @@ fn screens() -> Shown {
       Shows {
         shell: Shell::Ended(Some(1)),
         ..tests()
+      },
+    ),
+    (
+      "ended-unknown",
+      "Nobody knows with which code",
+      Shows {
+        shell: Shell::Ended(None),
+        ..tests()
+      },
+    ),
+    (
+      "not-started",
+      "The shell did not start",
+      Shows {
+        shell: Shell::NotStarted(Told::said("The system cannot find the file powershell.exe")),
+        ..shows("", (0, 0, Shape::Block))
       },
     ),
     (

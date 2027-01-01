@@ -18,17 +18,18 @@
   },
   "screen": "Terminal",
   "strips": {
+    "agent_types": "{{agent}} is typing here",
     "agents": "Agents",
-    "cannot_type": "can’t type here",
+    "agents_cannot_type": "{{agents}} can’t type here",
     "ended": "The shell has ended",
+    "ended_with_code": "{{ended}} with code {{code}}",
     "folder_gone": "The folder is gone",
     "give_back": "Give back",
     "not_started": "The shell did not start",
     "open": "Open in terminal",
     "start_again": "Start again",
     "take_over": "Take over",
-    "types": "is typing here",
-    "with_code": "with code {{code}}",
-    "you": "You"
+    "you": "You",
+    "you_cannot_type": "{{you}} can’t type here"
   }
 }

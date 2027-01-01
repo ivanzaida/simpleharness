@@ -75,6 +75,9 @@ impl By {
   }
 }
 
+/// Whether another top is to be asked for.
+type AsksAnew = bool;
+
 /// Between two cells, as a caret stands.
 type Place = (u64, u16);
 
@@ -206,18 +209,16 @@ impl Screen {
     self.kept().shown.as_ref().map(|shown| shown.size)
   }
 
-  /// Another top was asked for, and what is shown is still that of the one before.
   pub(super) fn is_waiting(&self) -> bool {
     let kept = self.kept();
     kept.shown.as_ref().is_some_and(|shown| shown.asked_for != kept.wanted)
   }
 
-  /// Whether another top is to be asked for.
-  pub(super) fn scroll(&self, lines: i64) -> bool {
+  pub(super) fn scroll(&self, lines: i64) -> AsksAnew {
     self.kept().scroll(lines)
   }
 
-  pub(super) fn follow(&self) -> bool {
+  pub(super) fn follow(&self) -> AsksAnew {
     self.kept().wanted.take().is_some()
   }
 
@@ -237,8 +238,8 @@ impl Screen {
     self.mark(&kept);
   }
 
-  /// Whether another top is to be asked for: while one selects, the lines stand still.
-  pub(super) fn select_to(&self, at: At) -> bool {
+  /// While one selects, the lines stand still.
+  pub(super) fn select_to(&self, at: At) -> AsksAnew {
     let mut kept = self.kept();
     let Some(by) = kept.selection.as_ref().map(|selection| selection.by) else {
       return false;
@@ -259,8 +260,7 @@ impl Screen {
     holds
   }
 
-  /// Whether another top is to be asked for.
-  pub(super) fn end(&self) -> bool {
+  pub(super) fn end(&self) -> AsksAnew {
     let mut kept = self.kept();
     let Some(selection) = &mut kept.selection else {
       return false;
@@ -293,7 +293,7 @@ impl Screen {
   }
 
   pub(super) fn selected(&self) -> Option<String> {
-    self.kept().selected().filter(|text| !text.is_empty())
+    self.kept().selected()
   }
 
   fn show(&self, kept: &Kept, cursor: Option<Cursor>) {
@@ -455,6 +455,9 @@ impl Kept {
   fn selected(&self) -> Option<String> {
     let (selection, columns) = (self.selection.as_ref()?, self.shown.as_ref()?.size.columns);
     let range = selection.range();
+    if range.is_empty() {
+      return None;
+    }
     let mut text = String::new();
     for line in range.start.0..=range.end.0 {
       let Some(row) = self.line(line) else { continue };

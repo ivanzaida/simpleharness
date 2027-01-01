@@ -31,7 +31,7 @@ pub use self::recorded::Recorded;
 pub use self::screen::Screen;
 pub use self::strips::AboveTask;
 use self::strips::{Strip, TerminalStrip};
-use crate::keys::Stroke;
+use crate::clock::Clock;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -47,14 +47,12 @@ pub struct Terminal {
   pub closing: Option<Closing>,
   /// Which keys copy and paste: [`IS_A_MAC`](crate::keys::IS_A_MAC), but in a test.
   pub is_a_mac: bool,
-  /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Does) + Send + Sync>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closing {
   pub runs: Runs,
-  /// The focus goes into the question again when this is another number than before.
   pub asks_for_focus: u64,
 }
 
@@ -98,6 +96,8 @@ impl From<Terminal> for Element {
 struct Whole {
   screen: ElementRef,
   asked: Ref<u64>,
+  runs_since: Ref<Option<u64>>,
+  clock: Clock,
   answers: Arc<dyn Fn(Closes) + Send + Sync>,
 }
 
@@ -119,6 +119,8 @@ impl Component for Whole {
     Self {
       screen,
       asked: ctx.create_ref(0),
+      runs_since: ctx.create_ref(None),
+      clock: Clock::of(ctx),
       answers: Arc::new(answers),
     }
   }
@@ -140,21 +142,24 @@ impl Component for Whole {
         ctx.focus(&self.screen);
       }
     }
-    let runs = match &shell {
-      Shell::Works(runs) => Some(runs.clone()),
+    let runs_since = match &shell {
+      Shell::Works(Runs::Programs(running)) => Some(running.since),
+      // It can be the same program as before, of which the system did not say this time.
+      Shell::Works(Runs::Unknown) => self.runs_since.get().or_else(|| Some(self.clock.now())),
       _ => None,
     };
+    self.runs_since.set(runs_since);
     let area = Area {
       screen,
       element: self.screen.clone(),
-      works: runs.is_some() && closing.is_none(),
+      works: matches!(shell, Shell::Works(_)) && closing.is_none(),
       is_asked: closing.is_some(),
       is_a_mac,
       on_press: on_press.clone(),
     };
     let above = Above {
       folder: folder.clone(),
-      runs,
+      runs_since,
       is_asked: closing.is_some(),
       screen: self.screen.clone(),
       on_press: on_press.clone(),
@@ -176,12 +181,15 @@ impl Component for Whole {
       };
       Element::component_keyed::<TerminalQuestion>("closing", question)
     });
-    // Elsewhere in the window Ctrl+Enter sends what is written.
+    // lurq presses a button with Ctrl+Enter too, which elsewhere in the window sends what is written.
     let keeps = {
-      let (screen, sends) = (self.screen.clone(), Stroke::on("Ctrl+Enter", is_a_mac));
+      let screen = self.screen.clone();
       move |event: KeyboardEvent| {
-        if event.focus_within && !screen.focused() && sends.is(&event) {
+        let is_plain = !(event.ctrl || event.meta || event.alt || event.shift);
+        let presses = matches!(&*event.key, "Enter" | " ") && !is_plain;
+        if event.focus_within && !screen.focused() && presses {
           event.stop_propagation();
+          event.prevent_default();
         }
       }
     };

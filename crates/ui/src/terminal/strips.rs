@@ -14,7 +14,7 @@ use simpleharness_link::visible::written_out;
 use super::Does;
 use crate::browser::strip;
 use crate::controls::{quiet, symbol};
-use crate::i18n::Words;
+use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::rows::cut;
 use crate::theme::{Space, Type};
@@ -46,11 +46,49 @@ pub(super) struct TerminalStrip;
 
 struct Says {
   sign: &'static str,
-  name: Arc<str>,
-  /// Of somebody, and so of any length.
-  is_a_name: bool,
-  detail: Option<Arc<str>>,
+  pieces: Vec<Piece>,
   button: Arc<str>,
+}
+
+struct Piece {
+  text: String,
+  of: Of,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+  /// Somebody, whose name can be of any length.
+  Name,
+  Strong,
+  Soft,
+  Folder,
+}
+
+fn piece(of: Of, text: impl Into<String>) -> Piece {
+  Piece { text: text.into(), of }
+}
+
+/// A whole sentence. Where the strong one stands in it, and where the others, is for the language.
+fn sentence(parts: Vec<Part>, strong: Piece, others: &[(&str, String)]) -> Vec<Piece> {
+  let mut strong = Some(strong);
+  let mut pieces: Vec<Piece> = Vec::new();
+  for part in parts {
+    let text = match part {
+      Part::Text(text) => text,
+      Part::Place(place) => match others.iter().find(|(name, _)| *name == place) {
+        Some((_, value)) => value.clone(),
+        None => {
+          pieces.extend(strong.take());
+          continue;
+        }
+      },
+    };
+    match pieces.last_mut() {
+      Some(last) if last.of == Of::Soft => last.text.push_str(&text),
+      _ => pieces.push(piece(Of::Soft, text)),
+    }
+  }
+  pieces
 }
 
 impl Component for TerminalStrip {
@@ -69,58 +107,44 @@ impl Component for TerminalStrip {
       on_press,
     } = ctx.props::<Strip>().clone();
     let words = Words::of(ctx);
-    let (says, does) = match (shell, types) {
+    let (sign, pieces, button, does) = match (shell, types) {
       (Shell::Ended(code), _) => {
-        let says = Says {
-          sign: "terminal",
-          name: words.t("terminal.strips.ended"),
-          is_a_name: false,
-          detail: code.map(|code| words.t_args("terminal.strips.with_code", [("code", code.to_string())])),
-          button: words.t("terminal.strips.start_again"),
+        let ended = piece(Of::Strong, &*words.t("terminal.strips.ended"));
+        let pieces = match code {
+          Some(code) => {
+            let parts = words.t_parts("terminal.strips.ended_with_code");
+            sentence(parts, ended, &[("code", code.to_string())])
+          }
+          None => vec![ended],
         };
-        (says, Does::StartAgain)
+        let button = words.t("terminal.strips.start_again");
+        ("terminal", pieces, button, Does::StartAgain)
       }
       (Shell::FolderGone, _) => {
-        let says = Says {
-          sign: "folder",
-          name: words.t("terminal.strips.folder_gone"),
-          is_a_name: false,
-          detail: Some(folder),
-          button: words.t("common.try_again"),
-        };
-        (says, Does::StartAgain)
+        let gone = piece(Of::Strong, &*words.t("terminal.strips.folder_gone"));
+        let pieces = vec![gone, piece(Of::Folder, &*folder)];
+        ("folder", pieces, words.t("common.try_again"), Does::StartAgain)
       }
       (Shell::NotStarted(told), _) => {
-        let says = Says {
-          sign: "terminal",
-          name: words.t("terminal.strips.not_started"),
-          is_a_name: false,
-          detail: Some(words.told(&told)),
-          button: words.t("common.try_again"),
-        };
-        (says, Does::StartAgain)
+        let not_started = piece(Of::Strong, &*words.t("terminal.strips.not_started"));
+        let pieces = vec![not_started, piece(Of::Soft, &*words.told(&told))];
+        ("terminal", pieces, words.t("common.try_again"), Does::StartAgain)
       }
       (Shell::Works(_), Types::Agent(who)) => {
-        let says = Says {
-          sign: agent_symbol(&who.agent),
-          name: words.asked_by(&who).unwrap_or_else(|| who.agent.as_str().into()),
-          is_a_name: true,
-          detail: Some(words.t("terminal.strips.types")),
-          button: words.t("terminal.strips.take_over"),
-        };
-        (says, Does::TakeOver)
+        let name = words.asked_by(&who).unwrap_or_else(|| who.agent.as_str().into());
+        let parts = words.t_parts("terminal.strips.agent_types");
+        let pieces = sentence(parts, piece(Of::Name, &*name), &[]);
+        let button = words.t("terminal.strips.take_over");
+        (agent_symbol(&who.agent), pieces, button, Does::TakeOver)
       }
       (Shell::Works(_), _) => {
-        let says = Says {
-          sign: "users",
-          name: words.t("terminal.strips.agents"),
-          is_a_name: false,
-          detail: Some(words.t("terminal.strips.cannot_type")),
-          button: words.t("terminal.strips.give_back"),
-        };
-        (says, Does::GiveBack)
+        let agents = piece(Of::Strong, &*words.t("terminal.strips.agents"));
+        let pieces = sentence(words.t_parts("terminal.strips.agents_cannot_type"), agents, &[]);
+        let button = words.t("terminal.strips.give_back");
+        ("users", pieces, button, Does::GiveBack)
       }
     };
+    let says = Says { sign, pieces, button };
     let focus = ctx.focus_handle();
     drawn(ctx, "terminal-strip", says, move || {
       focus.focus(&screen);
@@ -133,17 +157,13 @@ fn drawn(ctx: &mut Ctx, id: &'static str, says: Says, does: impl Fn() + Send + S
   let button_id = format!("{id}-button");
   let presses = Keys::of(ctx).presses().once(&button_id, does);
   let button = quiet(&says.button).size(ButtonSize::Sm).id(button_id).on_click(presses);
-  let name = cut(&written_out(&says.name), Type::Name);
-  let name: Element = match says.is_a_name {
-    true => name.name().into(),
-    false => Row::new().flex_shrink(0.0).child(name).into(),
-  };
-  let detail = says.detail.map(|detail| {
-    let detail = cut(&written_out(&detail), Type::Label).detail();
-    if says.sign == "folder" {
-      detail.keeps_its_end()
-    } else {
-      detail
+  let pieces = says.pieces.into_iter().map(|piece| -> Element {
+    let text = written_out(piece.text.trim());
+    match piece.of {
+      Of::Name => cut(&text, Type::Name).name().into(),
+      Of::Strong => Row::new().flex_shrink(0.0).child(cut(&text, Type::Name)).into(),
+      Of::Soft => cut(&text, Type::Label).detail().into(),
+      Of::Folder => cut(&text, Type::Label).detail().keeps_its_end().into(),
     }
   });
   let text = Row::new()
@@ -151,8 +171,7 @@ fn drawn(ctx: &mut Ctx, id: &'static str, says: Says, does: impl Fn() + Send + S
     .min_width(0.0)
     .spacing(Space::Xs)
     .align_items(Alignment::Center)
-    .child(name)
-    .with_children(detail);
+    .with_children(pieces);
   strip()
     .id(id)
     .padding_left(Space::Lg)
@@ -164,7 +183,6 @@ fn drawn(ctx: &mut Ctx, id: &'static str, says: Says, does: impl Fn() + Send + S
 
 #[derive(Clone)]
 pub struct AboveTask {
-  /// Made once, in `create`.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -192,11 +210,10 @@ impl Component for TaskStrip {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let on_press = ctx.props::<AboveTask>().on_press.clone();
     let words = Words::of(ctx);
+    let you = piece(Of::Strong, &*words.t("terminal.strips.you"));
     let says = Says {
       sign: "terminal",
-      name: words.t("terminal.strips.you"),
-      is_a_name: false,
-      detail: Some(words.t("terminal.strips.cannot_type")),
+      pieces: sentence(words.t_parts("terminal.strips.you_cannot_type"), you, &[]),
       button: words.t("terminal.strips.open"),
     };
     drawn(ctx, "terminal-of-task", says, move || on_press())
