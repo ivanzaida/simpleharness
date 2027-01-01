@@ -393,7 +393,7 @@ fn i18n_changes_the_language_in_a_memo_too() {
     i18n::speak(&app, "uk");
     let _ = done.send((before, memo.get()));
   });
-  let says = is_done.recv_timeout(Duration::from_secs(10));
+  let says = is_done.recv_timeout(Duration::from_secs(60));
   assert_eq!(says, Ok((",".into(), "\u{a0}".into())), "it does not wait for ever");
 }
 

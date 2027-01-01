@@ -130,6 +130,8 @@ fn cursor(pressed: Option<&str>, control: &Control, picture_is_open: bool) -> Cu
   let leads_nowhere = is("link") && name == "settings" || has_opened_already;
   if control.is_field {
     CursorIcon::Text
+  } else if is("separator") {
+    CursorIcon::EwResize
   } else if is_larger_than_shown {
     CursorIcon::ZoomIn
   } else if closes_what_stands_in_it

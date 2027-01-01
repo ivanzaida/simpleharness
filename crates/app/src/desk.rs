@@ -15,6 +15,7 @@ use url::Url;
 
 use crate::chat::asking;
 use crate::crashed::Faults;
+use crate::devices::Devices;
 use crate::known::{Connection, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
@@ -28,6 +29,8 @@ pub struct Desk(Arc<Inner>);
 
 pub struct Inner {
   pub known: Known,
+  /// `None` in a window that works with another computer: the devices are those of this one.
+  pub devices: Option<Devices>,
   pub places: Places,
   pub side: Side,
   pub dialogs: Dialogs,
@@ -61,6 +64,7 @@ impl PartialEq for Desk {
 impl Desk {
   pub fn new(
     runner: Arc<dyn Runner>,
+    devices: Option<Devices>,
     clock: Clock,
     outside: Arc<dyn Outside>,
     web: Arc<dyn Web>,
@@ -81,21 +85,16 @@ impl Desk {
       let clock = clock.clone();
       runtime.spawn(async move { clock.tick().await })
     };
-    let answered = {
-      let (known, side) = (known.clone(), side.clone());
-      Effect::new(move || {
-        let asked = known.shown().get().asked.get();
-        side.asked(|question| asked.iter().any(|asked| asked.number == question));
-      })
-    };
-    let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
-    let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
+    let keys = Keys::new(dialogs.clone(), places.in_front().clone());
+    let pages = Pages::new(web, &known, (&side, &places), &keys, clock.clone(), runtime.clone());
+    let proposed = asking::follows_what_is_proposed(known.clone(), side.clone(), pages.clone());
     Self(Arc::new(Inner {
       known,
-      keys: Keys::new(dialogs.clone(), places.in_front().clone()),
+      devices,
+      keys,
       places,
       side,
       dialogs,
@@ -108,7 +107,7 @@ impl Desk {
       wanted,
       runtime,
       _ticking: AbortOnDropHandle::new(ticking),
-      _rules: vec![answered, proposed, opened],
+      _rules: vec![proposed, opened],
     }))
   }
 

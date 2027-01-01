@@ -402,6 +402,7 @@ impl Component for PlanToTry {
       all: before + steps.len() + after,
       steps: shown,
       on_press: self.on_press.clone(),
+      moves: true,
     };
     plan(&words, shown)
   }

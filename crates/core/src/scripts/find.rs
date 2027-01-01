@@ -15,7 +15,7 @@ use super::uses::{PARTS, Uses};
 use crate::instructions::project::beginning;
 use crate::skills::one_line;
 use crate::tools::log::hash;
-use crate::tools::path::{Place, Workspace, holds_keys, plain};
+use crate::tools::path::{OwnData, Place, Workspace, holds_keys, plain};
 
 const FOLDER: &str = ".simpleharness/commands";
 const ENDING: &str = ".js";
@@ -101,7 +101,7 @@ impl Found {
 }
 
 /// It blocks, like all in here.
-pub fn offered(project: &Path, data: Option<&Path>, home: Option<&Path>) -> Vec<Offered> {
+pub fn offered(project: &Path, data: Option<&OwnData>, home: Option<&Path>) -> Vec<Offered> {
   let folders = [Folder::of_project(project, data), home.and_then(Folder::of_person)];
   let mut files = HashSet::new();
   let mut all = Vec::new();
@@ -116,7 +116,7 @@ pub fn offered(project: &Path, data: Option<&Path>, home: Option<&Path>) -> Vec<
 
 impl Folder {
   /// `None` if there is none. One that is a link is none either: agents could change what is behind it without a question.
-  pub fn of_project(project: &Path, data: Option<&Path>) -> Option<Self> {
+  pub fn of_project(project: &Path, data: Option<&OwnData>) -> Option<Self> {
     let project = Workspace::open(project, &[], data).ok()?;
     let folder = project.find(FOLDER).ok()?;
     Self::is_itself(&project)

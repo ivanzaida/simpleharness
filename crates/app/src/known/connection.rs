@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::pages::WhyNot;
-use simpleharness_link::runner::{Runner, RunnerError};
+use simpleharness_link::runner::{Runner, RunnerError, Talk};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
@@ -240,7 +240,7 @@ pub fn not_there() -> Refusal {
   refusal(told!("runner.not_there"))
 }
 
-fn refusal(told: Told) -> Refusal {
+pub fn refusal(told: Told) -> Refusal {
   Refusal {
     kind: FailureKind::Other,
     told,
@@ -250,9 +250,20 @@ fn refusal(told: Told) -> Refusal {
 fn why(error: &RunnerError) -> Told {
   match error {
     RunnerError::NotStarted { why, .. } => told!("runner.cannot_start", why),
+    RunnerError::NoData { why } => why.clone(),
     RunnerError::Lost { .. } => told!("runner.has_stopped"),
     RunnerError::OtherVersion { version, .. } => told!("runner.waits_for_older", version),
     other => other.told().whole(),
+  }
+}
+
+fn why_elsewhere(error: &RunnerError) -> Told {
+  match error {
+    RunnerError::OtherVersion { name, version } | RunnerError::NewerVersion { name, version } => {
+      told!("device.other_version", name, version, own = Messages::VERSION)
+    }
+    RunnerError::NotStarted { why, .. } => why.clone(),
+    other => why(other),
   }
 }
 
@@ -287,12 +298,15 @@ impl Runs {
 
 struct NotReached {
   why: Told,
-  is_older: bool,
+  looks_again: bool,
 }
 
 impl From<Told> for NotReached {
   fn from(why: Told) -> Self {
-    Self { why, is_older: false }
+    Self {
+      why,
+      looks_again: false,
+    }
   }
 }
 
@@ -333,7 +347,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         set(&known.0.connection, Connection::Starting);
         by_itself = false;
       }
-      Err(NotReached { why, is_older }) => {
+      Err(NotReached { why, looks_again }) => {
         // From a press that came before anybody could see that it is gone.
         let _ = again.notified().now_or_never();
         shows(Connection::Gone { why }).await;
@@ -346,7 +360,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
           .send_modify(|times| *times += 1);
         by_itself = tokio::select! {
           () = again.notified() => false,
-          () = clock.after(LOOKS_AGAIN), if is_older => true,
+          () = clock.after(LOOKS_AGAIN), if looks_again => true,
         };
         if !by_itself {
           runs.ends.clear();
@@ -368,9 +382,16 @@ async fn reach(
       return Err(told!("runner.keeps_stopping").into());
     }
     let reached = Link::<Messages>::open(runner).await;
-    let (link, mut heard) = reached.map_err(|error| NotReached {
-      why: why(&error),
-      is_older: matches!(error, RunnerError::OtherVersion { .. }),
+    let (link, mut heard) = reached.map_err(|error| match runner.is_on_this_computer() {
+      true => NotReached {
+        why: why(&error),
+        looks_again: matches!(error, RunnerError::OtherVersion { .. }),
+      },
+      // It comes back by itself, as does the relay between the two.
+      false => NotReached {
+        why: why_elsewhere(&error),
+        looks_again: true,
+      },
     })?;
     runs.last += 1;
     let here = Here {
@@ -434,6 +455,9 @@ async fn read(known: &Weak<Inner>) -> Result<Option<Kept>, Option<No>> {
     if known.remembered().is_read.get_untracked() {
       return Ok(None);
     }
+    if known.elsewhere().is_some() {
+      return Ok(Some(Kept::default()));
+    }
     asking(&known, Ask::Remembered)
   };
   let kept = match reading.await {
@@ -495,8 +519,9 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
-  let (mut settings, mut servers, mut held, mut limits, mut usage, mut update) = (None, None, None, None, None, None);
-  let mut crash = None;
+  let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
+  let (mut not_read, mut have_worktrees_changed) = (None, false);
+  let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
   let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
   let mut of_look = |chat, look, news| looks.entry((chat, look)).or_default().push(news);
@@ -505,12 +530,15 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Settings(new) => settings = Some(new),
       News::Servers(new) => servers = Some(new),
       News::Held(new) => held = Some(new),
+      News::NotRead(new) => not_read = Some(new),
+      News::WorktreesChanged => have_worktrees_changed = true,
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
+      News::Storage(new) => storage = Some(new),
       News::Crash(new) => crash = Some(new),
       News::Chats(all) => list.push(OfList::All(all)),
-      News::Chat(chat) => list.push(OfList::One(chat)),
+      News::Chat(chat) => list.push(OfList::One(Box::new(chat))),
       News::Gone(chat) => list.push(OfList::Gone(chat)),
       News::Next { chat, look, next } => of_look(chat, look, OfLook::Next(next)),
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),
@@ -545,20 +573,31 @@ fn hear(known: &Known, all: Vec<News>) {
   if let Some(held) = held {
     set(&inner.held, held.into());
   }
+  if let Some(not_read) = not_read {
+    set(&inner.not_read, not_read.into());
+  }
   if let Some(limits) = limits {
     set(&inner.limits, limits.into());
   }
   if let Some(usage) = usage {
     super::usage::told(known, usage);
   }
-  if let Some(update) = update {
+  // Another computer is updated, and its data are moved, in a window that is open there.
+  let is_here = known.elsewhere().is_none();
+  if let Some(update) = update.filter(|_| is_here) {
     set(&inner.update, Arc::new(update));
+  }
+  if let Some(storage) = storage.filter(|_| is_here) {
+    set(&inner.storage, Some(Arc::new(storage)));
   }
   if let Some(crash) = crash {
     set(&inner.crash, crash.map(Arc::from));
   }
   if !list.is_empty() {
     chats::told(known, list);
+  }
+  if have_worktrees_changed {
+    known.hears_that_worktrees_changed();
   }
   for ((chat, look), news) in looks {
     chats::heard(known, chat, look, news);

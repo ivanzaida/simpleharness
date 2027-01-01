@@ -1,5 +1,7 @@
+mod beside;
 mod drawn;
 mod helping;
+mod in_settings;
 mod lost;
 mod planned;
 

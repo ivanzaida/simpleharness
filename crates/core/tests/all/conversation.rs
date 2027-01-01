@@ -45,6 +45,7 @@ mod suggesting;
 mod together;
 mod told;
 mod waiting;
+mod without_secrets;
 mod woken;
 
 const PROJECT: &str = r"C:\code\app";
@@ -185,6 +186,7 @@ fn message(text: &str) -> Message {
     text: text.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   }
 }
 
@@ -476,6 +478,7 @@ async fn conversation_title_is_one_line_from_the_first_words() {
     text: text.into(),
     images: vec![image(b"png")],
     command: None,
+    device: None,
   };
   for text in ["", "\u{200b}\n"] {
     window.say(picture(text), by("Codex", &agent)).await;
@@ -608,6 +611,7 @@ async fn conversation_keeps_a_picture_once_and_beside_the_list() {
     text: "What is it?".into(),
     images: vec![cat.clone(), dog.clone()],
     command: None,
+    device: None,
   };
   let mut watch = chat.watch(0);
   chat.say(said, by("Codex", &agent)).await.unwrap();
@@ -644,7 +648,7 @@ async fn thought_survives_a_restart_apart_from_the_reply() {
   let chat = runner.chat().await;
   let thought = Step::Thought("Private preview.".into());
   let agent = by("Codex", &Script::new([does(vec![thought.clone(), text("Reply.")])]));
-  chat.say_at(message("Go."), agent, Some(4567)).await.unwrap();
+  chat.say_at(message("Go."), agent, Some(4567), None).await.unwrap();
   let live = to_the_end(&mut chat.watch(0)).await;
   assert_eq!(live[1].thinking_since, Some(4567));
   let id = chat.id();
@@ -753,6 +757,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
           planned_by: None,
           was_planned: false,
           command: None,
+          device: None,
         })
         .collect();
       assert_eq!(story(&entries), story(&expected));
@@ -1534,6 +1539,7 @@ async fn conversation_tells_an_agent_only_what_it_missed() {
     text: "Now you.".into(),
     images: vec![image(b"png")],
     command: None,
+    device: None,
   };
   window.say(pictures, by("Codex", &codex)).await;
   let (id, last) = (window.chat.id(), window.last);
@@ -1740,6 +1746,7 @@ async fn conversation_turn_is_tried_again_without_saying_the_message_twice() {
     text: "Fix it.".into(),
     images: vec![image(b"png")],
     command: None,
+    device: None,
   };
   window.say(said, by("Claude Code", &claude)).await;
   window.again(by("Claude Code", &claude)).await;
@@ -2229,6 +2236,7 @@ async fn conversation_gives_the_pictures_of_a_message_again_that_the_agent_never
     text: text.into(),
     images: images.iter().map(|image| (*image).clone()).collect(),
     command: None,
+    device: None,
   };
   window.ask("Hello.", by("DeepSeek", &agent)).await;
   window
@@ -2267,6 +2275,7 @@ async fn conversation_has_words_for_earlier_pictures_if_the_agent_sees_none() {
     text: text.into(),
     images: images.iter().map(|bytes| image(bytes)).collect(),
     command: None,
+    device: None,
   };
   window
     .say(with("What are these?", &[b"cat", b"dog"]), by("Codex", &seeing))
@@ -2308,6 +2317,7 @@ async fn conversation_goes_on_after_a_picture_that_is_refused() {
     text: "What is it?".into(),
     images: vec![image(b"broken")],
     command: None,
+    device: None,
   };
   window.say(picture, by("DeepSeek", &agent)).await;
   window.ask("Go on.", by("DeepSeek", &agent)).await;
@@ -2385,6 +2395,7 @@ async fn conversation_gives_a_picture_again_after_a_stop_or_a_limit() {
     text: "What is it?".into(),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   window.chat.say(picture, by("DeepSeek", &agent)).await.unwrap();
   up_to(&mut window.watch, |what| matches!(what, What::Begun(_))).await;
@@ -2409,6 +2420,7 @@ async fn conversation_tells_of_many_pictures_and_gives_the_newest() {
       text: format!("Album {number}."),
       images: pictures(number * 9),
       command: None,
+      device: None,
     };
     window.say(message, by("Codex", &codex)).await;
   }
@@ -2443,6 +2455,7 @@ async fn conversation_that_is_told_anew_is_whole_after_earlier_failures() {
     text: long("The picture"),
     images: vec![image(b"cat")],
     command: None,
+    device: None,
   };
   window.say(picture, by("Codex", &agent)).await;
   for words in ["Do it.", "Anybody?", "Hello?", "And now?", "What was the plan?"] {
@@ -2526,7 +2539,7 @@ impl Sidebar {
     let news = in_time(self.watch.next()).await.unwrap();
     for news in &news {
       match news.clone() {
-        ListNews::Chat(chat) => _ = self.chats.insert(chat.id, chat),
+        ListNews::Chat(chat) => _ = self.chats.insert(chat.id, *chat),
         ListNews::Gone(chat) => _ = self.chats.remove(&chat),
       }
     }
@@ -2687,6 +2700,91 @@ async fn conversation_list_is_followed_from_one_change_to_the_next() {
   chats.delete(id).await.unwrap();
   assert_eq!(sidebar.hear().await, [ListNews::Gone(id)]);
   assert_eq!(sidebar.chats.into_keys().collect::<Vec<_>>(), [old]);
+}
+
+#[tokio::test]
+async fn conversation_list_knows_when_the_person_has_last_written() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let id = window.chat.id();
+  sidebar.see(id, |chat| chat.written == chat.begun).await;
+  clock_moves_on();
+  let agent = Script::new([part(async |steps: Steps| {
+    clock_moves_on();
+    steps.send(text("Done.")).await;
+    Ok(())
+  })]);
+  let entries = window.ask("Fix it.", by("Codex", &agent)).await;
+  let said = entries[0].at;
+  sidebar.see(id, |chat| chat.changed > said).await;
+  assert_eq!(sidebar.chats[&id].written, said);
+}
+
+#[tokio::test]
+async fn conversation_chats_from_before_know_when_the_person_has_last_written() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let (id, empty) = (window.chat.id(), runner.chat().await.id());
+  let agent = Script::new([part(async |steps: Steps| {
+    clock_moves_on();
+    steps.send(text(r#"{"what":{"said":"Not I."}}"#)).await;
+    Ok(())
+  })]);
+  clock_moves_on();
+  let said = window.ask(r#"Look at "what":{"step"."#, by("Codex", &agent)).await[0].at;
+  runner.is_quiet().await;
+  let entry = |number: u64, at: u64, planned_by: Option<&str>| {
+    let agent = planned_by.map(|agent| json!({"agent": agent}));
+    json!({"number": number, "at": at, "what": {"said": "Look."}, "planned_by": agent}).to_string()
+  };
+  let add = "INSERT INTO chat_entries VALUES (?, ?, ?)";
+  let last = window.last;
+  let planned = entry(last + 1, said + 1_000_000, Some("Codex"));
+  runner
+    .look()
+    .execute(add, (id as i64, last as i64 + 1, planned))
+    .unwrap();
+  let waits = runner.chat().await.id();
+  let begun = json!({"agent": "Codex", "account": "codex", "model": null, "effort": null});
+  let letter = |sent_at: u64, command: Option<&str>| {
+    json!({"text": "Look.", "by": begun, "sent_at": sent_at, "command": command}).to_string()
+  };
+  let queued = said + 2_000_000;
+  for (number, letter) in [letter(queued, None), letter(queued + 1, Some("compact"))]
+    .iter()
+    .enumerate()
+  {
+    let add = "INSERT INTO chat_waiting VALUES (?1, ?2, ?2, ?3, NULL, 0)";
+    runner
+      .look()
+      .execute(add, (waits as i64, number as i64, letter))
+      .unwrap();
+  }
+  let older = "DROP TABLE chat_entered; DROP TABLE chat_went_back; DROP TABLE worktrees_of_chats; ALTER TABLE chats DROP COLUMN written; PRAGMA user_version = 16;";
+  drop(window);
+  let look = runner.look();
+  let folder = {
+    let Runner { store, chats, folder } = runner;
+    drop(chats);
+    in_time(async {
+      while Arc::strong_count(&store) > 1 {
+        tokio::task::yield_now().await;
+      }
+    })
+    .await;
+    drop(store);
+    look.execute_batch(older).unwrap();
+    drop(look);
+    folder
+  };
+  let runner = Runner::on(folder).await;
+  let listed = runner.chats.listed(id).await.unwrap();
+  assert_eq!(listed.written, said);
+  assert!(listed.changed > said);
+  let empty = runner.chats.listed(empty).await.unwrap();
+  assert_eq!(empty.written, empty.begun);
+  assert_eq!(runner.chats.listed(waits).await.unwrap().written, queued);
 }
 
 #[tokio::test]

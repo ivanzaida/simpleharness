@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Suggestion, Waiting, WaitingParts, What};
 use simpleharness_link::goal::{Goal, State, Why};
 use simpleharness_link::later::Planned;
+use simpleharness_link::mail::NotRead;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
@@ -12,9 +13,11 @@ use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 
+use crate::chat::asking::holds_the_lines;
+use crate::chat::step::has_any;
 use crate::known::connection::No;
 use crate::known::{OpenChat, Opening, WhoHelps};
-use crate::story::{Story, Told};
+use crate::story::{Line, Story, Told};
 
 pub enum OfLook {
   Next(Next),
@@ -34,6 +37,7 @@ pub struct Stand {
   suggestion: Option<Suggestion>,
   /// The window alone has these, until there is a runner again.
   go_back_later: Vec<Arc<Waiting>>,
+  entered: BTreeMap<u64, u64>,
   look: Option<Look>,
   works: Works,
   told_end: u64,
@@ -50,6 +54,7 @@ struct Look {
   /// It can be told before the chat is said to be open.
   gone_behind: Option<u64>,
   has_heard: bool,
+  has_heard_of_queue: bool,
   parts: WaitingParts,
 }
 
@@ -118,14 +123,29 @@ impl View {
   }
 
   pub fn show(self, chat: &OpenChat) {
+    // In between, one that an agent has got would be neither among the lines nor among those that wait.
+    let is_moved_to_the_lines = chat.waiting.with_untracked(|waiting| *waiting != self.waiting)
+      || chat.mail.with_untracked(|mail| *mail != self.told.mail);
+    let comes_back = self.told.work.is_some() && chat.work.with_untracked(Option::is_none);
+    let is_as_open = chat.opening.with_untracked(|opening| *opening == self.opening);
     let told = self.told;
-    crate::chat::step::keep_open(chat, &told);
-    crate::chat::transcript::makes_room(chat, &told);
-    // Before the lines, which look there for a thought that has just gone into the line at work.
-    set(&chat.work, told.work);
-    set(&chat.lines, told.lines);
-    set(&chat.thinking, told.thinking);
-    set(&chat.held, told.held);
+    let stays = holds_the_lines(chat, &told.asked);
+    if stays && comes_back && is_as_open {
+      if is_moved_to_the_lines {
+        set(&chat.lines, with_steps_kept(&chat.lines.get_untracked(), &told));
+      }
+    } else {
+      crate::chat::step::keep_open(chat, &told);
+      crate::chat::transcript::makes_room(chat, &told);
+      // Before the lines, which look there for a thought that has just gone into the line at work.
+      set(&chat.work, told.work);
+      set(&chat.lines, told.lines);
+      set(&chat.thinking, told.thinking);
+      set(&chat.held, told.held);
+    }
+    // Before what is asked, for a pane goes on from the one to the other.
+    set(&chat.decided, told.decided);
+    set(&chat.turn, told.turn);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
@@ -143,6 +163,27 @@ impl View {
     set(&chat.surroundings, self.around);
     set(&chat.opening, self.opening);
   }
+}
+
+/// The steps that go into the line at work stay where they are among the lines until that is shown.
+fn with_steps_kept(shown: &[Arc<Line>], told: &Told) -> Arc<[Arc<Line>]> {
+  let is_told: HashSet<_> = told.lines.iter().map(|line| line.key).collect();
+  let at_work = told.work.as_ref().map_or(&[][..], |work| &work.made.lines);
+  let mut kept_behind = HashMap::<_, Vec<_>>::new();
+  let mut behind = None;
+  for line in shown {
+    if is_told.contains(&line.key) {
+      behind = Some(line.key);
+    } else if has_any(at_work, line) {
+      kept_behind.entry(behind).or_default().push(line.clone());
+    }
+  }
+  let mut lines = kept_behind.remove(&None).unwrap_or_default();
+  for line in told.lines.iter() {
+    lines.push(line.clone());
+    lines.extend(kept_behind.remove(&Some(line.key)).unwrap_or_default());
+  }
+  lines.into()
 }
 
 pub struct BrokeOff {
@@ -168,6 +209,7 @@ impl Stand {
       goal: None,
       suggestion: None,
       go_back_later: Vec::new(),
+      entered: BTreeMap::new(),
       look: None,
       works: Works::default(),
       told_end: 0,
@@ -200,6 +242,7 @@ impl Stand {
       until: None,
       gone_behind: None,
       has_heard: false,
+      has_heard_of_queue: false,
       parts: WaitingParts::default(),
     });
     Some((number, after))
@@ -225,18 +268,35 @@ impl Stand {
     self.view.waiting = with(&self.waiting, &self.go_back_later);
   }
 
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) {
+    if self.story.is_not_read_there(all) && self.view.opening == Opening::There {
+      self.view.told = self.story.told();
+    }
+  }
+
+  pub fn has_entered(&self, number: u64) -> bool {
+    self.entered.contains_key(&number)
+  }
+
+  /// The runner can have put it back, and an agent have got it, without an answer that has come here.
   pub fn goes_back_later(&mut self, row: &Arc<Waiting>) {
+    if self.has_entered(row.number) {
+      return;
+    }
     self.go_back_later.push(not_sent(row));
     self.view.waiting = with(&self.view.waiting, &self.go_back_later);
   }
 
-  pub fn went_back(&mut self, number: u64, is_taken: bool) {
+  pub fn went_back(&mut self, number: u64, answer: &Result<Reply, No>) {
     let is_it = |row: &mut Arc<Waiting>| row.number == number;
     let own: Vec<_> = self.go_back_later.extract_if(.., is_it).collect();
-    match is_taken {
+    let knows_what_waits = self.look.as_ref().is_some_and(|look| look.has_heard_of_queue);
+    match answer {
+      // Somebody else has taken it since then, or it would have been told.
+      Ok(Reply::WentBackBefore) if knows_what_waits => self.view.waiting = without(&self.view.waiting, &own),
       // The runner can tell of it later than it answers.
-      true => self.waiting = with(&self.waiting, &own),
-      false => self.view.waiting = without(&self.view.waiting, &own),
+      Ok(_) => self.waiting = with(&self.waiting, &own),
+      Err(_) => self.view.waiting = without(&self.view.waiting, &own),
     }
   }
 
@@ -275,7 +335,10 @@ impl Stand {
             Next::Entries(entries) | Next::Waiting { entries, .. } => {
               entries.iter().for_each(|entry| self.works.hear(entry, &mut happened))
             }
-            Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
+            Next::Back(to) => {
+              self.works.last_end = self.works.last_end.min(*to);
+              self.entered.retain(|_, entry| *entry <= *to);
+            }
           }
           self.look.as_mut()?.hears(&next);
           if let Next::Waiting {
@@ -288,7 +351,11 @@ impl Stand {
             ..
           } = &mut next
           {
+            if let Some(look) = &mut self.look {
+              look.has_heard_of_queue = true;
+            }
             chat.read_messages(entered);
+            self.entered.extend(entered.iter().copied());
             self.takes_messages = *takes_messages;
             if !waiting.is_empty() {
               self.story.sending(None);
@@ -298,7 +365,8 @@ impl Stand {
             self.planned = as_before(&self.planned, std::mem::take(planned));
             self.waiting = as_before(&self.waiting, std::mem::take(waiting));
             let is_told = |row: &Arc<Waiting>| self.waiting.iter().any(|told| told.number == row.number);
-            self.go_back_later.retain(|row| !is_told(row));
+            let has_entered = |row: &Arc<Waiting>| self.entered.contains_key(&row.number);
+            self.go_back_later.retain(|row| !is_told(row) && !has_entered(row));
           }
           self.story.take(next);
         }

@@ -241,15 +241,16 @@ fn goes_on(id: &'static str, verb: &str, words: &str) -> Asks {
 
 fn writes(id: &'static str, words: &str, warns: Option<&str>) -> Asks {
   let message = About::MessageTo {
-    to: "Read the winter timetable".to_owned(),
+    to: "@Read the winter timetable".to_owned(),
+    leads: true,
     words: words.to_owned(),
     warns: warns.map(str::to_owned),
   };
   match warns {
-    Some(_) => asks(id, [want("Write to", message)], []),
+    Some(_) => asks(id, [want("Write", message)], []),
     None => asks(
       id,
-      [want("Write to", message)],
+      [want("Write", message)],
       [offer("Allow all between these two chats")],
     )
     .with(|asks| asks.instead_of_once = Some("Allow this message and its answer")),

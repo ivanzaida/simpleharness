@@ -1,8 +1,10 @@
+mod message;
+pub use message::{Became, LINES, Leads, Message, Name, Pressed, Writer};
+
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
@@ -11,13 +13,12 @@ use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
 use simpleharness_link::visible::written_out;
 
-use crate::chat::link_or_name;
 use crate::controls::{edge, main, plain, quiet, scroll};
-use crate::i18n::{Part, Words};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::output;
 use crate::rows::cut;
-use crate::theme::{Radius, Shade, Space, Type, icon};
+use crate::theme::{Radius, Shade, Space, Type};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 525.0;
@@ -42,45 +43,8 @@ fn frame() -> Column {
     .border(edge(Shade::Line))
 }
 
-pub fn message(id: &str, label: &str, says: &str) -> Element {
+pub fn brief(id: &str, label: &str, says: &str) -> Element {
   frame().child(text(id, label, says)).into()
-}
-
-pub(crate) struct Received<'a> {
-  pub id: &'a str,
-  pub symbol: &'static str,
-  pub from: &'a str,
-  pub says: &'a str,
-  pub on_open: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-impl Received<'_> {
-  pub fn drawn(self, ctx: &mut Ctx) -> Element {
-    let (words, from) = (Words::of(ctx), &*written_out(self.from));
-    let label = words.t_args("mail.from", [("who", from)]);
-    let says = words.t_parts("mail.from").into_iter().map(|part| match &part {
-      Part::Text(text) => Text::new(text.trim())
-        .variant(Type::Label)
-        .color(Shade::Soft)
-        .nowrap()
-        .into(),
-      Part::Place(_) => link_or_name(ctx, self.id, from, self.on_open.clone()),
-    });
-    let says: Vec<Element> = says.collect();
-    let heading = Row::new()
-      .max_width(ALL)
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .child(icon(self.symbol).size(IconSize::Sm).color(Shade::Soft))
-      .with_children(says);
-    let message = frame()
-      .spacing(Space::Xs)
-      .describe("a11y_role", "group")
-      .describe("a11y_name", &*label)
-      .child(heading)
-      .child(text(&format!("{}-text", self.id), &label, self.says));
-    Element::from(message).id(format!("{}-message", self.id))
-  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

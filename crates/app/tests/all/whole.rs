@@ -14,6 +14,8 @@ mod secrets;
 mod settings;
 mod slash;
 mod stops;
+#[cfg(windows)]
+mod storage;
 mod suggesting;
 mod usage;
 mod waiting;
@@ -44,7 +46,17 @@ fn sources(folder: PathBuf, all: &mut String) {
     if path.is_dir() {
       sources(path, all);
     } else {
-      all.push_str(&fs::read_to_string(path).unwrap());
+      let text = fs::read_to_string(path).unwrap();
+      // These files can mean another `Ask`, `News` or `Change` than the one of the runner.
+      let others = [
+        "use simpleharness_link::devices::",
+        "event::{Event, News}",
+        "enum News {",
+        "enum Change {",
+      ];
+      if !others.iter().any(|other| text.contains(other)) {
+        all.push_str(&text);
+      }
     }
   }
 }
@@ -55,11 +67,13 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
   sources(Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut window);
   let is_used = |name: &str| {
     let mut found = window.match_indices(name);
-    found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
+    let goes_on = |c: char| c.is_ascii_alphanumeric();
+    // `ScriptNews::Ended` is no use of `News::Ended`.
+    found.any(|(at, _)| !window[..at].ends_with(goes_on) && !window[at + name.len()..].starts_with(goes_on))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 88),
-    ("messages.rs", "News", 18),
+    ("messages.rs", "Ask", 100),
+    ("messages.rs", "News", 21),
     ("settings.rs", "Change", 32),
   ] {
     let mut all = variants(file, name);
@@ -67,8 +81,6 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     // The runner remembers it by itself with each chat that begins.
     all.retain(|variant| variant != "ProjectInWorktree");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
-    // The settings that ask for these are task 110, which takes this line out.
-    all.retain(|variant| !["Scripts", "NewScript", "TakeBackScript"].contains(&&**variant));
     assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }
 }

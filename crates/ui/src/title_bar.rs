@@ -6,21 +6,22 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text, TextOverflow};
-use lurq::core::ElementRef;
+use lurq::core::{ElementRef, ElementRefMut};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, Style, WindowControl};
-use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length};
+use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length, Recipe};
 
 use crate::controls::{ON, icon_button, symbol, tip};
 use crate::dialogs::Dialog;
+use crate::dot::Dot;
 use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::LEAST_OF_A_NAME;
 use crate::sidebar;
 use crate::theme::{NOT_NOW, Shade, Space, Type, height, icon};
-use crate::window::pressable;
+use crate::window::{pressable, pressable_with};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WITHOUT_SIDEBAR: f32 = 108.0;
@@ -29,6 +30,7 @@ const FROM_MENU_TO_ITS_WORDS: f32 = Space::Xs.px() + Space::Sm.px();
 const WINDOW_BUTTON: f32 = 46.0;
 const BEFORE_WINDOW_BUTTONS: f32 = 6.0;
 const AT_THE_EDGE: f32 = Space::Xxs.px();
+const SYMBOL: f32 = 16.0;
 const LIGHT: f32 = 14.0;
 const BETWEEN_LIGHTS: f32 = 9.0;
 const BEFORE_LIGHTS: f32 = 15.0;
@@ -39,8 +41,8 @@ pub enum Button {
   Sidebar,
   Back,
   Forward,
-  Changes,
   Details,
+  Panes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +76,9 @@ struct Shown {
   is_sidebar_over: bool,
   is_beside_lights: bool,
   states: [State; 5],
+  dot: Option<Dot>,
   title: Option<Title>,
+  before_title: Option<BeforeTitle>,
   on_press: OnPress,
 }
 
@@ -82,7 +86,7 @@ impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.states, &self.title) == (&other.id, other.states, &other.title)
       && (self.is_beside_sidebar, self.is_sidebar_over) == (other.is_beside_sidebar, other.is_sidebar_over)
-      && self.is_beside_lights == other.is_beside_lights
+      && (self.is_beside_lights, self.dot) == (other.is_beside_lights, other.dot)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -103,7 +107,9 @@ impl<D: Dialog> TitleBar<D> {
           State::NotThere,
           State::NotThere,
         ],
+        dot: None,
         title: None,
+        before_title: None,
         on_press,
       },
       renaming: None,
@@ -128,8 +134,18 @@ impl<D: Dialog> TitleBar<D> {
     self
   }
 
+  pub fn before_title(mut self, room: &BeforeTitle) -> Self {
+    self.shown.before_title = Some(room.clone());
+    self
+  }
+
   pub fn button(mut self, button: Button, state: State) -> Self {
     self.shown.states[button as usize] = state;
+    self
+  }
+
+  pub fn dot(mut self, dot: Option<Dot>) -> Self {
+    self.shown.dot = dot;
     self
   }
 
@@ -206,6 +222,26 @@ impl Title {
   }
 }
 
+#[derive(Clone, Default)]
+pub struct BeforeTitle(ElementRefMut);
+
+impl BeforeTitle {
+  /// `sidebar` is how much of it is open, from 0 to 1, or nothing for one that does not move.
+  pub fn goes_with(&self, sidebar: Option<f32>, is_beside_lights: bool) {
+    let [without, with] = [false, true].map(|is_open| room_before_title(is_open, is_beside_lights));
+    let wide = sidebar.map(|sidebar| Dimension::Px(without + (with - without) * sidebar));
+    self.0.set_size(wide, None);
+  }
+}
+
+fn room_before_title(is_beside_sidebar: bool, is_beside_lights: bool) -> f32 {
+  match (is_beside_sidebar, is_beside_lights) {
+    (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
+    (true, false) => sidebar::WIDTH - Space::Sm.px(),
+    (false, _) => WITHOUT_SIDEBAR,
+  }
+}
+
 struct Bar<D> {
   buttons: [ElementRef; 5],
   dialog: PhantomData<fn() -> D>,
@@ -226,11 +262,20 @@ impl<D: Dialog> Component for Bar<D> {
     let renaming = ctx.children().to_vec();
     let mut drawn = |button| drawn::<D>(ctx, &shown, button, &self.buttons[button as usize]);
     let start = [Button::Sidebar, Button::Back, Button::Forward].map(&mut drawn);
-    let end = [Button::Changes, Button::Details].map(drawn);
+    let end = [Button::Details, Button::Panes].map(drawn);
     let title = shown.title.map(|title| {
       let id = format!("{}-name", shown.id).into();
       drawn_with::<Named<D>>(Titled { id, title }, renaming).key("title")
     });
+    let start_of_bar = Row::new()
+      .width(room_before_title(shown.is_beside_sidebar, shown.is_beside_lights))
+      .align_items(Alignment::Center)
+      .spacing(Space::Xxs)
+      .with_children(start.into_iter().flatten());
+    let start_of_bar = match shown.before_title {
+      Some(BeforeTitle(room)) => start_of_bar.ref_element(room),
+      None => start_of_bar,
+    };
     Row::new()
       .id(shown.id)
       .width(ALL)
@@ -238,17 +283,7 @@ impl<D: Dialog> Component for Bar<D> {
       .align_items(Alignment::Center)
       .spacing(Space::Xs)
       .padding_horizontal(Space::Sm)
-      .child(
-        Row::new()
-          .width(match (shown.is_beside_sidebar, shown.is_beside_lights) {
-            (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
-            (true, false) => sidebar::WIDTH - Space::Sm.px(),
-            (false, _) => WITHOUT_SIDEBAR,
-          })
-          .align_items(Alignment::Center)
-          .spacing(Space::Xxs)
-          .with_children(start.into_iter().flatten()),
-      )
+      .child(start_of_bar)
       .child(
         Row::new()
           .flex(1.0)
@@ -280,12 +315,19 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
     Button::Sidebar => ("panel-left", "sidebar", "title_bar.show_sidebar"),
     Button::Back => ("arrow-left", "back", "title_bar.back"),
     Button::Forward => ("arrow-right", "forward", "title_bar.forward"),
-    Button::Changes => ("file-diff", "changes", "common.changes"),
-    Button::Details => ("panel-right", "details", "title_bar.details"),
+    Button::Details => ("layout-list", "details", "title_bar.details"),
+    Button::Panes => ("panel-right", "panes", "title_bar.panes"),
   };
   let on_press = shown.on_press.clone();
   (state != State::NotThere).then(|| {
-    let drawn = icon_button(symbol, &Words::of(ctx).t(says))
+    let words = Words::of(ctx);
+    let dot = shown.dot.filter(|_| button == Button::Panes);
+    let rules = match dot {
+      Some(dot) => Recipe::new().describe("a11y_description", words.t(dot.says())),
+      None => Recipe::new(),
+    };
+    let drawn = icon_button(symbol, &words.t(says))
+      .rules(&rules)
       .id(format!("{}-{name}", shown.id))
       .state(ON, state == State::Marked)
       .disabled(state == State::Dimmed)
@@ -302,7 +344,9 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
       })
       .mount(ctx);
     // Those at the end come and go, and what is made anew loses the focus.
-    pressable::<D>(drawn).key(name)
+    let around = (height::ROW - SYMBOL) / 2.0;
+    let dot = dot.map(|dot| dot.over_symbol((around, around), SYMBOL));
+    pressable_with::<D>(drawn, dot).key(name)
   })
 }
 

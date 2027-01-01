@@ -205,6 +205,10 @@ impl From<&str> for Answer {
 /// The door looks at every call, for the tools can change: a server of the person's comes and goes.
 pub trait Shelf: Send + Sync + 'static {
   fn tools(&self) -> Vec<Arc<dyn Tool>>;
+
+  fn why_not(&self, _name: &str) -> Option<String> {
+    None
+  }
 }
 
 impl Shelf for Vec<Arc<dyn Tool>> {

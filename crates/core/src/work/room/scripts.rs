@@ -35,7 +35,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::kit::Kit;
 use super::refusal::{of_chat, refused};
 use super::{Room, begun, fault};
-use crate::conversation::{Chat, NotAnswered, Sent, TurnReply};
+use crate::conversation::{Chat, Cover, NotAnswered, Sent, TurnReply};
 use crate::helpers::rights::Rights;
 use crate::hidden::Hidden;
 use crate::process;
@@ -109,6 +109,8 @@ impl Room {
     let file = loaded.file;
     let by = begun(&self.kit.settings(), with)?;
     let text = message.text;
+    let are_hidden = self.kit.covers.are_given_in(&text).await;
+    are_hidden.map_err(|why| refused(Told::said(why)))?;
     let run = {
       // In one go, or a stop could miss it, and a window that goes away could leave a run that never ends.
       let mut all = self.scripts.all();
@@ -181,7 +183,7 @@ impl Room {
           return Ok(sent);
         }
       }
-      let by = self.answerer(with).await?;
+      let by = self.answerer(with, &CancellationToken::new()).await?;
       match message.command {
         Some(Command::Plan) => self.wants_plan(&message.command),
         // Only the person can do without a plan that they have asked for.
@@ -399,9 +401,11 @@ impl Begins {
     let chat = match uses.chat {
       Some(_) => {
         let listed = self.kit.chats().listed(self.chat.id()).await.map_err(of_chat)?;
+        let cover = self.kit.chat_history.cover().await;
+        let cover = cover.map_err(|why| refused(Told::said(why)))?;
         json!({
           "id": listed.id.to_string(),
-          "name": listed.title,
+          "name": cover(listed.title),
           "agent": self.by.agent,
           "model": self.by.model,
           "mode": listed.mode,
@@ -566,7 +570,7 @@ impl Host {
       "chat.about" => Err(self.not_named(NotNamed::ReadChat)),
       "chat.fill" => self.fill(values).await,
       "chat.last" => self.last().await,
-      "chat.changes" => self.changes(),
+      "chat.changes" => self.changes().await,
       "chat.send" => self.send(values).await,
       "chats.open" => self.open(values).await,
       "store.get" => self.get(values).await,
@@ -800,8 +804,14 @@ impl Host {
         return Err(too_much(format!("A command can open {MOST_CHATS} chats in one run.")));
       }
     }
-    let (project, text) = (self.begins.kit.project.clone(), self.covered(&text));
-    self.tell_window(ForWindow::OpenChat { project, text }).await
+    let (kit, text) = (&self.begins.kit, self.covered(&text));
+    let own = kit.parts().chats.listed(self.begins.chat.id()).await;
+    let open = ForWindow::OpenChat {
+      project: kit.project.clone(),
+      text,
+      servers: own.map_err(|error| failed(&error.told()))?.servers,
+    };
+    self.tell_window(open).await
   }
 
   async fn last(&self) -> Answer {
@@ -812,14 +822,29 @@ impl Host {
       .last_reply()
       .await
       .map_err(|error| failed(&error.told()))?;
-    Ok(last.map_or(Json::Null, |reply| as_json(&reply)))
+    match last {
+      Some(reply) => self.tells(reply).await,
+      None => Ok(Json::Null),
+    }
   }
 
-  fn changes(&self) -> Answer {
+  /// The command can send it to another agent, or answer one with it.
+  async fn tells(&self, reply: TurnReply) -> Answer {
+    Ok(as_json(&reply.covered(&self.cover().await?)))
+  }
+
+  /// Unlike `covered` it also knows the secrets that no command was given yet.
+  async fn cover(&self) -> Result<Cover, AppError> {
+    let cover = self.begins.kit.chat_history.cover().await;
+    cover.map_err(|why| AppError::new(Code::Failed, why))
+  }
+
+  async fn changes(&self) -> Answer {
     self.may_read_chat()?;
+    let cover = self.cover().await?;
     let files = self.begins.chat.changed_by_now().into_iter().map(|file| {
       let (added, removed) = file.lines.map_or((0, 0), |lines| (lines.added, lines.removed));
-      json!({"path": file.path, "added": added, "removed": removed})
+      json!({"path": cover(file.path), "added": added, "removed": removed})
     });
     Ok(files.collect())
   }
@@ -872,6 +897,7 @@ impl Host {
       },
       images: Vec::new(),
       command,
+      device: None,
     };
     let model = options.model.map(|model| self.covered(&model));
     let with = self.with(options.agent.as_deref(), model)?;
@@ -882,7 +908,7 @@ impl Host {
       sent.map_err(|refusal| failed(&refusal.told))?
     };
     match self.begins.chat.answer_to(sent).await {
-      Ok(reply) => Ok(as_json(&reply)),
+      Ok(reply) => self.tells(reply).await,
       Err(NotAnswered::NotSent(Some(why))) => Err(AppError::new(Code::Failed, why.told.sentence)),
       Err(NotAnswered::NotSent(None)) => Err(AppError::new(
         Code::Denied,

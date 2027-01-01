@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
 use lurq::files::DroppedFile;
 use simpleharness::desk::Desk;
+use simpleharness::devices::Another;
 use simpleharness::known::{Opening, SignInTo, WindowPlace};
 use simpleharness::outside::Outside;
 use simpleharness::place::Place;
@@ -123,6 +124,7 @@ fn entry(chat: ChatId, look: u64, number: u64) -> News {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   };
   let next = Next::Entries(vec![entry]);
   News::Next { chat, look, next }
@@ -179,6 +181,7 @@ impl Outside for Played {
     self.open_folder(file)
   }
   fn open_folder(&self, _: &str) {}
+  fn open_computer(&self, _: &Another) {}
 }
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -207,7 +210,7 @@ fn a_thousand_times(does: impl Fn(&Handle, &Desk, &Played, u64) + Sync) {
         let clock = Clock::standing(scene::now(), scene::zone());
         let (runner, outside) = (Arc::new(played.clone()), Arc::new(played.clone()));
         let web = Arc::new(web::Played::new(clock.clone(), runtime.clone()));
-        let desk = Desk::new(runner, clock, outside, web, hidden_window(), runtime.clone());
+        let desk = Desk::new(runner, None, clock, outside, web, hidden_window(), runtime.clone());
         until("the runner is there", || desk.known.is_there());
         (1..=TIMES / WINDOWS).for_each(|round| does(&runtime, &desk, &played, round));
       });

@@ -50,6 +50,7 @@ fn terms() -> [Terms; 4] {
     Terms {
       in_background: true,
       worktree: Some(5),
+      message: Some(7),
       ..of_claude.clone()
     },
     Terms {
@@ -132,6 +133,7 @@ fn of_task() -> OfTask {
     },
     call: "call-8".into(),
     command: "cargo test".into(),
+    description: None,
     begun: AT,
     ended: None,
     lines: vec!["ok".into()],
@@ -150,6 +152,7 @@ fn entry(what: What) -> Entry {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   }
 }
 
@@ -213,6 +216,7 @@ fn helper_and_task_of_an_older_version_are_read() {
   .unwrap();
   assert_eq!(older, begun(Terms::default()));
   let task = serde_json::to_value(of_task()).unwrap();
+  assert_eq!(task.get("description"), None);
   let woken: What = serde_json::from_value(json!({"woken": [task]})).unwrap();
   assert_eq!(woken, What::Woken(vec![of_task().into()]));
 }
@@ -278,11 +282,21 @@ fn helper_goes_on_and_its_worktree_goes_with_the_chat() {
     assert_eq!(format!("{heard:?}"), format!("{ask:?}"), "{sent}");
   }
   let all = [
-    (None, look(None, Stand::NotMade)),
-    (Some(3), look(Some(Busy::Working), Stand::There(Default::default()))),
-    (Some(4), look(None, Stand::Gone)),
+    (None, false, look(None, Stand::NotMade)),
+    (None, true, look(None, Stand::NotMade)),
+    (
+      Some(3),
+      false,
+      look(Some(Busy::Working), Stand::There(Default::default())),
+    ),
+    (Some(4), false, look(None, Stand::Gone)),
   ];
-  let all = all.map(|(helper, look)| WorktreeOfChat { helper, look });
+  let all = all.map(|(helper, made_by_chat, look)| WorktreeOfChat {
+    helper,
+    name_of_helper: helper.map(|helper| format!("winter {helper}")),
+    made_by_chat,
+    look,
+  });
   for reply in [Reply::WorktreesOfChat(all.into()), Reply::WorktreesOfChat(Vec::new())] {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");

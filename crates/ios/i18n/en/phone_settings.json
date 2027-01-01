@@ -1,0 +1,21 @@
+{
+  "title": "Settings",
+  "connected": "Connected",
+  "offline": "Offline",
+  "relay": "Relay",
+  "face": "Face ID to allow",
+  "face_text": "Asked before a command is allowed or a plan accepted.",
+  "appearance": "Appearance",
+  "automatic": "Automatic",
+  "light": "Light",
+  "dark": "Dark",
+  "size": "Size of text comes from Settings of the iPhone.",
+  "disconnect": "Disconnect This iPhone",
+  "leaves": "Disconnect This iPhone?",
+  "leaves_text": "It no longer sees your computers, and what it has loaded is deleted here. The agents go on. To come back it needs a new code from a computer.",
+  "cancel": "Cancel",
+  "leave": "Disconnect",
+  "connecting": "Connecting",
+  "refused": "Not connected",
+  "not_in_the_relay": "{{relay}} no longer knows this iPhone. Disconnect it here, and connect it anew with a new code."
+}

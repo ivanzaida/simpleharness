@@ -7,6 +7,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
 use super::skills::Skill;
+use crate::chat::message_box::sent::forgets_picked_when_sent;
 use crate::known::{Draft, OpenChat};
 use crate::story::Key;
 
@@ -66,4 +67,7 @@ pub fn forgets_all_but(chat: &OpenChat, usable: &[Skill]) {
   with_texts.update(|all| all.picked.retain(|_, picked| is_there(picked)));
   let picked = &chat.draft.picked;
   set(picked, picked.get_untracked().filter(is_there));
+  if chat.editing.with_untracked(Option::is_none) {
+    forgets_picked_when_sent(chat, is_there);
+  }
 }

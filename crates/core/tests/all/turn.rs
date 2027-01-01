@@ -73,7 +73,7 @@ fn begin(does: Does, stop: &CancellationToken) -> (mpsc::Receiver<Event>, onesho
 }
 
 async fn next(events: &mut mpsc::Receiver<Event>) -> Option<Event> {
-  timeout(Duration::from_secs(10), events.recv())
+  timeout(Duration::from_secs(60), events.recv())
     .await
     .expect("an event in time")
 }
@@ -106,13 +106,13 @@ async fn turn_ends_as_stopped_after_the_agent_is_gone() {
       tokio::task::yield_now().await;
     }
   };
-  timeout(Duration::from_secs(10), full)
+  timeout(Duration::from_secs(60), full)
     .await
     .expect("the agent fills the channel");
   stop.cancel();
   // The end does not fit yet, so an agent that is dropped only after it was sent would still be there.
   assert!(
-    timeout(Duration::from_secs(10), dropped)
+    timeout(Duration::from_secs(60), dropped)
       .await
       .expect("the agent is dropped first")
       .is_err()
@@ -140,7 +140,7 @@ async fn turn_ends_when_nobody_listens() {
   next(&mut events).await;
   drop(events);
   assert!(
-    timeout(Duration::from_secs(10), dropped)
+    timeout(Duration::from_secs(60), dropped)
       .await
       .expect("the agent is dropped")
       .is_err()

@@ -79,6 +79,7 @@ fn numbered(whats: &[What]) -> Vec<Told> {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     }
   });
   entries.collect()

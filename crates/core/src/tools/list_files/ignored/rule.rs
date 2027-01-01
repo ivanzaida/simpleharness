@@ -288,9 +288,10 @@ impl Letters {
 
 #[cfg(test)]
 mod tests {
-  use std::time::{Duration, Instant};
+  use std::time::Duration;
 
   use super::*;
+  use crate::test_work::thread_time;
 
   /// Git 2.56 for Windows says the same to each of these.
   #[test]
@@ -410,7 +411,7 @@ mod tests {
   fn list_files_compares_every_line_in_a_few_steps() {
     const LONG: usize = 160 * 1024;
     let name = "a".repeat(255);
-    let begun = Instant::now();
+    let begun = thread_time();
     for (line, names) in [
       (format!("*a{}b", "?".repeat(60)), vec![&*name]),
       ("*a".repeat(100) + "b", vec![&*name]),
@@ -426,7 +427,7 @@ mod tests {
       let (rule, stop) = (Rule::new(line.as_bytes()).unwrap(), CancellationToken::new());
       for _ in 0..100 {
         assert!(!rule.means(&Way::new(&names, false, &stop)));
-        assert!(begun.elapsed() < Duration::from_secs(30), "{line:.20}");
+        assert!(thread_time() - begun < Duration::from_secs(30), "{line:.20}");
       }
     }
   }
