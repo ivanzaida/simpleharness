@@ -483,6 +483,7 @@ fn items(
     (woken_before, mail_before) = (is_woken, ends_with_mail(line));
     if !is_the_plan_at_work(line) {
       for_the_name = matches!(line.key, Key::Untold(_)).then_some(match is_told_in_the_turn {
+        true if ends_with_mail(line) => BETWEEN_BLOCKS + BYLINE,
         true => Space::Lg.px() + BYLINE,
         false => BETWEEN_BLOCKS + ROW,
       });
@@ -525,7 +526,7 @@ fn is_told_to(line: &Line, agent: &str) -> bool {
   let Says::Woken(woken) = &line.says else {
     return false;
   };
-  !begins_with_mail(line) && woken.waits_for.as_deref().is_none_or(|own| own == agent)
+  woken.waits_for.as_deref().is_none_or(|own| own == agent)
 }
 
 fn begins_with_mail(line: &Line) -> bool {
