@@ -18,7 +18,7 @@ pub mod tool;
 const WINDOW: &str = "const win = computer.open('Notes').window();";
 const LOOK: &str = "const win = computer.open('Notes').window(); show(win.look())";
 const NOTES: &str =
-  "1 window \"a.txt\"\n  2 field \"Name\" = \"old\" [set]\n  3 button \"Save\" [press]\n  4 field \"Word\" [set]";
+  "1 window \"a.txt\"\n  2 field \"Name\" = \"old\" [set]\n  3 button \"Save\" [press]\n  4 field \"Word\"";
 const MINUTE: Duration = Duration::from_secs(60);
 const LARGEST: Largest = Largest {
   side: 1300,

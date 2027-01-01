@@ -358,7 +358,7 @@ fn hands_made_up_are_refused_like_real_ones() {
   let seen = look.look(&window, &Wanted::default()).unwrap();
   assert_eq!(
     seen.text,
-    "1 window \"a.txt\"\n  2 field \"Name\" = \"\" [set]\n  3 button \"Save\" [press]\n  4 field \"Word\" [set]\n"
+    "1 window \"a.txt\"\n  2 field \"Name\" = \"\" [set]\n  3 button \"Save\" [press]\n  4 field \"Word\"\n"
   );
   let at = Target::Control;
   let mut does = |action: Action| act.act(&mut *look, &window, &action);
@@ -393,7 +393,7 @@ fn hands_made_up_are_refused_like_real_ones() {
   let since = look.since(&window, Some(seen.mark)).unwrap();
   assert_eq!(
     changes(&seen.tree, &since.tree, &[].into(), 1000),
-    "9 window \"a.txt\"\n  10 button \"Save\" [press]\n  11 field \"Word\" [set]\nGone: field \"Name\".\n"
+    "9 window \"a.txt\"\n  10 button \"Save\" [press]\n  11 field \"Word\"\nGone: field \"Name\".\n"
   );
   assert_eq!(look.has_changed(&window, since.mark), Ok(false));
 
