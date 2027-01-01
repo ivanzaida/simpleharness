@@ -53,14 +53,24 @@ pub fn what_helps(known: &Known, account: &str) -> Option<Help> {
   }
   let refusal = answer.last.as_ref()?.refusal()?;
   if too_old(refusal).is_some() {
-    return Some(Help::HowToUpdate);
+    return Some(to_install(known, true));
   }
   known.mend(account, &refusal.kind).map(|mend| match mend {
     Mend::SignIn => Help::SignIn,
     Mend::ReplaceKey => Help::ReplaceKey,
     Mend::AddKey => Help::AddKey,
-    Mend::Install => Help::HowToInstall,
+    Mend::Install => to_install(known, false),
   })
+}
+
+/// On this computer the person runs the command, and on another one its runner does.
+pub fn to_install(known: &Known, is_update: bool) -> Help {
+  match (known.elsewhere(), is_update) {
+    (None, false) => Help::HowToInstall,
+    (None, true) => Help::HowToUpdate,
+    (Some(_), false) => Help::Install,
+    (Some(_), true) => Help::Update,
+  }
 }
 
 fn version(Installed { version, trial }: &Installed, words: &Words) -> Said {
@@ -209,8 +219,8 @@ impl Stands {
       Now::IsAsked => Said::waits(&*words.t("agents.checking")),
       Now::Works(standing) => self.works(standing, account, clock, words),
       Now::Fails(refusal) => match self.helps {
-        Some(Help::HowToUpdate) => update(words, too_old(refusal).expect("the program needs updating")),
-        Some(Help::HowToInstall) => Said::quiet(&*words.t("agents.not_installed")),
+        Some(Help::HowToUpdate | Help::Update) => update(words, too_old(refusal).expect("the program needs updating")),
+        Some(Help::HowToInstall | Help::Install) => Said::quiet(&*words.t("agents.not_installed")),
         Some(Help::SignIn) => Said::trouble(&*words.t("agents.signed_out")),
         Some(Help::ReplaceKey) => {
           Said::trouble(&*words.t_args("agents.key_refused", [("agent", account.agent.name())]))
@@ -266,8 +276,8 @@ pub fn press(desk: &Desk, account: &str, help: Help) {
     Help::SignIn => Mend::SignIn,
     Help::ReplaceKey => Mend::ReplaceKey,
     Help::AddKey => Mend::AddKey,
-    Help::HowToInstall => Mend::Install,
-    Help::HowToUpdate => return desk.instructions(account, true),
+    Help::HowToInstall | Help::Install => Mend::Install,
+    Help::HowToUpdate | Help::Update => return desk.instructions(account, true),
     Help::Cancel => return desk.known.cancel(&SignInTo::Account(account.to_owned())),
     Help::AddAccount | Help::Edit => unreachable!("these are for an agent and not for one of its accounts"),
     Help::AddMoney => unreachable!("only an account whose usage is shown has it"),

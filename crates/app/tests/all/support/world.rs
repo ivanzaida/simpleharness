@@ -192,6 +192,13 @@ impl World {
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
       Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
+      Ask::HowToInstall(_) => {
+        return Ok(Reply::HowToInstall(simpleharness_link::install::Command {
+          shell: "PowerShell".to_owned(),
+          command: "irm https://chatgpt.com/codex/install.ps1 | iex".to_owned(),
+        }));
+      }
+      Ask::Install(_) => return refused("Nothing can be installed there."),
       Ask::Standing(account) => return self.checked(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 

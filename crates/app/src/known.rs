@@ -3,6 +3,7 @@ mod busy;
 mod changing;
 mod chats;
 pub(crate) mod connection;
+mod installs;
 mod looks;
 mod remembered;
 mod suggesting;
@@ -12,6 +13,7 @@ mod worktrees;
 pub use accounts::{Last, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
+pub use installs::{Ended, Installing};
 pub use usage::{Room, allowances};
 pub use worktrees::{Again, Choice, makes_worktree};
 
@@ -32,6 +34,7 @@ use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, 
 use simpleharness_link::commands::Command;
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{Goal, OfGoal};
+use simpleharness_link::install::{Install, Program};
 use simpleharness_link::later::{Planned, When};
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
@@ -91,6 +94,7 @@ struct Inner {
   named: Signal<Arc<[ProjectThere]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
+  installs: Signal<Arc<[Installing]>>,
   remembered: Remembered,
   kept_with: KeptWith,
   line: connection::Line,
@@ -200,6 +204,7 @@ impl Known {
         named: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
+        installs: Signal::new(Arc::default()),
         remembered: Remembered::default(),
         kept_with,
         name_here: Mutex::default(),
@@ -755,6 +760,14 @@ impl Known {
   pub fn sign_in_of(&self, to: &SignInTo) -> Option<SigningIn> {
     let all = self.0.signing_in.get();
     all.iter().find(|signing_in| signing_in.to == *to).cloned()
+  }
+
+  pub fn installing(&self, program: Program) -> Option<Installing> {
+    installs::of(self, program)
+  }
+
+  pub fn installs(&self, install: Install) {
+    installs::begin(self, install);
   }
 
   /// What is no longer in `signing_in` can also have been cancelled.

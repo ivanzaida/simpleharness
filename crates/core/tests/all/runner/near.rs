@@ -18,6 +18,7 @@ use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, What};
+use simpleharness_link::install::{Install, Installed, Program};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, serve_one};
@@ -1062,4 +1063,65 @@ fn runner_cannot_open_what_is_no_database() {
   let opened = runtime.block_on(Work::open(folder.path(), means(Arc::new(OfSettings))));
   let why = opened.err().unwrap().sentence;
   assert!(why.contains("simpleharness.db") && why.ends_with('.'), "{why}");
+}
+
+#[derive(Default)]
+struct Installer {
+  begun: AtomicUsize,
+  goes: Arc<Notify>,
+}
+
+impl Agents for Installer {
+  fn installs(&self, _: Install, _: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    self.begun.fetch_add(1, Ordering::SeqCst);
+    let goes = self.goes.clone();
+    Box::pin(async move {
+      goes.notified().await;
+      Ok(Installed {
+        has_worked: true,
+        is_late: false,
+        output: String::new(),
+      })
+    })
+  }
+
+  fn agent<'a>(
+    &'a self,
+    _: &'a SettingsStore,
+    _: &'a str,
+    _: agent::Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    panic!("nobody was to talk to one")
+  }
+}
+
+#[test]
+fn runner_installs_an_agent_once_and_to_its_end() {
+  let installer = Arc::new(Installer::default());
+  let codex = || {
+    Ask::Install(Install {
+      program: Program::Codex,
+      is_update: false,
+    })
+  };
+
+  near(installer.clone(), async |near| {
+    let (one, other) = (Screen::following(near).await, Screen::following(near).await);
+    let first = asks(&one, codex());
+    until(|| near.work.works()).await;
+    let refusal = asks(&other, codex()).reply().await.unwrap_err();
+    is_a_sentence(&refusal);
+
+    drop((one, first));
+    assert!(near.work.works(), "it goes on without the window that wanted it");
+    installer.goes.notify_one();
+    until(|| !near.work.works()).await;
+
+    let again = asks(&other, codex());
+    installer.goes.notify_one();
+    let Ok(Reply::Installed(installed)) = again.reply().await else {
+      panic!("it says how it ended");
+    };
+    assert!(installed.has_worked);
+  });
 }

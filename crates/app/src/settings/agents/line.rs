@@ -125,9 +125,13 @@ impl Component for AccountLine {
     let (words, stands) = (Words::of(ctx), self.stands.get());
     let begins = self.begins.or(begins_with(&account));
     // This row is there because another account has found the program since.
-    let helps = stands
-      .helps
-      .filter(|help| !(stands.is_asked() && matches!(help, Help::HowToInstall | Help::HowToUpdate)));
+    let helps = stands.helps.filter(|help| {
+      !(stands.is_asked()
+        && matches!(
+          help,
+          Help::HowToInstall | Help::HowToUpdate | Help::Install | Help::Update
+        ))
+    });
     let has_model = helps.is_none();
     let models = has_model.then(|| {
       let props = ModelMenuProps {

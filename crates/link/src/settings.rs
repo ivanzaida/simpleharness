@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::approval::Mode;
+use crate::install::Program;
 use crate::messages::With;
 use crate::project::name_of;
 use crate::server::Server;
@@ -202,6 +203,14 @@ impl AgentKind {
       Self::ClaudeCode { .. } => "Claude Code",
       Self::Codex { .. } => "Codex",
       Self::Api { name, .. } => name,
+    }
+  }
+
+  pub fn program(&self) -> Option<Program> {
+    match self {
+      Self::ClaudeCode { .. } => Some(Program::ClaudeCode),
+      Self::Codex { .. } => Some(Program::Codex),
+      Self::Api { .. } => None,
     }
   }
 

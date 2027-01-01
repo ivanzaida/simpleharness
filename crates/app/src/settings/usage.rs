@@ -24,7 +24,7 @@ use crate::computers::{Computers, key_on, mount_on};
 use crate::desk::Desk;
 use crate::known::{Agent, Known, Mend, SignInTo, SigningIn, allowances};
 use crate::place::{Page, Place};
-use crate::settings::agents::stands::press;
+use crate::settings::agents::stands::{press, to_install};
 use crate::settings::parts::Part;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -287,7 +287,12 @@ impl Component for UsageOfAccount {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let account = ctx.props::<AccountProps>().account.clone();
-    let (says, helps) = says(&Words::of(ctx), &account, self.stands.get());
+    let (says, helps) = says(
+      &Words::of(ctx),
+      &account,
+      self.stands.get(),
+      to_install(&self.desk.known, false),
+    );
     usage::AccountUsage {
       id: key_on(&self.desk, &format!("usage-{}", account.id)).into(),
       agent: account.agent.name().to_owned(),
@@ -300,7 +305,7 @@ impl Component for UsageOfAccount {
   }
 }
 
-fn says(words: &Words, account: &Account, stands: Stands) -> (Says, Option<Help>) {
+fn says(words: &Words, account: &Account, stands: Stands, to_install: Help) -> (Says, Option<Help>) {
   let Stands {
     usage,
     signing_in,
@@ -324,7 +329,7 @@ fn says(words: &Words, account: &Account, stands: Stands) -> (Says, Option<Help>
     Mend::SignIn => Help::SignIn,
     Mend::ReplaceKey => Help::ReplaceKey,
     Mend::AddKey => Help::AddKey,
-    Mend::Install => Help::HowToInstall,
+    Mend::Install => to_install,
   });
   match (usage.said, failed) {
     (Some(said), failed) => {

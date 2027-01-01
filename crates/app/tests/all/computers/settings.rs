@@ -1,9 +1,11 @@
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::way::Computer;
-use simpleharness_link::messages::Ask;
+use simpleharness_link::install::{Install, Installed, Program};
+use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::settings::Change;
 
 use super::{BOT, FERRY_THERE, chat_on, mini_pc, offline, stop, this_pc};
+use crate::agents::{not_installed, signed_out};
 use crate::support::keeper::MINI;
 use crate::support::scene::{self, CLAUDE, CODEX, FERRY_TIMES};
 use crate::support::screen::Screen;
@@ -182,4 +184,66 @@ fn computers_share_the_settings_but_for_those_of_a_project() {
   screen.settle();
   screen.click("settings-back");
   screen.until("the chat is back", |_| stop(&computers) == chat_on(1, 7));
+}
+
+fn installs(ask: &Ask) -> Option<Install> {
+  match ask {
+    Ask::Install(install) => Some(*install),
+    _ => None,
+  }
+}
+
+#[test]
+fn computers_install_an_agent_there_once_its_command_was_seen() {
+  let (stage, mini) = two();
+  mini.change(|world| world.standings.insert(CODEX.to_owned(), Err(not_installed())));
+  mini.answers(|ask| {
+    installs(ask)?;
+    Some(Ok(Reply::Installed(Installed {
+      has_worked: false,
+      is_late: false,
+      output: "No network here.".to_owned(),
+    })))
+  });
+  let held = mini.holds(|ask| installs(ask).is_some());
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::Agents);
+  screen.awaits_id("install-agent-Codex-on-1");
+  screen.settle();
+  screen.click("install-agent-Codex-on-1");
+  screen.awaits("irm https://chatgpt.com/codex/install.ps1 | iex");
+  screen.settle();
+  assert!(screen.shows("Install Codex on Mini PC?"));
+  assert_eq!(mini.asked(installs), [], "nothing runs before it was pressed");
+  screen.picture("computers-install");
+
+  screen.click("agent-install-there");
+  screen.awaits("It goes on if you close this.");
+  assert!(screen.text("settings-page").contains("Installing…"));
+  held.go();
+  screen.awaits("No network here.");
+  screen.settle();
+  assert!(screen.shows("Codex could not be installed on Mini PC."));
+  assert_eq!(screen.sticks_out_of("agent-install"), [""; 0]);
+  screen.picture("computers-install-failed");
+
+  mini.obeys();
+  mini.answers(|ask| {
+    installs(ask)?;
+    Some(Ok(Reply::Installed(Installed {
+      has_worked: true,
+      is_late: false,
+      output: String::new(),
+    })))
+  });
+  mini.change(|world| world.standings.insert(CODEX.to_owned(), Err(signed_out())));
+  screen.click("agent-install-there");
+  screen.until("it is closed", |screen| !screen.desk.dialogs.is_open());
+  screen.awaits_id(&format!("sign-in-{CODEX}-on-1"));
+  let install = Install {
+    program: Program::Codex,
+    is_update: false,
+  };
+  assert_eq!(mini.asked(installs), [install, install]);
+  assert_eq!(stage.asked(installs), []);
 }

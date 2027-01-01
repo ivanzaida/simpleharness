@@ -17,6 +17,7 @@ pub mod folders;
 pub mod goal;
 pub mod helper;
 pub mod import;
+pub mod install;
 pub mod later;
 mod load;
 #[cfg(any(windows, target_os = "macos"))]

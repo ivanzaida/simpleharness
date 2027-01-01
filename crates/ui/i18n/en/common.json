@@ -13,6 +13,7 @@
   "helpers": "Helpers",
   "how_to_install": "How to install",
   "how_to_update": "How to update",
+  "install": "Install",
   "mcp_servers": "MCP servers",
   "name": "Name",
   "of": {
@@ -23,12 +24,14 @@
     "edit": "Edit {{name}}",
     "how_to_install": "How to install {{name}}",
     "how_to_update": "How to update {{name}}",
+    "install": "Install {{name}}",
     "more": "More for {{name}}",
     "reconnect": "Reconnect {{name}}",
     "remove": "Remove {{name}}",
     "replace_key": "Replace key of {{name}}",
     "sign_in": "Sign in to {{name}}",
-    "sign_out": "Sign out of {{name}}"
+    "sign_out": "Sign out of {{name}}",
+    "update": "Update {{name}}"
   },
   "reconnect": "Reconnect",
   "remove": "Remove",
@@ -39,6 +42,7 @@
   "sign_in": "Sign in",
   "stop": "Stop",
   "try_again": "Try again",
+  "update": "Update",
   "usage": "Usage",
   "waiting_for_browser": "Waiting for your browser",
   "worktrees": "Worktrees"

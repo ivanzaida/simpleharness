@@ -390,6 +390,8 @@ fn accounts_say_what_is_pressed_and_nothing_while_they_are_busy() {
     ("add-key", Help::AddKey),
     ("replace-key", Help::ReplaceKey),
     ("how-to-install", Help::HowToInstall),
+    ("install", Help::Install),
+    ("update", Help::Update),
     ("edit", Help::Edit),
   ];
   let mut shown = shown(SETTINGS, [given("work", "Work", Said::trouble("Signed out"))]);

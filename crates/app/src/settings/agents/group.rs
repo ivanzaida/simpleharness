@@ -12,7 +12,7 @@ use simpleharness_ui::motion::come_and_go;
 use url::Position;
 
 use super::line::{AccountLine, AccountLineProps};
-use super::stands::{Answered, newest, press};
+use super::stands::{Answered, newest, press, to_install};
 use crate::computers::key_on;
 use crate::desk::Desk;
 use crate::known::Agent;
@@ -67,7 +67,13 @@ impl Component for AgentGroup {
     let needs_update = latest.is_some_and(Answered::is_too_old);
     let missing = latest.filter(|newest| newest.is_missing());
     let is_missing = missing.is_some();
+    let installing = kind.program().and_then(|program| self.desk.known.installing(program));
+    let installing = installing.filter(|own| own.ended.is_none());
     let said = match &kind {
+      _ if installing.as_ref().is_some_and(|own| own.install.is_update) => {
+        Some(Said::waits(&*words.t("agents.updating")))
+      }
+      _ if installing.is_some() => Some(Said::waits(&*words.t("agents.installing"))),
       _ if missing.is_some_and(|newest| newest.is_asked) => Some(Said::waits(&*words.t("agents.checking"))),
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
@@ -79,8 +85,9 @@ impl Component for AgentGroup {
       agent: kind.name().to_owned(),
       said,
       helps: match is_missing {
-        true => Some(Help::HowToInstall),
-        false if needs_update => Some(Help::HowToUpdate),
+        _ if installing.is_some() => None,
+        true => Some(to_install(&self.desk.known, false)),
+        false if needs_update => Some(to_install(&self.desk.known, true)),
         false => is_added.then_some(Help::Edit),
       },
       is_busy: false,

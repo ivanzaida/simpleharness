@@ -14,6 +14,7 @@ use crate::folders::Folders;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
+use crate::install::{Command, Install, Installed};
 use crate::later::{Times, When};
 use crate::mail::{HeldFile, NotRead};
 use crate::notice::Notice;
@@ -114,6 +115,10 @@ pub enum Ask {
   ClaudeLogins,
   SignInWith(String, LoginMethod),
   CancelSignIn(String),
+  /// What [`Ask::Install`] would run there.
+  HowToInstall(Install),
+  /// Answered only once it is over. It goes on if this window is gone.
+  Install(Install),
 
   Reconnect(String),
   SignInToServer(String),
@@ -610,6 +615,8 @@ pub enum Reply {
   Imported(Vec<Told>),
   Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
+  HowToInstall(Command),
+  Installed(Installed),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),
   Begun(ChatId),

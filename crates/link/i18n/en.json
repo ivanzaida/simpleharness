@@ -573,6 +573,10 @@
     "money_not_known": "{{name}} didn’t say how much money is left",
     "money_not_for_this_key": "{{name}} doesn’t let this key see how much money is left"
   },
+  "install": {
+    "runs": "This is being installed there already. Wait until that is done.",
+    "not_here": "Nothing can be installed there."
+  },
   "import": {
     "unread": "`{{file}}` of {{program}} cannot be read, so its servers are missing here.",
     "no_answer": "The files of the other programs could not be read in time. Try again.",

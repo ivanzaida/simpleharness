@@ -51,6 +51,7 @@ use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
 use crashes::{Crashes, Reports};
 use daily::Daily;
+use installing::Installing;
 use limits::Limits;
 use mover::ToMove;
 use notices::{Notices, Notifier, on_computer};
@@ -85,6 +86,7 @@ pub use reply_picture::decode_picture;
 pub mod crashes;
 mod daily;
 mod gate;
+mod installing;
 mod mover;
 mod refusal;
 pub(crate) mod remembered;
@@ -167,6 +169,7 @@ pub struct Work {
   notices: Arc<Notices>,
   origins: Arc<Origins>,
   sign_ins: SignIns,
+  installing: Installing,
   pictures: reply_picture::Pictures,
   others: Others,
   _finishes: AbortOnDropHandle<()>,
@@ -306,6 +309,7 @@ impl Work {
       parts,
       store,
       sign_ins: SignIns::default(),
+      installing: Installing::default(),
       pictures: Default::default(),
       others,
       _finishes: AbortOnDropHandle::new(finishes),
@@ -470,6 +474,11 @@ impl Work {
         self.parts.models.forget(account);
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
+      Ask::HowToInstall(install) => return Ok(Reply::HowToInstall(install.command())),
+      Ask::Install(install) => {
+        let installs = self.parts.agents.installs(install, self.parts.data.folder().to_owned());
+        return Ok(Reply::Installed(self.installing.run(install.program, installs).await?));
+      }
 
       Ask::Reconnect(server) => servers.reconnect(&server),
       Ask::SignInToServer(server) => {
@@ -1299,6 +1308,7 @@ impl Service for Work {
   fn works(&self) -> bool {
     // Nothing can begin then. What came in all the same is kept in its chat and goes on with the next runner.
     self.storing.is_moving()
+      || self.installing.is_at_work()
       || !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
   }
 
