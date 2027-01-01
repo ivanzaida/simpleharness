@@ -11,6 +11,7 @@ use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
 use simpleharness::start::TEXTS;
 use simpleharness::web::Web;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n;
@@ -67,6 +68,7 @@ impl Window {
       let folder = folder.to_owned();
       Arc::new(Browser::new(
         move || Some(folder.clone()),
+        THIS_COMPUTER,
         clock,
         words().clone(),
         runtime,

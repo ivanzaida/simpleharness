@@ -113,7 +113,6 @@ impl Component for Browser {
       is_only_one: tabs.len() == 1,
       lasts: tab.as_ref().map(Tab::lasts).unwrap_or_default(),
       asks_for_focus: 0,
-      left_behind: tab.as_ref().and_then(Tab::left_behind),
       page: page.clone(),
       of_chat,
     };
@@ -198,14 +197,6 @@ fn is_plain(event: &KeyboardEvent) -> bool {
   !(event.ctrl || event.alt || event.shift || event.meta)
 }
 
-fn writes(event: &KeyboardEvent) -> bool {
-  const COMMANDS: [&str; 4] = ["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"];
-  let is_letter = event.key.chars().count() == 1 && event.ctrl == event.alt && !event.meta;
-  is_letter
-    || matches!(event.key.as_str(), "Backspace" | "Delete")
-    || COMMANDS.iter().any(|keys| Stroke::from(*keys).is(event))
-}
-
 #[derive(Clone)]
 struct OfChatProps {
   chat: OpenChat,
@@ -266,13 +257,12 @@ struct OnePage {
   is_refused: bool,
   is_only_one: bool,
   asks_for_focus: u64,
-  left_behind: Option<String>,
   of_chat: OfChatProps,
 }
 
 impl OnePage {
   fn has_box(&self) -> bool {
-    self.left_behind.is_some() || self.page.as_ref().is_some_and(|page| page.asks().with(Option::is_some))
+    self.page.as_ref().is_some_and(|page| page.asks().with(Option::is_some))
   }
 }
 
@@ -285,7 +275,7 @@ impl PartialEq for OnePage {
     };
     is_same
       && (self.number, self.is_refused, self.is_only_one) == (other.number, other.is_refused, other.is_only_one)
-      && (self.asks_for_focus, self.lasts, &self.left_behind) == (other.asks_for_focus, other.lasts, &other.left_behind)
+      && (self.asks_for_focus, self.lasts) == (other.asks_for_focus, other.lasts)
       && self.of_chat == other.of_chat
   }
 }
@@ -449,7 +439,7 @@ impl Component for Shown {
       .on_history_back(steps(|page| page.back()))
       .on_history_forward(steps(|page| page.forward()))
       .on_key_down(self.hears(&page, of))
-      .on_key_up(self.lets_go(&page, of))
+      .on_key_up(self.lets_go(of))
       .child(ctx.mount_keyed::<Downloads>("downloads", props))
       .child(over)
       .child(ends);
@@ -491,29 +481,22 @@ impl Shown {
           }
         }
         "Escape" if is_plain && is_in_view && page.leaves_full_screen() => {}
-        _ => {
-          if is_in_view && writes(&event) {
-            page.hears_typing();
-          }
-          return;
-        }
+        _ => return,
       }
       event.stop_propagation();
       event.prevent_default();
     }
   }
 
-  fn lets_go(&self, page: &Arc<dyn Page>, of: &Arc<OfChat>) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let (page, of, down) = (page.clone(), of.clone(), self.down.clone());
+  fn lets_go(&self, of: &Arc<OfChat>) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (of, down) = (of.clone(), self.down.clone());
     move |event: KeyboardEvent| {
       let began_here = lock(&down).remove(key_of(&event));
       if !of.keyboard().is_in(Part::View) {
         return;
       }
       // Of a word of an input method nothing else is heard here.
-      if event.composing {
-        page.hears_typing();
-      } else if !began_here {
+      if !event.composing && !began_here {
         event.stop_propagation();
       }
     }
