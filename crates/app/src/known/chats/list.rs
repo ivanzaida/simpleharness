@@ -25,6 +25,8 @@ pub enum OfList {
 pub struct List {
   all: HashMap<ChatId, Arc<Shown>>,
   chats: Arc<[Arc<Shown>]>,
+  /// Also those that nobody sees. `None` until the runner has told which there are.
+  there: Option<Arc<BTreeSet<ChatId>>>,
   /// Has begun here, but its first message is not taken yet: nobody sees it in a list.
   hidden: BTreeSet<ChatId>,
   /// Is to be deleted, and nobody sees it until the runner says that it is gone. If it cannot be, the next start tries again.
@@ -49,10 +51,11 @@ fn is_empty(shown: &Shown) -> bool {
 pub struct Listing {
   open: Vec<(OpenChat, Option<Arc<Shown>>)>,
   chats: Arc<[Arc<Shown>]>,
+  there: Option<Arc<BTreeSet<ChatId>>>,
 }
 
 impl Listing {
-  pub fn show(self, chats: &Signal<Arc<[Arc<Shown>]>>) {
+  pub fn show(self, chats: &Signal<Arc<[Arc<Shown>]>>, there: &Signal<Option<Arc<BTreeSet<ChatId>>>>) {
     for (chat, listed) in self.open {
       if let Some(listed) = &listed {
         set(&chat.project, Some(listed.chat.project.clone()));
@@ -60,6 +63,7 @@ impl Listing {
       chat.is_listed(listed);
     }
     set(chats, self.chats);
+    set(there, self.there);
   }
 }
 
@@ -68,6 +72,7 @@ impl List {
     Self {
       all: HashMap::new(),
       chats: Arc::default(),
+      there: None,
       hidden: BTreeSet::new(),
       taken_back: BTreeSet::new(),
       beginning: 0,
@@ -92,6 +97,7 @@ impl List {
     Listing {
       open,
       chats: self.chats.clone(),
+      there: self.there.clone(),
     }
   }
 
@@ -106,6 +112,12 @@ impl List {
       .collect();
     chats.sort_by_key(|shown| Reverse((shown.chat.written.max(shown.chat.begun), shown.chat.id)));
     self.chats = chats.into();
+    if let Some(there) = &mut self.there {
+      let now = || self.all.keys().chain(self.open.keys());
+      if there.len() != now().collect::<BTreeSet<_>>().len() || !now().all(|id| there.contains(id)) {
+        *there = Arc::new(now().copied().collect());
+      }
+    }
   }
 
   pub fn new_chat(&self) -> OpenChat {
@@ -196,7 +208,10 @@ impl List {
     }
     for news in news {
       match news {
-        OfList::All(all) => all.into_iter().for_each(|shown| self.put(shown)),
+        OfList::All(all) => {
+          self.there.get_or_insert_default();
+          all.into_iter().for_each(|shown| self.put(shown));
+        }
         OfList::One(shown) => self.put(shown),
         OfList::Gone(id) => self.forget(id),
       }

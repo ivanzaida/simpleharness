@@ -3,8 +3,8 @@
 mod own;
 
 pub use own::{
-  Arrivals, Listens, after_a_step_through_history, forget_site, is_so, journal, may_not_start, missing,
-  no_form_is_sent_again, tell_the_theme,
+  Arrivals, Listens, after_a_step_through_history, forget_site, journal, may_not_start, missing, no_form_is_sent_again,
+  tell_the_theme,
 };
 
 pub struct Hears {

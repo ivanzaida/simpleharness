@@ -829,7 +829,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
   });
   assert_eq!((&*now.title, site.posts()), ("Still Kim", 1), "{:?}", site.asked());
 
-  // Its sign-ins are its own, and end with it.
+  // Its sign-ins are those of its chat, and outlast it.
   let own = real.site.clone();
   let mut open = |address: &str| {
     let call = real
@@ -840,7 +840,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
       other => panic!("{other:?}"),
     }
   };
-  assert_eq!(open(&format!("{own}/berths")).title, "Nobody is signed in");
+  assert_eq!(open(&format!("{own}/berths")).title, "Signed in as Kim");
   let number = real.number;
   let closes = real.own.asks(&who("Codex"), Some((number, &own)), Does::Close);
   assert_eq!(real.own.answers(closes), Ok(Said::Closed));
@@ -854,7 +854,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
     let Ok(Said::Done(now)) = real.own.answers(call) else {
       panic!("{:?}", real.own.answer(call));
     };
-    assert_eq!(now.title, "Nobody is signed in");
+    assert_eq!(now.title, "Signed in as Kim");
     let closes = real.own.asks(&who("Codex"), Some((now.number, &own)), Does::Close);
     assert_eq!(real.own.answers(closes), Ok(Said::Closed));
     real.rests();

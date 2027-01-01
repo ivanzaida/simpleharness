@@ -35,6 +35,7 @@ use crate::icon;
 use crate::outside::{Outside, System};
 #[cfg(windows)]
 use crate::registered;
+use crate::web::profiles::THIS_COMPUTER;
 use crate::web::system::Browser;
 
 const SIZE: (u32, u32) = (1536, 900);
@@ -95,6 +96,7 @@ pub fn window() -> ExitCode {
       let data = data.clone();
       move || Some(data.folder().ok()?.join(BROWSER))
     },
+    another.as_ref().map_or(THIS_COMPUTER, |another| &another.id),
     Clock::real(),
     Words::of_app(&app),
     runtime.handle().clone(),
