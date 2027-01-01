@@ -98,6 +98,64 @@ fn edge_of_the_pane_follows_the_pointer_and_nothing_slides() {
 }
 
 #[test]
+fn edge_of_the_pane_is_dragged_beside_each_line_of_a_long_chat() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  let edge = screen.bounds(EDGE);
+  let mut expected = 400.0;
+  let mut y = edge.y + 2.0;
+  while y < edge.y + edge.height {
+    for by in [-20.0, 12.0] {
+      let x = screen.bounds(EDGE).center().0;
+      screen.drag((x, y), (x + by, y));
+      expected -= by;
+      assert_eq!(wide(&mut screen), expected, "at {y} by {by}");
+    }
+    y += 23.0;
+  }
+  assert!(expected > 500.0, "the chat is long");
+}
+
+#[test]
+fn edge_of_the_pane_is_dragged_over_a_page_and_back() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.desk.show_beside(&"http://localhost:8080/".parse().unwrap());
+  screen.settle();
+  let page = screen.bounds("played-page");
+  let (x, y) = screen.bounds(EDGE).center();
+  assert!((page.y..page.y + page.height).contains(&y));
+  let before = wide(&mut screen);
+  screen.hold_down(EDGE);
+  for by in [-80.0, 60.0, -40.0] {
+    screen.hover_at(x + by, y);
+    assert_eq!(wide(&mut screen), before - by, "{by}");
+    assert_eq!(screen.cursor(), CursorIcon::EwResize, "{by}");
+  }
+  screen.let_go_at(x - 40.0, y);
+  assert_eq!(wide(&mut screen), before + 40.0);
+}
+
+#[test]
+fn edge_of_the_pane_is_let_go_of_when_the_pane_goes() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  let (x, y) = screen.bounds(EDGE).center();
+  screen.hold_down(EDGE);
+  screen.hover_at(x - 50.0, y);
+  screen.desk.side.put_away();
+  screen.settle();
+  screen.hover_at(x - 90.0, y);
+  screen.desk.side.open(CHANGES);
+  assert_eq!(wide(&mut screen), 450.0);
+  screen.hover_at(x - 120.0, y);
+  assert_eq!(wide(&mut screen), 450.0);
+  screen.let_go_at(x - 120.0, y);
+  drags(&mut screen, -10.0);
+  assert_eq!(wide(&mut screen), 460.0);
+}
+
+#[test]
 fn edge_of_the_pane_moves_with_the_arrow_keys() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
@@ -284,6 +342,55 @@ fn details_end_above_the_message_box_beside_the_chat_and_over_it() {
     let last = screen.bounds("servers");
     assert!(last.y + last.height <= ends, "{window:?}: {last:?} below {ends}");
     assert!(screen.is_there(place));
+  }
+}
+
+/// How far each card stands below the top of its place.
+fn cards(screen: &mut Screen<'_>, place: &str) -> Vec<f32> {
+  let top = screen.bounds(place).y;
+  let cards = ["project-folder", "context", "context-Codex", "servers"];
+  cards.map(|card| screen.bounds(card).y - top).to_vec()
+}
+
+#[test]
+fn details_go_from_beside_the_chat_to_over_it_and_back_as_they_were() {
+  const HIGH: u32 = 500;
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  for waits in [true, false] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(SIZE.0, HIGH);
+    screen.open(CSV);
+    screen.settle();
+    screen.click("context");
+    screen.settle();
+    let mut stood = Vec::new();
+    for down in [0.0, 60.0] {
+      screen.scroll("place-of-details", down);
+      screen.settle();
+      let beside = cards(&mut screen, "place-of-details");
+      screen.resize(700, HIGH);
+      if waits {
+        screen.settle();
+      }
+      screen.click("title-bar-details");
+      if waits {
+        screen.settle();
+      }
+      let over = cards(&mut screen, "details-over");
+      screen.settle();
+      assert_eq!(cards(&mut screen, "details-over"), over, "{waits}, {down}");
+      screen.resize(SIZE.0, HIGH);
+      if waits {
+        screen.settle();
+      }
+      assert_eq!(cards(&mut screen, "place-of-details"), beside, "{waits}, {down}");
+      screen.settle();
+      assert_eq!(cards(&mut screen, "place-of-details"), beside, "{waits}, {down}");
+      assert!(!screen.is_there("details-over"));
+      stood.push((beside, over));
+    }
+    let moved = |of: fn(&(Vec<f32>, Vec<f32>)) -> &Vec<f32>| of(&stood[0])[0] - of(&stood[1])[0];
+    assert_eq!((moved(|(beside, _)| beside), moved(|(_, over)| over)), (60.0, 60.0));
   }
 }
 
