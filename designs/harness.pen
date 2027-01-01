@@ -22404,6 +22404,109 @@
                   ]
                 }
               ]
+            },
+            {
+              "type": "frame",
+              "id": "QO444",
+              "name": "Close Question Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "s0z8C",
+                  "name": "Close Question Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Close question: over a page or a terminal whose tab one closes while something still runs in it",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "rbNmf",
+                  "name": "Close Question",
+                  "width": 260,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "$shadow",
+                    "offset": {
+                      "x": 0,
+                      "y": 8
+                    },
+                    "blur": 24
+                  },
+                  "stroke": "$edge",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$raised",
+                  "cornerRadius": "$radius-xl",
+                  "reusable": true,
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": "$space-lg",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "PSps4",
+                      "name": "Close Question Text",
+                      "width": "fill_container",
+                      "fill": "$text",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "Codex is using this page.",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "B5QvCm",
+                      "name": "Close Question Buttons",
+                      "width": "fill_container",
+                      "gap": "$space-sm",
+                      "justifyContent": "end",
+                      "children": [
+                        {
+                          "id": "VKu9T",
+                          "type": "ref",
+                          "ref": "CBoVA",
+                          "name": "Close Page",
+                          "variant": {
+                            "kind": "quiet",
+                            "size": "sm"
+                          },
+                          "descendants": {
+                            "Lfd5y": {
+                              "content": "Close anyway"
+                            }
+                          }
+                        },
+                        {
+                          "id": "gIh5c",
+                          "type": "ref",
+                          "ref": "CBoVA",
+                          "name": "Keep Page",
+                          "variant": {
+                            "kind": "main",
+                            "size": "sm"
+                          },
+                          "descendants": {
+                            "ZjhCg": {
+                              "content": "Keep open"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -128509,83 +128612,10 @@
                                   "alignItems": "center",
                                   "children": [
                                     {
-                                      "type": "frame",
                                       "id": "QiO9l",
-                                      "name": "Close Question",
-                                      "width": 260,
-                                      "effect": {
-                                        "type": "shadow",
-                                        "shadowType": "outer",
-                                        "color": "$shadow",
-                                        "offset": {
-                                          "x": 0,
-                                          "y": 8
-                                        },
-                                        "blur": 24
-                                      },
-                                      "stroke": "$edge",
-                                      "strokeWidth": 1,
-                                      "strokeAlignment": "inner",
-                                      "fill": "$raised",
-                                      "cornerRadius": "$radius-xl",
-                                      "layout": "vertical",
-                                      "gap": "$space-md",
-                                      "padding": "$space-lg",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "oWzK5",
-                                          "name": "Close Question Text",
-                                          "width": "fill_container",
-                                          "fill": "$text",
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": "$size-label",
-                                          "fontWeight": "$weight-regular",
-                                          "lineHeight": "$leading",
-                                          "content": "Codex is using this page.",
-                                          "textGrowth": "fixed-width"
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "P0ynrA",
-                                          "name": "Close Question Buttons",
-                                          "width": "fill_container",
-                                          "gap": "$space-sm",
-                                          "justifyContent": "end",
-                                          "children": [
-                                            {
-                                              "id": "LUqUd",
-                                              "type": "ref",
-                                              "ref": "CBoVA",
-                                              "name": "Close Page",
-                                              "variant": {
-                                                "kind": "quiet",
-                                                "size": "sm"
-                                              },
-                                              "descendants": {
-                                                "Lfd5y": {
-                                                  "content": "Close anyway"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "n3VN9",
-                                              "type": "ref",
-                                              "ref": "CBoVA",
-                                              "name": "Keep Page",
-                                              "variant": {
-                                                "kind": "main",
-                                                "size": "sm"
-                                              },
-                                              "descendants": {
-                                                "ZjhCg": {
-                                                  "content": "Keep open"
-                                                }
-                                              }
-                                            }
-                                          ]
-                                        }
-                                      ]
+                                      "type": "ref",
+                                      "ref": "rbNmf",
+                                      "name": "Close Question"
                                     }
                                   ]
                                 }
@@ -134174,7 +134204,7 @@
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "It begins in the folder of the chat. The cross of the sidebar and its button in the title bar only hide it, and what runs goes on. The cross on its tab ends it, and asks first if something still runs. Agents of the chat can read it. Before they type they ask each time, but not in Autopilot. After Take over they no longer type, until you give it back.",
+                  "content": "It begins in the folder of the chat. The cross of the sidebar and its button in the title bar only hide it, and what runs goes on. The cross on its tab ends it, and asks first if something still runs: one program is named, and cut if its name is long, several are counted. Agents of the chat can read it. Before they type they ask each time, but not in Autopilot. After Take over no agent types, until you give it back.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -134189,6 +134219,30 @@
                   "descendants": {
                     "T1fa9R": {
                       "content": "is typing here"
+                    }
+                  }
+                },
+                {
+                  "id": "RSzAn",
+                  "type": "ref",
+                  "ref": "KjIzy",
+                  "name": "Taken over",
+                  "variant": {
+                    "says": "waits"
+                  },
+                  "width": "fill_container",
+                  "descendants": {
+                    "DTemg": {
+                      "icon": "users"
+                    },
+                    "jmqNc": {
+                      "content": "Agents"
+                    },
+                    "A9Xap": {
+                      "content": "can’t type here"
+                    },
+                    "OFxnz/Lfd5y": {
+                      "content": "Give back"
                     }
                   }
                 },
@@ -143878,6 +143932,594 @@
                               ]
                             }
                           ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "czv2h",
+          "x": 3320,
+          "y": 6580,
+          "name": "Terminal Close While It Runs",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "YZ7up",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "pafmN",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "W7jJC/j1BYJ": {
+                      "icon": "layout-list"
+                    },
+                    "DzBhS": {
+                      "variant": {
+                        "state": "on"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "qbJH3",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "blw6X",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "oTJAr",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "vBDSh",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "CgkKY",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "yDyqL",
+                                  "name": "Chat",
+                                  "width": 504,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "p7jk7",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "RF05l",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "A5LHH",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "B4en1R",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "wDvoA",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "pr2cN",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "SnRGt",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "jmemP",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Start the server so I can try the import."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "a1fpH",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "children": [
+                                        {
+                                          "id": "c5PvBH",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "ficGL",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Started Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Started"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo run -- serve"
+                                            },
+                                            "hwRjb": {
+                                              "content": "in the background"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "WVcPE",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The server is running at http://localhost:8080. It keeps running while we talk, and I can stop it when you’re done."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ouslq",
+                              "name": "Input Area",
+                              "width": 536,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "J52sI",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "KvSrP",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "TrNbQ",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "RbmnJ",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "biXx3",
+                      "name": "Side",
+                      "width": 400,
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "id": "yxepm",
+                          "type": "ref",
+                          "ref": "PYtIR",
+                          "name": "Pane Tabs",
+                          "width": "fill_container"
+                        },
+                        {
+                          "id": "uVTMQ",
+                          "type": "ref",
+                          "ref": "f3JyA",
+                          "name": "Terminal",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "descendants": {
+                            "ensYB": {
+                              "type": "frame",
+                              "id": "mWObf",
+                              "name": "Terminal Room",
+                              "width": "fill_container",
+                              "height": 768,
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "m8yIN",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Terminal Screen",
+                                  "width": 400,
+                                  "height": 768,
+                                  "layout": "vertical",
+                                  "padding": [
+                                    "$space-md",
+                                    "$space-lg"
+                                  ],
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "cHLON",
+                                      "name": "Terminal Line",
+                                      "width": "fill_container",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "W7ZDrb",
+                                          "name": "Terminal Words",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "PS E:\\code\\ferry-times> "
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "eqLYz",
+                                          "name": "Terminal Words",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "cargo run -- harbour.csv"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "QvLyv",
+                                      "name": "Terminal Line",
+                                      "width": "fill_container",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "WkMqb",
+                                          "name": "Terminal Words",
+                                          "fill": "$added",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "   Compiling "
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "lhRKO",
+                                          "name": "Terminal Words",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "ferry-times v0.4.0"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "HTWjG",
+                                      "name": "Terminal Line",
+                                      "width": "fill_container",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "kmPnB",
+                                          "name": "Terminal Words",
+                                          "fill": "$added",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "    Finished "
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "OIB9Z",
+                                          "name": "Terminal Words",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "dev profile in 6.12s"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "YZgDs",
+                                      "name": "Terminal Line",
+                                      "width": "fill_container",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "rNCNr",
+                                          "name": "Terminal Words",
+                                          "fill": "$added",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "     Running "
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "f6Zmmv",
+                                          "name": "Terminal Words",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "target\\debug\\ferry-times.exe"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "RgK6v",
+                                      "name": "Terminal Line",
+                                      "width": "fill_container",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "zRZ1y",
+                                          "name": "Terminal Words",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "importing harbour.csv"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "fYuTb",
+                                      "name": "Terminal Line",
+                                      "width": "fill_container",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "xZgoB",
+                                          "name": "Terminal Words",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "48 of 128 rows"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "rectangle",
+                                      "id": "G8jVyJ",
+                                      "name": "Terminal Cursor",
+                                      "width": 7,
+                                      "height": 15,
+                                      "fill": "$text"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "e6gnCA",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Close Question Layer",
+                                  "width": 400,
+                                  "height": 768,
+                                  "fill": "$scrim",
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "id": "T70AbP",
+                                      "type": "ref",
+                                      "ref": "rbNmf",
+                                      "name": "Close Question",
+                                      "descendants": {
+                                        "PSps4": {
+                                          "content": "ferry-times is still running in this terminal. Closing the tab ends it."
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
                         }
                       ]
                     }
