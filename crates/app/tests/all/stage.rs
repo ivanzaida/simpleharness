@@ -853,6 +853,7 @@ fn task(id: u32, background: bool) -> Task {
     background,
     begun: scene::now(),
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

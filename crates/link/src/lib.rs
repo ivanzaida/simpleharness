@@ -39,6 +39,7 @@ pub mod settings;
 pub mod sign_in;
 pub mod storage;
 pub mod task;
+pub mod terminal;
 pub mod told;
 pub mod tools;
 pub mod turn;

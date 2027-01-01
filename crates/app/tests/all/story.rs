@@ -394,6 +394,7 @@ fn command(chat: &Conversation, id: u32, call: &str, command: &str) -> Task {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

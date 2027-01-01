@@ -14,6 +14,7 @@ mod programs;
 mod project;
 mod runner;
 mod scripts;
+mod terminal;
 mod told;
 #[path = "../../../core/tests/all/support/work.rs"]
 mod work;

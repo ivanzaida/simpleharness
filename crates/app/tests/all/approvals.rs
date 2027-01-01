@@ -1737,6 +1737,7 @@ fn makes_a_package(begun: u64) -> Task {
     background: true,
     begun,
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

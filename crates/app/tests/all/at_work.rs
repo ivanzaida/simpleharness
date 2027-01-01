@@ -1454,6 +1454,7 @@ fn says_and_runs(chat: &mut Conversation, task: u32, command: &str, says: &str) 
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
 }
 
@@ -1712,6 +1713,7 @@ fn task(chat: &Conversation, id: u32, call: String, command: &str) -> Task {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

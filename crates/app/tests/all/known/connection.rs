@@ -190,6 +190,7 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
       background: true,
       begun: now() - 60_000,
       state: TaskState::Running,
+      from_terminal: false,
     });
   });
   let desk = stage.desk();

@@ -326,6 +326,7 @@ impl Tasks {
       background: order.background,
       begun: now(),
       state: TaskState::Running,
+      from_terminal: false,
     };
     self.0.list.send_modify(|list| list.push(task.clone()));
     let stop = CancellationToken::new();

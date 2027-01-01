@@ -70,6 +70,7 @@ fn runs(chat: &mut Conversation, task: u32, command: &str, background: bool) {
     background,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   if background {
     chat.gives(&call, "Started.");

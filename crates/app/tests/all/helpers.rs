@@ -144,6 +144,7 @@ fn task(id: u32, command: &str, state: TaskState) -> Task {
     background: true,
     begun: scene::now() - 180_000,
     state,
+    from_terminal: false,
   }
 }
 

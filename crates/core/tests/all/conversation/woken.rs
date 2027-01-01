@@ -102,6 +102,7 @@ fn is_over(of: &OfTask) -> Task {
     background: true,
     begun: of.begun,
     state: TaskState::Ended { code: 1, at: of.begun },
+    from_terminal: false,
   }
 }
 

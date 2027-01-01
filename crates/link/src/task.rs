@@ -18,6 +18,16 @@ pub struct Task {
   /// In milliseconds since 1970, like every time in here.
   pub begun: u64,
   pub state: TaskState,
+  /// The person has started it there, and no agent types into it, stops it or is woken by it. The agent of `who` and `call` are
+  /// empty then.
+  #[serde(default)]
+  pub from_terminal: bool,
+}
+
+impl Task {
+  pub fn can_go_to_terminal(&self) -> bool {
+    self.from_terminal && !self.state.is_over()
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
