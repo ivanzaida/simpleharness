@@ -383,10 +383,7 @@ async fn server_drops_a_call_when_the_client_goes_away() {
   let reply = client.begin(7, "wait", json!({})).await;
   assert_eq!(next(&mut news).await, "started");
   drop(reply);
-  assert_eq!(
-    timeout(BEFORE_A_SIGN_OF_LIFE, news.recv()).await,
-    Ok(Some("dropped"))
-  );
+  assert_eq!(timeout(BEFORE_A_SIGN_OF_LIFE, news.recv()).await, Ok(Some("dropped")));
   assert_eq!(
     client.call(8, "echo", json!({"word": "on"})).await["result"]["content"][0]["text"],
     "on"

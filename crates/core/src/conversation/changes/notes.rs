@@ -299,7 +299,10 @@ mod tests {
           compare,
         },
       }));
-      timeout(Duration::from_secs(60), settle(&self.store, settling)).await.unwrap().unwrap()
+      timeout(Duration::from_secs(60), settle(&self.store, settling))
+        .await
+        .unwrap()
+        .unwrap()
     }
   }
 

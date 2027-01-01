@@ -119,8 +119,9 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   prints which of its tests do not end and where their threads stand. For another program that stands still:
   `python scripts/stacks.py <process number>`.
 - Tests with real windows or a limit of real time are named in `ALONE` in `scripts/dev.py`. They run after all others of the same
-  `test`, one at a time, and never beside those of another worktree: the second call waits and says so. One without such a test waits
-  for nobody. All of them take about twenty minutes, so name a filter. `test --ci` runs them among the others.
+  `test`, sixteen at once, and never beside those of another worktree: the second call waits and says so. One without such a test
+  waits for nobody. What fails beside the others of its group is named in `ONE_AT_A_TIME` as well. `test --ci` runs all of them among
+  the other tests.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 
@@ -139,7 +140,8 @@ them but that each rule is held once, where it costs least.
 - Pixels stand in the one test that says how a component is drawn, and in no test of what it does. That a long chat renders no more is
   shown by comparing it with a short one, not by a number.
 - No test fails because the computer is slow. One that needs real windows or a limit of real time gets its name into `ALONE` in
-  `scripts/dev.py`. A limit that only stands for "at once" is none: say by the order of events what has to come first.
+  `scripts/dev.py`. A limit that only stands for "at once" is none: say by the order of events what has to come first, or measure what
+  the thread itself has worked, with `thread_time`. Whoever only waits so that a test does not hang waits for a minute.
 
 ## The code
 
