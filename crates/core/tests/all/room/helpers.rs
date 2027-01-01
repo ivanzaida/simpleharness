@@ -547,9 +547,7 @@ async fn helper_is_kept_from_a_used_up_model_that_only_the_list_knows_by_the_nam
     limited_as: Some("Opus".into()),
     ..model("default", "Default", &[])
   };
-  office
-    .cast
-    .lists(CODEX, vec![default, model("sonnet", "Sonnet", &[])]);
+  office.cast.lists(CODEX, vec![default, model("sonnet", "Sonnet", &[])]);
   let begins_with = Change::AccountModel {
     account: CODEX.into(),
     model: Some("default".into()),
