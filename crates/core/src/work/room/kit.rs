@@ -514,8 +514,10 @@ impl Staff for Kit {
       .collect()
   }
 
-  fn at_limit(&self, seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
-    self.parts.limits.with_known_end(&seat.account, seat.model.as_deref())
+  fn limits_of_its_account(&self, seat: &Seat) -> Vec<Limit> {
+    let met = self.parts.limits.of(&seat.account);
+    let shown = self.parts.usage.used_up(&seat.account, seat.agent.source_of_usage());
+    met.into_iter().chain(shown).collect()
   }
 
   fn roles(&self) -> Vec<(String, String)> {
