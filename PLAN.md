@@ -1063,8 +1063,8 @@ Each step is one module or more.
        network drive, in the present folder, with the data of another copy, without room or without the right to write is refused, and
        so is one on a drive that keeps nobody out, such as a stick with exFAT. The folder is open only to the person, Windows and its
        administrators, for sign-ins lie in it. An update and a move exclude each other.
-     - The data are never moved into a project of the app, by whatever way the path leads there: agents work in it, and what a move
-       leaves there would be open to them.
+     - The data are never moved into a project of the app or a folder that one trusts, by whatever way the path leads there: agents
+       work in it, and what a move leaves there would be open to them. Data that lie in one already stay there and are guarded.
      - Before anything is copied, after the wait, the folder is looked at once more. Only what the move has made itself is ever deleted,
        and only in the same folder on the same disk: a drive letter can go to another one. What is left of a move on a drive that is
        away stays closed to agents until it is deleted. Nobody works in the new folder before it is noted that it counts.

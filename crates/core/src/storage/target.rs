@@ -16,8 +16,23 @@ use crate::tools::path::is_volume_in_a_folder;
 const TO_SPARE: u64 = 200 * 1000 * 1000;
 const NAMES: u32 = 100;
 
+/// A folder that agents use without being asked, and all below it.
+#[derive(Clone, Debug)]
+pub enum WorkedIn {
+  Project(PathBuf),
+  Trusted(PathBuf),
+}
+
+impl WorkedIn {
+  fn folder(&self) -> &Path {
+    match self {
+      Self::Project(folder) | Self::Trusted(folder) => folder,
+    }
+  }
+}
+
 /// Where the data would lie if somebody chose this folder.
-pub fn look(from: &Path, chosen: &Path, projects: &[PathBuf], size: u64) -> Result<Target, Told> {
+pub fn look(from: &Path, chosen: &Path, worked_in: &[WorkedIn], size: u64) -> Result<Target, Told> {
   if is_on_the_network(chosen) {
     return Err(told!("storage.network", folder = shown(chosen)));
   }
@@ -35,7 +50,7 @@ pub fn look(from: &Path, chosen: &Path, projects: &[PathBuf], size: u64) -> Resu
     true => chosen,
     false => free_below(from, &chosen)?,
   };
-  let free = fits(from, &to, projects, size)?;
+  let free = fits(from, &to, worked_in, size)?;
   Ok(Target {
     folder: shown(&to),
     free,
@@ -61,7 +76,7 @@ fn free_below(from: &Path, chosen: &Path) -> Result<PathBuf, Told> {
 }
 
 /// Gives how much is free there. The folder itself need not be there.
-pub fn fits(from: &Path, to: &Path, projects: &[PathBuf], size: u64) -> Result<u64, Told> {
+pub fn fits(from: &Path, to: &Path, worked_in: &[WorkedIn], size: u64) -> Result<u64, Told> {
   if !to.is_absolute() {
     return Err(told!("storage.not_a_folder", folder = shown(to)));
   }
@@ -70,7 +85,7 @@ pub fn fits(from: &Path, to: &Path, projects: &[PathBuf], size: u64) -> Result<u
   }
   is_itself(to)?;
   is_outside(from, to)?;
-  is_in_no_project(to, projects)?;
+  is_where_no_agent_works(to, worked_in)?;
   if let Some(other) = to.ancestors().find(|around| holds_data(around)) {
     return Err(told!("storage.other_copy", folder = shown(other)));
   }
@@ -107,13 +122,14 @@ fn is_outside(from: &Path, to: &Path) -> Result<(), Told> {
   }
 }
 
-/// Once the app has gone back from there, what is left would be open to every agent of the project.
-fn is_in_no_project(to: &Path, projects: &[PathBuf]) -> Result<(), Told> {
+/// Once the app has gone back from there, what is left would be open to every agent that works there.
+fn is_where_no_agent_works(to: &Path, worked_in: &[WorkedIn]) -> Result<(), Told> {
   let real_to = real(to);
   // A server that does not answer would hold this up, and nothing on one can be chosen.
-  let mut near = projects.iter().filter(|project| !is_a_share(project));
-  match near.find(|project| below(&real_to, &real(project)).is_some()) {
-    Some(project) => Err(told!("storage.in_project", project = shown(project))),
+  let mut near = worked_in.iter().filter(|one| !is_a_share(one.folder()));
+  match near.find(|one| below(&real_to, &real(one.folder())).is_some()) {
+    Some(WorkedIn::Project(project)) => Err(told!("storage.in_project", project = shown(project))),
+    Some(WorkedIn::Trusted(folder)) => Err(told!("storage.in_trusted", folder = shown(folder))),
     None => Ok(()),
   }
 }
