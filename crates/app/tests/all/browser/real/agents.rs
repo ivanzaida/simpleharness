@@ -327,7 +327,7 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
 }
 
 #[test]
-fn browser_real_agent_chooses_from_a_list_that_comes_after_its_label_and_from_none_that_was_disabled_meanwhile() {
+fn browser_real_agent_uses_a_field_and_a_list_that_come_after_their_label_and_no_list_that_was_disabled_meanwhile() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let mut real = Real::shows(&stage, &folder, &site.page("/lists"));
@@ -346,6 +346,20 @@ fn browser_real_agent_chooses_from_a_list_that_comes_after_its_label_and_from_no
   let looked = real.look();
   assert!(looked.contains(r#"select "Port" = "Skerry""#), "{looked}");
 
+  let early = runtime().block_on(real.page().finds(Aim::Field(text("Name"))));
+  assert!(
+    matches!(&early, Err(NotDone::NotYet(why)) if why.starts_with("No field belongs to this label yet.")),
+    "{early:?}"
+  );
+  real.is_done(click("Ask"));
+  real.is_done(Does::Fill {
+    on: text("Name"),
+    text: "Ada".into(),
+    within: Some(Within::new(20_000)),
+  });
+  let looked = real.look();
+  assert!(looked.contains(r#"text field "Name" = "Ada""#), "{looked}");
+
   let failed = real.does(choose("Berth", "South", None));
   assert!(
     matches!(&failed, Err(WhyNot::Failed(why)) if why.contains("The list is disabled.")),
@@ -353,6 +367,28 @@ fn browser_real_agent_chooses_from_a_list_that_comes_after_its_label_and_from_no
   );
   let looked = real.look();
   assert!(looked.contains(r#"select "Berth" = "North""#), "{looked}");
+}
+
+#[test]
+fn browser_real_agent_finds_nothing_under_a_number_that_something_had_in_the_page_before() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/lists"));
+  let in_a_new_page = |real: &mut Real, aim: Aim| {
+    real.is_done(Does::Press {
+      on: None,
+      keys: "F5".into(),
+      within: None,
+    });
+    runtime().block_on(real.page().finds(aim)).unwrap().number
+  };
+  let given = [
+    Aim::Press(text("Fetch")),
+    Aim::Field(text("Ferry")),
+    Aim::Press(text("Ask")),
+  ]
+  .map(|aim| in_a_new_page(&mut real, aim));
+  assert!(given.is_sorted_by(|before, after| before < after), "{given:?}");
 }
 
 #[test]
@@ -718,9 +754,10 @@ fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_ane
     let is_there_again = has_to_be_made_anew(what, folder.path(), &page, &runtime);
     real.until(what, |real| is_there_again(&*real.page()));
     real.rests();
-    real.look();
+    let looked = real.look();
+    let word = looked.split('[').find(|line| line.contains("\"Password\"")).unwrap();
     let now = real.is_done(Does::Fill {
-      on: On::Number(2),
+      on: On::Number(word.split(' ').next().unwrap().parse().unwrap()),
       text: "test".into(),
       within: None,
     });
