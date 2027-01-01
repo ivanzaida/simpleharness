@@ -1,11 +1,14 @@
 {
   "connect_again": "Connect again",
   "connection_gone": "The connection to {{computer}} is gone. If it is on, its agents go on working. Connecting again…",
+  "connects": "Connecting…",
   "folder_on": "Folder on {{computer}}",
   "folder_on_this_mac": "Folder on this Mac",
   "folder_on_this_pc": "Folder on this PC",
   "here_mac": "this Mac",
   "here_pc": "this PC",
+  "is_offline": "Offline",
+  "is_offline_since": "Offline {{since}}",
   "many": {
     "one": "{{count}} computer",
     "other": "{{count}} computers"

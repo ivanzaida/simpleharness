@@ -56,6 +56,8 @@ pub enum NamedAt {
 pub struct Places(Arc<PlacesInner>);
 
 struct PlacesInner {
+  /// That of this computer, if it is another one.
+  here: Option<Places>,
   of: Computer,
   way: Way,
   now: Signal<Place>,
@@ -66,7 +68,8 @@ struct PlacesInner {
   to_entry: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
-  _follows: Effect,
+  seen: Signal<bool>,
+  _follows: [Option<Effect>; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -77,10 +80,14 @@ pub struct Leads {
 
 impl Places {
   pub fn new(at: Place) -> Self {
-    Self::on(&Way::new(at), Computer::THIS)
+    Self::on(&Way::new(at), Computer::THIS, None)
   }
 
-  pub fn on(way: &Way, of: Computer) -> Self {
+  pub fn beside(&self, of: Computer) -> Self {
+    Self::on(self.way(), of, Some(self.clone()))
+  }
+
+  fn on(way: &Way, of: Computer, here: Option<Self>) -> Self {
     let in_front = Signal::new(false);
     let follows = {
       let (way, in_front) = (way.clone(), in_front.clone());
@@ -89,18 +96,35 @@ impl Places {
         set(&in_front, is_window_in_front && front == of);
       })
     };
+    let (seen, sees) = match here {
+      None => (in_front.clone(), None),
+      Some(_) => {
+        let (way, seen) = (way.clone(), Signal::new(false));
+        let shown = seen.clone();
+        let sees = Effect::new(move || {
+          let (stop, is_window_in_front) = (way.stop().get(), way.is_window_in_front().get());
+          let has_its_part = matches!(&stop.place, Place::Settings(page) if !matches!(page, Page::Project(_)));
+          set(&shown, is_window_in_front && (stop.at == of || has_its_part));
+        });
+        (seen, Some(sees))
+      }
+    };
     Self(Arc::new(PlacesInner {
       of,
       way: way.clone(),
       now: way.place_of(of),
       asks: Signal::new(0),
       message_box: Signal::new(1),
-      entry: ElementRef::new(),
+      entry: here
+        .as_ref()
+        .map_or_else(ElementRef::new, |here| here.entry_of_settings().clone()),
       beginning: ElementRef::new(),
       to_entry: Signal::new(0),
       renaming: Signal::new(None),
       in_front,
-      _follows: follows,
+      seen,
+      _follows: [Some(follows), sees],
+      here,
     }))
   }
 
@@ -154,7 +178,18 @@ impl Places {
     &self.0.in_front
   }
 
+  /// Also while the settings are in front, which have a part for each computer.
+  pub fn is_seen(&self) -> &Signal<bool> {
+    &self.0.seen
+  }
+
   pub fn go(&self, to: Place) {
+    // But for a project there is one page for all computers.
+    if let (Some(here), Place::Settings(page)) = (&self.0.here, &to)
+      && !matches!(page, Page::Project(_))
+    {
+      return here.go(to);
+    }
     let writes = !matches!(to, Place::Settings(_));
     self.0.way.go(self.0.of, to);
     self.0.asks.update(|asks| *asks += 1);

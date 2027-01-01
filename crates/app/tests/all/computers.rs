@@ -1,3 +1,5 @@
+mod settings;
+
 use simpleharness::address::comes_with;
 use simpleharness::computers::Computers;
 use simpleharness::known::Busy;

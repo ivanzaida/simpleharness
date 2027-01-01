@@ -155,7 +155,7 @@ impl Desk {
       runner,
       web,
       devices: None,
-      places: Places::on(self.places.way(), computer),
+      places: self.places.beside(computer),
       side: self.side.beside(),
       dialogs,
       keys: self.keys.clone(),

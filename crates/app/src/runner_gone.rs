@@ -34,13 +34,13 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 680.0;
 
 #[derive(Clone, PartialEq)]
-enum Stands {
+pub enum Stands {
   Well,
   Starts,
   Failed { why: Told, is_tried_again: bool },
 }
 
-fn stands(ctx: &mut Ctx, desk: &Desk) -> Memo<Stands> {
+pub fn stands(ctx: &mut Ctx, desk: &Desk) -> Memo<Stands> {
   let connection = desk.known.connection().clone();
   // For the first second a new try is only `Starting`. The reason stays meanwhile, or it would flicker with every press.
   let failure = Mutex::new(None::<Told>);

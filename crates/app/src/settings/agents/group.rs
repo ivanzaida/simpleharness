@@ -13,6 +13,7 @@ use url::Position;
 
 use super::line::{AccountLine, AccountLineProps};
 use super::stands::{Answered, newest, press};
+use crate::computers::key_on;
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Dialog;
@@ -74,7 +75,7 @@ impl Component for AgentGroup {
     };
     let is_added = matches!(kind, AgentKind::Api { .. }) && kind.name() != deepseek().name();
     let heading = AgentHeading {
-      id: id_of(kind.name()),
+      id: key_on(&self.desk, &id_of(kind.name())).into(),
       agent: kind.name().to_owned(),
       said,
       helps: match is_missing {
@@ -111,6 +112,7 @@ pub struct NoAccountProps {
 }
 
 pub struct NoAccount {
+  desk: Desk,
   on_press: OnPress,
 }
 
@@ -118,7 +120,8 @@ impl Component for NoAccount {
   type Props = NoAccountProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let dialogs = Desk::of(ctx).dialogs.clone();
+    let desk = Desk::of(ctx);
+    let dialogs = desk.dialogs.clone();
     let agent = ctx.props::<NoAccountProps>().agent.name().to_owned();
     Self {
       on_press: Arc::new(move |help| {
@@ -129,6 +132,7 @@ impl Component for NoAccount {
           },
         });
       }),
+      desk,
     }
   }
 
@@ -140,7 +144,7 @@ impl Component for NoAccount {
       AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => (words.t("agents.no_account"), Help::AddAccount),
     };
     AgentHeading {
-      id: id_of(agent.name()),
+      id: key_on(&self.desk, &id_of(agent.name())).into(),
       agent: agent.name().to_owned(),
       said: Some(Said::quiet(&*said)),
       helps: Some(helps),

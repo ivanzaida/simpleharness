@@ -121,7 +121,7 @@ impl Broken {
   fn looks(ctx: &mut Ctx, desk: &Desk, first: fn(&Self)) -> Self {
     let known = desk.known.clone();
     // An effect would follow all that is read while it asks, and ask again with every answer.
-    ctx.watch(desk.places.in_front(), move |is_in_front| {
+    ctx.watch(desk.places.is_seen(), move |is_in_front| {
       if *is_in_front {
         let broken = Self::now(&known);
         first(&broken);

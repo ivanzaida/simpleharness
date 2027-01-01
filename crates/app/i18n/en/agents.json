@@ -51,6 +51,7 @@
   "signed_in": "Signed in",
   "signed_in_with_chatgpt": "Signed in with ChatGPT",
   "signed_out": "Signed out",
+  "shown_once_back": "Its accounts will show here once it’s back. It connects by itself.",
   "title": "Agents",
   "version": "version {{version}}",
   "version_breaks": "version {{version}}. {{what}}",

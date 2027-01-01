@@ -136,6 +136,14 @@ impl Way {
     });
   }
 
+  /// Where the window was before it came to the settings.
+  pub(crate) fn before_the_settings(&self) -> Option<Stop> {
+    self.0.trail.look(|trail| {
+      let is_outside = |stop: &&Stop| !matches!(stop.place, Place::Settings(_));
+      trail.back.iter().rev().find(is_outside).cloned()
+    })
+  }
+
   pub(crate) fn back(&self) {
     self.0.trail.change(|trail| {
       if let Some(next) = trail.back.pop() {

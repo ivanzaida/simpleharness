@@ -164,7 +164,7 @@ impl Component for Middle {
     let is_list_off = is_off && computers.others().with(|others| others.is_empty());
     let (has_sidebar, has_details) = (layout.has_sidebar(), layout.has_details());
     let is_shown = has_sidebar || laid_over == Some(Part::Sidebar);
-    let sidebar = mount_sidebar(ctx, desk, view, is_list_off, is_shown);
+    let sidebar = mount_sidebar(ctx, view, is_list_off, is_shown);
     let (sidebar, sidebar_over) = beside_or_over(sidebar, has_sidebar);
     let (covers_details, are_laid_over) = (layout.covers_details(), laid_over == Some(Part::Details));
     let lie_over = are_laid_over && !has_details;
@@ -342,10 +342,10 @@ impl Component for ChatsSidebar {
 
 /// While it has no place it is kept offstage, as the details and the panes are: what was chosen in it and how far it was
 /// scrolled is as it was once it is back.
-fn mount_sidebar(ctx: &mut Ctx, desk: &Desk, view: View, is_off: bool, is_shown: bool) -> Option<Element> {
+fn mount_sidebar(ctx: &mut Ctx, view: View, is_off: bool, is_shown: bool) -> Option<Element> {
   let is_settings = view == View::Settings;
   let chats = ctx.mount_keyed_offstage::<ChatsSidebar>("sidebar", is_off, is_shown && !is_settings);
-  let settings = is_settings.then(|| mount_on_offstage::<SettingsSidebar>(ctx, "settings-sidebar", desk, (), is_shown));
+  let settings = is_settings.then(|| ctx.mount_keyed_offstage::<SettingsSidebar>("settings-sidebar", (), is_shown));
   is_shown.then(|| settings.unwrap_or(chats))
 }
 

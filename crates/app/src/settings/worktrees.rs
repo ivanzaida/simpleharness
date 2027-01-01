@@ -24,10 +24,12 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::{KeptLine, KeptLineProps, MadeLine, MadeLineProps};
 use crate::apart::Apart;
+use crate::computers::{Computers, key_on, mount_on};
 use crate::desk::Desk;
 use crate::known::{Again, Known, lock};
 use crate::place::Dialog;
 use crate::settings::lines::Lines;
+use crate::settings::parts::{dimmed, project_on};
 use crate::side::worktree::why_not;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -140,10 +142,10 @@ impl Sections {
     Self { shown, are_all_known }
   }
 
-  fn ids(&self) -> Vec<String> {
+  fn ids(&self, desk: &Desk) -> Vec<String> {
     let lines = self.shown.iter().flat_map(|section| &section.lines);
     let ids = lines.filter_map(|line| match line {
-      Line::Kept { kept, .. } => Some(kept.worktree.id.to_string()),
+      Line::Kept { kept, .. } => Some(key_on(desk, &kept.worktree.id.to_string())),
       Line::MadeWithGit(_) => None,
     });
     ids.collect()
@@ -154,10 +156,11 @@ impl Sections {
 struct Beats(Signal<u64>);
 
 impl Beats {
-  fn provide(ctx: &mut Ctx, desk: &Desk) -> (Self, AbortOnDropHandle<()>) {
+  fn provide(ctx: &mut Ctx, desk: &Desk) -> AbortOnDropHandle<()> {
     let beats = Self(ctx.signal(0));
     ctx.provide(beats.clone());
-    let (own, clock, is_in_front) = (beats.clone(), desk.clock.clone(), desk.places.in_front().clone());
+    let is_in_front = desk.places.is_seen().clone();
+    let (own, clock) = (beats, desk.clock.clone());
     let beating = desk.runtime().spawn(async move {
       let mut waited = 0;
       loop {
@@ -169,7 +172,7 @@ impl Beats {
         }
       }
     });
-    (beats, AbortOnDropHandle::new(beating))
+    AbortOnDropHandle::new(beating)
   }
 
   fn of(ctx: &mut Ctx) -> Self {
@@ -200,7 +203,7 @@ fn looks_anew<T: PartialEq + Send + Sync + 'static>(
     let now = Reasons {
       changed: desk.known.worktrees_changed().get(),
       beats: beats.0.get(),
-      is_in_front: desk.places.in_front().get(),
+      is_in_front: desk.places.is_seen().get(),
       more: more(),
     };
     let is_there = desk.known.is_there();
@@ -244,10 +247,8 @@ fn stirs_in(ctx: &mut Ctx, desk: &Desk, project: Arc<str>) -> Memo<Stir> {
 }
 
 pub struct WorktreesPage {
-  desk: Desk,
+  computers: Computers,
   lines: Lines,
-  projects: Memo<Vec<Arc<str>>>,
-  _leads_on: Effect,
   _beating: AbortOnDropHandle<()>,
 }
 
@@ -255,43 +256,24 @@ impl Component for WorktreesPage {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, lines) = (Desk::of(ctx), Lines::provide(ctx));
-    let (beats, beating) = Beats::provide(ctx, &desk);
-    let whose = {
-      let chats = desk.known.chats().clone();
-      ctx.memo(move || {
-        // Also those without one of their own: with a chat that is deleted, what it has made can go over to its copy.
-        let own = |shown: &Arc<Shown>| (shown.chat.id, shown.chat.worktree.as_ref().map(|worktree| worktree.id));
-        chats.with(|chats| chats.iter().map(own).collect::<Vec<_>>())
-      })
-    };
-    looks_anew(ctx, &desk, beats, move || whose.get(), Known::looks_for_all_worktrees);
-    let leads_on = {
-      let known = desk.known.clone();
-      let ids = move || Sections::of(&known).ids();
-      lines.leads_on_after_removal(&desk, ids, |dialog| match dialog {
-        Dialog::RemoveWorktree { worktree, .. } => Some(worktree.to_string()),
-        _ => None,
-      })
-    };
-    let settings = desk.known.settings().clone();
-    let projects = ctx.memo(move || {
-      let folder = |project: &simpleharness_link::settings::Project| project.folder.as_str().into();
-      settings.with(|settings| settings.projects.iter().map(folder).collect())
-    });
+    let computers = Computers::of_window(ctx);
     Self {
-      desk,
-      lines,
-      projects,
-      _leads_on: leads_on,
-      _beating: beating,
+      _beating: Beats::provide(ctx, computers.here()),
+      lines: Lines::provide(ctx),
+      computers,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let words = Words::of(ctx);
-    let Sections { shown, are_all_known } = Sections::of(&self.desk.known);
-    let none = shown.is_empty().then(|| match are_all_known {
+    let (words, desks) = (Words::of(ctx), self.computers.all());
+    let is_alone = desks.len() == 1;
+    let of_each: Vec<_> = desks.iter().map(|desk| (desk, Sections::of(&desk.known))).collect();
+    // Of one that is away nobody knows what it has, and the page waits for none.
+    let are_all_known = of_each
+      .iter()
+      .all(|(desk, of)| of.are_all_known || (!is_alone && !desk.known.is_there()));
+    let is_empty = of_each.iter().all(|(_, of)| of.shown.is_empty());
+    let none = is_empty.then(|| match are_all_known {
       true => {
         let around = Space::Lg.px() - Space::Xs.px();
         let says = says(&words.t("worktrees.page.none"));
@@ -303,13 +285,20 @@ impl Component for WorktreesPage {
         .width(ALL)
         .child(row(&words.t("worktrees.page.looks")).leading(spinner())),
     });
-    let looks = self.projects.get().into_iter().map(|project| {
-      let key = format!("looks-{project}");
-      Element::component_keyed::<LooksThrough>(key, LooksThroughProps { project })
-    });
-    let sections = shown
-      .into_iter()
-      .map(|props| Element::component_keyed::<Section>(props.project.clone(), props));
+    let looks: Vec<_> = desks
+      .iter()
+      .map(|desk| mount_on::<Looks>(ctx, "looks", desk, ()))
+      .collect();
+    let mut sections = Vec::new();
+    for (desk, of) in of_each {
+      for mut props in of.shown {
+        if !is_alone {
+          props.name = project_on(&words, &props.name, desk);
+        }
+        let section = mount_on::<Section>(ctx, &format!("worktrees-in-{}", props.project), desk, props);
+        sections.push(dimmed(section, !is_alone && desk.known.is_away()));
+      }
+    }
     let title = heading(&words.t("common.worktrees"), &words.t("worktrees.page.note"), None);
     Column::new()
       .width(ALL)
@@ -319,6 +308,54 @@ impl Component for WorktreesPage {
       .child(Column::new().child(title).with_children(looks))
       .with_children(sections)
       .with_children(none)
+  }
+}
+
+/// It shows nothing: a computer is looked through also as long as there is no section of it.
+struct Looks {
+  projects: Memo<Vec<Arc<str>>>,
+  _leads_on: Effect,
+}
+
+impl Component for Looks {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, lines, beats) = (Desk::of(ctx), Lines::of(ctx), Beats::of(ctx));
+    let whose = {
+      let chats = desk.known.chats().clone();
+      ctx.memo(move || {
+        // Also those without one of their own: with a chat that is deleted, what it has made can go over to its copy.
+        let own = |shown: &Arc<Shown>| (shown.chat.id, shown.chat.worktree.as_ref().map(|worktree| worktree.id));
+        chats.with(|chats| chats.iter().map(own).collect::<Vec<_>>())
+      })
+    };
+    looks_anew(ctx, &desk, beats, move || whose.get(), Known::looks_for_all_worktrees);
+    let leads_on = {
+      let (own, asked) = (desk.clone(), desk.clone());
+      let ids = move || Sections::of(&own.known).ids(&own);
+      lines.leads_on_after_removal(&desk, ids, move |dialog| match dialog {
+        Dialog::RemoveWorktree { worktree, .. } => Some(key_on(&asked, &worktree.to_string())),
+        _ => None,
+      })
+    };
+    let settings = desk.known.settings().clone();
+    let projects = ctx.memo(move || {
+      let folder = |project: &simpleharness_link::settings::Project| project.folder.as_str().into();
+      settings.with(|settings| settings.projects.iter().map(folder).collect())
+    });
+    Self {
+      projects,
+      _leads_on: leads_on,
+    }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    let looks = self.projects.get().into_iter().map(|project| {
+      let key = format!("looks-{project}");
+      Element::component_keyed::<LooksThrough>(key, LooksThroughProps { project })
+    });
+    Column::new().with_children(looks)
   }
 }
 
@@ -353,6 +390,7 @@ impl Component for LooksThrough {
 }
 
 struct Section {
+  desk: Desk,
   has_all: Signal<bool>,
 }
 
@@ -361,6 +399,7 @@ impl Component for Section {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      desk: Desk::of(ctx),
       has_all: ctx.signal(false),
     }
   }
@@ -393,13 +432,13 @@ impl Component for Section {
         WhyNotAll::Git(obstacle) => why_not(&words, &obstacle),
       })
     });
-    let id = format!("more-in-{project}");
+    let id = key_on(&self.desk, &format!("more-in-{project}"));
     let card = match lines.is_empty() {
       true => Column::new(),
       false => card().child(folding(ctx, &id, &self.has_all, FIRST, lines)),
     };
     section(&name, None, card)
       .with_children(why_not_all)
-      .id(format!("worktrees-in-{project}"))
+      .id(key_on(&self.desk, &format!("worktrees-in-{project}")))
   }
 }
