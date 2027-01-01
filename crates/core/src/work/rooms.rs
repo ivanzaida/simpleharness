@@ -27,8 +27,7 @@ use crate::conversation::{Chat, Cover, since_1970, stopped, title};
 use crate::hidden::Hidden;
 use crate::mcp::Servers;
 use crate::mcp::servers::Hold;
-use crate::secrets::Secrets;
-use crate::tools::chat_history::cover_with;
+use crate::secrets::{Covers, Secrets};
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -352,7 +351,7 @@ impl Rooms {
       }
     }
     let secrets = Secrets::new(self.parts.settings.clone(), &listed.project, Hidden::default());
-    let name = match cover_with(secrets).await {
+    let name = match Covers::of(secrets).cover().await {
       Ok(cover) => name_of_worktree(listed.title, next.map(|(_, _, message)| message), called, &cover),
       Err(why) => {
         tracing::warn!(%why, "a worktree is not named after its chat");
