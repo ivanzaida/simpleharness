@@ -37,6 +37,12 @@ pub const CTRL_N: &str = if IS_A_MAC { "keys.cmd_n" } else { "keys.ctrl_n" };
 
 impl From<&str> for Stroke {
   fn from(written: &str) -> Self {
+    Self::on(written, IS_A_MAC)
+  }
+}
+
+impl Stroke {
+  pub fn on(written: &str, is_a_mac: bool) -> Self {
     let mut parts: Vec<&str> = written.split('+').collect();
     let last = parts.pop().unwrap_or_default();
     let (key, code) = match last {
@@ -63,15 +69,13 @@ impl From<&str> for Stroke {
     Self {
       key,
       code,
-      ctrl: !IS_A_MAC && parts.contains(&"Ctrl"),
-      cmd: IS_A_MAC && parts.contains(&"Ctrl"),
+      ctrl: !is_a_mac && parts.contains(&"Ctrl"),
+      cmd: is_a_mac && parts.contains(&"Ctrl"),
       shift: parts.contains(&"Shift"),
       alt: parts.contains(&"Alt"),
     }
   }
-}
 
-impl Stroke {
   pub fn is(&self, event: &KeyboardEvent) -> bool {
     let held = [event.ctrl, event.meta, event.shift, event.alt];
     if held != [self.ctrl, self.cmd, self.shift, self.alt] {
@@ -259,6 +263,10 @@ impl Keys {
     if is_held && acts(event) {
       event.prevent_default();
     }
+  }
+
+  pub(crate) fn has_the_window_in_front(&self) -> bool {
+    self.0.in_front.get()
   }
 
   /// For a window that is driven. It counts as being in front while the result is kept, for whoever drives it looks at it.

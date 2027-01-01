@@ -865,8 +865,12 @@ impl Screen {
   }
 
   pub fn key(&mut self, key: &str) {
-    self.goes_down(key);
-    self.comes_up(key);
+    self.stroke(key.into());
+  }
+
+  pub fn stroke(&mut self, stroke: Stroke) {
+    self.goes_down(stroke.clone());
+    self.comes_up(stroke);
     self.turn();
   }
 
@@ -878,16 +882,16 @@ impl Screen {
   }
 
   pub fn hold_key(&mut self, key: &str) {
-    self.goes_down(key);
+    self.goes_down(key.into());
     self.turn();
   }
 
   pub fn let_go_of(&mut self, key: &str) {
-    self.comes_up(key);
+    self.comes_up(key.into());
     self.turn();
   }
 
-  fn goes_down(&mut self, key: &str) {
+  fn goes_down(&mut self, stroke: Stroke) {
     let Stroke {
       key,
       code,
@@ -895,14 +899,14 @@ impl Screen {
       cmd,
       shift,
       alt,
-    } = Stroke::from(key);
+    } = stroke;
     match self.down.insert(code.clone()) {
       true => self.tree.key_down_with_meta(key, code, shift, ctrl, alt, cmd),
       false => self.tree.key_repeat(key, code, shift, ctrl, alt, cmd),
     }
   }
 
-  fn comes_up(&mut self, key: &str) {
+  fn comes_up(&mut self, stroke: Stroke) {
     let Stroke {
       key,
       code,
@@ -910,7 +914,7 @@ impl Screen {
       cmd,
       shift,
       alt,
-    } = Stroke::from(key);
+    } = stroke;
     self.down.remove(&code);
     self.tree.key_up_with_meta(key, code, shift, ctrl, alt, cmd);
   }
