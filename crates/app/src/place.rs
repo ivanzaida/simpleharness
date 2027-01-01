@@ -468,6 +468,7 @@ struct SideInner {
   led: Signal<Option<Led>>,
   way_in: ElementRef,
   has_room_beside: Signal<bool>,
+  turned_from_pages: Signal<Option<u64>>,
 }
 
 #[derive(Default)]
@@ -564,6 +565,7 @@ impl Default for Side {
       led,
       way_in: ElementRef::new(),
       has_room_beside: Signal::new(true),
+      turned_from_pages: Signal::new(None),
     }))
   }
 }
@@ -645,13 +647,31 @@ impl Side {
     &self.0.room
   }
 
+  /// Names the chat in this window each time the person turns to a tab that holds no page, just before it comes to the front.
+  pub(crate) fn turned_from_pages(&self) -> &Signal<Option<u64>> {
+    &self.0.turned_from_pages
+  }
+
+  fn is_turned_to(&self, pane: &Pane) {
+    if *pane != Pane::Browser {
+      self.turns_from_pages();
+    }
+  }
+
+  fn turns_from_pages(&self) {
+    let chat = self.0.stand.look(Stand::identity);
+    self.0.turned_from_pages.set(Some(chat));
+  }
+
   pub fn open(&self, pane: Pane) {
+    self.is_turned_to(&pane);
     self.change(|stand| stand.open(pane));
     self.0.asks.update(|asks| *asks += 1);
   }
 
   /// To a tab that is there. A change that has come by itself still goes after its turn, while one that was opened stays.
   pub fn goes_to(&self, pane: Pane) {
+    self.is_turned_to(&pane);
     self.change(|stand| stand.goes_to(pane));
     self.0.asks.update(|asks| *asks += 1);
   }
@@ -692,6 +712,7 @@ impl Side {
 
   /// `from` may go while the pane is open, and come again.
   pub fn lead_into(&self, pane: Pane, from: &ElementRef) {
+    self.is_turned_to(&pane);
     let into = pane.clone();
     let came_from = self.change(|stand| {
       let came_from = stand.comes_from(&pane);
@@ -707,6 +728,9 @@ impl Side {
   }
 
   pub fn leaves(&self, led: &Led) {
+    if led.into == Pane::Browser && led.leaves_another_tab() {
+      self.turns_from_pages();
+    }
     self.change(|stand| stand.leaves(led));
   }
 
