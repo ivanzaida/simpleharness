@@ -261,6 +261,18 @@ impl Git {
     let launch = launch
       .args(["config", "--no-includes", "--null", "--list", "--file"])
       .arg(file);
+    self.settings_from(launch).await
+  }
+
+  /// As [`Git::settings_in`], of what was read already. So git opens no file of a repository at all.
+  pub(super) async fn settings_written(&self, text: &str) -> Result<Vec<(String, Option<String>)>, GitError> {
+    let above = self.data.parent().unwrap_or(&self.data);
+    let launch = self.launch(&self.data, above)?;
+    let arguments = ["config", "--no-includes", "--null", "--list", "--file", "-"];
+    self.settings_from(launch.args(arguments).input(text)).await
+  }
+
+  async fn settings_from(&self, launch: Launch) -> Result<Vec<(String, Option<String>)>, GitError> {
     let mut said = String::new();
     let mut add = |line: &str| {
       said.push_str(line);

@@ -54,6 +54,7 @@ use limits::Limits;
 use mover::ToMove;
 use notices::{Notices, Notifier};
 use on_screen::Stopped;
+use origins::Origins;
 use pages::Pages;
 use project::Lists;
 use refusal::refused;
@@ -74,6 +75,7 @@ pub mod limits;
 pub(crate) mod log;
 pub mod notices;
 pub mod on_screen;
+mod origins;
 pub mod pages;
 pub mod program;
 mod project;
@@ -161,6 +163,7 @@ pub struct Work {
   crashes: Arc<Crashes>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
+  origins: Arc<Origins>,
   sign_ins: SignIns,
   pictures: reply_picture::Pictures,
   others: Others,
@@ -274,6 +277,7 @@ impl Work {
     let rooms_of_them = Arc::downgrade(&rooms);
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
     parts.computer.at_the_first_call(stops);
+    let origins = Arc::new(Origins::begin(parts.worktrees.clone(), parts.settings.follow()));
     let work = Self {
       windows: Windows::new(
         parts.clone(),
@@ -282,8 +286,10 @@ impl Work {
         updating.follow(),
         storing.follow(),
         crashes.follow(),
+        origins.clone(),
       ),
       notices,
+      origins,
       timekeeper: Timekeeper::begin(
         parts.clone(),
         rooms.clone(),
@@ -314,6 +320,7 @@ impl Work {
     self.windows.leave_all();
     self.timekeeper.close().await;
     self.parts.lists.forget();
+    self.origins.close().await;
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;

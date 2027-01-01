@@ -19,6 +19,7 @@ mod naming;
 mod near;
 mod notices;
 mod on_screen;
+mod origins;
 mod pictures;
 mod plans;
 mod programs;

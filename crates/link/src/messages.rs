@@ -16,7 +16,7 @@ use crate::import::Importable;
 use crate::later::{Times, When};
 use crate::mail::{HeldFile, NotRead};
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
-use crate::project::{Folder, Found, Page, Surroundings};
+use crate::project::{Folder, Found, Origin, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
@@ -664,6 +664,9 @@ pub enum News {
   NotRead(Vec<NotRead>),
   /// One was made, removed or restored, or goes on with another branch. [`Ask::AllWorktrees`] tells which there are.
   WorktreesChanged,
+  /// Of the projects in the settings, by their folder. One that has none, or was not looked at yet, is not in it. All of them
+  /// whenever one has changed.
+  Origins(BTreeMap<String, Origin>),
   Update(Update),
   /// Never comes where the data cannot be moved.
   Storage(Storage),

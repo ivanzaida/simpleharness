@@ -6,6 +6,7 @@ use url::Url;
 
 use crate::approval::Mode;
 use crate::messages::With;
+use crate::project::name_of;
 use crate::server::Server;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,8 +242,7 @@ pub struct Project {
 
 impl Project {
   pub fn name(&self) -> &str {
-    let mut parts = self.folder.split(['\\', '/']);
-    parts.rfind(|part| !part.is_empty()).unwrap_or(&self.folder)
+    name_of(&self.folder)
   }
 }
 
