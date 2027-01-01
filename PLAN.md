@@ -667,6 +667,9 @@ What the screens share:
     with its message: Enter, Ctrl+Enter, Up, Down, Esc, the cross and "Don't send" do nothing, not later by themselves either, Send is
     dim, and the box says "Choosing pictures" or "Preparing 2 pictures". You can go on typing and leave the chat; the picture stays
     with the message for which it was chosen.
+  - What goes is what stood in the box at Enter. What you type before the runner has taken it stays in the box, with the caret where it
+    was, and Ctrl+Z then goes through that alone and does not bring the message back. If the message is refused or taken back, all of it
+    is still there.
   - Before a message with pictures is in the chat, the runner looks at them. That can take seconds: "Preparing 2 pictures". Stop
     gives you the message back.
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A

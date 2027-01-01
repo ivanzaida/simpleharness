@@ -1556,6 +1556,76 @@ fn slash_compact_has_the_chosen_agent_say_what_works() {
 }
 
 #[test]
+fn slash_and_message_leave_in_the_box_what_is_typed_before_the_runner_answers() {
+  let cases: [(&str, &[&str], &str); 6] = [
+    ("/compact slow", &[], "/compact slowone"),
+    ("/compact slow", &["Ctrl+Home"], "one/compact slow"),
+    ("/review the import", &["Left", "Left"], "/review the impoonert"),
+    ("/release v2", &["Ctrl+A"], "one"),
+    ("/tidy v2", &[], "/tidy v2one"),
+    ("Fix the importer", &["Ctrl+Home", "Right"], "Foneix the importer"),
+  ];
+  for (sent, goes_to, both) in cases {
+    for is_refused in [false, true] {
+      let stage = Stage::drawn();
+      let mut script = skill("tidy", "", Whose::Project);
+      script.is_script = true;
+      stage.change(|world| world.offered.push(script));
+      let is_say = |ask: &Ask| matches!(ask, Ask::Say { .. });
+      if is_refused {
+        stage.refuses(is_say, "The disk is full.");
+      }
+      let held = stage.holds(is_say);
+      let mut screen = opened(&stage);
+      writes(&mut screen, sent);
+      screen.key("Enter");
+      screen.settle();
+      assert!(shown(&screen).sending.get_untracked(), "{sent}");
+      goes_to.iter().for_each(|key| screen.key(key));
+      writes(&mut screen, "one");
+      screen.key("Left");
+      screen.key("Enter");
+      screen.settle();
+      assert_eq!(screen.value(TEXT), both);
+      held.go();
+      screen.until("the runner has answered", |s| !shown(s).sending.get_untracked());
+      screen.settle();
+      let left = if is_refused { both } else { "one" };
+      assert_eq!(screen.value(TEXT), left, "{sent}, refused: {is_refused}");
+      screen.write("+");
+      assert_eq!(screen.value(TEXT), left.replacen("one", "on+e", 1), "{sent}");
+      let said = said(&stage);
+      assert_eq!((said.len(), &*said[0].text), (1, sent));
+    }
+  }
+}
+
+#[test]
+fn slash_name_written_while_a_picked_one_is_on_its_way_is_ours() {
+  for is_refused in [false, true] {
+    let stage = Stage::drawn();
+    let is_say = |ask: &Ask| matches!(ask, Ask::Say { .. });
+    if is_refused {
+      stage.refuses(is_say, "The disk is full.");
+    }
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage);
+    let own = picks_own_plan(&stage, &mut screen);
+    writes(&mut screen, "a bridge");
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Ctrl+A");
+    writes(&mut screen, "/plan next");
+    held.go();
+    screen.until("the runner has answered", |s| !shown(s).sending.get_untracked());
+    screen.settle();
+    assert_eq!(screen.value(TEXT), "/plan next");
+    assert!(screen.shows("Plan first"), "refused: {is_refused}");
+    assert_eq!(said(&stage), [message("/plan a bridge", Some(own))]);
+  }
+}
+
+#[test]
 fn slash_compact_waits_like_a_message_while_an_agent_works() {
   let stage = working();
   let mut screen = opened(&stage);

@@ -115,8 +115,7 @@ pub fn asks_for_the_goal(chat: &OpenChat) -> bool {
 }
 
 /// What was picked in one project is in another only if its list says so. By its name alone it can be one of ours as well.
-fn has_picked_elsewhere(chat: &OpenChat) -> bool {
-  let draft = chat.in_box_untracked();
+fn has_picked_elsewhere(chat: &OpenChat, draft: &Draft) -> bool {
   let stands = |picked: Command| {
     let is_written = |text: &String| slash::written(text, picked.name()).is_some();
     matches!(picked, Command::Skill { .. } | Command::Script { .. }) && draft.text.with_untracked(is_written)
@@ -126,7 +125,8 @@ fn has_picked_elsewhere(chat: &OpenChat) -> bool {
 
 /// While the list of the skills is awaited, nobody can say whether a name that is written is one of them.
 pub fn is_unsure(desk: &Desk, chat: &OpenChat) -> Option<impl Future<Output = ()> + Send + use<>> {
-  let (draft, is_from_elsewhere) = (chat.in_box_untracked(), has_picked_elsewhere(chat));
+  let draft = chat.in_box_untracked();
+  let is_from_elsewhere = has_picked_elsewhere(chat, &draft);
   let picked = draft.picked.get_untracked();
   let is_open = draft.text.with_untracked(|text| {
     let behind = slash::begins_at(text).map(|at| &text[at + slash::SIGN.len_utf8()..]);
@@ -149,8 +149,8 @@ pub fn is_unsure(desk: &Desk, chat: &OpenChat) -> Option<impl Future<Output = ()
 }
 
 /// The list could not be had, so what was picked would go with the file of the project before.
-pub fn cannot_go(chat: &OpenChat) -> Option<Refusal> {
-  has_picked_elsewhere(chat).then(|| skills::refused(chat))?
+pub fn cannot_go(chat: &OpenChat, sent: &Draft) -> Option<Refusal> {
+  has_picked_elsewhere(chat, sent).then(|| skills::refused(chat))?
 }
 
 /// With what was not sent and with what is pasted no menu opens, and still it counts.
