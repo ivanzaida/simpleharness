@@ -233,7 +233,7 @@ fn browser_real_page_hears_no_enter_that_was_held_in_the_address() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 does not ask whether a page is to be left"
+  ignore = "lurq_browser 0.91 does not ask whether a page is to be left"
 )]
 #[test]
 fn browser_real_page_that_is_not_left_after_all_says_where_it_is() {
