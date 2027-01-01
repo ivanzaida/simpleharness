@@ -2,19 +2,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{DragEvent, KeyboardEvent, MouseButtonMask, MouseEvent, TapEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
+use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::background_color::BackgroundColor;
 use lurq::node::color::Color;
-use lurq::node::{CursorIcon, Element};
+use lurq::node::{CursorIcon, Element, TextColor};
 
 use super::ALL;
+use crate::held::Held;
 use crate::i18n::Words;
+use crate::signals::set;
 use crate::theme::{Radius, Shade, Space};
 
 const LINE: f32 = 2.0;
 const STEP: f32 = 16.0;
+
+type OnChange = Arc<dyn Fn(Widened) + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Widened {
@@ -30,7 +35,7 @@ pub struct Edge {
   pub least: f32,
   pub most: f32,
   /// Made once, in `create`: a new one in each `render` would render the edge each time.
-  pub on_change: Arc<dyn Fn(Widened) + Send + Sync>,
+  pub on_change: OnChange,
 }
 
 impl PartialEq for Edge {
@@ -51,7 +56,6 @@ struct Stand {
   width: f32,
   least: f32,
   most: f32,
-  dragged_from: f32,
 }
 
 impl Stand {
@@ -63,21 +67,30 @@ impl Stand {
   }
 }
 
-/// lurq goes on with the handlers of the press while the edge is dragged, so what they need of later renders is in here.
 #[derive(Clone, Default)]
-struct Drawn(Arc<Mutex<Stand>>);
+struct Stands(Arc<Mutex<Stand>>);
 
-impl Drawn {
+impl Stands {
   fn with<R>(&self, does: impl FnOnce(&mut Stand) -> R) -> R {
     does(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
   }
 }
 
+struct Drawn {
+  stands: Stands,
+  held: Held,
+  is_dragged: Signal<bool>,
+}
+
 impl Component for Drawn {
   type Props = Edge;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self::default()
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      stands: Stands::default(),
+      held: Held::of(ctx),
+      is_dragged: ctx.signal(false),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -88,32 +101,25 @@ impl Component for Drawn {
       most,
       on_change,
     } = ctx.props::<Edge>().clone();
-    self.with(|stand| {
-      *stand = Stand {
-        width,
-        least,
-        most,
-        ..*stand
-      }
-    });
+    self.stands.with(|stand| *stand = Stand { width, least, most });
     let line = Column::new()
       .size(LINE, ALL)
       .rounded(Radius::Full)
       .background(BackgroundColor::CurrentForeground);
-    let (starts, moves, steps) = (self.clone(), self.clone(), self.clone());
-    let (moved, stepped, tapped, clicked) = (on_change.clone(), on_change.clone(), on_change.clone(), on_change);
+    let at_rest = match self.is_dragged.get() {
+      true => Shade::Edge.into(),
+      false => TextColor::from(Color::new(0, 0, 0, 0)),
+    };
     Row::new()
       .id(id)
       .size(Space::Sm.px(), ALL)
       .flex_shrink(0.0)
       .justify(Justify::Center)
       .padding_vertical(Space::Lg)
-      .foreground(Color::new(0, 0, 0, 0))
+      .foreground(at_rest)
       .cursor(CursorIcon::EwResize)
       .tab_index(0)
-      .focus_on_press(false)
       .hovered(|style| style.foreground(Shade::Edge))
-      .active(|style| style.foreground(Shade::Edge))
       .focus_visible(|style| style.foreground(Shade::Focus))
       .describe("a11y_role", "separator")
       .describe("a11y_orientation", "vertical")
@@ -121,34 +127,65 @@ impl Component for Drawn {
       .describe("a11y_valuenow", width.round().to_string())
       .describe("a11y_valuemin", least.round().to_string())
       .describe("a11y_valuemax", most.round().to_string())
-      .start_drag_buttons(MouseButtonMask::LEFT)
-      .on_drag_start(move |_: DragEvent| starts.with(|stand| stand.dragged_from = stand.width))
-      .on_drag_move(move |event: DragEvent| {
-        let widened = moves.with(|stand| stand.becomes(stand.dragged_from - event.total_delta_x));
-        if let Some(widened) = widened {
-          moved(widened);
+      // Only then lurq says of its release wherever the pointer is.
+      .repeat_press(true)
+      .on_mouse_down(self.is_pressed(on_change.clone()))
+      .on_press_end({
+        let (held, is_dragged) = (self.held.clone(), self.is_dragged.clone());
+        move || {
+          held.ends();
+          set(&is_dragged, false);
         }
       })
-      .on_dblclick(move |_: MouseEvent| clicked(Widened::Back))
-      .on_double_tap(move |event: TapEvent| {
-        if event.fingers == 1 {
-          tapped(Widened::Back);
-        }
-      })
-      .on_key_down(move |event: KeyboardEvent| {
-        let by = match event.key.as_str() {
-          "ArrowLeft" => STEP,
-          "ArrowRight" => -STEP,
-          _ => return,
-        };
-        if event.ctrl || event.alt || event.meta || event.shift {
-          return;
-        }
-        event.prevent_default();
-        if let Some(widened) = steps.with(|stand| stand.becomes(stand.width + by)) {
-          stepped(widened);
-        }
-      })
+      .on_key_down(self.hears_keys(on_change))
       .child(line)
+  }
+
+  fn on_unmounted(&self) {
+    if self.is_dragged.get_untracked() {
+      self.held.ends();
+    }
+  }
+}
+
+impl Drawn {
+  fn is_pressed(&self, on_change: OnChange) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+    let (stands, held, is_dragged) = (self.stands.clone(), self.held.clone(), self.is_dragged.clone());
+    move |event| {
+      if event.button != MouseButton::Left {
+        return;
+      }
+      // Else lurq begins to select the text beside it, and whoever writes loses the focus.
+      event.prevent_default();
+      if event.click_count == 2 {
+        return on_change(Widened::Back);
+      }
+      let (from, at) = (stands.with(|stand| stand.width), event.x);
+      let (stands, on_change) = (stands.clone(), on_change.clone());
+      held.begins(Arc::new(move |now| {
+        if let Some(widened) = stands.with(|stand| stand.becomes(from + at - now)) {
+          on_change(widened);
+        }
+      }));
+      set(&is_dragged, true);
+    }
+  }
+
+  fn hears_keys(&self, on_change: OnChange) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let stands = self.stands.clone();
+    move |event| {
+      let by = match event.key.as_str() {
+        "ArrowLeft" => STEP,
+        "ArrowRight" => -STEP,
+        _ => return,
+      };
+      if event.ctrl || event.alt || event.meta || event.shift {
+        return;
+      }
+      event.prevent_default();
+      if let Some(widened) = stands.with(|stand| stand.becomes(stand.width + by)) {
+        on_change(widened);
+      }
+    }
   }
 }

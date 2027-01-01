@@ -400,7 +400,7 @@ fn browser_real_agent_works_where_nobody_looks() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let mut screen = Screen::browsing(&stage, folder.browser(&stage));
-  screen.resize(900, 900);
+  screen.resize(760, 900);
   let mut real = Real::shows_in(screen, &site.page("/import"));
   let works = |real: &mut Real<'_>, name: &str| {
     real.is_done(Does::Fill {

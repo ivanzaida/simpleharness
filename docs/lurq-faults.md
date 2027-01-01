@@ -75,6 +75,23 @@ HoverCard::new().placement(Placement::TopStart).collision(CollisionStrategy::Cla
 Mend: ask the overlay for the side, which `Overlay::tells_placement` knows, and give `HoverCard` the `.over(frame)` of a `Tooltip`.
 The card of a command in an approval does not meet it: it is an `Overlay` that is `clear_of` the approval.
 
+### A drag does not begin beside a text that can be selected
+
+A press on an element with `start_drag_buttons` begins to select a text instead, if one that can be selected stands at the same height
+anywhere in the window, and then no `on_drag_start` and no `on_drag_move` comes. So an edge beside a chat, and the divider of a
+`Splitter` there as well, can be dragged only at the heights between two texts. 0.91.0 has the same code.
+
+Where: `selectable_text_drag_start_endpoint` in `src/app/runtime.rs:15040` takes the nearest text of the window, and `pending_drag` in
+line 6889 is there only without a selection that begins.
+
+```rust
+let edge = Row::new().size(8.0, 200.0).start_drag_buttons(MouseButtonMask::LEFT).on_drag_move(|event: DragEvent| moves(event));
+Row::new().child(Text::new("Ferry").selectable(true)).child(edge) // at the height of "Ferry" nothing moves
+```
+
+Mend: let an element that is pressed and can be dragged go before a text that only stands nearby. Until then the edge of the side pane
+keeps the press to itself and follows the pointer in a layer over the window, `crates/ui/src/held.rs`.
+
 ## What `lurq_browser` is missing for agents
 
 Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried

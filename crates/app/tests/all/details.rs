@@ -776,6 +776,7 @@ fn details_are_as_they_were_after_a_pane() {
   let stage = Stage::with(world);
   stage.refuses(is_reconnect, "It is not there.");
   let mut screen = page(&stage);
+  screen.resize(1400, 900);
   screen.click("context");
   screen.click("more-helpers");
   screen.click("reconnect-Postgres");

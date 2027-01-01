@@ -11,6 +11,7 @@ use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, HelperNews};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::Cost;
+use url::Url;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES};
@@ -547,6 +548,35 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
   assert!(many.renders.values().sum::<usize>() <= 35, "{many:?}");
   at_most(&many, 3, 455);
+}
+
+#[test]
+fn quick_the_edge_of_the_pane_renders_no_more_in_a_long_chat_as_it_is_dragged() {
+  let holds = |_: &Stage, screen: &mut Screen| {
+    screen.desk.show_beside(&Url::parse("http://localhost:8080/").unwrap());
+    screen.settle();
+    assert!(screen.is_there("browser-page"));
+    let (x, y) = screen.bounds("edge-of-panes").center();
+    screen.hold_down("edge-of-panes");
+    screen.hover_at(x - 20.0, y);
+    screen.settle();
+  };
+  let drags = |_: &Stage, screen: &mut Screen| {
+    let (x, y) = screen.bounds("edge-of-panes").center();
+    screen.hover_at(x - 10.0, y);
+  };
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &holds, &drags));
+  for of_the_chat in [
+    "Transcript",
+    "Lines",
+    "LineRow",
+    "StepLine",
+    "MessageBox",
+    "Details",
+    "Sidebar",
+  ] {
+    assert!(!cost.renders.contains_key(of_the_chat), "{of_the_chat}: {cost:?}");
+  }
 }
 
 #[test]

@@ -293,7 +293,7 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
 fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions_the_browser() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(760, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   let code = r#"show("browser.show(")"#;
@@ -1251,7 +1251,7 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
 fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(760, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   assert!(!window.screen.is_there("browser-page"));
@@ -1307,7 +1307,7 @@ fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_abou
 fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(760, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   stage.chat(CSV, |chat| {

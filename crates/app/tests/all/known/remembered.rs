@@ -6,7 +6,7 @@ use lurq::core::Effect;
 use serde_json::{Value, json};
 use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
-use simpleharness::place::{Page, Pane, Place};
+use simpleharness::place::{PANES, Page, Pane, Place};
 use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
@@ -68,6 +68,7 @@ fn known_window_finds_again_how_it_was_left() {
   };
   side.sidebar().set(false);
   side.details().set(false);
+  side.widen(512.0);
   side.open(Pane::Changes { file: None });
   side.open(error.clone());
   side.open(Pane::Proposed { question: 7 });
@@ -88,6 +89,7 @@ fn known_window_finds_again_how_it_was_left() {
     assert!(remembered.seen.get_untracked().knows(&shown.chat), "{chat}");
   }
   assert!(!side.sidebar().get_untracked() && !side.details().get_untracked());
+  assert_eq!(side.width().get_untracked(), 512.0);
   let opened = side.opened().get_untracked();
   assert_eq!(*opened.tabs, [Pane::Changes { file: None }, error.clone()]);
   assert_eq!(opened.shown(), Some(&error));
@@ -243,11 +245,12 @@ fn known_counts_what_it_cannot_read_as_not_there() {
   for value in [
     json!("nonsense"),
     json!([1, 2]),
-    json!({"page": {"Planet": 5}, "seen": 7}),
+    json!({"page": {"Planet": 5}, "seen": 7, "width_of_panes": "wide"}),
   ] {
     let stage = remembering(value.clone());
     let desk = stage.desk();
     assert_eq!(page(&desk), Place::NewChat { project: None }, "{value}");
+    assert_eq!(desk.side.width().get_untracked(), PANES, "{value}");
     assert!(desk.side.sidebar().get_untracked());
   }
   let stage = remembering(

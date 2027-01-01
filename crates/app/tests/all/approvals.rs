@@ -1231,7 +1231,7 @@ fn approvals_keep_the_change_of_a_helper_that_works_on_after_the_turn() {
 fn approvals_leave_the_sidebar_over_the_page_when_only_the_change_is_another_one() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);
-  screen.resize(800, 900);
+  screen.resize(700, 900);
   let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
   screen.click("title-bar-sidebar");
   screen.settle();
