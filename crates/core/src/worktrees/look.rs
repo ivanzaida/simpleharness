@@ -114,28 +114,6 @@ fn names_below(workspace: &Workspace, folder: &str) -> Result<BTreeSet<Vec<u8>>,
   Ok(names)
 }
 
-/// Whether more is in it than git has written there. What a checkout that was cut off has not written yet, or has only opened, is
-/// nothing of somebody.
-pub async fn was_used(git: &Git, repository: &Repository) -> Result<bool, GitError> {
-  let index = Index::read(git, repository, "").await?;
-  let status = Status::read(git, repository, &index, None).await?;
-  if !status.new.is_empty() || !status.ignored.is_empty() || index.kept_quiet().next().is_some() {
-    return Ok(true);
-  }
-  let top = repository.top.clone();
-  blocking(move || {
-    let workspace = Workspace::open(&top, &[], None)?;
-    for name in &status.uncommitted {
-      let found = look_at(&workspace, name).map_err(GitError::fault)?;
-      if found.is_some_and(|(_, found)| !found.is_file() || found.len() > 0) {
-        return Ok(true);
-      }
-    }
-    Ok(false)
-  })
-  .await
-}
-
 /// No link above it is followed to a share. One in its place is not followed at all.
 fn look_at(workspace: &Workspace, name: &str) -> Result<Option<(PathBuf, Metadata)>, String> {
   let (above, last) = name.rsplit_once('/').unwrap_or((".", name));

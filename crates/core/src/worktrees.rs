@@ -433,7 +433,13 @@ impl Worktrees {
     });
     let (top, own) = own.await?;
     drop(door);
-    let worktree = checked_out_in(git, repository, &top, &own, &wanted.commit).await?;
+    let mut worktree = repository.in_new_worktree(&top, &own);
+    if has_link_to_a_share(git, repository, &wanted.commit).await? {
+      // Then each link is a small file with its target in it, as where nobody has the right to make one.
+      worktree
+        .taken_away
+        .push(("core.symlinks".to_owned(), "false".to_owned()));
+    }
     git
       .lines(&worktree, &["reset", "--hard", "--quiet", "--no-recurse-submodules"])
       .await?;
@@ -556,14 +562,16 @@ impl Worktrees {
     let _door = self.door_if(repository).await;
     let made_at = if row.last.is_empty() { &row.began } else { &row.last };
     let own = match repository {
-      Some(repository) => self.still_half_made(repository, row, made_at, cut_off).await?,
+      Some(repository) => self.still_half_made(repository, row, made_at).await?,
       None => None,
     };
     let (top, common) = (PathBuf::from(&row.top), repository.map(|its| its.common.clone()));
-    blocking(move || {
-      let is_empty =
-        || !folder::is_through_a_link(&top) && fs::read_dir(&top).is_ok_and(|mut inside| inside.next().is_none());
-      if own.is_some() || is_empty() {
+    let was_taken_back = blocking(move || {
+      let is_empty = is_gone_or_empty(&top);
+      if cut_off == CutOff::Before && !is_empty {
+        return Ok(false);
+      }
+      if own.is_some() || is_empty {
         folder::clear(&top)?;
       }
       // Git had only begun with it if it does not say yet to which folder it belongs.
@@ -574,9 +582,12 @@ impl Worktrees {
       for own in own.into_iter().chain(begun) {
         folder::clear(&own)?;
       }
-      Ok(())
-    })
-    .await?;
+      Ok(true)
+    });
+    if !was_taken_back.await? {
+      tracing::warn!(worktree = row.id, "a worktree that a crash has left half made stays");
+      return Ok(());
+    }
     let Some(repository) = repository else { return Ok(()) };
     if self.tip(repository, &row.branch).await?.as_ref() == Some(made_at)
       && self.maker(repository, &row.branch, &row.mark).await? == Maker::Us
@@ -591,16 +602,15 @@ impl Worktrees {
     Ok(())
   }
 
-  /// Its part of `.git`. `None` also if somebody has made another one in its place since, or has worked in it.
+  /// Its part of `.git`. `None` also if somebody has made another one in its place since, or has committed in it.
   async fn still_half_made(
     &self,
     repository: &Repository,
     row: &Row,
     made_at: &str,
-    cut_off: CutOff,
   ) -> Result<Option<PathBuf>, WorktreeError> {
     let (common, top, mark) = (repository.common.clone(), PathBuf::from(&row.top), row.mark.clone());
-    let Some(HalfMade { own, is_marked }) = blocking(move || half_made(&common, &top, &mark)).await? else {
+    let Some(own) = blocking(move || half_made(&common, &top, &mark)).await? else {
       return Ok(None);
     };
     let head = own.file_name().unwrap_or_default().to_string_lossy();
@@ -611,54 +621,7 @@ impl Worktrees {
         return Ok(None);
       }
     }
-    if is_marked && cut_off == CutOff::Before {
-      let was_used = self.was_used(repository, row.top.as_ref(), &own, made_at).await;
-      let was_used = was_used.unwrap_or_else(|error| {
-        tracing::warn!(%error, worktree = row.id, "nobody can say whether a worktree that was half made was used");
-        true
-      });
-      if was_used {
-        return Ok(None);
-      }
-    }
     Ok(Some(own))
-  }
-
-  async fn was_used(&self, repository: &Repository, top: &Path, own: &Path, made_at: &str) -> Result<bool, GitError> {
-    let (folder, part) = (top.to_owned(), own.to_owned());
-    let ready = blocking(move || {
-      if folder.symlink_metadata().is_err() {
-        return Ok(None);
-      }
-      let git = folder.join(".git");
-      // It goes first when a folder is cleared, and without it git does not look at the rest.
-      let has_none = git.symlink_metadata().is_err();
-      if has_none {
-        let part = part.to_string_lossy().replace(MAIN_SEPARATOR, "/");
-        fs::write(&git, format!("gitdir: {part}\n"))?;
-      }
-      let has_index = part.join("index").exists();
-      if !has_index {
-        // Of the git that was cut off.
-        folder::clear(&part.join("index.lock"))?;
-      }
-      Ok(Some((has_none.then_some(git), has_index)))
-    });
-    let Some((lent, has_index)) = ready.await? else {
-      return Ok(false);
-    };
-    let look = async {
-      let worktree = checked_out_in(&self.git, repository, top, own, made_at).await?;
-      if !has_index {
-        self.git.lines(&worktree, &["reset", "--quiet", "--no-refresh"]).await?;
-      }
-      look::was_used(&self.git, &worktree).await
-    };
-    let was_used = look.await;
-    if let Some(git) = lent.filter(|_| !matches!(was_used, Ok(false))) {
-      blocking(move || Ok(fs::remove_file(git)?)).await?;
-    }
-    was_used
   }
 
   /// A folder that cannot go now is no reason to keep the chat from going on.
@@ -1208,24 +1171,6 @@ impl Worktrees {
   }
 }
 
-/// Of this commit. Where a link leads to a share, each is a small file with its target in it, as where nobody has the right to make
-/// one.
-async fn checked_out_in(
-  git: &Git,
-  repository: &Repository,
-  top: &Path,
-  own: &Path,
-  commit: &str,
-) -> Result<Repository, GitError> {
-  let mut worktree = repository.in_new_worktree(top, own);
-  if has_link_to_a_share(git, repository, commit).await? {
-    worktree
-      .taken_away
-      .push(("core.symlinks".to_owned(), "false".to_owned()));
-  }
-  Ok(worktree)
-}
-
 /// Not every version of git makes such a link without a look at where it leads, and Windows then sends the sign-in there.
 async fn has_link_to_a_share(git: &Git, repository: &Repository, commit: &str) -> Result<bool, GitError> {
   let arguments = ["config", "--type=bool", "--get", "core.symlinks"];
@@ -1320,14 +1265,9 @@ enum Commits {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CutOff {
-  /// Nobody else can have been in it, and a file can be half written.
   JustNow,
+  /// By a crash, and since then anybody can have worked in it.
   Before,
-}
-
-struct HalfMade {
-  own: PathBuf,
-  is_marked: bool,
 }
 
 struct Part {
@@ -1383,7 +1323,7 @@ fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
 }
 
 /// It gets its mark only once git has made its part, so without one it is ours only as long as nothing is in it.
-fn half_made(common: &Path, top: &Path, mark: &str) -> Result<Option<HalfMade>, GitError> {
+fn half_made(common: &Path, top: &Path, mark: &str) -> Result<Option<PathBuf>, GitError> {
   if folder::is_through_a_link(top) {
     return Ok(None);
   }
@@ -1399,10 +1339,15 @@ fn half_made(common: &Path, top: &Path, mark: &str) -> Result<Option<HalfMade>, 
     Some(there) => there == mark,
     None => !own.join("index").exists() && holds_only_git(top)?,
   };
-  Ok(is_ours.then_some(HalfMade {
-    own,
-    is_marked: there.is_some(),
-  }))
+  Ok(is_ours.then_some(own))
+}
+
+fn is_gone_or_empty(top: &Path) -> bool {
+  !folder::is_through_a_link(top)
+    && match fs::read_dir(top) {
+      Ok(mut inside) => inside.next().is_none(),
+      Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
 }
 
 fn holds_only_git(top: &Path) -> io::Result<bool> {

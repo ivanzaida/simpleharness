@@ -81,7 +81,7 @@ async fn worktree_of_an_agent_names_files_that_git_looks_away_from() {
 
 /// The program is killed, or the computer loses its power.
 #[tokio::test(flavor = "multi_thread")]
-async fn worktree_of_an_agent_that_a_crash_has_cut_off_is_cleaned_up() {
+async fn worktree_of_an_agent_that_a_crash_has_cut_off_is_no_longer_one_of_its_chat() {
   for (word, is_after) in [("update-ref", true), ("add", false), ("add", true), ("reset", true)] {
     let mut desk = Desk::new().await;
     let (_, chat) = desk.wanted().await.unwrap();
@@ -101,7 +101,11 @@ async fn worktree_of_an_agent_that_a_crash_has_cut_off_is_cleaned_up() {
     desk.again(None).await;
     desk.worktrees.forget_unmade().await.unwrap();
     desk.worktrees.finish().await;
-    desk.is_as_before();
+    if matches!((word, is_after), ("update-ref", _) | ("add", false)) {
+      desk.is_as_before();
+    } else {
+      assert!(desk.project.join(".simpleharness/worktrees/winter/.git").exists());
+    }
     let left = desk.worktrees.of_chat(chat).await.unwrap();
     assert!(left.is_empty(), "{word} {is_after}: {left:?}");
   }

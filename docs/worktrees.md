@@ -136,9 +136,9 @@ it cannot be connected either, because the repository of the project was deleted
 
 One that you have removed yourself is nothing wrong: its row says "removed", and "Restore" is in its menu.
 
-After a crash the next start takes back what was only half made, and finishes what was being removed. If somebody has made another
-worktree in the place of a half made one since, or has changed something in it, it stays as it is and counts as one made with git. So
-does one with a file that was only half written.
+After a crash the next start finishes what was being removed. What was only half made it takes back if its folder is gone or empty. If
+anything is in the folder, be it only `.git`, all of it stays: the folder, git's part of it and the branch, for somebody can have worked
+there since. From then on it counts as one made with git, and whoever does not want it removes it with git.
 
 ## What a repository cannot do
 
