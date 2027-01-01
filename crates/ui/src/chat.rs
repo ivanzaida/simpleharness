@@ -34,7 +34,7 @@ use crate::words::{self, path_that_fits, slash};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 480.0;
-const BYLINE: f32 = 16.0;
+pub const BYLINE: f32 = 16.0;
 const LINE: f32 = 20.0;
 
 pub const SOON_REMOVED: f32 = 0.4;

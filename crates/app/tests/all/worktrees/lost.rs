@@ -198,8 +198,8 @@ fn worktrees_a_chat_goes_with_its_own() {
   let shown = says(&screen, "delete-chat");
   assert!(
     shown.contains(
-      "All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, \
-       such as .env. Its 2 commits stay on the branch last-csv-row."
+      "All that was said in it is gone for good. Its worktree is deleted too: last-csv-row 2 commits What git ignores there \
+       goes too, such as .env. Its 2 commits stay on the branch."
     ),
     "{shown}"
   );
@@ -218,18 +218,11 @@ fn worktrees_a_chat_goes_with_those_of_its_helpers() {
   screen.awaits_id("lost-file-0");
   screen.settle();
   let shown = says(&screen, "delete-chat");
-  for expected in [
-    "last-row 2 commits",
-    "winter · still working 2 commits",
-    "routes · waits for you",
-    "All that was said in it is gone for good, and its 3 helpers are stopped. The folders of these 3 worktrees are deleted, \
-     also what git ignores there, such as .env. Commits that are merged nowhere stay on their branches.",
-    "2 files are not committed and will be lost",
-    "winter: src/time.rs",
-    "routes: src/routes.rs",
-  ] {
-    assert!(shown.contains(expected), "“{expected}” is not in “{shown}”");
-  }
+  let expected = "All that was said in it is gone for good, and its 3 helpers are stopped. Its 3 worktrees are deleted too: \
+    winter · still working 2 commits routes · waits for you last-row · helper “last-row” 2 commits \
+    2 files are not committed and will be lost: winter : src/time.rs routes : src/routes.rs \
+    What git ignores there goes too, such as .env. Commits that are merged nowhere stay on their branches.";
+  assert!(shown.contains(expected), "“{expected}” is not in “{shown}”");
   screen.picture("delete-chat-with-helpers");
   screen.click("delete");
   screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
@@ -242,7 +235,7 @@ fn says_only_what_is_sure(screen: &Screen<'_>) {
   let shown = says(screen, "delete-chat");
   assert!(shown.contains("All that was said in it is gone for good."), "{shown}");
   assert!(
-    !shown.contains("stay as they are") && !shown.contains("folder"),
+    !shown.contains("stay as they are") && !shown.contains("worktree"),
     "{shown}"
   );
 }
@@ -403,7 +396,7 @@ fn worktrees_a_chat_is_asked_about_again_if_one_has_come_along() {
   screen.settle();
   screen.click("delete");
   screen.until("it is there as well", |screen| {
-    says(screen, "delete-chat").contains("changelog 1 commit")
+    says(screen, "delete-chat").contains("Its 4 worktrees are deleted too")
   });
   screen.settle();
   assert!(
@@ -516,6 +509,78 @@ fn worktrees_a_helper_that_ends_while_it_is_asked_changes_nothing_that_was_read(
   });
   screen.click("delete");
   screen.awaits(&refusal.told.sentence);
-  screen.awaits("winter: notes.md");
+  screen.awaits("notes.md");
+  assert!(says(&screen, "delete-chat").contains("winter : notes.md"));
   assert!(stage.world(|world| world.chat(CSV).is_some()));
+}
+
+#[test]
+fn worktrees_a_chat_goes_with_those_that_its_agents_have_made() {
+  let mut world = in_a_worktree();
+  world.has_made(2, CSV, contents("csv-crate", 1, 0, &[]));
+  world.has_made(
+    3,
+    CSV,
+    contents(
+      "own-reader-of-the-timetables-of-both-harbours",
+      1,
+      1,
+      &["src/reader.rs"],
+    ),
+  );
+  let tests = Order::of("tests", codex()).in_worktree(4);
+  delegates(world.chat_mut(CSV).unwrap(), 5, &tests);
+  ended(world.chat_mut(CSV).unwrap(), 5, Ended::Done, None);
+  world.has_worktree(4, CSV, Some(5), contents("quoted-commas", 2, 2, &[]));
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  asks_to_delete(&mut screen);
+  screen.awaits_id("lost-file-0");
+  screen.settle();
+  let shown = says(&screen, "delete-chat");
+  for expected in [
+    "1 command All that was said in it is gone for good. The command in it is stopped. Its 4 worktrees are deleted too: \
+     last-csv-row 2 commits own-reader-of-the-timetables-of-both-harbours 1 commit csv-crate merged Show more · 1",
+    "1 file is not committed and will be lost: own-reader-of-the-timeta… : src/reader.rs",
+  ] {
+    assert!(shown.contains(expected), "“{expected}” is not in “{shown}”");
+  }
+  screen.picture("delete-chat-with-what-it-has-made");
+  screen.click("deleted-worktree-more");
+  screen.settle();
+  let shown = says(&screen, "delete-chat");
+  assert!(shown.contains("quoted-commas · helper “tests” 2 commits"), "{shown}");
+  screen.click("delete");
+  screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
+  let ids: Vec<_> = deleted(&stage).remove(0).1.into_keys().collect();
+  assert_eq!(ids, [1, 2, 3, 4]);
+}
+
+#[test]
+fn worktrees_the_only_one_that_goes_with_a_chat_is_named_too() {
+  let mut world = Stage::drawn().world(Clone::clone);
+  world.chat_mut(CSV).unwrap().tasks.clear();
+  world.has_made(2, CSV, contents("csv-crate", 1, 0, &["notes.md"]));
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  asks_to_delete(&mut screen);
+  screen.awaits_id("lost-file-0");
+  let shown = says(&screen, "delete-chat");
+  assert!(
+    shown.contains("Its worktree is deleted too: csv-crate merged 1 file is not committed and will be lost: notes.md"),
+    "one has no branch before its files: {shown}"
+  );
+}
+
+#[test]
+fn worktrees_the_helpers_of_a_chat_that_is_not_open_have_their_names() {
+  let mut world = helpers_are_over(side_by_side());
+  world.holds(12, contents("quoted-commas", 2, 2, &[]));
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  asks_to_delete(&mut screen);
+  screen.awaits("quoted-commas");
+  let shown = says(&screen, "delete-chat");
+  assert!(shown.contains("quoted-commas · helper “winter” 2 commits"), "{shown}");
 }

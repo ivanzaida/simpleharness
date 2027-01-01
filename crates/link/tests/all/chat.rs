@@ -72,6 +72,7 @@ fn of_task(ended: Option<TaskEnd>) -> OfTask {
     },
     call: "call-7".into(),
     command: "cargo run -- serve".into(),
+    description: Some("Serves the timetable".into()),
     begun: 1_797_000_000_000,
     ended,
     lines: vec!["Listening on http://localhost:8080".into()],

@@ -19,7 +19,7 @@ use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::memory::{Memory, Written};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
-use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
+use simpleharness_link::scripts::{Fault, FaultKind, ScriptEnded, ScriptNews};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::tools::{Became as ProgramBecame, Refusal};
@@ -137,6 +137,7 @@ fn says(line: &Line) -> String {
         Showed::Pictures(all) => format!("{} pictures", all.len()),
         Showed::Notice { title, text } => format!("notice {title}: {text}"),
         Showed::Sent(text) => format!("sent {text}"),
+        Showed::Reason(why) => format!("reason {}", why.sentence),
       };
       let name = if *is_named { script.name.as_str() } else { "" };
       format!("/{name}> {showed}")
@@ -220,6 +221,7 @@ fn woken_says(woken: &Woken) -> String {
 }
 
 fn task_says(of: &story::OfTask) -> String {
+  let named = of.said.as_ref().map_or(&*of.command, |said| &said.says);
   match &of.happened {
     Happened::Ended {
       result,
@@ -228,9 +230,9 @@ fn task_says(of: &story::OfTask) -> String {
     } => {
       let result = together(result, words()).unwrap_or_default();
       let failed = if *has_failed { "!" } else { "" };
-      format!("{} has ended, {failed}{result}, {after}", of.command)
+      format!("{named} has ended, {failed}{result}, {after}")
     }
-    Happened::Printed { line, more } => format!("{} has printed {line} and {more} more", of.command),
+    Happened::Printed { line, more } => format!("{named} has printed {line} and {more} more"),
   }
 }
 
@@ -2312,8 +2314,12 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   assert_eq!(explains(step_of(last(&started))), of("npm start", "Codex", "Starts it"));
   chat.calls("o", "task_output", json!({"task": 3}));
   let read = step_of(&running(&told(&chat))[0]).clone();
-  assert_eq!(step_says(&read), "running: Reading the output of `npm start`");
+  assert_eq!(step_says(&read), "running: Reading the output of Starts it");
   assert_eq!(explains(&read), of("npm start", "Codex", "Starts it"));
+  chat.gives("o", "Ready.");
+  assert_eq!(step_says(&last_step(&chat)), "Read the output of Starts it (1 s)");
+  chat.uses("o2", "stop_task", json!({"task": 3}), "It is stopped.");
+  assert_eq!(step_says(&last_step(&chat)), "Stopped Starts it");
 
   let hands_on = json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"});
   chat.calls("e", "delegate", hands_on);
@@ -4508,6 +4514,7 @@ fn of_task(task: u32, printed: &str) -> OfTask {
     who: who("Codex"),
     call: format!("b{task}"),
     command: format!("cargo test {task}"),
+    description: None,
     begun: 1000,
     ended: Some(TaskEnd {
       code: 101,
@@ -4619,6 +4626,83 @@ fn story_tells_a_helper_what_its_tasks_have_done_without_naming_it_again() {
       "It has failed.",
     ]
   );
+}
+
+#[test]
+fn story_names_what_has_woken_an_agent_by_the_words_of_its_command() {
+  let of = |call: &str, begun: u64, command: &str, description: Option<&str>| OfTask {
+    call: call.to_owned(),
+    command: command.to_owned(),
+    description: description.map(str::to_owned),
+    begun,
+    ended: Some(TaskEnd {
+      code: 101,
+      at: begun + 4000,
+      left_running: false,
+    }),
+    ..of_task(1, "")
+  };
+  let run =
+    |command: &str, says: Option<&str>| json!({"command": command, "description": says, "run_in_background": true});
+  let mut chat = begun();
+  let mut turns = Vec::new();
+  // Codex counts its calls anew in each turn.
+  for (command, says) in [
+    ("cargo test", Some("Runs the tests")),
+    ("cargo test", None),
+    ("cargo doc", Some("Writes the pages")),
+  ] {
+    turns.push(chat.at);
+    chat.uses(
+      "a",
+      "run_command",
+      run(command, says),
+      "It runs in the background, as task 1.",
+    );
+    chat.ends(Ended::Done);
+    chat.wait(10);
+    chat.said("Go on");
+    chat.begins(&codex());
+  }
+  let [first, second, third] = turns[..] else {
+    unreachable!()
+  };
+  chat.ends(Ended::Done);
+  for (task, says) in [
+    (of("a", first, "cargo test", None), "Runs the tests"),
+    (of("a", second, "cargo test", None), "cargo test"),
+    (of("a", third, "cargo doc", None), "Writes the pages"),
+    (of("a", third, "cargo fmt", None), "cargo fmt"),
+    (of("gone", first, "cargo test", None), "cargo test"),
+    (of("gone", first, "cargo test", Some("Tests it all")), "Tests it all"),
+    (of("gone", first, "cargo test", Some(" \n")), "cargo test"),
+  ] {
+    let says = format!("{says} has ended, !exit code 101, 4000");
+    let mut story = Story::default();
+    story.take(waiting(chat.entries.clone(), vec![untold(90, task.clone(), None)]));
+    assert_eq!(read(&story.told().lines).last(), Some(&says), "before it is told");
+    let mut woken = chat.clone();
+    woken.add(What::Woken(vec![task.into()]));
+    assert_eq!(lines(&woken).last(), Some(&says));
+  }
+
+  chat.begins(&codex());
+  chat.calls(
+    "d1",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  hands(&mut chat, 1, "d1", "docs");
+  chat.as_helper(1, |chat| {
+    chat.calls("a", "run_command", run("cargo test", Some("Its own tests")))
+  });
+  let its = OfTask {
+    who: helper("DeepSeek", "Codex", 1),
+    ..of("a", chat.at, "cargo test", None)
+  };
+  chat.helps(1, HelperNews::Woken(vec![its]));
+  let its = read(&told(&chat).helpers[0].lines);
+  assert_eq!(its.last().unwrap(), "Its own tests has ended, !exit code 101, 4000");
 }
 
 #[test]
@@ -5600,6 +5684,58 @@ fn story_command_of_the_person_is_their_message_with_what_it_shows_below_its_lin
     step_of(&run.steps[0]).opens,
     Opens::Pane(file),
     "its picture stands below"
+  );
+}
+
+#[test]
+fn story_reason_of_a_failed_command_stands_below_all_that_it_has_shown() {
+  let fails = |words: &str| {
+    ScriptNews::Ended(ScriptEnded::Failed(Fault {
+      file: None,
+      line: None,
+      kind: FaultKind::Threw,
+      words: words.into(),
+    }))
+  };
+  let mut chat = begun();
+  chat.ends(Ended::Done);
+  let first = starts(&mut chat, "/poster");
+  of_script(&mut chat, first, ScriptNews::Starts);
+  shows_a_picture(&mut chat, first);
+  of_script(&mut chat, first, ScriptNews::Shows("One".into()));
+  let mut silent = chat.clone();
+  of_script(&mut silent, first, fails(" "));
+  assert_eq!(lines(&silent).last().unwrap(), "/> One");
+
+  let mut alone = chat.clone();
+  of_script(&mut alone, first, fails("No boat."));
+  assert_eq!(
+    lines(&alone)[2..],
+    [
+      "> /poster",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> One",
+      "/> reason No boat."
+    ]
+  );
+
+  let second = starts(&mut chat, "/tidy");
+  of_script(&mut chat, first, fails("No boat."));
+  let why = told::Told::said("It was removed.");
+  of_script(&mut chat, second, ScriptNews::Ended(ScriptEnded::Unusable(why)));
+  assert_eq!(
+    lines(&chat)[2..],
+    [
+      "> /poster",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> One",
+      "> /tidy",
+      "ran /tidy",
+      "/poster> reason No boat.",
+      "/tidy> reason It was removed.",
+    ]
   );
 }
 

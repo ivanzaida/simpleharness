@@ -329,7 +329,8 @@ impl State {
     self.follow();
   }
 
-  pub fn hears_of(&mut self, by: Begun, of: Became) {
+  pub fn hears_of(&mut self, by: Begun, mut of: Became) {
+    self.masks.news(&mut of);
     let is_undone = self.news.undone_times.iter().any(|undone| is_undone(&of, undone));
     if !self.gone && !is_undone {
       self.news.add(by, of, None);
@@ -900,6 +901,7 @@ mod tests {
       who: main_agent("Codex"),
       call: "a".into(),
       command: "test".into(),
+      description: None,
       begun: 1,
       ended: Some(TaskEnd {
         code: 0,

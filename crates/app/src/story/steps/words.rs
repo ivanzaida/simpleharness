@@ -379,21 +379,16 @@ fn one_word(text: &str) -> Word {
 }
 
 pub fn command(call: &Call) -> Word {
-  let given = |name: &str| text(&call.arguments, name);
-  match (given("command"), given("description")) {
-    (Some(command), Some(says)) => Word::Command(Explained {
-      command: command.to_owned(),
-      agent: call.agent.clone(),
-      says: says.to_owned(),
-    }),
-    (Some(command), None) => Word::Code(in_lines(command)),
-    (None, _) => Word::Text {
+  match (said(call), text(&call.arguments, "command")) {
+    (Some(said), _) => Word::Said(said),
+    (None, Some(command)) => Word::Code(in_lines(command)),
+    (None, None) => Word::Text {
       key: "steps.what.command",
     },
   }
 }
 
-pub(super) fn said(call: &Call) -> Option<Explained> {
+pub fn said(call: &Call) -> Option<Explained> {
   let command = match &*call.tool {
     "run_command" => text(&call.arguments, "command")?.to_owned(),
     "computer" => script(call),

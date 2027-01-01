@@ -84,6 +84,7 @@ struct Inner {
   runner: Arc<dyn Runner>,
   crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
+  there: Signal<Option<Arc<BTreeSet<ChatId>>>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
   remembered: Remembered,
@@ -168,6 +169,7 @@ impl Known {
         crash: Signal::new(None),
         usage,
         chats: Signal::new(Arc::default()),
+        there: Signal::new(None),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
         remembered: Remembered::default(),
@@ -349,6 +351,11 @@ impl Known {
   /// Also those that are put away and those of a project that is not in the list any more, the one last used first.
   pub fn chats(&self) -> &Signal<Arc<[Arc<Shown>]>> {
     &self.0.chats
+  }
+
+  /// Also those that no list shows. `None` until the runner has told.
+  pub(crate) fn there(&self) -> &Signal<Option<Arc<BTreeSet<ChatId>>>> {
+    &self.0.there
   }
 
   /// While the settings are there it is still the chat that was there before them.
@@ -760,6 +767,9 @@ pub struct OpenParts {
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
+  /// It goes up when the runner tells of the chat and nothing in its row is other: then it is something that belongs to the chat,
+  /// such as a worktree.
+  pub told_anew: Signal<u64>,
   pub folder_of_worktree: Signal<Option<String>>,
   /// `None` as well if it was being made before this window has heard of the chat.
   pub worktree_is_made_since: Signal<Option<u64>>,
@@ -1049,6 +1059,7 @@ impl OpenChat {
     Self(Arc::new(OpenParts {
       identity: chats::next_identity(),
       number: Signal::new(number),
+      told_anew: Signal::new(0),
       folder_of_worktree: Signal::new(None),
       worktree_is_made_since: Signal::new(None),
       who_helps: Signal::new(Arc::default()),

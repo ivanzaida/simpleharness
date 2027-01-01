@@ -1640,6 +1640,7 @@ mod tests {
         },
         call: "1".into(),
         command: format!("test {task}"),
+        description: None,
         begun: 0,
         ended: Some(TaskEnd {
           code: 1,

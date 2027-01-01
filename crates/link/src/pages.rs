@@ -55,6 +55,22 @@ pub enum Does {
     #[serde(default)]
     within: Option<Within>,
   },
+  /// A form that has led to a page is not sent again for it.
+  GoBack {
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  GoForward {
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  /// In the same page, and only to its own site.
+  GoTo {
+    /// A whole one, or a part of one that begins where the page is.
+    address: String,
+    #[serde(default)]
+    within: Option<Within>,
+  },
   /// In pixels of CSS.
   Scroll {
     right: f64,
@@ -93,6 +109,19 @@ impl Within {
   pub fn new(left: u64) -> Self {
     Self { left, runs: false }
   }
+}
+
+/// Of [`Does::Press`]: the window does this itself, for the browser is told of keys only what a page may know, and would send a form
+/// once more.
+pub fn loads_again(keys: &str) -> bool {
+  let keys = keys.to_ascii_lowercase();
+  let mut held: Vec<&str> = keys.split('+').collect();
+  let key = held.pop();
+  held.retain(|held| *held != "shift");
+  matches!(
+    (key, &held[..]),
+    (Some("f5"), [] | ["control" | "controlormeta"]) | (Some("r"), ["control" | "controlormeta" | "meta"])
+  )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,8 +210,8 @@ pub enum Refused {
   Download(Url),
   Program(Url),
   /// As in [`AllowedPage::site`]: to where an agent wanted to take a page of the person, which stays at the site that they have
-  /// let agents into.
-  Site(String),
+  /// let agents into. `None` if they had the page meanwhile.
+  Site(Option<String>),
 }
 
 /// What only the person can end, and may not know of.

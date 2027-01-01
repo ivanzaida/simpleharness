@@ -245,6 +245,7 @@ mod tests {
       },
       call: "a".into(),
       command: "cargo test\n--workspace".into(),
+      description: None,
       begun: 1000,
       ended: Some(TaskEnd {
         code: 101,

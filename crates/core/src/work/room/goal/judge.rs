@@ -128,6 +128,7 @@ pub async fn asks(
     effort,
     session: None,
     leaves_no_trace: true,
+    covers: None,
     in_words: None,
     parts: Vec::new(),
   };
@@ -159,7 +160,7 @@ pub async fn asks(
     condition: due.condition.clone(),
     by: By::Model { name, tokens },
     holds,
-    said: why.trim().chars().take(LONGEST_WHY).collect(),
+    said: cover(why).trim().chars().take(LONGEST_WHY).collect(),
     took: begun.elapsed().as_millis() as u64,
   })
 }

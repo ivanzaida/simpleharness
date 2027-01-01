@@ -12,7 +12,9 @@ use url::Url;
 use super::guard::Guard;
 use super::pages::Kept;
 use super::shown::{Pane, Shown};
-use crate::browser::{Browser, Button, Choice, Click, Fault, Held, NewProblem, Picture, Pressed, Source, Tab, Target};
+use crate::browser::{
+  Browser, Button, Choice, Click, Fault, Held, NewProblem, OfTheBrowser, Picture, Pressed, Source, Tab, Target,
+};
 use crate::tools::picture::{self, Album};
 use crate::tools::web_fetch::{PART, parts};
 
@@ -43,8 +45,10 @@ pub(super) struct Given {
   values: std::vec::IntoIter<Value>,
 }
 
-const EXAMPLES: [(&str, &str); 21] = [
+const EXAMPLES: [(&str, &str); 23] = [
   ("goto", r#"page.goto("http://localhost:3000")"#),
+  ("goBack", "page.goBack()"),
+  ("goForward", "page.goForward()"),
   ("look", "page.look()`, `page.look(12)` or `page.look({ part: 2 })"),
   ("click", r#"page.click(12)` or `page.click("text=Save")"#),
   ("fill", r#"page.fill(14, "Ada")"#),
@@ -75,7 +79,8 @@ const EXAMPLES: [(&str, &str); 21] = [
   ("problems", "shown.problems()"),
   ("ask", r#"shown.ask("Please sign in. Then I can go on.")"#),
 ];
-const EXAMPLES_BESIDE_THE_CHAT: [(&str, &str); 2] = [
+const EXAMPLES_BESIDE_THE_CHAT: [(&str, &str); 3] = [
+  ("goto", r#"page.goto("/settings")"#),
   ("selectOption", r#"page.selectOption(15, "Blue")"#),
   (
     "waitForSelector",
@@ -91,8 +96,8 @@ pub(super) struct Limit {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Opening {
-  timeout: Option<f64>,
+pub(super) struct Opening {
+  pub timeout: Option<f64>,
   /// Whoever knows Playwright writes it. It is waited for as long as makes sense in any case.
   #[serde(rename = "waitUntil")]
   _wait_until: Option<IgnoredAny>,
@@ -459,8 +464,8 @@ async fn use_page(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<Valu
         false => None,
       };
       let keys = given.text("key")?;
-      let keys = Pressed::read(&keys).map_err(Fault::new)?;
-      tab.press(guard, target.as_ref(), &keys, given.limit()?).await?;
+      let pressed = keys_of_a_hidden_page(&keys)?;
+      tab.press(guard, target.as_ref(), &pressed, given.limit()?).await?;
     }
     "selectOption" => {
       let target = given.target()?;
@@ -540,6 +545,32 @@ async fn wait_for_url(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<
   let at = at.map(|at| (at.address, at.shown));
   let (address, shown) = tab.wait_for_url(guard, &wanted, at, until).await?;
   Ok(json!({"value": {"address": address, "shown": shown, "until": until.as_secs_f64()}}))
+}
+
+pub(super) fn only_for_the_browser(keys: &str, instead: &str) -> Fault {
+  Fault::new(format!(
+    "`{keys}` is for the browser around the page, which hears no key from here, so nothing was pressed. {instead}"
+  ))
+}
+
+fn keys_of_a_hidden_page(keys: &str) -> Result<Pressed, Fault> {
+  let pressed = Pressed::read(keys).map_err(Fault::new)?;
+  match pressed.of_the_browser().map(instead_in_a_hidden_page) {
+    Some(instead) => Err(only_for_the_browser(keys, instead)),
+    None => Ok(pressed),
+  }
+}
+
+fn instead_in_a_hidden_page(of: OfTheBrowser) -> &'static str {
+  match of {
+    OfTheBrowser::Back => "Take `page.evaluate(() => history.back())`, or `page.goto` with the address.",
+    OfTheBrowser::Forward => "Take `page.evaluate(() => history.forward())`, or `page.goto` with the address.",
+    OfTheBrowser::LoadAgain => "Take `page.goto` with the same address.",
+    OfTheBrowser::Address => "Take `page.goto` with the address.",
+    OfTheBrowser::NewPage => "Take `browser.newPage()`.",
+    OfTheBrowser::OtherPage => "`browser.pages()` has them all.",
+    OfTheBrowser::Close => "Take `page.close()`.",
+  }
 }
 
 pub(super) fn address_of(given: &str, now: Option<&str>, called: &str) -> Result<Url, Fault> {
@@ -674,6 +705,28 @@ mod tests {
     assert!(fault.ours.contains("too many values"), "{}", fault.ours);
     assert_eq!(milliseconds(Some(0.0)), Some(LONGEST));
     assert_eq!(milliseconds(Some(1500.0)), Some(Duration::from_millis(1500)));
+  }
+
+  #[test]
+  fn browser_names_what_to_take_instead_of_a_key_of_its_own() {
+    for (keys, instead) in [
+      ("Alt+ArrowLeft", "Take `page.evaluate(() => history.back())`"),
+      ("Alt+ArrowRight", "Take `page.evaluate(() => history.forward())`"),
+      ("F5", "Take `page.goto` with the same address."),
+      ("Meta+Shift+r", "Take `page.goto` with the same address."),
+      ("Alt+d", "Take `page.goto` with the address."),
+      ("Control+1", "`browser.pages()` has them all."),
+      ("Control+t", "Take `browser.newPage()`."),
+      ("Control+w", "Take `page.close()`."),
+    ] {
+      let fault = keys_of_a_hidden_page(keys).unwrap_err();
+      assert!(
+        fault.ours.starts_with(&format!("`{keys}` is for the browser")) && fault.ours.contains(instead),
+        "{}",
+        fault.ours
+      );
+    }
+    assert!(keys_of_a_hidden_page("Control+a").is_ok());
   }
 
   #[test]

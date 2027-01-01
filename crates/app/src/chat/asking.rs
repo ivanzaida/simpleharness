@@ -126,6 +126,10 @@ struct Answered {
   asked: Arc<Asked>,
 }
 
+pub fn has_a_card(chat: &OpenChat) -> bool {
+  oldest(chat).is_some() || answered(chat).get().is_some()
+}
+
 fn answered(chat: &OpenChat) -> Signal<Option<Arc<Answered>>> {
   chat.own(Key::Entry(0))
 }

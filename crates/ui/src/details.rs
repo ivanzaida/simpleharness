@@ -33,6 +33,7 @@ use crate::theme::Space;
 const ALL: Dimension = Dimension::Pct(100.0);
 
 const WIDTH: f32 = 300.0;
+pub const WIDTH_OVER: f32 = WIDTH - Space::Md.px() + 2.0 * Space::Sm.px();
 const FIRST: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,7 +66,15 @@ pub fn card_if_any(card: Option<impl Into<Element>>) -> Element {
 /// Each of the cards has to be of [`card_if_any`]. It fills the room that it is given, which has to have a height, but gets no
 /// wider than it is drawn. It scrolls if the cards need more.
 pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
-  Element::component_with::<Drawn>((), cards.into_iter().map(Into::into).collect())
+  drawn(false, cards)
+}
+
+pub fn column_over(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
+  drawn(true, cards)
+}
+
+fn drawn(lies_over: bool, cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
+  Element::component_with::<Drawn>(lies_over, cards.into_iter().map(Into::into).collect())
 }
 
 struct Drawn {
@@ -75,7 +84,7 @@ struct Drawn {
 }
 
 impl Component for Drawn {
-  type Props = ();
+  type Props = bool;
 
   fn create(ctx: &mut Ctx) -> Self {
     let scroll = ScrollState::new();
@@ -87,19 +96,32 @@ impl Component for Drawn {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     self.holds.is_followed();
-    let above = Space::Md.px() - Space::Sm.px();
+    let lies_over = *ctx.props::<bool>();
+    // Each card brings its distance to what is above it.
+    let around = match lies_over {
+      true => Padding::horizontal(Space::Sm).bottom(Space::Sm),
+      false => {
+        let above = Space::Md.px() - Space::Sm.px();
+        Padding::new().top(above).right(Space::Md).bottom(Space::Md)
+      }
+    };
     let cards = Column::new()
       .width(ALL)
-      .padding(Padding::new().top(above).right(Space::Md).bottom(Space::Md))
+      .padding(around)
       .ref_element(self.beside.content().clone())
       .with_children(ctx.children().to_vec());
-    Column::new()
-      .size(ALL, ALL)
-      .max_width(WIDTH)
-      .ref_element(self.beside.frame())
-      .child({
-        let cards = scroll(cards).height(ALL).scroll_state(self.scroll.clone());
-        cards.bar_in(ctx, Space::Md)
-      })
+    let cards = scroll(cards).scroll_state(self.scroll.clone());
+    let frame = Column::new().width(ALL).ref_element(self.beside.frame());
+    match lies_over {
+      true => frame
+        .max_width(WIDTH_OVER)
+        .flex_shrink(1.0)
+        .min_height(0.0)
+        .child(cards.shrinks().bar_in(ctx, Space::Sm)),
+      false => {
+        let frame = frame.height(ALL).max_width(WIDTH);
+        frame.child(cards.height(ALL).bar_in(ctx, Space::Md))
+      }
+    }
   }
 }

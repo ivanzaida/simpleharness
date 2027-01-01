@@ -139,7 +139,7 @@ impl Stand {
     let is_one = |shown: &Pane| matches!(shown, Pane::Changes { .. } | Pane::Proposed { .. });
     let has_details = is_wanted && fit.details;
     Self {
-      says_it: !opened.is_open && has_details || opened.shown().is_some_and(is_one),
+      says_it: has_details || opened.shown().is_some_and(is_one),
       has_details,
       panes: fit.panes,
       is_reckoned: fit.panes.is_some() == opened.is_open,
@@ -151,8 +151,7 @@ impl Stand {
     match (before.panes, self.panes) {
       (None, now) if lies_over(now) => Some(OPENS),
       (before, None) if lies_over(before) => Some(GOES),
-      (None, None) if before.has_details == self.has_details => None,
-      (Some(_), Some(_)) => None,
+      (None, None) | (Some(_), Some(_)) if before.has_details == self.has_details => None,
       _ => Some(TAKES_A_PLACE),
     }
   }

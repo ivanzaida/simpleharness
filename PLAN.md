@@ -142,7 +142,7 @@ Reading goes on beside it. Keys and tokens are never in the database, only the n
 The log of the tool calls stays a text file per chat, which is written before a change is made.
 
 For each turn the database also keeps how every file was before the first change that our tools made to it in that turn, so that
-going back can put it back. It keeps nothing of a file that is likely to hold keys and nothing over 1 MB. All of a chat together
+going back can put it back. It keeps nothing of a file that is likely to hold keys or has one of your secrets in it, and nothing over 1 MB. All of a chat together
 stays within 64 MB, the oldest go first, and it goes with the chat.
 
 ### Shared tools
@@ -542,10 +542,10 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
-    Drawn, not built: "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
-    above their names: the one it works in, those that its agents have made beside it, and those of its helpers with the name of the
-    helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
-    the name of the file is.
+    "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat, above their
+    names: those of helpers that still work, the one it works in, those that its agents have made beside it, and those of its other
+    helpers with the name of the helper. Three are named and then "Show more". Before a file stands its branch if there are
+    several, and a long branch is cut before the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
@@ -627,7 +627,7 @@ What the screens share:
     first. When the last step failed, the line says so in orange and stays folded. Opened, it has each step as a line of its own,
     a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is the
     output of one background task; of two tasks it is two lines. If nothing was done but to read the output of one task, the
-    folded line names it, "Read the output of `npm run dev` 3 times", and opens straight into each reading if nothing came between
+    folded line names it, "Read the output of Starting the app 3 times", and opens straight into each reading if nothing came between
     them. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and output right
     below it, and no line of its own in between.
   - Never put together are a question, a plan, a pipeline, a command in the background and a helper that is not done: each stands
@@ -638,17 +638,18 @@ What the screens share:
     its own, which leads to its work. A single one keeps its line, also between other steps. One that still works, waits for you, has failed
     or was stopped keeps its own line, is always seen and divides what is done above it from what is done below. Once it is done, it goes in
     as well and both sides become one line, open if one of them was. One in the background keeps "Started" until it is done.
-- A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
-  with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
-  it under its name.
+- A background task that has woken its agent has a quiet line where a message would stand: the words of its agent for the command, or
+  the command if there are none, "has ended" with the tests, or with the exit code if that was not 0, and the time; or the line that it
+  has printed. The command is seen under the pointer as well. A click opens its output. The agent goes on below it under its name.
   - What an agent was not told stands at the end of the chat: "Claude Code hasn't been told", with the reason in orange if it is not
     that you have pressed Stop. "Tell it now" tells it, and so does your next message. As long as its account is at the limit, signed
     out or gone, the button names another one of the same agent that is free.
   - After 20 turns that began by themselves the chat says so and waits. "Go on" lets the agent go on up to 20 more times.
 - A message that an agent has planned stands in such a line as well once it goes, with a clock, its words, "planned by Codex, 3 of 6",
   and all of its words below it at a click. Under it one can copy it, go back to before it or begin another chat there, but not edit
-  it. In the middle of a turn it stands as close to the step above it as two steps stand to each other. What you have planned
-  stands in your bubble.
+  it. What you have planned stands in your bubble.
+- In the middle of a turn such a line, that of a background task or a helper, and your own message stand as close to the step above
+  them as two steps stand to each other. What another agent is told later keeps the room for the time and the buttons of the reply.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
   menu with the server switches. Autopilot is orange for as long as it is on.
@@ -825,7 +826,8 @@ What the screens share:
     the line at work again afterwards, open only if you have opened the grey line meanwhile.
   - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
-    written nothing. In an approval the command comes first, for what an agent says of it is no proof.
+    written nothing. A line about a background task names it in the same words: "Read the output of Checking the whole workspace",
+    "Stopped Checking the whole workspace". In an approval the command comes first, for what an agent says of it is no proof.
   - Several steps at once are this one line as well. It names the one that has run longest. A click shows them all, and what one of them
     prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.
@@ -891,7 +893,7 @@ What the screens share:
   opens a menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat
   can still be read, and "Restore" makes it again from its branch. One that you have removed yourself says "removed", and has "Restore" in
   its menu.
-  - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
+  - Below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
     the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
     branch is always the one that the chat works on. In the card Helpers one in a worktree says so in place of its agent, which its icon
     shows: "winter · worktree", or the branch if that has another name than the helper, "tests · quoted-commas".
@@ -1134,12 +1136,17 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   signed in. The small button beside such an address opens it in the pane.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
-  Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
+  Edge and Chrome.
+- Each chat has one profile of the browser for its servers on this PC and the pages that its agents open, those of its helpers too:
+  whoever has signed in on one of them is signed in on the others and on each that is opened later. No two chats share one, also in the
+  same project. It stays when the pages are closed, when the app is started again and when the chat is archived, and is deleted with the
+  chat. A site can still end a sign-in itself, or give one only until the browser ends.
 - A page has the keyboard only once you have pressed or led it there. What it asks stands in a small box over it, and only the page is
   dimmed; what it opens later by itself, such as a list, it opens only while you are in it. One press anywhere else, and you write there.
   F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
-  tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
+  tab of its own beside it. A page of a new chat stays as it is, with its sign-ins, when the chat goes into another
+  project and when it gets its first message.
 - A page that closes itself waits while you have the keyboard in its address, and stays if you send it elsewhere.
 - An agent in a page waits while you click, type or scroll there, and for two seconds after it, and as long as the page asks you
   something or has a menu or a list of yours open. "Take over" puts it out until you give the page back. Meanwhile it neither does nor
@@ -1201,7 +1208,7 @@ they can do is one API for all scripts of the app, also for pipelines and extens
   one of your own when it wants more.
 - One that you start stands in the chat as your message, drawn as `Commands You Ran`, though it is no turn and no agent is told of it.
   Below it is one folded line, "Ran /name 14 s", with its steps, and below that line what it shows: texts, pictures of the project, texts
-  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands there in its own words.
+  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands below the last of these, in its own words.
 - While it runs, the empty message box says "/name is running".
 
 **Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
@@ -1275,8 +1282,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   secret was added: when an agent joins or has lost its session, for the judge of a goal, for a helper and back from it, for another
   chat, in the list of planned messages, and for a command of one's own that reads the chat. If the secrets cannot be read, that is not
   sent, and it says why. A helper that waits for its place gets its task without those that were added meanwhile. What the person writes
-  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps its text as
-  before.
+  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps it as they
+  wrote it.
+- What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
+  of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
+  cannot be read, the text is shown without hiding that one, and the log says so.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
   a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run

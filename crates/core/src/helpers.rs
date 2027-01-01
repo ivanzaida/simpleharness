@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, join_all};
+use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::helper::{Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
 use simpleharness_link::mail::{Mail, Party};
@@ -55,6 +56,7 @@ const GIVEN_UP: &str = "The call was given up.";
 /// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
 const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
+const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(30);
 
 /// Whoever stops the helper waits for the look as well, also if it was done before that.
 pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) {
@@ -73,9 +75,8 @@ pub trait Staff: Send + Sync + 'static {
     Vec::new()
   }
 
-  /// Only one whose end is known and still ahead.
-  fn at_limit(&self, _seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
-    None
+  fn limits_of_its_account(&self, _seat: &Seat) -> Vec<Limit> {
+    Vec::new()
   }
 
   fn roles(&self) -> Vec<(String, String)> {
@@ -306,6 +307,10 @@ impl From<AgentError> for NotGiven {
 }
 
 impl NotGiven {
+  fn is_of_a_limit(&self) -> bool {
+    ["agent.at_limit", "agent.model_at_limit"].contains(&&*self.to_person.key)
+  }
+
   fn cancelled() -> Self {
     Self {
       to_agent: GIVEN_UP.into(),
@@ -871,6 +876,7 @@ impl Helpers {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
+    mail.knows_secrets().await;
     let entry = self.desk.changes.entry_of(&writer.call).await;
     let answered = {
       let mut known = self.known();
@@ -965,6 +971,7 @@ impl Helpers {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
+    mail.knows_secrets().await;
     let (answered, stop) = {
       let mut known = self.known();
       let helper = known.get_mut(&number).ok_or("This helper is no longer there.")?;
@@ -1228,9 +1235,10 @@ impl Helpers {
       {
         return Err(why.into());
       }
-      seat.choose(order, label).await?;
+      seat.choose(order, label, order.account.is_some()).await?;
       if matches!(order.from, GivenBy::Agent)
-        && let Some(limit) = self.staff.at_limit(&seat)
+        && let Some(limit) = self.longest_limit_of(&mut seat).await
+        && limit.until.is_some()
       {
         let mut why = NotGiven::from(match limit.model {
           Some(model) => told!("agent.model_at_limit", agent, model),
@@ -1248,9 +1256,42 @@ impl Helpers {
         .as_ref()
         .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
+      if why.is_of_a_limit()
+        && let Some(refused) = &seat.account_name
+      {
+        why.to_agent += &words::free(&self.free_beside(refused, order, with).await);
+      }
       return Err(why);
     }
     Ok(seat)
+  }
+
+  async fn longest_limit_of(&self, seat: &mut Seat) -> Option<Limit> {
+    let limits = self.staff.limits_of_its_account(seat);
+    let may_hold = |limit: &Limit| limit.model.is_some() && !seat.is_held_by(limit);
+    if !seat.knows_its_model() && limits.iter().any(may_hold) {
+      seat.learns_its_model().await;
+    }
+    let held = limits.into_iter().filter(|limit| seat.is_held_by(limit));
+    held.max_by_key(|limit| limit.until)
+  }
+
+  async fn free_beside(&self, refused: &str, order: &Order, with: Option<&With>) -> Vec<String> {
+    let names = self.staff.accounts(&order.agent).into_iter().map(|own| own.name);
+    let looks = names.filter(|name| name != refused).map(async |name| {
+      let is_free = timeout(LONGEST_LOOK_ELSEWHERE, self.is_free(&name, order, with)).await;
+      is_free.unwrap_or_default().then_some(name)
+    });
+    join_all(looks).await.into_iter().flatten().collect()
+  }
+
+  async fn is_free(&self, account: &str, order: &Order, with: Option<&With>) -> bool {
+    let Ok(mut seat) = self.staff.seat(&order.agent, Some(account), with).await else {
+      return false;
+    };
+    seat.agent.standing().await.is_ok()
+      && seat.choose(order, &order.agent, true).await.is_ok()
+      && self.longest_limit_of(&mut seat).await.is_none()
   }
 
   async fn ready(&self, order: &Order) -> Result<Ready, NotGiven> {
@@ -1291,7 +1332,9 @@ impl Helpers {
         self.staff.accounts(&order.agent),
         order.account.is_some() || order.helper.is_some(),
       );
-      why.to_agent += &words::accounts(&names);
+      if !why.is_of_a_limit() {
+        why.to_agent += &words::accounts(&names);
+      }
       why
     })?;
     let keeps = seat.agent.keeps_what_was_cut_off();
@@ -1590,6 +1633,7 @@ impl Helpers {
       effort: seat.effort,
       session,
       leaves_no_trace: false,
+      covers: self.desk.covers(),
       in_words: None,
       parts,
     };
@@ -1655,6 +1699,9 @@ impl Helpers {
 
   /// The chat counts as working from the moment it hears that a helper has begun until it hears the end.
   async fn tell(&self, helper: u32, what: HelperNews) {
+    if let Some(mail) = &self.mail {
+      mail.knows_secrets().await;
+    }
     let is_end = matches!(what, HelperNews::Ended(_));
     if !is_end {
       self.change(helper, |helper| helper.hear(&what));

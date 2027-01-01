@@ -182,6 +182,7 @@ fn helper(number: u32) -> Helper {
     number,
     name: format!("route {number}").into(),
     agent: "DeepSeek".into(),
+    worktree: None,
     lines: None,
     stands: Stands::Done { after: Some(1000) },
     goes_on: GoesOn::No,

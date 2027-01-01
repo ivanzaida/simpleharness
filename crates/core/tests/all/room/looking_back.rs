@@ -756,6 +756,7 @@ async fn chat_history_hides_a_secret_where_a_long_text_is_cut() {
     },
     call: "a".into(),
     command,
+    description: None,
     begun: 0,
     ended: Some(TaskEnd {
       code: 0,

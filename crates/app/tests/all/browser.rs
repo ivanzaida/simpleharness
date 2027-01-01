@@ -13,7 +13,7 @@ use serde_json::json;
 use simpleharness::chat::transcript::leads_there;
 use simpleharness::closing;
 use simpleharness::place::{Pane, Place};
-use simpleharness::web::rules::{Whose, is_same_page, may_go_to, may_open, reachable, typed};
+use simpleharness::web::rules::{Whose, is_same_page, may_go_to, may_open, profile_of_project, reachable, typed};
 use simpleharness::web::system::commands;
 use simpleharness::web::{Missing, Page};
 use simpleharness_link::messages::Ask;
@@ -24,7 +24,7 @@ use simpleharness_ui::reply::Pressed;
 use url::Url;
 
 use crate::support::conversation::{Conversation, who};
-use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, PHOTO_SORTER, csv_server_runs};
+use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, csv_server_runs};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 use crate::support::web::PlayedPage;
@@ -51,6 +51,7 @@ fn says_an_address(chat: &mut Conversation) {
 
 fn screen_on(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
+  screen.desk.side.widen(520.0, true);
   screen.open(CSV);
   screen.settle();
   screen
@@ -77,6 +78,15 @@ fn beside(screen: &mut Screen<'_>, address: &str) {
   screen.settle();
 }
 
+fn closes_all(screen: &mut Screen<'_>) {
+  let pages = screen.desk.pages.clone();
+  let chat = screen.desk.known.shown().get_untracked();
+  for tab in pages.of(&chat).tabs().get_untracked().iter() {
+    assert!(pages.closes_unless_it_is_used(&chat, tab.number, false));
+  }
+  screen.settle();
+}
+
 fn parsed(address: &str) -> Url {
   Url::parse(address).unwrap()
 }
@@ -93,6 +103,10 @@ fn chooses(screen: &mut Screen<'_>, id: &str) {
   screen.settle();
   screen.click(id);
   screen.settle();
+}
+
+fn is_of_the_chat(page: &PlayedPage) -> bool {
+  matches!(page.whose, Whose::OfChat(_))
 }
 
 fn addresses(stage: &Stage) -> Vec<String> {
@@ -115,7 +129,7 @@ fn browser_opens_from_the_environment_and_asks_where_to_go() {
   screen.key("Enter");
   screen.settle();
   let page = stage.web().last();
-  assert_eq!(page.whose, Whose::OfProject(FERRY_TIMES.to_owned()));
+  assert!(is_of_the_chat(&page));
   assert!(screen.shows("The page http://localhost:3000/import"));
   page.is_called("Import");
   screen.click("close-browser");
@@ -300,11 +314,7 @@ fn browser_decides_anew_whose_page_it_is_for_what_is_typed() {
   page.goes_by_itself_to("https://sign-in.example/start?token=1");
   screen.settle();
   assert_eq!(stage.web().pages().len(), 1);
-  assert_eq!(
-    page.whose,
-    Whose::OfProject(FERRY_TIMES.to_owned()),
-    "a link stays in it"
-  );
+  assert!(is_of_the_chat(&page), "a link stays in it");
   page.is_called("Sign in");
   beside(&mut screen, OFFICE);
   stage.web().last().is_called("Berths");
@@ -444,14 +454,14 @@ fn browser_lets_a_page_go_only_to_other_pages() {
   assert!(!is_same_page(&parsed("http://localhost/?a"), "http://localhost/"));
 }
 
-/// Who signed in would be signed out by another name.
 #[test]
-fn browser_calls_the_profile_of_a_project_always_the_same() {
-  let of = |folder: &str| Whose::OfProject(folder.to_owned()).profile();
+fn browser_knows_the_profiles_that_projects_had_before() {
   assert_eq!(Whose::Yours.profile(), "yours");
-  assert_eq!(of(FERRY_TIMES), "project-09631d41160ecf40");
-  assert_eq!(of(FERRY_TIMES), of(r"e:\CODE\Ferry-Times"));
-  assert_ne!(of(FERRY_TIMES), of(PHOTO_SORTER));
+  assert_eq!(profile_of_project(FERRY_TIMES), "project-09631d41160ecf40");
+  assert_eq!(
+    profile_of_project(r"e:\CODE\Ferry-Times"),
+    profile_of_project(FERRY_TIMES)
+  );
 }
 
 #[test]
@@ -677,12 +687,6 @@ fn browser_offers_only_what_has_a_meaning_in_the_pane() {
     ]),
     ["Copy", "", "Reload"]
   );
-  let clipboard: Vec<_> = ["cut", "copy", "paste", "pasteAndMatchStyle", "selectAll"]
-    .into_iter()
-    .zip(1..)
-    .map(|(name, id)| MenuItem { id, ..command(name) })
-    .collect();
-  assert_eq!(commands::that_write(&clipboard), [1, 3, 4]);
   let of_a_video = ["loop", "showAllControls", "saveMediaAs", "copyMediaLocation"].map(command);
   assert!(
     ours(
@@ -737,7 +741,11 @@ fn browser_has_the_pages_of_each_chat_apart() {
   assert!(!screen.is_there("browser") && !screen.is_there("played-page"));
   beside(&mut screen, TIMES);
   assert_eq!(addresses(&stage), [TIMES, TIMES]);
-  assert_eq!(stage.web().last().whose, Whose::OfProject(PHOTO_SORTER.to_owned()));
+  let whose: Vec<_> = stage.web().pages().iter().map(|page| page.whose.clone()).collect();
+  let [of_csv, of_heic] = &whose[..] else {
+    panic!("each chat has one")
+  };
+  assert_ne!(of_csv, of_heic, "at the same site as well");
   screen.open(CSV);
   screen.click("close-browser");
   screen.settle();
@@ -751,10 +759,67 @@ fn browser_has_the_pages_of_each_chat_apart() {
 
   stage.change(|world| world.chats.retain(|chat| chat.listed.id != HEIC));
   screen.until("the pages of the chat are gone", |_| stage.web().pages().len() == 1);
+  screen.until("its profile is deleted", |_| {
+    stage.web().deleted() == [of_heic.profile()]
+  });
   stage.change(|world| world.chats.retain(|chat| chat.listed.id != CSV));
   screen.until("the one that is shown is gone as well", |_| {
     stage.web().pages().is_empty()
   });
+  screen.until("and its profile", |_| {
+    stage.web().deleted() == [of_heic.profile(), of_csv.profile()]
+  });
+}
+
+#[test]
+fn browser_has_one_profile_for_all_pages_of_a_chat() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let first = stage.web().last().whose.clone();
+  beside(&mut screen, "http://127.0.0.1:3000/");
+  assert_eq!(stage.web().last().whose, first);
+  beside(&mut screen, OFFICE);
+  assert_eq!(stage.web().last().whose, Whose::Yours);
+  closes_all(&mut screen);
+  assert!(stage.web().pages().is_empty());
+  // The window forgets a chat that nobody looks at any more.
+  for _ in 0..2 {
+    for chat in [HEIC, PARSER] {
+      screen.open(chat);
+      screen.settle();
+      beside(&mut screen, TIMES);
+      assert_ne!(stage.web().last().whose, first);
+    }
+  }
+  stage.change(|world| {
+    let mut own = world.chats.iter_mut();
+    own.find(|chat| chat.listed.id == CSV).unwrap().listed.put_away = true;
+  });
+  screen.settle();
+  screen.open(CSV);
+  screen.settle();
+  beside(&mut screen, TIMES);
+  assert_eq!(stage.web().last().whose, first);
+  assert_eq!(stage.web().deleted(), [""; 0], "an archived chat keeps its own");
+}
+
+#[test]
+fn browser_looks_for_the_old_profiles_of_projects_that_come_later() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  let before = stage.web().projects_before();
+  assert!(before.iter().any(|folder| folder == FERRY_TIMES), "{before:?}");
+  let later = r"E:\code\harbour-office";
+  stage.change(|world| {
+    let mut project = world.settings.projects[0].clone();
+    project.folder = later.to_owned();
+    world.settings.projects.push(project);
+  });
+  screen.until("it is looked for", |_| {
+    stage.web().projects_before().len() > before.len()
+  });
+  assert_eq!(stage.web().projects_before()[before.len()..], [later]);
 }
 
 #[test]
@@ -766,7 +831,7 @@ fn browser_keeps_the_pages_of_a_chat_that_begins() {
   });
   screen.settle();
   beside(&mut screen, TIMES);
-  assert_eq!(stage.web().last().whose, Whose::OfProject(FERRY_TIMES.to_owned()));
+  let of_new = stage.web().last().whose.clone();
   screen.open(PARSER);
   screen.settle();
   screen.desk.places.go(Place::NewChat {
@@ -782,9 +847,18 @@ fn browser_keeps_the_pages_of_a_chat_that_begins() {
     known.shown().get_untracked().number.get_untracked().is_some()
   });
   screen.settle();
+  beside(&mut screen, "http://localhost:3000/");
+  assert_eq!(stage.web().last().whose, of_new, "it has a number now");
   screen.open(PARSER);
   screen.settle();
-  assert_eq!(addresses(&stage), [TIMES]);
+  assert_eq!(addresses(&stage), [TIMES, "http://localhost:3000/"]);
+  screen.desk.places.go(Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  });
+  screen.settle();
+  beside(&mut screen, TIMES);
+  assert_ne!(stage.web().last().whose, of_new, "the next new chat has another one");
+  assert_eq!(stage.web().deleted(), [""; 0]);
 }
 
 #[test]

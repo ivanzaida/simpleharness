@@ -266,6 +266,7 @@ impl Component for HelpersPane {
       number,
       name: name.into(),
       agent: agent.into(),
+      worktree: None,
       lines: None,
       stands,
       goes_on: if number == 3 { GoesOn::AsBefore } else { GoesOn::No },

@@ -14,6 +14,7 @@ use simpleharness_link::settings::Theme;
 
 use crate::clock::Clock;
 use crate::dialogs::{Dialog, Dialogs, Host, Opened};
+use crate::held::{self, Held};
 use crate::keys::{IS_A_MAC, Keys};
 use crate::motion::dark;
 use crate::signals::set;
@@ -42,6 +43,7 @@ impl<D: Dialog> Around<D> {
     ctx.provide(self.clock.clone());
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());
+    Held::provide(ctx);
     ctx.provide(HasLights(Signal::new(IS_A_MAC)));
     ctx.provide(window);
   }
@@ -52,10 +54,15 @@ impl<D: Dialog> Around<D> {
     let dialogs = ctx.mount::<Host<D>>(());
     let dimmed = ctx.mount::<Dimmed<D>>(());
     let front = ctx.mount::<Front>(());
+    let held = ctx.mount::<held::Over>(());
     // lurq hangs layers in the order of the tree. Beside the chrome the dialogs would come behind `keys`, which then hears a
     // key before what stands in them.
     let content = Column::new().size(ALL, ALL).child(page(ctx)).child(dialogs);
-    let window = chrome.content(content).overlay(dimmed).overlay(self.keys.last());
+    let window = chrome
+      .content(content)
+      .overlay(dimmed)
+      .overlay(held)
+      .overlay(self.keys.last());
     self
       .keys
       .first(Column::new().size(ALL, ALL))

@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError};
 use simpleharness_core::agent::{
-  self, Agent, AgentError, Fullness, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel,
+  self, Agent, AgentError, Fullness, Meanwhile, Ran, Source, Standing, Steps, Turn, UsedUpModel,
 };
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
@@ -32,6 +32,7 @@ use simpleharness_core::work::room::{Agents, Parts, Room};
 use simpleharness_core::work::searching::Searching;
 use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_core::worktrees::Worktrees;
+use simpleharness_link::agent::{AccountUsage, Quota};
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{Begun, ChatId, Message, Next, Question, Reply, Waiting, What};
 use simpleharness_link::messages::With;
@@ -174,6 +175,7 @@ struct Script {
   refused: HashMap<String, AgentError>,
   unreachable: Option<String>,
   unread: HashMap<String, fn() -> AgentError>,
+  used: HashMap<String, Quota>,
   models: HashMap<String, Vec<agent::Model>>,
   held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
@@ -272,6 +274,15 @@ impl Player {
 impl Agent for Player {
   fn takes_messages(&self) -> bool {
     true
+  }
+
+  fn source_of_usage(&self) -> Source {
+    Source::Program
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    let used = self.cast.0.lock().unwrap().used.get(&self.account).cloned();
+    Box::pin(async { Ok(used) })
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
@@ -547,6 +558,14 @@ impl Office {
       .limits
       .watched(account, Arc::new(AtLimit(until.into(), model)));
     agent.standing().await.unwrap_err();
+  }
+
+  pub async fn shows_usage(&self, account: &str, quota: Quota) {
+    self.cast.0.lock().unwrap().used.insert(account.into(), quota);
+    let mut usage = self.parts.usage.follow();
+    self.parts.usage.ask(account, true);
+    let is_said = |own: &AccountUsage| own.account == account && own.said.is_some();
+    in_time(usage.wait_for(|all| all.iter().any(is_said))).await.unwrap();
   }
 
   pub async fn change(&self, change: Change) {
