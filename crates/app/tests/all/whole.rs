@@ -46,7 +46,17 @@ fn sources(folder: PathBuf, all: &mut String) {
     if path.is_dir() {
       sources(path, all);
     } else {
-      all.push_str(&fs::read_to_string(path).unwrap());
+      let text = fs::read_to_string(path).unwrap();
+      // These files can mean another `Ask`, `News` or `Change` than the one of the runner.
+      let others = [
+        "use simpleharness_link::devices::",
+        "event::{Event, News}",
+        "enum News {",
+        "enum Change {",
+      ];
+      if !others.iter().any(|other| text.contains(other)) {
+        all.push_str(&text);
+      }
     }
   }
 }
