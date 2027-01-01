@@ -73,7 +73,7 @@ fn browser_real_page_takes_the_file_with_it_that_it_offers() {
   let mut window = Window::on(&stage, &browser);
   let address = site.address();
   for way in ["reload", "back", "address", "place", "fall"] {
-    // There `lurq_browser` 0.90 takes the page to be where the file is, and asks for the file again.
+    // There `lurq_browser` 0.91 takes the page to be where the file is, and asks for the file again.
     if IS_A_MAC && way == "reload" {
       continue;
     }
