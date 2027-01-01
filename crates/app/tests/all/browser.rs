@@ -287,8 +287,8 @@ fn browser_has_a_tab_for_each_page() {
   screen.settle();
   assert_eq!(addresses(&stage), [OFFICE, "https://docs.example/"]);
   assert!(
-    screen.shows("The page https://harbour-office.example"),
-    "the next one is in front"
+    screen.shows("The page https://docs.example"),
+    "the one from before is in front"
   );
   screen.wait(Duration::from_secs(1));
   screen.click(&close(&tabs[2]));
@@ -438,6 +438,57 @@ fn browser_has_its_pages_among_the_other_tabs() {
   screen.click("title-bar-panes");
   screen.settle();
   assert!(screen.desk.side.shows(&changes) && screen.ids("tab-page-").len() == 1);
+}
+
+#[test]
+fn browser_gives_way_to_the_tab_from_before_when_a_page_closes() {
+  const FARES: &str = "http://localhost:3000/";
+  let changes = Pane::Changes { file: None };
+  for by_itself in [false, true] {
+    let stage = stage();
+    let mut screen = screen_on(&stage);
+    screen.desk.side.widen(700.0, true);
+    let closes = |screen: &mut Screen<'_>, page: &PlayedPage, tab: &str| {
+      screen.wait(TO_SEE_IT);
+      match by_itself {
+        true => {
+          let many = screen.ids("tab-page-").len();
+          page.closes_by_itself();
+          screen.until("it has closed itself", |screen| screen.ids("tab-page-").len() < many);
+        }
+        false => screen.click(&tab.replacen("tab-", "close-", 1)),
+      }
+      screen.settle();
+    };
+    for address in [TIMES, OFFICE, FARES] {
+      beside(&mut screen, address);
+    }
+    let pages = screen.ids("tab-page-");
+    for tab in [&pages[0], &pages[2]] {
+      screen.click(tab);
+      screen.settle();
+    }
+    closes(&mut screen, &stage.web().last(), &pages[2]);
+    assert!(
+      screen.shows(&format!("The page {TIMES}")),
+      "the last one that was looked at"
+    );
+
+    screen.desk.side.open(changes.clone());
+    screen.settle();
+    screen.click(&pages[1]);
+    screen.settle();
+    assert!(screen.shows(&format!("The page {OFFICE}")));
+    closes(&mut screen, &stage.web().last(), &pages[1]);
+    assert!(
+      screen.desk.side.shows(&changes),
+      "it was in front after the other page: {by_itself}"
+    );
+    assert_eq!(addresses(&stage), [TIMES]);
+    screen.click("close-changes");
+    screen.settle();
+    assert!(screen.shows(&format!("The page {TIMES}")));
+  }
 }
 
 #[test]
