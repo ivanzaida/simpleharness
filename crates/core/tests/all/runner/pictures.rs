@@ -663,12 +663,13 @@ fn runner_shows_no_picture_from_the_folder_of_a_chat_that_has_lost_its_worktree(
 }
 
 #[test]
-fn runner_shows_in_the_markdown_of_a_command_only_the_files_that_it_may_read() {
+fn runner_shows_in_the_markdown_of_a_command_only_what_it_may_read_and_what_the_person_allows() {
   let folder = tempfile::tempdir().unwrap();
   let mut then = None;
   near_in(folder.path(), on_the_web(), async |near| {
     let site = site().await;
-    let (mut screen, _model, account, project) = near.set_up([Say::text("Look.")]).await;
+    let reads = Say::call("web_fetch", json!({"url": at(&site, "b.test", "/page.html")}));
+    let (mut screen, _model, account, project) = near.set_up([reads, Say::text("Look.")]).await;
     let files = Path::new(&project);
     for name in ["out", "mine", ".simpleharness/commands"] {
       std::fs::create_dir_all(files.join(name)).unwrap();
@@ -711,25 +712,47 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
         ReplyPicture::Link,
         "{path}"
       );
+      let as_of_a_helper = asks_for_one_of(&screen, chat, Some(1), entry, path, true).await;
+      assert_eq!(as_of_a_helper, ReplyPicture::Link, "{path}");
     }
 
-    let one = at(&site, "a.test", "/one.png");
+    let one = at(&site, "a.test", "/one.png?read=what-it-has-read");
+    let waits = ReplyPicture::Ask(one.clone());
     let loaded = ReplyPicture::Loaded(blank(40, 20));
+    for helper in [None, Some(1)] {
+      let got = asks_for_one_of(&screen, chat, helper, entry, &one, false).await;
+      assert_eq!(got, waits, "{helper:?}");
+    }
+    assert!(site.asked().is_empty(), "{:?}", site.asked());
+    assert_eq!(asks_for(&screen, chat, entry, &one, true).await, loaded);
     assert_eq!(asks_for(&screen, chat, entry, &one, false).await, loaded);
-    assert_eq!(log(near, chat)[0]["agent"], json!("/report"));
-    screen
-      .done(Ask::Mode {
-        chat,
-        mode: Mode::Write,
-      })
-      .await;
-    let two = at(&site, "a.test", "/two.png");
-    let waits = asks_for(&screen, chat, entry, &two, false).await;
-    assert_eq!(waits, ReplyPicture::Ask(at(&site, "a.test", "")));
+    assert_eq!(site.asked().len(), 1);
+    let other = at(&site, "a.test", "/other.png");
+    assert_eq!(
+      asks_for(&screen, chat, entry, &other, false).await,
+      ReplyPicture::Ask(other)
+    );
 
+    let mode = |mode| Ask::Mode { chat, mode };
+    screen.done(mode(Mode::Write)).await;
     screen.say(chat, &account, "And you?").await;
+    let question = screen.until_asked(chat).await;
+    let reply = Answer::Decision(Decision::Allow { offer: Some(0) });
+    screen.done(Ask::Answer { chat, question, reply }).await;
     screen.until_ended(chat, 1).await;
+    screen.done(mode(Mode::Autopilot)).await;
+    let allowed = at(&site, "b.test", "/two.png");
+    assert_eq!(asks_for(&screen, chat, entry, &allowed, false).await, loaded);
+    let records = log(near, chat);
+    let last = records.last().unwrap();
+    assert_eq!(last["agent"], json!("/report"));
+    let leads_on = at(&site, "b.test", &format!("/to?{}", at(&site, "a.test", "/three.png")));
+    assert_eq!(asks_for(&screen, chat, entry, &leads_on, false).await, NONE);
+    assert!(!site.asked().contains(&"/three.png".into()));
+
     let reply = screen.open[&chat].last();
+    let of_the_agent = at(&site, "a.test", "/four.png");
+    assert_eq!(asks_for(&screen, chat, reply, &of_the_agent, false).await, loaded);
     let got = asks_for(&screen, chat, reply, "mine/boat.png", false).await;
     assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
     let until = Until::ThroughReply(reply);

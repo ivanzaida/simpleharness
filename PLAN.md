@@ -611,7 +611,8 @@ What the screens share:
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
     The paths of a helper begin in its own folder. One that cannot be shown says why.
   - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
-    with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
+    with a sign-in and one that may hold a key always wait for that and are seen whole before. In what a command has shown, Autopilot
+    loads none: each waits for Show with its whole address, but for one from an allowed site. What has loaded is kept with the
     chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
   - Your pictures stand above your message. Those that a step brought stand small at the right end of its line, also when steps are put
     together: three at most, then "+2". A click on one opens it over the window. Opened, the step has them large.

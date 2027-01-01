@@ -158,11 +158,9 @@ impl Work {
     spawn_blocking(look).await.unwrap_or(ResultOf::Broken)
   }
 
+  /// Whatever helper the window names: with one it could get around what holds for a command.
   async fn command_that_wrote(&self, by: Writer) -> Result<Option<Wrote>, ChatError> {
-    match by.helper {
-      Some(_) => Ok(None),
-      None => self.parts.chats.chat(by.chat).await?.command_that_wrote(by.entry).await,
-    }
+    self.parts.chats.chat(by.chat).await?.command_that_wrote(by.entry).await
   }
 
   /// `None` if nobody knows it, `Some(None)` for the folder of the project.
@@ -191,10 +189,14 @@ impl Work {
       Ok(None) => {}
       Err(_) => return ResultOf::Failed,
     }
+    let Ok(wrote) = self.command_that_wrote(by).await else {
+      return ResultOf::Failed;
+    };
+    let command = wrote.map(|wrote| wrote.command);
     let is_sensitive = sensitive(&address, &url) || self.has_a_key_of_the_person(&address).await;
     let has_failed = locked(&self.pictures.failed).contains(&(chat, name.clone()));
     if !show && (is_sensitive || has_failed || !open.came_in_this_run(entry)) {
-      return ResultOf::Ask(match is_sensitive {
+      return ResultOf::Ask(match is_sensitive || command.is_some() {
         true => address,
         false => url.origin().ascii_serialization(),
       });
@@ -214,6 +216,8 @@ impl Work {
     let wanted = Wanted {
       by,
       name,
+      address,
+      command,
       is_sensitive,
       show,
     };
@@ -231,6 +235,8 @@ impl Work {
     let Wanted {
       by,
       name,
+      address,
+      command,
       is_sensitive,
       show,
     } = wanted;
@@ -238,6 +244,11 @@ impl Work {
     let _ = url.set_password(None);
     let _ = url.set_username("");
     url.set_fragment(None);
+    // The question before its run names no site, so Autopilot does not answer for one.
+    let mode = match command {
+      Some(_) => Mode::Read,
+      None => desk.approval().mode(),
+    };
     let decided = if show {
       Decided::Person
     } else {
@@ -247,8 +258,9 @@ impl Work {
         arguments: json!({"url": url}),
       };
       let needs = [Need::Page { url: url.clone() }];
-      match desk.approval().verdict(desk.workspace(), &call, &needs) {
+      match desk.approval().verdict_in(mode, desk.workspace(), &call, &needs) {
         Verdict::Runs(why) => why,
+        _ if command.is_some() => return ResultOf::Ask(address),
         _ => return ResultOf::Ask(url.origin().ascii_serialization()),
       }
     };
@@ -259,9 +271,10 @@ impl Work {
       ),
       false => url.to_string(),
     };
-    let (agent, helper_of) = match show {
-      true => ("user".into(), None),
-      false => self.who_wrote(by).await,
+    let (agent, helper_of) = match command {
+      _ if show => ("user".into(), None),
+      Some(command) => (format!("/{command}"), None),
+      None => self.who_wrote(by).await,
     };
     let mut record = Record {
       time: now(),
@@ -285,7 +298,7 @@ impl Work {
     if !log(desk, record.clone()).await {
       return ResultOf::Failed;
     }
-    let goes_anywhere = desk.approval().mode() == Mode::Autopilot;
+    let goes_anywhere = mode == Mode::Autopilot;
     let load = async {
       let bytes = fetch(url, goes_anywhere, show, self.parts.browser.net()).await?;
       let image = isolated(bytes).await?;
@@ -340,9 +353,6 @@ impl Work {
       chat.who_wrote(by.entry, helper).await.ok().flatten()
     };
     let agent = |begun: Option<(Begun, _)>| begun.map_or_else(|| "assistant".into(), |(by, _)| by.agent);
-    if let Ok(Some(wrote)) = self.command_that_wrote(by).await {
-      return (format!("/{}", wrote.command), None);
-    }
     let Some(helper) = by.helper else {
       return (agent(begun(None).await), None);
     };
@@ -359,6 +369,8 @@ impl Work {
 struct Wanted {
   by: Writer,
   name: String,
+  address: String,
+  command: Option<String>,
   is_sensitive: bool,
   show: bool,
 }

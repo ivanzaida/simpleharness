@@ -248,8 +248,10 @@ One you start can wait for an agent, which can call a second command while the f
     and the checks and limits are those of `read_file`. One that is too large, broken or not there throws, with the reason. The picture
     is kept with the chat, also when the file is gone.
   - `show({ markdown: "**Done.**" })`, or that object returned, is drawn like the reply of an agent: headings, lists, tables, code,
-    links, and pictures as `![Lion](generated-images/lion.jpg)`. For these hold the rules of a reply in the mode of the chat, so one from
-    the web can wait for "Show". A file has to be in `uses.project.read` besides, else there is only its name.
+    links, and pictures as `![Lion](generated-images/lion.jpg)`. One from the web waits for
+    "Show" in every mode, also in Autopilot, with its whole address to be seen, for an address can carry away what the command has read.
+    Only one from a site that you allowed in this chat loads by itself. A file has to be in `uses.project.read`, else there is only
+    its name.
   - One object holds either `image` or `markdown`; both throw. `you.tell` always shows plain text.
 - **One after the other.** Commands you start wait for each other. Calls by agents in the chat have their own queue. While an agent works, the message of a command
   waits as one of yours does, and begins a turn of its own. After 20 turns without a word from you the chat waits for you, as it does
