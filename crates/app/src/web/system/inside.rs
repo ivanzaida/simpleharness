@@ -215,7 +215,8 @@ impl Inside {
     let (call, is_field) = match &aim {
       Aim::Press(on) => (format!("ready({}, true)", self.meant(on)), false),
       Aim::Field(on) => (format!("field({})", self.meant(on)), true),
-      Aim::Focus(on) | Aim::List(on) => (format!("ready({}, false)", self.meant(on)), false),
+      Aim::Focus(on) => (format!("ready({}, false)", self.meant(on)), false),
+      Aim::List(on) => (format!("list({})", self.meant(on)), false),
       Aim::Middle => ("middle()".into(), false),
     };
     let found = self.run(&call).await?.what;

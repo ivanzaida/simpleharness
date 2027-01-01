@@ -196,11 +196,19 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
     text: "Ada".into(),
     within: None,
   });
-  real.is_done(Does::Choose {
-    on: number("\"Port\""),
-    choice: "Skerry".into(),
-    within: None,
-  });
+  for (on, choice) in [
+    (number("\"Port\""), "Skerry"),
+    (text("Port"), "Harbour"),
+    (text("Port"), "Skerry"),
+  ] {
+    real.is_done(Does::Choose {
+      on,
+      choice: choice.into(),
+      within: None,
+    });
+    let looked = real.look();
+    assert!(looked.contains(&format!(r#"select "Port" = "{choice}""#)), "{looked}");
+  }
   real.is_done(Does::Fill {
     on: number("\"Day\""),
     text: "2026-12-26".into(),
@@ -286,6 +294,21 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
     matches!(&failed, Err(WhyNot::Failed(why)) if why.contains("no field to write into")),
     "{failed:?}"
   );
+  for (on, why_not) in [
+    ("The timetable", "That is no list to choose from."),
+    ("Skerry", "It is an option of a list"),
+    ("Pier", "The list is disabled."),
+  ] {
+    let failed = real.does(Does::Choose {
+      on: text(on),
+      choice: "Skerry".into(),
+      within: None,
+    });
+    assert!(
+      matches!(&failed, Err(WhyNot::Failed(why)) if why.contains(why_not)),
+      "{on}: {failed:?}"
+    );
+  }
 
   let now = real.is_done(click("Fares"));
   assert_eq!((now.address.as_str(), &*now.title), (&*site.page("/fares"), "Fares"));
