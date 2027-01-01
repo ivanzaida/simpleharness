@@ -11,7 +11,7 @@ use simpleharness::place::{Pane, Place};
 use simpleharness::web::agent::hands::{REST, Shared};
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Act, Leaves, Missing, NotDone, Page, Spot};
-use simpleharness_link::approval::{Approval, Decision, FileChange, Part};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Part};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
 use simpleharness_link::pages::{
@@ -1394,9 +1394,12 @@ fn browser_agent_opens_pages_without_taking_yours_from_you() {
   window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "harbour-office.example");
   assert_eq!(window.screen.focus(), focus);
-  assert_eq!(window.screen.ids("tab-page-").len(), 2);
+  let tabs = window.screen.ids("tab-page-");
+  assert_eq!(tabs.len(), 2);
+  assert_eq!(tabs.iter().filter(|tab| dot(&mut window, tab).is_some()).count(), 1);
   window.screen.click("message-text");
   window.screen.wait(REST);
+  window.screen.desk.side.open(Pane::Changes { file: None });
   window.shows("http://localhost:3000/", &who("Codex"));
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
 }
@@ -1441,6 +1444,7 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
   window.screen.open(CSV);
   window.screen.settle();
   assert!(!window.screen.is_there("browser-page"), "it stays put away");
+  assert_eq!(dot(&mut window, "title-bar-panes").as_deref(), Some("New"));
   window.screen.click("title-bar-panes");
   window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
@@ -1455,9 +1459,12 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   assert!(!window.screen.is_there("browser-page"));
+  assert_eq!(dot(&mut window, "title-bar-panes").as_deref(), Some("New"));
+  window.screen.picture("browser-page-waits-behind");
   window.screen.click("title-bar-panes");
   window.screen.settle();
   assert_eq!(window.screen.ids("tab-page-").len(), 1, "its tab waits behind");
+  assert_eq!(dot(&mut window, "title-bar-panes"), None);
   window.screen.desk.side.put_away();
   window.screen.settle();
   assert!(
@@ -1479,18 +1486,19 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   window.screen.picture("browser-narrow-agent-waits");
 }
 
-#[test]
-fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_about() {
-  let stage = codex_works_with(IMPORT);
-  let mut window = Beside::on(&stage);
+fn wants_to_edit(window: &mut Beside<'_>, call: &str) -> u64 {
   let text = |text: &str| Some(Part::Whole(text.to_owned()));
   let approval = Approval {
     call: ToolCall {
-      id: "e1".to_owned(),
+      id: call.to_owned(),
       tool: "edit_file".to_owned(),
       arguments: json!({ "path": "src/a.rs" }),
     },
-    needs: Vec::new(),
+    needs: vec![Need::Change {
+      path: "src/a.rs".to_owned(),
+      outside: false,
+      special: None,
+    }],
     changes: vec![FileChange {
       path: "src/a.rs".to_owned(),
       before: text("a"),
@@ -1498,14 +1506,110 @@ fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_abou
     }],
     offers: Vec::new(),
   };
-  let question = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(approval)));
-  window.screen.awaits_id("close-proposed");
-  let allow = Reply::Decision(Decision::Allow { offer: None });
-  stage.chat(CSV, |chat| chat.answered(question, allow));
+  let asks = Question::Approval(approval);
+  let question = window.screen.stage.chat(CSV, |chat| chat.asks(who("Codex"), asks));
+  window.screen.awaits_id("approval");
   window.screen.settle();
+  question
+}
+
+fn allows(window: &mut Beside<'_>, question: u64) {
+  let allow = Reply::Decision(Decision::Allow { offer: None });
+  window.screen.stage.chat(CSV, |chat| chat.answered(question, allow));
+  window.screen.settle();
+}
+
+fn dot(window: &mut Beside<'_>, id: &str) -> Option<String> {
+  window.screen.dot(id)
+}
+
+#[test]
+fn browser_agent_page_comes_to_the_front_once_nobody_has_to_decide() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  let question = wants_to_edit(&mut window, "e1");
   assert!(window.screen.is_there("close-proposed"));
   window.shows(IMPORT, &who("Codex"));
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  let page = window.screen.ids("tab-page-").remove(0);
+  assert_eq!(dot(&mut window, &page).as_deref(), Some("New"));
+  allows(&mut window, question);
   assert!(window.screen.is_there("browser-page") && !window.screen.is_there("proposed-file-0"));
+  assert_eq!(dot(&mut window, &page), None);
+
+  let question = wants_to_edit(&mut window, "e2");
+  assert!(window.screen.is_there("browser-page"), "a change comes once in a turn");
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+  window.screen.click("approval-link-0");
+  window.screen.settle();
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  assert_eq!(dot(&mut window, "tab-proposed"), None);
+
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  let question = wants_to_edit(&mut window, "e1");
+  allows(&mut window, question);
+  assert!(window.screen.is_there("close-proposed"));
+  window.shows(IMPORT, &who("Codex"));
+  assert!(window.screen.is_there("browser-page"), "nobody has to decide about it");
+}
+
+#[test]
+fn browser_agent_lets_a_change_wait_behind_the_page_in_which_one_writes() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  window.screen.click("played-page");
+  window.screen.key("a");
+  let focus = window.screen.focus();
+  let question = wants_to_edit(&mut window, "e1");
+  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(window.screen.focus(), focus);
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+  window.screen.picture("browser-change-waits-behind");
+  window.screen.click("tab-proposed");
+  window.screen.settle();
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  assert_eq!(dot(&mut window, "tab-proposed"), None);
+}
+
+#[test]
+fn browser_agent_page_that_was_brought_back_stays_in_front_of_a_change() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(740, 900);
+  window.screen.settle();
+  window.shows(IMPORT, &who("Codex"));
+  assert!(!window.screen.is_there("browser-page"));
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
+  window.screen.click("played-page");
+  window.screen.key("a");
+  let focus = window.screen.focus();
+  wants_to_edit(&mut window, "e1");
+  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(window.screen.focus(), focus);
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+}
+
+#[test]
+fn browser_agent_page_of_another_chat_is_in_front_as_one_comes_there_if_it_has_room() {
+  for (width, has_room) in [(1536, true), (740, false)] {
+    let stage = codex_works_with(IMPORT);
+    let mut window = Beside::on(&stage);
+    window.screen.desk.side.open(Pane::Changes { file: None });
+    window.screen.desk.side.put_away();
+    window.screen.resize(width, 900);
+    window.screen.desk.places.go(Place::Chat(HEIC));
+    window.screen.settle();
+    window.shows(IMPORT, &who("Codex"));
+    assert!(!window.screen.is_there("browser-page"));
+    assert_eq!(dot(&mut window, "title-bar-panes"), None, "it is not of this chat");
+    window.screen.open(CSV);
+    window.screen.settle();
+    assert_eq!(window.screen.is_there("browser-page"), has_room);
+    let waits = dot(&mut window, "title-bar-panes");
+    assert_eq!(waits.as_deref(), (!has_room).then_some("New"));
+  }
 }
 
 #[test]
@@ -1706,6 +1810,39 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
   });
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
   assert!(!window.screen.is_there("browser-in-use"));
+}
+
+#[test]
+fn browser_agent_page_comes_to_the_front_after_the_question_about_closing() {
+  const FARES: &str = "http://localhost:3000/";
+  for presses in ["browser-keep-open", "browser-close-anyway", "the other tab"] {
+    let stage = codex_works_with(IMPORT);
+    let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    adds_a_page(&mut window.screen);
+    let empty = window.screen.ids("tab-page-").pop().unwrap();
+    let empty = empty.trim_start_matches("tab-page-").parse().unwrap();
+    let asked = window.screen.ids("tab-page-").remove(0);
+    window.screen.click(&asked);
+    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
+    window.shows(FARES, &who("Codex"));
+    assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+    window.screen.wait(REST * 2);
+    let turns_away = presses == "the other tab";
+    match turns_away {
+      // Its tab is among those that do not fit.
+      true => {
+        let desk = &window.screen.desk;
+        desk.pages.bring_to_front(&desk.known.shown().get_untracked(), empty);
+      }
+      false => window.screen.click(presses),
+    }
+    window.screen.settle();
+    window.screen.wait(Duration::from_millis(200));
+    window.screen.settle();
+    let address = window.screen.value("browser-address");
+    assert_eq!(address == "localhost:3000", !turns_away, "{presses}: {address}");
+  }
 }
 
 #[test]
