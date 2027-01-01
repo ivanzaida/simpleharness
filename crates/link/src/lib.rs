@@ -23,6 +23,7 @@ pub mod local;
 pub mod mail;
 pub mod memory;
 pub mod messages;
+pub mod notice;
 pub mod on_screen;
 pub mod pages;
 pub mod phone;

@@ -21,6 +21,7 @@ impl Computer {
 pub struct Way(Arc<Inner>);
 
 struct Inner {
+  stop: Signal<Stop>,
   front: Signal<Computer>,
   now: Signal<Place>,
   leads: Signal<Leads>,
@@ -28,10 +29,10 @@ struct Inner {
   is_window_in_front: Signal<bool>,
 }
 
-#[derive(Clone, PartialEq)]
-struct Stop {
-  at: Computer,
-  place: Place,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stop {
+  pub at: Computer,
+  pub place: Place,
 }
 
 struct Trail {
@@ -42,8 +43,7 @@ struct Trail {
 }
 
 struct Stands {
-  front: Computer,
-  now: Place,
+  now: Stop,
   leads: Leads,
   own: Vec<(Signal<Place>, Place)>,
 }
@@ -55,6 +55,10 @@ fn nowhere() -> Place {
 impl Way {
   pub fn new(at: Place) -> Self {
     let (front, now) = (Signal::new(Computer::THIS), Signal::new(at.clone()));
+    let stop = Signal::new(Stop {
+      at: Computer::THIS,
+      place: at.clone(),
+    });
     let leads = Signal::new(Leads::default());
     let trail = Trail {
       front: Computer::THIS,
@@ -63,23 +67,30 @@ impl Way {
       forward: Vec::new(),
     };
     let show = {
-      let (front, now, leads) = (front.clone(), now.clone(), leads.clone());
+      let (stop, front, now, leads) = (stop.clone(), front.clone(), now.clone(), leads.clone());
       move |stands: Stands| {
         for (signal, place) in stands.own {
           set(&signal, place);
         }
-        set(&now, stands.now);
+        set(&stop, stands.now.clone());
+        set(&now, stands.now.place);
         set(&leads, stands.leads);
-        set(&front, stands.front);
+        set(&front, stands.now.at);
       }
     };
     Self(Arc::new(Inner {
+      stop,
       front,
       now,
       leads,
       trail: Truth::new(trail, Trail::stands, show),
       is_window_in_front: Signal::new(true),
     }))
+  }
+
+  /// Both at once. `front` and `now` change one after the other.
+  pub fn stop(&self) -> &Signal<Stop> {
+    &self.0.stop
   }
 
   pub fn front(&self) -> &Signal<Computer> {
@@ -148,6 +159,11 @@ impl Way {
     self.0.trail.change(|trail| trail.forget(computer, gone))
   }
 
+  /// There is one new chat for all computers, so a step back leads to where it is now.
+  pub(crate) fn new_chat_moves(&self, from: Computer, to: Computer, project: &str) {
+    self.0.trail.change(|trail| trail.new_chat_moves(from, to, project));
+  }
+
   pub(crate) fn becomes(&self, computer: Computer, from: &Place, to: &Place) {
     self.0.trail.change(|trail| trail.becomes(computer, from, to));
   }
@@ -156,8 +172,7 @@ impl Way {
 impl Trail {
   fn stands(&self) -> Stands {
     Stands {
-      front: self.front,
-      now: self.now().place,
+      now: self.now(),
       leads: Leads {
         back: !self.back.is_empty(),
         forward: !self.forward.is_empty(),
@@ -218,13 +233,37 @@ impl Trail {
       self.turns_to(before);
     }
     // What stood on both sides of a place that is gone is one page now.
+    self.leads_nowhere_twice();
+    has_to_leave
+  }
+
+  fn leads_nowhere_twice(&mut self) {
     let now = self.now();
     for side in [&mut self.back, &mut self.forward] {
+      side.dedup();
       while side.last() == Some(&now) {
         side.pop();
       }
     }
-    has_to_leave
+  }
+
+  fn new_chat_moves(&mut self, from: Computer, to: Computer, project: &str) {
+    if from == to || !self.own.contains_key(&to) {
+      return;
+    }
+    let is_it = |stop: &Stop| stop.at == from && matches!(stop.place, Place::NewChat { .. });
+    let there = Stop {
+      at: to,
+      place: Place::NewChat {
+        project: Some(project.to_owned()),
+      },
+    };
+    let stops = self.back.iter_mut().chain(&mut self.forward);
+    stops.filter(|stop| is_it(stop)).for_each(|stop| *stop = there.clone());
+    if is_it(&self.now()) {
+      self.turns_to(there);
+    }
+    self.leads_nowhere_twice();
   }
 
   fn becomes(&mut self, of: Computer, from: &Place, to: &Place) {

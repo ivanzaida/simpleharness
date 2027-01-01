@@ -762,10 +762,13 @@ fn parts_a_time_counts_and_renders_only_itself() {
       .child(tests("running", State::Running { since }))
       .child(tests("done", State::Done { after: Some(4000) }))
       .child(tests("not-counted", State::Running { since: 0 }).counts(false))
+      .child(tests("last-seen", State::LastSeen { since, at: now() }))
       .into()
   });
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 4 s");
   assert_eq!(says(&screen, "not-counted"), "Ran cargo test 3 passed");
+  let last_seen = says(&screen, "last-seen");
+  assert!(last_seen.starts_with("Ran cargo test 3 passed, as of "), "{last_seen}");
   let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 5 s");
   rendered(&renders, &[("Counting", 1)]);

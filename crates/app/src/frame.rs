@@ -32,7 +32,7 @@ use crate::frame::size::Keep;
 use crate::frame::title_bar::{ButtonsOfWindow, TitleBar};
 use crate::known::OpenChat;
 use crate::place::{Dialog, Place};
-use crate::runner_gone::{RunnerLine, RunnerLineProps, RunnerPage};
+use crate::runner_gone::{RemovedPage, RunnerLine, RunnerLineProps, RunnerPage};
 use crate::settings::servers::import;
 use crate::settings::{Settings, SettingsProps, SettingsSidebar};
 use crate::side::details::{Details, DetailsProps};
@@ -88,6 +88,12 @@ impl Component for Frame {
       .around
       .window(ctx, chrome(title_bar), page)
       .background(Shade::Frame);
+    let is_used = {
+      let computers = self.computers.clone();
+      move || computers.is_used()
+    };
+    let (by_mouse, by_key) = (is_used.clone(), is_used);
+    let window = window.on_mouse_move(move |_| by_mouse()).on_key_down(move |_| by_key());
     self.shortcuts.on(&self.computers, window)
   }
 }
@@ -198,12 +204,18 @@ impl Component for Middle {
       .rounded(Radius::Xl)
       .background(Shade::Panel);
     let holds: Element = match view {
-      View::NothingYet => Row::new()
-        .size(ALL, ALL)
-        .align_items(Alignment::Center)
-        .justify(Justify::Center)
-        .child(mount_on::<RunnerPage>(ctx, "runner-page", desk, ()))
-        .into(),
+      View::NothingYet | View::Removed => {
+        let page = match view {
+          View::Removed => mount_on::<RemovedPage>(ctx, "removed-page", desk, ()),
+          _ => mount_on::<RunnerPage>(ctx, "runner-page", desk, ()),
+        };
+        Row::new()
+          .size(ALL, ALL)
+          .align_items(Alignment::Center)
+          .justify(Justify::Center)
+          .child(page)
+          .into()
+      }
       View::Settings | View::NoProject => {
         let page = match desk.places.now().get() {
           Place::Settings(page) => mount_on::<Settings>(ctx, "settings", desk, SettingsProps { page }),

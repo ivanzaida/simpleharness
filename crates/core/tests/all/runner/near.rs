@@ -929,8 +929,29 @@ fn runner_remembers_something_for_the_window() {
     let too_much = json!("x".repeat(64 * 1024));
     is_a_sentence(&screen.refused(Ask::Remember(too_much)).await);
     remembers(near, Some(&value)).await;
+    for (computer, value) in [("mini", json!(1)), ("laptop", json!(2))] {
+      let computer = computer.to_owned();
+      screen
+        .done(Ask::RememberWith {
+          computer,
+          value: Some(value),
+        })
+        .await;
+    }
   });
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let screen = remembers(near, Some(&value)).await;
+    let is_kept = async |computer: &str, expected: Option<Value>| {
+      let kept = screen.ask(Ask::RememberedWith(computer.to_owned())).await;
+      assert_eq!(kept, Ok(Reply::Remembered(expected)), "{computer}");
+    };
+    is_kept("mini", Some(json!(1))).await;
+    let computer = "mini".to_owned();
+    screen.done(Ask::RememberWith { computer, value: None }).await;
+    is_kept("mini", None).await;
+    is_kept("laptop", Some(json!(2))).await;
+    screen.done(Ask::ForgetOthers).await;
+    is_kept("laptop", None).await;
     remembers(near, Some(&value)).await;
   });
 }

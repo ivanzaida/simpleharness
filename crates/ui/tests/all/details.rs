@@ -49,6 +49,7 @@ impl Pressed {
 
 fn environment(pressed: &Pressed) -> Environment {
   Environment {
+    computer: None,
     folder: r"E:\code\ferry-times".into(),
     trusted: 2,
     branch: Some("main".into()),
@@ -92,6 +93,7 @@ fn helper(number: u32, name: &str, stands: Stands) -> Helper {
 fn stands(state: State) -> Stands {
   match state {
     State::Running { since } => Stands::Works { since },
+    State::LastSeen { since, at } => Stands::LastSeen { after: at - since },
     State::Done { after } => Stands::Done { after },
     State::Failed { .. } => Stands::Failed,
     State::Stopped { .. } => Stands::StoppedByYou,

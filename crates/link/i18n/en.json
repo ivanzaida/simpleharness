@@ -421,6 +421,7 @@
     "from_command": "{{command}}: {{title}}",
     "chat": "{{title}} · {{project}}",
     "chat_without_title": "New chat · {{project}}",
+    "on_computer": "{{of}} · {{computer}}",
     "at_limit": "{{account}} is at its limit, back at {{time}}.",
     "at_limit_until_tomorrow": "{{account}} is at its limit, back tomorrow at {{time}}.",
     "at_limit_for_days": {

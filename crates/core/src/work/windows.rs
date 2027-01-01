@@ -216,6 +216,10 @@ impl Windows {
     }
   }
 
+  pub fn is_used(self: &Arc<Self>, window: &Window<Messages>, is_elsewhere: bool) {
+    self.notices.is_used_in(is_elsewhere.then(|| window.clone()));
+  }
+
   pub fn is_anybody_there(&self) -> bool {
     // One that has gone a moment ago can still have its seat.
     let is_there = |seat: &Arc<Seat>| seat.window.gone().now_or_never().is_none();

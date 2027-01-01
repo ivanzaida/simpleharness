@@ -25,7 +25,8 @@ impl Shortcuts {
       keys.listen(key, move || {
         let desk = computers.front().get_untracked();
         let desk = if can_act(&desk) { desk } else { computers.here().clone() };
-        let can = can_act(&desk) && has_project(&desk);
+        let has_project = computers.projects().with_untracked(|projects| !projects.is_empty());
+        let can = can_act(&desk) && has_project;
         if can {
           acts(&desk);
         }
@@ -122,8 +123,4 @@ pub fn can_be_left(desk: &Desk) -> bool {
 
 pub fn can_act(desk: &Desk) -> bool {
   desk.known.has_begun().get_untracked() && !desk.known.is_away()
-}
-
-fn has_project(desk: &Desk) -> bool {
-  !desk.known.settings().get_untracked().projects.is_empty()
 }

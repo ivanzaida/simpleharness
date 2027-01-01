@@ -15,6 +15,7 @@ use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
 use crate::later::{Times, When};
 use crate::mail::{HeldFile, NotRead};
+use crate::notice::Notice;
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Origin, Page, Surroundings};
 use crate::question::Who;
@@ -164,10 +165,30 @@ pub enum Ask {
   /// Takes the place of all that was there.
   Remember(Value),
   Remembered,
+  /// The same for a window here with the runner of another computer, by the id of that. `None` forgets it.
+  RememberWith {
+    computer: String,
+    value: Option<Value>,
+  },
+  RememberedWith(String),
+  /// Of every other computer.
+  ForgetOthers,
 
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or
   /// goes.
   LooksAt(Option<ChatId>),
+  /// By the person, just now. Notices come where this was heard last. A window on another computer hears them as
+  /// [`News::Notice`] and has its own runner show them; for all others this runner does.
+  IsUsed {
+    is_elsewhere: bool,
+  },
+  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes.
+  ShowNotice {
+    computer: String,
+    name: String,
+    chat: ChatId,
+    notice: Option<Notice>,
+  },
   /// Nothing comes of it if the runner sees a reason against it.
   Suggest {
     chat: ChatId,
@@ -676,6 +697,12 @@ pub enum News {
   Chat(Shown),
   /// A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
+
+  /// Only to a window on another computer, if it was used last. `None` takes back the one that the chat has.
+  Notice {
+    chat: ChatId,
+    notice: Option<Notice>,
+  },
 
   /// This and the next three have the `look` of the [`Ask::Open`] that they belong to.
   Next {

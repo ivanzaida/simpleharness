@@ -5,23 +5,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use lurq::core::Effect;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use simpleharness_link::chat::{ChatId, Listed, Now};
-use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::changing::Changing;
 use crate::known::chats::{Marked, Unsent};
-use crate::known::connection::{No, asking};
-use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
+use crate::known::connection::{No, another, asking, surely};
+use crate::known::{Inner, KeptWith, Known, ProjectThere, Seen, WindowPlace, accounts, chats, lock};
 use crate::place::{KeptTabs, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
+/// The other computers can be worked with also if the runner of this one cannot be started.
+const PATIENCE: Duration = Duration::from_secs(5);
 /// The runner takes no more than this.
 const ROOM: usize = 64 * 1024;
 const CHATS_WITH_TABS: usize = 50;
@@ -34,6 +37,15 @@ pub struct Saver {
   saved: Arc<tokio::sync::Mutex<Kept>>,
   is_leaving: AtomicBool,
   saving: Mutex<Option<AbortOnDropHandle<()>>>,
+  beside: Mutex<Kept>,
+  /// Nobody knows what was kept, or nobody wants it any more.
+  keeps_nothing: AtomicBool,
+}
+
+impl Saver {
+  pub fn beside(&self) -> Kept {
+    lock(&self.beside).clone()
+  }
 }
 
 /// What cannot be read of it counts as none, and the rest still counts.
@@ -81,6 +93,8 @@ pub struct Kept {
   tried: BTreeSet<String>,
   #[serde(deserialize_with = "or_none")]
   taken_back: BTreeSet<ChatId>,
+  #[serde(deserialize_with = "or_none")]
+  projects: Vec<ProjectThere>,
 }
 
 enum Written {
@@ -127,7 +141,7 @@ impl Kept {
       }
     }
     tabs.of_chats.retain(|id, _| there.contains(id));
-    Self {
+    let kept = Self {
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
       details: Some(inner.side.details().get_untracked()),
@@ -148,6 +162,25 @@ impl Kept {
       changing: unsent.changing,
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
+      projects: known.projects(),
+    };
+    match inner.kept_with {
+      KeptWith::RunnerHere { .. } => kept.without_the_window(),
+      _ => kept,
+    }
+  }
+
+  /// That is the same for all computers, and is kept with this one.
+  fn without_the_window(self) -> Self {
+    Self {
+      page: None,
+      sidebar: None,
+      details: None,
+      width_of_panes: None,
+      details_give_way: false,
+      window: None,
+      folded: BTreeSet::new(),
+      ..self
     }
   }
 
@@ -206,7 +239,59 @@ impl Kept {
       || self.skills_used.pop().is_some()
       || self.typed.pop_first().is_some()
       || self.folded.pop_first().is_some()
+      || self.projects.pop().is_some()
   }
+}
+
+/// Before the other computer is there, for it can be a long time until it is.
+pub fn read_beside(known: &Known) -> Option<impl Future<Output = Option<Kept>> + Send + use<>> {
+  let KeptWith::RunnerHere { here, computer } = known.0.kept_with.clone() else {
+    return None;
+  };
+  let clock = known.0.clock.clone();
+  let reading = async move {
+    loop {
+      let another = another(&here);
+      match asking(&here, Ask::RememberedWith(computer.to_string())).await {
+        Ok(Reply::Remembered(Some(value))) => return Some(Kept::read(value)),
+        Ok(_) => return Some(Kept::default()),
+        Err(No::Lost(_)) => another.await,
+        Err(_) => return None,
+      }
+    }
+  };
+  Some(async move {
+    tokio::select! {
+      kept = reading => kept,
+      () = clock.after(PATIENCE) => None,
+    }
+  })
+}
+
+pub fn is_read_beside(known: &Known, kept: Option<Kept>) {
+  let saver = &known.0.line.saver;
+  match kept {
+    Some(kept) => {
+      set(&known.0.named, kept.projects.clone().into());
+      *lock(&saver.beside) = kept;
+    }
+    None => saver.keeps_nothing.store(true, Ordering::Relaxed),
+  }
+}
+
+pub fn forget(known: &Known) {
+  let KeptWith::RunnerHere { here, computer } = known.0.kept_with.clone() else {
+    return;
+  };
+  let known = known.clone();
+  here.clone().spawn(async move {
+    let saver = &known.0.line.saver;
+    // Nothing that is being saved may come after this.
+    let _saved = saver.saved.lock().await;
+    saver.keeps_nothing.store(true, Ordering::Relaxed);
+    let computer = computer.to_string();
+    surely(&here, Ask::RememberWith { computer, value: None }, |_| {});
+  });
 }
 
 /// Before anybody sees the page.
@@ -228,6 +313,7 @@ pub fn begin(known: &Known, kept: Kept) {
     ..Seen::default()
   });
   set(&remembered.seen, Arc::new(seen));
+  set(&inner.named, kept.projects.into());
   set(&remembered.folded, Arc::new(kept.folded));
   set(&remembered.used, kept.used.into());
   set(&remembered.files_of_skills_used, kept.skills_used.into());
@@ -305,6 +391,7 @@ fn watch(known: &Known) -> Effect {
       return;
     };
     inner.places.now().with(|_| ());
+    inner.origins.with(|_| ());
     inner.side.sidebar().get();
     inner.side.details().get();
     inner.side.width().get();
@@ -351,15 +438,24 @@ async fn save_now(known: Weak<Inner>) {
   let Some(known) = known.upgrade().map(Known) else {
     return;
   };
-  // What another computer remembers is how the windows there were left.
-  if !known.0.remembered.is_read.get_untracked() || known.elsewhere().is_some() {
+  let keeps_nothing = known.0.line.saver.keeps_nothing.load(Ordering::Relaxed);
+  if !known.0.remembered.is_read.get_untracked() || keeps_nothing {
     return;
   }
   let kept = Kept::of(&known);
   if *saved == kept {
     return;
   }
-  let asked = asking(&known, Ask::Remember(kept.clone().within(ROOM)));
+  let value = kept.clone().within(ROOM);
+  let asked = match &known.0.kept_with {
+    KeptWith::ItsRunner => asking(&known, Ask::Remember(value)).boxed(),
+    KeptWith::RunnerHere { here, computer } => {
+      let (computer, value) = (computer.to_string(), Some(value));
+      asking(here, Ask::RememberWith { computer, value }).boxed()
+    }
+    // What another computer remembers is how the windows there were left.
+    KeptWith::Nobody => return,
+  };
   drop(known);
   match asked.await {
     Ok(_) => *saved = kept,

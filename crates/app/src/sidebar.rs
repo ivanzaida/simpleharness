@@ -19,10 +19,11 @@ use simpleharness_ui::sidebar::{self, Pressed, Shows, WIDTH};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::update::Line;
 
-use self::filed::{Filed, Files, most_urgent};
+use self::filed::{Filed, Files};
 use self::here::Here;
 use self::onward::Onward;
 use self::project::{ListedProject, ProjectProps};
+use crate::computers::Computers;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::{Dialog, Page, Place};
@@ -55,27 +56,23 @@ impl Component for Sidebar {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let (settings, chats) = (desk.known.settings().clone(), desk.known.chats().clone());
+    let computers = Computers::of_window(ctx);
     let is_pointed = Signal::new(false);
-    let files: Files = {
-      let before: Ref<Option<Arc<Filed>>> = Ref::new(None);
-      let (is_pointed, place) = (is_pointed.clone(), desk.places.now().clone());
-      ctx.memo(move || {
-        let (is_pointed, place) = (is_pointed.get(), place.get());
-        let open = if let Place::Chat(chat) = place {
-          Some(chat)
-        } else {
-          None
+    let files = Files::new(Arc::default());
+    // No memo: that would follow only the computers that were there at first.
+    ctx.on_effect({
+      let (computers, files, is_pointed) = (computers.clone(), files.clone(), is_pointed.clone());
+      move || {
+        let (is_pointed, stop) = (is_pointed.get(), computers.way().stop().get());
+        let projects = computers.projects().get();
+        let now = Filed::of(&projects, &computers.all());
+        let now = match is_pointed {
+          true => now.with_the_places_of(&files.get_untracked(), &stop),
+          false => now,
         };
-        let now = settings.with(|settings| chats.with(|chats| Filed::of(settings, chats)));
-        let now = Arc::new(match before.get().filter(|_| is_pointed) {
-          Some(before) => now.with_the_places_of(&before, open),
-          None => now,
-        });
-        before.set(Some(now.clone()));
-        now
-      })
-    };
+        set(&files, Arc::new(now));
+      }
+    });
     ctx.provide(files.clone());
     let is_archive = Signal::new(false);
     // Nobody would see it: a project that has just come mostly has no archived chats.
@@ -90,9 +87,9 @@ impl Component for Sidebar {
         before.set(folders);
       }
     });
-    let here = Here::follow(ctx, &desk, &files, &is_archive);
+    let here = Here::follow(ctx, &computers, &files, &is_archive);
     let new_chat = ElementRef::new();
-    let onward = Onward::new(ctx, &desk, &files, &here, &is_archive, &new_chat);
+    let onward = Onward::new(ctx, &computers, &files, &here, &is_archive, &new_chat);
     ctx.provide(here);
     ctx.provide(onward.clone());
     let stands = {
@@ -101,10 +98,9 @@ impl Component for Sidebar {
         let (has_begun, is_archive) = (known.has_begun().get(), is_archive.get());
         files.with(|files| {
           let chats = files.projects.iter().flat_map(|own| &*own.chats);
-          let out_of_sight = chats.filter(|_| is_archive).filter_map(|id| files.chat(*id));
-          let mark_of_chats = most_urgent(&known, out_of_sight);
+          let mark_of_chats = files.most_urgent(chats.copied().filter(|_| is_archive));
           let shows = match is_archive {
-            _ if !has_begun => Shows::NothingKnown,
+            _ if !has_begun && files.projects.is_empty() => Shows::NothingKnown,
             _ if files.projects.is_empty() => Shows::NoProjects,
             true => Shows::Archived { mark_of_chats },
             false => Shows::Chats,
@@ -117,8 +113,7 @@ impl Component for Sidebar {
             shows,
             projects: shown
               .map(|own| ProjectProps {
-                folder: own.folder.clone(),
-                differs_in: own.differs_in.clone(),
+                project: own.project.clone(),
                 is_archive,
               })
               .collect(),
@@ -127,10 +122,12 @@ impl Component for Sidebar {
       })
     };
     let is_new_chat = {
-      let (now, settings) = (desk.places.now().clone(), desk.known.settings().clone());
+      let (now, projects) = (computers.way().now().clone(), computers.projects().clone());
+      let was_removed = computers.was_removed().clone();
       ctx.memo(move || {
-        let has_projects = settings.with(|settings| !settings.projects.is_empty());
-        now.with(|now| matches!(now, Place::NewChat { .. })) && has_projects
+        let was_removed = was_removed.get();
+        let has_projects = projects.with(|projects| !projects.is_empty());
+        now.with(|now| matches!(now, Place::NewChat { .. })) && has_projects && !was_removed
       })
     };
     let update = {
@@ -143,7 +140,7 @@ impl Component for Sidebar {
       Arc::new(move |pressed| {
         adding.forget();
         match pressed {
-          Pressed::NewChat => desk.new_chat(),
+          Pressed::NewChat => computers.front().get_untracked().new_chat(),
           Pressed::Search => desk.dialogs.open(Dialog::Search),
           Pressed::AddProject => {
             // A folder that is a project already does not come anew, and is to be seen as well.
@@ -175,7 +172,7 @@ impl Component for Sidebar {
     let Stands { shows, projects } = self.stands.get();
     let is_archive = matches!(shows, Shows::Archived { .. });
     let rows = projects.into_iter().map(|project| {
-      let key = format!("{}-{}", project.folder, project.is_archive);
+      let key = format!("{}-{}", project.project.id, project.is_archive);
       Element::component_keyed::<ListedProject>(key, project)
     });
     let rows: Vec<_> = rows.collect();

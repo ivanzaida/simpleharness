@@ -16,9 +16,10 @@ use url::Url;
 use crate::chat::asking;
 use crate::crashed::Faults;
 use crate::devices::Devices;
-use crate::known::{Connection, Known, Mend, SignInTo};
+use crate::known::{Connection, KeptWith, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
+use crate::projects;
 use crate::settings::choice::Choices;
 use crate::way::Computer;
 use crate::web::Web;
@@ -47,13 +48,18 @@ pub struct Inner {
   pub window: WindowHandle,
   wanted: Signal<Option<ChatId>>,
   runtime: Handle,
+  all: All,
   _ticking: Option<AbortOnDropHandle<()>>,
   _rules: Vec<Effect>,
 }
 
+type All = Arc<OnceLock<Box<dyn Fn() -> Vec<Desk> + Send + Sync>>>;
+
 struct Parts {
+  all: All,
   computer: Computer,
   device: Option<Arc<str>>,
+  kept_with: KeptWith,
   runner: Arc<dyn Runner>,
   web: Arc<dyn Web>,
   devices: Option<Devices>,
@@ -100,9 +106,15 @@ impl Desk {
       let clock = clock.clone();
       runtime.spawn(async move { clock.tick().await })
     };
+    let kept_with = match runner.is_on_this_computer() {
+      true => KeptWith::ItsRunner,
+      false => KeptWith::Nobody,
+    };
     Self::with(Parts {
+      all: All::default(),
       computer: Computer::THIS,
       device: None,
+      kept_with,
       runner,
       web,
       devices,
@@ -133,8 +145,13 @@ impl Desk {
       self.dialogs.within(computer.0.into(), provides)
     };
     let desk = Self::with(Parts {
+      all: self.all.clone(),
       computer,
       device: Some(device.into()),
+      kept_with: KeptWith::RunnerHere {
+        here: self.known.clone(),
+        computer: device.into(),
+      },
       runner,
       web,
       devices: None,
@@ -156,8 +173,10 @@ impl Desk {
 
   fn with(parts: Parts) -> Self {
     let Parts {
+      all,
       computer,
       device,
+      kept_with,
       runner,
       web,
       devices,
@@ -180,6 +199,7 @@ impl Desk {
       places.clone(),
       side.clone(),
       runtime.clone(),
+      kept_with,
     );
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
@@ -187,6 +207,7 @@ impl Desk {
     let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
     let proposed = asking::follows_what_is_proposed(known.clone(), side.clone(), pages.clone());
     Self(Arc::new(Inner {
+      all,
       computer,
       device,
       known,
@@ -224,23 +245,18 @@ impl Desk {
     }
   }
 
-  /// Also from the settings: the chat that was shown last is still known there.
   pub fn new_chat(&self) {
-    let settings = self.known.settings().get_untracked();
-    let last = || self.known.shown().get_untracked().project.get_untracked();
-    let project = self.known.project_of_draft().or_else(last);
-    let project = project.filter(|folder| settings.project(folder).is_some());
-    let first = || settings.projects.first().map(|first| first.folder.clone());
-    let Some(project) = project.or_else(first) else {
-      return;
-    };
-    let new = Place::NewChat { project: Some(project) };
-    let now = self.places.now().get_untracked();
-    // The page that the window begins with shows this one already, so there would be a step back to the same.
-    if now == (Place::NewChat { project: None }) {
-      self.places.becomes(&now, &new);
-    }
-    self.places.go(new);
+    projects::new_chat(self);
+  }
+
+  /// With those of the other computers in the same window. This computer is the first.
+  pub fn all(&self) -> Vec<Self> {
+    let all = self.all.get().map(|all| all()).unwrap_or_default();
+    if all.is_empty() { vec![self.clone()] } else { all }
+  }
+
+  pub(crate) fn stands_among(&self, all: impl Fn() -> Vec<Self> + Send + Sync + 'static) {
+    let _ = self.all.set(Box::new(all));
   }
 
   /// As soon as the runner has told which chats there are. If it is not among them, the window stays as it is.

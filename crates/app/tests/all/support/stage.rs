@@ -73,6 +73,18 @@ impl Stage {
     let here = Arc::new(Here::new(world, clock.clone()));
     let asked = here.clone();
     let backstage = Backstage::with(clock, move || last_asked(&asked));
+    Self::of(here, Arc::new(backstage))
+  }
+
+  /// Another computer that the same window works with. Its screen is that of the first.
+  pub fn beside(first: &Self, name: &'static str, world: World) -> Self {
+    let here = Arc::new(Here::new(world, first.clock.clone()));
+    let own = Self::of(here, first.backstage.clone());
+    own.is_on(name);
+    own
+  }
+
+  fn of(here: Arc<Here>, backstage: Arc<Backstage>) -> Self {
     backstage.runtime().spawn(here.clone().tells());
     Self {
       here,
@@ -80,7 +92,7 @@ impl Stage {
       web: Arc::new(Played::new(backstage.clock.clone(), backstage.runtime())),
       keeper: Keeper::new(),
       elsewhere: OnceLock::new(),
-      backstage: Arc::new(backstage),
+      backstage,
     }
   }
 
@@ -241,7 +253,7 @@ impl Stage {
     self.desk_with(window, self.web.clone())
   }
 
-  fn door(&self) -> Door {
+  pub(super) fn door(&self) -> Door {
     Door {
       here: self.here.clone(),
       elsewhere: self.elsewhere.get().copied(),
@@ -263,6 +275,10 @@ impl Stage {
 
   pub fn opened_computers(&self) -> Vec<Another> {
     lock(&self.outside.computers).clone()
+  }
+
+  pub(super) fn own_web(&self) -> Arc<Played> {
+    self.web.clone()
   }
 
   pub fn web(&self) -> &Played {

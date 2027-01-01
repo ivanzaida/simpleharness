@@ -92,7 +92,7 @@ impl Component for TitleBar {
         let title = Title::of(&words.t("frame.settings"));
         bar.title(on_its_computer(desk, title).symbol("settings"))
       }
-      View::NoProject => bar.title(on_its_computer(desk, Title::of(&words.t("frame.no_project")))),
+      View::NoProject | View::Removed => bar.title(on_its_computer(desk, Title::of(&words.t("frame.no_project")))),
       View::NewChat => {
         let title = Title::of(&words.t("frame.new_chat"));
         let bar = bar.button(Button::Panes, panes());

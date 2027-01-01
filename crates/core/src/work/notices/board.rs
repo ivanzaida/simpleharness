@@ -53,7 +53,7 @@ pub enum Subject {
 }
 
 impl Subject {
-  fn about(&self) -> About {
+  pub fn about(&self) -> About {
     match self {
       Self::Done { .. } | Self::GoalReached { .. } | Self::OfScript { .. } => About::Done,
       Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } | Self::GoalStandsStill { .. } => {
@@ -101,14 +101,14 @@ enum Shown {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum About {
+pub enum About {
   Done,
   /// The work stands still until the person does something, also after it has failed.
   Needs,
 }
 
 impl About {
-  fn is_wanted(self, notify: Notify) -> bool {
+  pub fn is_wanted(self, notify: Notify) -> bool {
     match notify {
       Notify::DoneOrNeeds => true,
       Notify::OnlyNeeds => self == Self::Needs,

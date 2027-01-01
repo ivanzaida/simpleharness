@@ -1,20 +1,32 @@
+pub mod names;
+
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
+use simpleharness_link::address::Address;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::devices::Stands;
 use simpleharness_link::runner::Runner;
+use simpleharness_ui::signals::set;
 use tokio::task::JoinSet;
 
 use crate::desk::Desk;
 use crate::devices::{Another, Following};
-use crate::way::{Computer, Way};
+use crate::place::Place;
+use crate::projects::all::{Project, of_all};
+use crate::way::{Computer, Stop, Way};
 use crate::web::Web;
+
+const ROOM_FOR_CHATS: u32 = 40;
+/// How often the computers hear that somebody uses this window.
+const USED: Duration = Duration::from_secs(20);
 
 /// The numbers of chats begin anew on each computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -24,6 +36,40 @@ pub struct ChatAt {
 }
 
 impl ChatAt {
+  /// As one number, by which a list tells its rows apart. That of this computer is the chat's own.
+  pub fn row(self) -> u64 {
+    u64::from(self.on.0) << ROOM_FOR_CHATS | self.chat
+  }
+
+  pub fn of_row(row: u64) -> Self {
+    Self {
+      on: Computer((row >> ROOM_FOR_CHATS) as u32),
+      chat: row & ((1 << ROOM_FOR_CHATS) - 1),
+    }
+  }
+
+  pub fn read(id: &str) -> Option<Self> {
+    let (on, chat) = id.split_once('-').unwrap_or(("0", id));
+    Some(Self {
+      on: Computer(on.parse().ok()?),
+      chat: chat.parse().ok()?,
+    })
+  }
+
+  pub fn of(stop: &Stop) -> Option<Self> {
+    match stop.place {
+      Place::Chat(chat) => Some(Self { on: stop.at, chat }),
+      _ => None,
+    }
+  }
+
+  pub fn place(self) -> Stop {
+    Stop {
+      at: self.on,
+      place: Place::Chat(self.chat),
+    }
+  }
+
   pub fn id(self) -> String {
     match self.on {
       Computer::THIS => self.chat.to_string(),
@@ -44,9 +90,14 @@ struct Inner {
   here: Desk,
   others: Signal<Arc<[Desk]>>,
   front: Signal<Desk>,
+  projects: Signal<Arc<[Project]>>,
   numbers: Mutex<BTreeMap<String, Computer>>,
   rules: Mutex<Vec<Effect>>,
   following: Mutex<Option<Following>>,
+  used: Mutex<Option<Instant>>,
+  was_removed: Signal<bool>,
+  /// Of a computer that is not in the list yet.
+  wanted: Signal<Option<Address>>,
 }
 
 impl PartialEq for Computers {
@@ -70,6 +121,7 @@ impl Computers {
     }
     let comes = {
       let computers = Arc::downgrade(&computers.0);
+      let has_forgotten = AtomicBool::new(false);
       Effect::new(move || {
         let Some(computers) = computers.upgrade().map(Self) else {
           return;
@@ -84,7 +136,22 @@ impl Computers {
           if stands.relay.is_some() {
             computers.follows();
           }
+          let is_elsewhere = computers.way().front().get_untracked() != Computer::THIS;
           computers.are(&others(&stands), &reaches);
+          if is_elsewhere && stands.removed_from.is_some() {
+            set(&computers.0.was_removed, true);
+          }
+          if stands.relay.is_some() {
+            set(&computers.0.was_removed, false);
+          }
+          for desk in &*computers.0.others.get_untracked() {
+            desk.known.is_used_from(&stands.name);
+          }
+          let is_alone = stands.relay.is_none();
+          if is_alone && !has_forgotten.load(Ordering::Relaxed) {
+            computers.here().known.forgets_others();
+          }
+          has_forgotten.store(is_alone, Ordering::Relaxed);
         }
       })
     };
@@ -104,9 +171,13 @@ impl Computers {
     let computers = Self(Arc::new(Inner {
       others: Signal::new(Arc::default()),
       front: Signal::new(here.clone()),
+      projects: Signal::new(Arc::default()),
       numbers: Mutex::default(),
       rules: Mutex::default(),
       following: Mutex::default(),
+      used: Mutex::default(),
+      was_removed: Signal::new(false),
+      wanted: Signal::new(None),
       here,
     }));
     let turns = {
@@ -122,6 +193,51 @@ impl Computers {
       })
     };
     computers.keeps(turns);
+    let all = Arc::downgrade(&computers.0);
+    computers.here().stands_among(move || {
+      all
+        .upgrade()
+        .map(Self)
+        .map_or_else(Vec::new, |computers| computers.all())
+    });
+    // No memo: that would follow only the computers that were there at first.
+    let projects = {
+      let computers = Arc::downgrade(&computers.0);
+      Effect::new(move || {
+        if let Some(computers) = computers.upgrade().map(Self) {
+          set(&computers.0.projects, of_all(&computers.all()).into());
+        }
+      })
+    };
+    computers.keeps(projects);
+    let opens = {
+      let computers = Arc::downgrade(&computers.0);
+      Effect::new(move || {
+        let Some(computers) = computers.upgrade().map(Self) else {
+          return;
+        };
+        let (others, wanted) = (computers.0.others.get(), computers.0.wanted.get());
+        let device = wanted.as_ref().and_then(Address::computer);
+        let desk = others.iter().find(|desk| desk.device.as_deref() == device);
+        if let Some((desk, chat)) = desk.zip(wanted.as_ref()) {
+          computers.0.wanted.set(None);
+          desk.opens(chat.chat());
+        }
+      })
+    };
+    computers.keeps(opens);
+    let goes_on = {
+      let computers = Arc::downgrade(&computers.0);
+      Effect::new(move || {
+        let Some(computers) = computers.upgrade().map(Self) else {
+          return;
+        };
+        let places = &computers.here().places;
+        let _ = (places.now().get(), places.asks().get(), places.message_box().get());
+        set(&computers.0.was_removed, false);
+      })
+    };
+    computers.keeps(goes_on);
     computers
   }
 
@@ -133,6 +249,11 @@ impl Computers {
     ctx
       .use_context::<Self>()
       .expect("the outermost component provides the computers")
+  }
+
+  /// By another device, while the window showed something of one. Until the person goes anywhere.
+  pub fn was_removed(&self) -> &Signal<bool> {
+    &self.0.was_removed
   }
 
   pub fn here(&self) -> &Desk {
@@ -152,6 +273,11 @@ impl Computers {
     &self.0.front
   }
 
+  /// Of all computers, each once.
+  pub fn projects(&self) -> &Signal<Arc<[Project]>> {
+    &self.0.projects
+  }
+
   pub fn all(&self) -> Vec<Desk> {
     let others = self.0.others.get();
     [&self.0.here].into_iter().chain(&*others).cloned().collect()
@@ -161,7 +287,7 @@ impl Computers {
     self.all().into_iter().find(|desk| desk.computer == computer)
   }
 
-  fn of_untracked(&self, computer: Computer) -> Option<Desk> {
+  pub fn of_untracked(&self, computer: Computer) -> Option<Desk> {
     let others = self.0.others.get_untracked();
     let mut all = [&self.0.here].into_iter().chain(&*others);
     all.find(|desk| desk.computer == computer).cloned()
@@ -187,7 +313,30 @@ impl Computers {
     for desk in gone {
       self.way().goes_without(desk.computer);
       desk.pages.end();
+      desk.known.is_forgotten();
     }
+  }
+
+  pub fn opens(&self, chat: Address) {
+    match chat.computer() {
+      None => self.0.here.opens(chat.chat()),
+      Some(_) => self.0.wanted.set(Some(chat)),
+    }
+  }
+
+  /// By the person, just now. Notices come where this was so last.
+  pub fn is_used(&self) {
+    let others = self.0.others.get_untracked();
+    let mut used = self.0.used.lock().unwrap_or_else(PoisonError::into_inner);
+    if others.is_empty() || used.is_some_and(|used| used.elapsed() < USED) {
+      return;
+    }
+    *used = Some(Instant::now());
+    drop(used);
+    [&self.0.here]
+      .into_iter()
+      .chain(&*others)
+      .for_each(|desk| desk.known.is_used());
   }
 
   fn number(&self, device: &str) -> Computer {

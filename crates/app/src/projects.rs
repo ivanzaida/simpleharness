@@ -1,3 +1,5 @@
+pub mod all;
+mod begins;
 mod question;
 mod remove;
 
@@ -11,13 +13,15 @@ use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
 
+use self::all::id_in_list;
+pub(crate) use self::begins::{begin_chat, begin_chat_in, new_chat};
 pub use self::question::{FolderQuestion, FolderQuestionProps};
 pub use self::remove::{RemoveProject, RemoveProjectProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
 use crate::known::connection::refusal;
-use crate::place::{Dialog, Opened, Place};
+use crate::place::{Dialog, Opened};
 
 pub fn add(desk: &Desk, errand: &Errand) {
   choose(desk, errand, Wanted::default(), None);
@@ -130,8 +134,10 @@ fn is_taken(desk: &Desk, folder: &str, wanted: &Wanted) {
   }
 }
 
-pub(crate) fn fold(desk: &Desk, project: &str, folds: bool) {
-  fold_in(&desk.known.remembered().folded, project, folds);
+/// The list is that of the window, and is folded with this computer.
+pub(crate) fn fold(desk: &Desk, folder: &str, folds: bool) {
+  let id = id_in_list(desk, folder);
+  fold_in(&desk.all()[0].known.remembered().folded, &id, folds);
 }
 
 pub(crate) fn fold_in(folded: &Signal<Arc<BTreeSet<String>>>, project: &str, folds: bool) {
@@ -145,17 +151,4 @@ pub(crate) fn fold_in(folded: &Signal<Arc<BTreeSet<String>>>, project: &str, fol
       false => folded.remove(project),
     };
   });
-}
-
-pub(crate) fn begin_chat(desk: &Desk, project: &str) {
-  let new = Place::NewChat {
-    project: Some(project.to_owned()),
-  };
-  let has_moved = desk.known.move_new(project);
-  let now = desk.places.now().get_untracked();
-  // There is only one new chat, so a step back would lead to the same.
-  if has_moved && matches!(now, Place::NewChat { .. }) {
-    desk.places.becomes(&now, &new);
-  }
-  desk.places.go(new);
 }

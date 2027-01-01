@@ -44,7 +44,7 @@ const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "crashed", "details", "devices", "ends",
+  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "computers", "crashed", "details", "devices", "ends",
   "frame", "general", "goal", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form",
   "servers", "scripts", "secrets", "sidebar", "slash", "steps", "storage", "transcript", "under_box", "updates", "usage",
   "woken_tasks", "worktrees",
@@ -155,12 +155,12 @@ pub fn window() -> ExitCode {
   closing::watch(&desk);
   #[cfg(target_os = "macos")]
   if another.is_none() {
-    mac::hears(&desk);
+    mac::hears(&computers);
   }
   if let Some(chat) = chat {
-    desk.opens(chat);
+    computers.opens(chat);
   }
-  let listening = door.map(|door| AbortOnDropHandle::new(runtime.spawn(listens(door, desk.clone()))));
+  let listening = door.map(|door| AbortOnDropHandle::new(runtime.spawn(listens(door, computers.clone()))));
   #[cfg(feature = "driven")]
   let _driven = is_driven.then(|| driven::by_mcp(&mut tree, &desk));
 

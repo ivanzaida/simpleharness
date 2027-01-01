@@ -35,6 +35,8 @@ const NARROWEST_LARGE: f32 = 480.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
   NothingYet,
+  /// This computer, by another device.
+  Removed,
   Settings,
   NoProject,
   NewChat,
@@ -102,7 +104,7 @@ pub fn fit(window: f32, view: View, panes: Panes, wants: Wants) -> Fit {
     panes: Some(stands),
   };
   match (view, panes) {
-    (View::NothingYet | View::Settings | View::NoProject, _) | (_, Panes::Closed) => without_panes,
+    (View::NothingYet | View::Removed | View::Settings | View::NoProject, _) | (_, Panes::Closed) => without_panes,
     (View::Chat, Panes::Large) => large(Stands::Over { is_large: true }),
     (View::NewChat, Panes::Large) if alone - GAP - NEW_CHAT_BESIDE_LARGE >= NARROWEST_LARGE => {
       let as_wanted = wants.width.wanted.min(room_for_panes(alone));
@@ -194,6 +196,7 @@ impl ReckonedFor {
 pub struct Layout(Arc<Inner>);
 
 struct Inner {
+  was_removed: Signal<bool>,
   way: Way,
   sidebar: Signal<bool>,
   in_front: Signal<Arc<InFront>>,
@@ -316,6 +319,7 @@ impl Layout {
     };
     Self(Arc::new(Inner {
       way: computers.way().clone(),
+      was_removed: computers.was_removed().clone(),
       sidebar: computers.here().side.sidebar().clone(),
       in_front,
       room_for_panes: Signal::new(PANES),
@@ -356,6 +360,8 @@ impl Layout {
     let desk = &in_front.desk;
     if !desk.known.has_begun().get() {
       View::NothingYet
+    } else if self.0.was_removed.get() {
+      View::Removed
     } else if desk.places.now().with(|place| matches!(place, Place::Settings(_))) {
       View::Settings
     } else if !in_front.has_project.get() {

@@ -15,6 +15,7 @@ use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
+use simpleharness_link::notice::Notice;
 use simpleharness_link::project::Origin;
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::scripts::{ForWindow, Script};
@@ -87,6 +88,7 @@ pub struct Screen {
   pub not_read: Vec<NotRead>,
   pub worktrees_changed: usize,
   pub origins: BTreeMap<String, Origin>,
+  pub notices: BTreeMap<ChatId, Option<Notice>>,
   pub update: Option<Update>,
   pub crash: Option<Box<Crash>>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
@@ -190,6 +192,7 @@ impl Screen {
       not_read: Vec::new(),
       worktrees_changed: 0,
       origins: BTreeMap::new(),
+      notices: BTreeMap::new(),
       update: None,
       crash: None,
       chats: None,
@@ -374,6 +377,7 @@ impl Screen {
       News::NotRead(all) => self.not_read = all,
       News::WorktreesChanged => self.worktrees_changed += 1,
       News::Origins(origins) => self.origins = origins,
+      News::Notice { chat, notice } => _ = self.notices.insert(chat, notice),
       News::Update(update) => self.update = Some(update),
       News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,

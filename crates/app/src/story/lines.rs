@@ -28,7 +28,9 @@ use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, AtWork, CompactsEnd, Does, Key, Line, OfTask, OwnMessage, Says, Showed, Told, Word, woken};
+use crate::story::{
+  Asked, AtWork, CompactsEnd, Does, Key, Line, Lost, OfTask, OwnMessage, Says, Showed, Told, Word, woken,
+};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -40,7 +42,7 @@ pub struct SoFar {
   untold: Vec<Untold>,
   not_read_there: Vec<NotRead>,
   untold_lines: Vec<Arc<Line>>,
-  has_broken_off: bool,
+  lost: Option<Lost>,
   told: Told,
 }
 
@@ -119,14 +121,28 @@ impl SoFar {
   }
 
   pub fn breaks_off(&mut self, at: Option<u64>) {
-    self.has_broken_off = at.is_some();
-    if self.has_broken_off {
+    self.is_lost(at.map(|at| Lost::BrokeOff { at }));
+  }
+
+  pub fn is_out_of_reach(&mut self, at: u64) {
+    self.is_lost(Some(Lost::OutOfReach { at }));
+  }
+
+  fn is_lost(&mut self, lost: Option<Lost>) {
+    self.lost = lost;
+    if self.lost.is_some() {
       self.chat.thinking.sending(None);
     }
-    self.chat.thinking.is_lost(at, &mut self.chat.lane);
-    self.chat.lane.breaks_off(at.is_some());
+    self.chat.thinking.is_lost(lost, &mut self.chat.lane);
+    self.chat.lane.is_lost(lost);
     for helping in self.chat.helpers.values_mut() {
-      helping.breaks_off(at);
+      helping.is_lost(lost);
+    }
+    if !matches!(lost, Some(Lost::BrokeOff { .. })) {
+      let all = self.chat.scripts.values_mut();
+      for running in all.filter(|running| running.run.end.is_none()) {
+        running.steps.is_lost(lost);
+      }
     }
     self.tell();
   }
@@ -168,7 +184,7 @@ impl SoFar {
   fn tell_what_it_does(&mut self) {
     let (chat, told) = (&self.chat, &mut self.told);
     let is_asked = chat.asked.values().any(|asked| asked.in_chat());
-    told.thinking = chat.thinking.thought().filter(|_| !self.has_broken_off);
+    told.thinking = chat.thinking.thought().filter(|_| self.lost.is_none());
     told.held = chat.lane.held(!chat.asked.is_empty());
     told.work = work(&chat.thinking, &chat.lane, is_asked, told.work.as_ref());
   }
@@ -218,9 +234,9 @@ impl SoFar {
         );
       }
     }
-    let mail = match self.has_broken_off {
-      true => Vec::new(),
-      false => woken::keep(&told.mail, woken::queued(&self.untold)),
+    let mail = match self.lost {
+      Some(Lost::BrokeOff { .. }) => Vec::new(),
+      Some(Lost::OutOfReach { .. }) | None => woken::keep(&told.mail, woken::queued(&self.untold)),
     };
     keep(&mut told.mail, mail);
     let asked = &chat.asked;
@@ -769,7 +785,7 @@ impl Running {
       ScriptNews::Starts => self.run.began = Some(at),
       ScriptNews::Ended(end) => {
         self.run.end = Some((at, end.clone()));
-        self.steps.breaks_off(true);
+        self.steps.is_lost(Some(Lost::BrokeOff { at }));
       }
       ScriptNews::Step(step) => match event::of_step(step.clone(), vec![]) {
         News::Called(call) => {

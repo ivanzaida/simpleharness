@@ -75,6 +75,10 @@ impl Keeper {
     lock(&self.0.windows).retain(|window| window.tell(&stands).is_ok());
   }
 
+  pub fn stands(&self) -> Stands {
+    lock(&self.0.stands).clone()
+  }
+
   pub fn asked(&self) -> Vec<Ask> {
     std::mem::take(&mut lock(&self.0.asked))
   }

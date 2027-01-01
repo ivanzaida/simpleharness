@@ -132,7 +132,7 @@ would be the same program there, and the relay would carry the same messages. Fo
 - What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
   showing notices, waking at a time of day. A runner on Linux needs those written once more, and nothing in the window.
 
-Runners on other computers are not in the first version. How they are meant is in "Relay" and "On another computer".
+One window shows the runners of all your computers, see "Relay" and "On another computer".
 
 ### Storage
 
@@ -876,7 +876,7 @@ What the screens share:
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
-    `simpleharness://chat/12`. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
+    `simpleharness://chat/12`, or `simpleharness://chat/12/on/<id>` for a chat of another computer. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
     an address, it opens a chat and nothing else. If the chat is no longer there, the window stays as it was.
   - For this the app writes its name, its symbol and the address into the part of the registry that is yours alone, each time that it
     opens from another place. If Windows takes no notice, since you have switched them off there, one line in the log says so.
@@ -1385,8 +1385,7 @@ A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-The relay, with it the phone and runners on other computers. The window is built for them, see "Window and runner", "Relay" and "On
-another computer".
+Of several computers: choosing a folder on another one, settings for each and a runner of another version. See "On another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1658,11 +1657,11 @@ everywhere: to see on the phone who works on what while they are away from the P
 - **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
   phone must not break with every update.
 - **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.
-- **Still to come:** the chats of several computers in one list on a computer, and the notices.
+- **Still to come:** the notices on the phone.
 
 ## On another computer
 
-Not in the first version, and drawn on the page `Another Computer`. Agents work on a computer that stays on, such as a mini PC, and the
+Drawn on the page `Another Computer`. Agents work on a computer that stays on, such as a mini PC, and the
 window on your PC shows their chats together with those of your PC. Files, accounts, keys, projects and chats stay on the computer
 that they belong to. The two meet over the relay.
 
@@ -1688,8 +1687,9 @@ that they belong to. The two meet over the relay.
   send from your PC appears there at once, and an approval can be given at either. Under the pointer a message that came from
   another PC says from which. One that was written on a phone says so below it at all times. The chats of your PC are seen there as well, as long as it lets the other devices use it.
   - Each PC keeps for itself what belongs to its window: its place and size, the open chat, what is folded, and what is written and not
-    sent. Today the runner keeps one of these for all windows, and the last one to save would overwrite the others.
-  - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window.
+    sent. Its runner keeps them for its window alone, those about the chats of other computers as well.
+  - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window. To come at another PC it
+    needs the window open there; else it comes at the one where the agent works.
 - **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you say so.
 - **Choosing a folder** there is a dialog of our own, for the one of Windows sees only this PC: its drives and folders, a path that
   can be typed, a new folder, and a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
@@ -1697,7 +1697,7 @@ that they belong to. The two meet over the relay.
 - **What this PC can't open:** Explorer and an editor don't reach a folder there, so its path is copied instead. A page on `localhost` in
   the side pane is that of the other computer and comes over the relay, as does the answer of a sign-in.
 - **When the connection goes**, the agents there go on. The window connects again by itself, first at once and then every minute, and
-  what it shows is marked with the time up to which it is true. The chats of that computer are dimmed and their small screen is
+  what it shows is marked with the time up to which it is true: a command that ran says "as of 14:20" and turns no mark. The chats of that computer are dimmed and their small screen is
   crossed out, and a project that is only there says "offline". That stays so after a new start of the window, which keeps their names.
   Everything else works on. What you wrote stays in the box. A relay that doesn't answer is told apart from a computer that is away.
 - **Closing the window** asks nothing for what works on another computer, for it goes on.

@@ -1,5 +1,4 @@
-use simpleharness_link::address::{APP_USER_MODEL_ID, of_chat};
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::address::{APP_USER_MODEL_ID, Address};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
@@ -9,7 +8,7 @@ use windows::core::{Error, HSTRING, Ref};
 
 use super::{Notice, Notifier};
 
-const GROUP: &str = "chat";
+const HERE: &str = "chat";
 
 pub struct WindowsNotices;
 
@@ -28,10 +27,10 @@ impl Notifier for WindowsNotices {
     notifier.Show(&toast).map_err(says)
   }
 
-  fn take_away(&self, chat: ChatId) -> Result<(), String> {
+  fn take_away(&self, at: &Address) -> Result<(), String> {
     let take_away = || {
       let history = ToastNotificationManager::History()?;
-      history.RemoveGroupedTagWithId(&tag(chat), &HSTRING::from(GROUP), &HSTRING::from(APP_USER_MODEL_ID))
+      history.RemoveGroupedTagWithId(&tag(at), &group(at), &HSTRING::from(APP_USER_MODEL_ID))
     };
     take_away().map_err(|error| error.to_string())
   }
@@ -41,8 +40,8 @@ fn toast(notice: &Notice) -> windows::core::Result<ToastNotification> {
   let document = XmlDocument::new()?;
   document.LoadXml(&HSTRING::from(xml(notice)))?;
   let toast = ToastNotification::CreateToastNotification(&document)?;
-  toast.SetTag(&tag(notice.chat))?;
-  toast.SetGroup(&HSTRING::from(GROUP))?;
+  toast.SetTag(&tag(&notice.at))?;
+  toast.SetGroup(&group(&notice.at))?;
   // `Show` comes back before Windows has looked at it.
   toast.Failed(&TypedEventHandler::new(|_, why: Ref<ToastFailedEventArgs>| {
     let error = Error::from_hresult(why.ok()?.ErrorCode()?);
@@ -52,8 +51,12 @@ fn toast(notice: &Notice) -> windows::core::Result<ToastNotification> {
   Ok(toast)
 }
 
-fn tag(chat: ChatId) -> HSTRING {
-  HSTRING::from(chat.to_string())
+fn tag(at: &Address) -> HSTRING {
+  HSTRING::from(at.chat().to_string())
+}
+
+fn group(at: &Address) -> HSTRING {
+  HSTRING::from(at.computer().unwrap_or(HERE))
 }
 
 fn why_off(setting: NotificationSetting) -> &'static str {
@@ -69,7 +72,7 @@ fn xml(notice: &Notice) -> String {
   let texts = [Some(&notice.what), Some(&notice.of), notice.words.as_ref()];
   let texts = texts.into_iter().flatten();
   let texts: String = texts.map(|text| format!("<text>{}</text>", escaped(text))).collect();
-  let launch = of_chat(notice.chat);
+  let launch = &notice.at;
   format!(
     r#"<toast activationType="protocol" launch="{launch}"><visual><binding template="ToastGeneric">{texts}</binding></visual></toast>"#
   )
@@ -104,7 +107,7 @@ mod tests {
       "a\u{1}b\u{ffff}c",
     ];
     let mut notice = Notice {
-      chat: u64::MAX,
+      at: u64::MAX.into(),
       what: texts[0].into(),
       of: texts[1].into(),
       words: Some(texts[2].into()),
@@ -129,13 +132,13 @@ mod tests {
   #[test]
   fn notice_is_one_that_windows_takes() {
     let notice = Notice {
-      chat: u64::MAX,
+      at: u64::MAX.into(),
       what: "Codex is done".into(),
       of: "A chat".into(),
       words: None,
     };
     let toast = toast(&notice).unwrap();
     assert_eq!(toast.Tag().unwrap(), "18446744073709551615");
-    assert_eq!(toast.Group().unwrap(), GROUP);
+    assert_eq!(toast.Group().unwrap(), HERE);
   }
 }

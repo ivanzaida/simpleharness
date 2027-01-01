@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::address::Address;
 use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Now, Outcome};
@@ -52,7 +53,7 @@ use crashes::{Crashes, Reports};
 use daily::Daily;
 use limits::Limits;
 use mover::ToMove;
-use notices::{Notices, Notifier};
+use notices::{Notices, Notifier, on_computer};
 use on_screen::Stopped;
 use origins::Origins;
 use pages::Pages;
@@ -102,6 +103,7 @@ mod worktrees;
 
 const OF_THE_WINDOW: &str = "window";
 const MOST_OF_THE_WINDOW: usize = 64 * 1024;
+const WITH_ANOTHER: &str = "window with ";
 
 const IMPORT_WAS_SHOWN: &str = "import was shown";
 /// The folder of a person can lie on another computer.
@@ -924,18 +926,38 @@ impl Work {
       Ask::TakeBackScript { project, name } => project::take_back(&self.parts, project, &name).await?,
 
       Ask::Remember(value) => {
-        let json = value.to_string();
-        if json.len() > MOST_OF_THE_WINDOW {
-          return Err(refused(told!("window.too_much_to_remember")));
-        }
-        remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
+        remembered::keep(&self.store, OF_THE_WINDOW, of_a_window(&value)?).await?;
       }
       Ask::Remembered => {
         let value = remembered::find(&self.store, OF_THE_WINDOW).await?;
         return Ok(Reply::Remembered(value));
       }
+      Ask::RememberWith { computer, value } => {
+        let name = format!("{WITH_ANOTHER}{computer}");
+        match value {
+          Some(value) => remembered::keep(&self.store, &name, of_a_window(&value)?).await?,
+          None => remembered::forget_all_that_begin_with(&self.store, &name).await?,
+        }
+      }
+      Ask::RememberedWith(computer) => {
+        let value = remembered::find(&self.store, &format!("{WITH_ANOTHER}{computer}")).await?;
+        return Ok(Reply::Remembered(value));
+      }
+      Ask::ForgetOthers => remembered::forget_all_that_begin_with(&self.store, WITH_ANOTHER).await?,
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
+      Ask::IsUsed { is_elsewhere } => self.windows.is_used(window, is_elsewhere),
+      Ask::ShowNotice {
+        computer,
+        name,
+        chat,
+        notice,
+      } => {
+        if let Some(at) = Address::on(&computer, chat) {
+          let notice = notice.map(|notice| on_computer(notice, &name));
+          self.notices.of_another(at, notice);
+        }
+      }
       Ask::Suggest { chat, reply } => {
         if settings.now().general.suggest_next && !self.still.lasts() {
           let rooms = self.rooms.clone();
@@ -1364,6 +1386,14 @@ fn says_something(message: &Message) -> Result<(), Refusal> {
     (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
     _ => return Ok(()),
   }))
+}
+
+fn of_a_window(value: &serde_json::Value) -> Result<String, Refusal> {
+  let json = value.to_string();
+  match json.len() > MOST_OF_THE_WINDOW {
+    true => Err(refused(told!("window.too_much_to_remember"))),
+    false => Ok(json),
+  }
 }
 
 fn no_browser() -> agent::Browser {

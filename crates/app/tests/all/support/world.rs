@@ -14,7 +14,7 @@ use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::import::Importable;
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
-use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
+use simpleharness_link::project::{Folder, FolderKind, Found, Origin, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, CrashReports, Settings, deepseek};
@@ -46,6 +46,8 @@ pub struct World {
   pub on_in_new: Vec<String>,
   pub held: Vec<HeldFile>,
   pub not_read: Vec<NotRead>,
+  /// By the folders of the projects.
+  pub origins: BTreeMap<String, Origin>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
   /// An account that is not in it never says anything.
@@ -71,6 +73,8 @@ pub struct World {
   pub offered: Vec<Offered>,
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
   pub remembered: Option<Value>,
+  /// By the id of another computer.
+  pub remembered_with: BTreeMap<String, Value>,
   pub seen: Option<Seen>,
   pub importable: Importable,
   pub saw_import: bool,
@@ -226,6 +230,15 @@ impl World {
         self.remembered = Some(value.clone());
       }
       Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
+      Ask::RememberWith { computer, value } => match value {
+        Some(value) => _ = self.remembered_with.insert(computer.clone(), value.clone()),
+        None => _ = self.remembered_with.remove(computer),
+      },
+      Ask::RememberedWith(computer) => {
+        return Ok(Reply::Remembered(self.remembered_with.get(computer).cloned()));
+      }
+      Ask::ForgetOthers => self.remembered_with.clear(),
+      Ask::IsUsed { .. } | Ask::ShowNotice { .. } => {}
 
       Ask::Begin { project, mode, servers }
       | Ask::BeginInWorktree {

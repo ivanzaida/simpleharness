@@ -15,6 +15,7 @@ use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::{self, Act, HIGH, Shows, UnderMessage};
 
 use super::acts::Acts;
+use crate::desk::Desk;
 use crate::story::{Key, Line, Says};
 
 pub const ROW_BELOW: f32 = Space::Sm.px() + HIGH;
@@ -51,6 +52,7 @@ pub struct UnderRow {
   is_pointed: Memo<bool>,
   is_drawn: Signal<bool>,
   drawn: Timeout,
+  name_here: Option<Arc<str>>,
 }
 
 impl Component for UnderRow {
@@ -67,6 +69,7 @@ impl Component for UnderRow {
       is_pointed: Pointed::of(ctx).is_on(ctx, head.key),
       is_drawn,
       drawn,
+      name_here: Desk::of(ctx).known.name_here(),
     }
   }
 
@@ -159,7 +162,7 @@ impl Component for UnderRow {
         _ => None,
       },
       from: match &of.head.says {
-        Says::You { device, .. } => device.clone(),
+        Says::You { device, .. } => device.clone().filter(|device| Some(device) != self.name_here.as_ref()),
         _ => None,
       },
       shows: match (self.is_pointed.get() || is_edited) && self.is_drawn.get() {

@@ -1,0 +1,476 @@
+use simpleharness::address::comes_with;
+use simpleharness::computers::Computers;
+use simpleharness::known::Busy;
+use simpleharness::place::Place;
+use simpleharness::way::{Computer, Stop};
+use simpleharness_link::address::Address;
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::devices::{Line, Stands};
+use simpleharness_link::messages::{Ask, News};
+use simpleharness_link::notice::Notice;
+use simpleharness_link::project::Origin;
+use simpleharness_link::settings::{Change, Project};
+use simpleharness_link::told;
+use simpleharness_link::turn::Ended;
+
+use crate::support::conversation::Conversation;
+use crate::support::keeper::{HERE, LAPTOP, MINI, RELAY, connected, device};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, ROUTES, codex, now};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+use crate::support::world::World;
+
+const MINUTE: u64 = 60_000;
+const FERRY_THERE: &str = "/home/kim/ferry-times";
+const BOT: &str = "/home/kim/timetable-bot";
+/// It has the number of a chat on this computer.
+const TIDES: ChatId = CSV;
+const BOT_CHAT: ChatId = 8;
+const WORKS: ChatId = 9;
+
+fn done(id: ChatId, project: &str, title: &str, ago: u64) -> Conversation {
+  let mut chat = Conversation::new(id, project, title, 0);
+  chat.said("Go on.");
+  chat.begins(&codex());
+  chat.text(&format!("{title} is done."));
+  chat.ends(Ended::Done);
+  chat.ends_at(now() - ago);
+  chat
+}
+
+fn ferry() -> Origin {
+  Origin {
+    address: "github.com/kim/ferry-times".into(),
+    path: String::new(),
+  }
+}
+
+fn this_pc() -> Stage {
+  let mut world = scene::world();
+  world.origins.insert(FERRY_TIMES.into(), ferry());
+  let stage = Stage::with(world);
+  stage.keeper.change(|stands| {
+    *stands = connected();
+    stands.devices.retain(|device| device.id == MINI);
+  });
+  stage
+}
+
+fn mini_pc(first: &Stage) -> Stage {
+  let mut world = World::first();
+  let project = |folder: &str| Project {
+    folder: folder.into(),
+    ..Project::default()
+  };
+  world.settings.projects = vec![project(FERRY_THERE), project(BOT)];
+  world.origins.insert(FERRY_THERE.into(), ferry());
+  world.chats = vec![
+    done(TIDES, FERRY_THERE, "Tides of the harbour", MINUTE),
+    done(BOT_CHAT, BOT, "Answer in the chat", 3 * MINUTE),
+  ];
+  Stage::beside(first, "Mini PC", world)
+}
+
+fn project(folder: &str) -> String {
+  format!("project-{folder}")
+}
+
+fn bot() -> String {
+  project(&format!("{MINI}:{BOT}"))
+}
+
+fn stop(computers: &Computers) -> Stop {
+  computers.way().stop().get_untracked()
+}
+
+fn chat_on(on: u32, chat: ChatId) -> Stop {
+  Stop {
+    at: Computer(on),
+    place: Place::Chat(chat),
+  }
+}
+
+fn new_on(on: u32, project: &str) -> Stop {
+  Stop {
+    at: Computer(on),
+    place: Place::NewChat {
+      project: Some(project.into()),
+    },
+  }
+}
+
+fn offline(stage: &Stage) {
+  stage.reach(Reach::NoData(told!("device.offline")));
+  stage.cut();
+}
+
+#[test]
+fn computers_stand_in_one_list_with_each_repository_once() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  let rows = screen.ids("project-");
+  let of_ferry = rows
+    .iter()
+    .filter(|id| id.contains("ferry-times") && id.ends_with("-new-chat"));
+  assert_eq!(of_ferry.count(), 1, "{rows:?}");
+  let y = |screen: &mut Screen, id: &str| screen.bounds(id).y;
+  // By the last change, whatever computer they are on.
+  let (csv, tides, parser) = (
+    y(&mut screen, "chat-7"),
+    y(&mut screen, "chat-1-7"),
+    y(&mut screen, &format!("chat-{PARSER}")),
+  );
+  assert!(csv < tides && tides < parser, "{csv} {tides} {parser}");
+  assert_eq!(screen.label("chat-1-7-computer"), "Mini PC");
+  assert!(!screen.is_there("chat-7-computer"));
+  assert!(screen.text(&bot()).contains("Mini PC"), "{}", screen.text(&bot()));
+  assert!(!screen.text(&project(FERRY_TIMES)).contains("Mini PC"));
+  screen.picture("computers-in-one-list");
+
+  // One of two chats with the same number.
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  assert_eq!(stop(&computers), chat_on(1, TIDES));
+  screen.settle();
+  screen.picture("computers-chat-of-another");
+  screen.click("chat-7");
+  screen.awaits("Last CSV row missing");
+  assert_eq!(stop(&computers), chat_on(0, CSV));
+}
+
+#[test]
+fn computers_take_what_is_done_to_a_chat_to_its_own() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  screen.right_click("chat-1-7");
+  screen.awaits_id("chat-archive");
+  screen.settle();
+  screen.click("chat-archive");
+  screen.until("it is archived", |screen| !screen.is_there("chat-1-7"));
+  let puts = |ask: &Ask| matches!(ask, Ask::PutAway { chat: TIDES, .. }).then_some(());
+  assert_eq!((mini.asked(puts).len(), stage.asked(puts).len()), (1, 0));
+  assert!(screen.is_there("chat-7"));
+}
+
+#[test]
+fn computers_begin_a_chat_where_the_project_was_used_last() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  // On this computer one works, and that is the last change.
+  stage.chat(ROUTES, |chat| chat.ends_at(now()));
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  screen.click(&format!("{}-new-chat", bot()));
+  screen.until("a new chat is there", |_| stop(&computers) == new_on(1, BOT));
+  screen.settle();
+  assert!(!screen.is_there("under-box-computer-menu"));
+
+  screen.click(&format!("{}-new-chat", project(FERRY_TIMES)));
+  screen.until("a new chat is here", |_| stop(&computers) == new_on(0, FERRY_TIMES));
+  screen.settle();
+  screen.write("Which ferries run at night?");
+  screen.settle();
+  screen.click("under-box-computer");
+  screen.awaits_id("choose-computer-1");
+  screen.settle();
+  screen.picture("computers-menu");
+  screen.click("choose-computer-1");
+  screen.until("it is there", |_| stop(&computers) == new_on(1, FERRY_THERE));
+  screen.settle();
+  assert!(screen.shows("Which ferries run at night?"));
+  screen.picture("computers-new-chat");
+  screen.key("Enter");
+  let begun = |ask: &Ask| matches!(ask, Ask::Begin { .. } | Ask::BeginInWorktree { .. }).then_some(());
+  screen.until("it has begun there", |_| mini.asked(begun).len() == 1);
+  assert_eq!(stage.asked(begun).len(), 0);
+}
+
+#[test]
+fn computers_that_go_offline_keep_what_is_shown_and_hold_up_no_other() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  offline(&mini);
+  screen.awaits("Mini PC has been offline since");
+  screen.settle();
+  assert!(screen.shows("Tides of the harbour is done."));
+  assert_eq!(screen.label("chat-1-7-computer"), "Mini PC offline");
+  assert!(screen.text(&bot()).contains("Mini PC offline"));
+  screen.picture("computers-offline");
+
+  // This computer knows nothing of it.
+  screen.click("chat-7");
+  screen.awaits("Last CSV row missing");
+  assert!(!screen.shows("has been offline"));
+  assert_eq!(stop(&computers), chat_on(0, CSV));
+
+  mini.reach(Reach::Works);
+  let desk = computers.of_untracked(Computer(1)).unwrap();
+  desk.known.try_again();
+  screen.until("it is back", |_| desk.known.is_there());
+  screen.settle();
+  assert_eq!(screen.label("chat-1-7-computer"), "Mini PC");
+}
+
+#[test]
+fn computers_that_go_offline_show_their_work_as_it_was_last_seen() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let mut works = scene::csv(Far::Runs);
+  works.listed.id = WORKS;
+  works.listed.project = FERRY_THERE.into();
+  mini.change(|world| world.chats.push(works));
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-9");
+  screen.awaits("Runs the new tests");
+  screen.settle();
+  assert!(!screen.shows("as of"));
+  offline(&mini);
+  screen.awaits("as of");
+  screen.settle();
+  assert!(screen.shows("Runs the new tests"));
+  assert!(!screen.shows("broke off"), "its agents go on");
+  assert!(screen.ids("at-work").is_empty());
+  screen.picture("computers-last-seen");
+}
+
+#[test]
+fn computers_say_if_the_relay_is_what_does_not_answer() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  stage
+    .keeper
+    .change(|stands| stands.relay.as_mut().unwrap().line = Line::NotReached);
+  mini.reach(Reach::NoData(told!("device.relay_away")));
+  mini.cut();
+  screen.awaits("relay.kim.dev hasn’t answered since");
+}
+
+#[test]
+fn computers_offer_another_one_if_no_chat_can_begin_there() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  there.places.go(Place::NewChat {
+    project: Some(FERRY_THERE.into()),
+  });
+  screen.settle();
+  screen.write("Which ferries run at night?");
+  offline(&mini);
+  screen.awaits("Mini PC is offline, so no chat can begin there.");
+  screen.settle();
+  screen.picture("computers-new-chat-offline");
+  screen.click("use-another-computer");
+  screen.until("it is here", |_| stop(&computers) == new_on(0, FERRY_TIMES));
+  screen.settle();
+  assert!(screen.shows("Which ferries run at night?"));
+}
+
+#[test]
+fn computers_find_the_chats_of_all() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.key("Ctrl+K");
+  screen.awaits_id("search-chats");
+  screen.write("tides mini");
+  screen.awaits("ferry-times, Mini PC");
+  screen.settle();
+  screen.picture("computers-search");
+  screen.key("Enter");
+  screen.until("it is open", |_| stop(&computers) == chat_on(1, TIDES));
+}
+
+#[test]
+fn computers_lose_a_project_on_each_that_is_there() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let removed = |ask: &Ask| match ask {
+    Ask::Change(Change::RemoveProject(folder)) => Some(folder.clone()),
+    _ => None,
+  };
+  let ferry = project(FERRY_TIMES);
+  screen.settle();
+  screen.hover(&ferry);
+  screen.click(&format!("{ferry}-more"));
+  screen.awaits_id(&format!("{ferry}-remove"));
+  screen.settle();
+  screen.click(&format!("{ferry}-remove"));
+  screen.awaits_id("remove-project");
+  screen.settle();
+  assert!(
+    screen.text("on-which").ends_with("and Mini PC."),
+    "{}",
+    screen.text("on-which")
+  );
+  screen.picture("computers-remove-project");
+  offline(&mini);
+  screen.awaits("It stays in the list of Mini PC");
+  screen.settle();
+  screen.click("remove");
+  screen.until("the question is gone", |screen| !screen.is_there("remove-project"));
+  assert_eq!(stage.asked(removed), [FERRY_TIMES]);
+  assert_eq!(mini.asked(removed), [""; 0]);
+}
+
+#[test]
+fn computers_show_the_notices_of_another_here_and_a_press_opens_its_chat() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  screen.click("chat-7");
+  let used = |ask: &Ask| match ask {
+    Ask::IsUsed { is_elsewhere } => Some(*is_elsewhere),
+    _ => None,
+  };
+  screen.until("both know that it is used", |_| {
+    (&*mini.asked(used), &*stage.asked(used)) == (&[true], &[false])
+  });
+  let notice = Notice {
+    what: "Codex is done".into(),
+    of: "Tides of the harbour \u{b7} ferry-times".into(),
+    words: None,
+    needs_person: false,
+  };
+  mini.tells(&News::Notice {
+    chat: TIDES,
+    notice: Some(notice.clone()),
+  });
+  let shows = |ask: &Ask| match ask {
+    Ask::ShowNotice {
+      computer,
+      name,
+      chat: TIDES,
+      notice,
+    } if computer == MINI && name == "Mini PC" => Some(notice.clone()),
+    _ => None,
+  };
+  screen.until("the runner here shows it", |_| {
+    stage.asked(shows) == [Some(notice.clone())]
+  });
+
+  let address = Address::on(MINI, TIDES).unwrap();
+  comes_with(&computers, &address.to_string());
+  screen.awaits("Tides of the harbour is done.");
+  assert_eq!(stop(&computers), chat_on(1, TIDES));
+  // Nobody takes it away if it came before the window did.
+  screen.until("it goes, for it is seen", |_| stage.asked(shows).last() == Some(&None));
+  comes_with(&computers, &Address::on(LAPTOP, TIDES).unwrap().to_string());
+  screen.settle();
+  assert_eq!(stop(&computers), chat_on(1, TIDES), "no such computer is there");
+}
+
+#[test]
+fn computers_say_at_the_other_one_from_where_a_message_came() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  screen.settle();
+  screen.write("And tomorrow?");
+  screen.key("Enter");
+  let from = |ask: &Ask| match ask {
+    Ask::Say { message, .. } => Some(message.device.clone()),
+    _ => None,
+  };
+  screen.until("it is sent", |_| mini.asked(from) == [Some(HERE.to_owned())]);
+  screen.settle();
+  assert!(!screen.shows(&format!("from {HERE}")));
+}
+
+#[test]
+fn computers_that_are_removed_go_with_their_chats() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  stage.keeper.change(|stands| stands.devices.clear());
+  screen.until("its chats are gone", |screen| !screen.is_there("chat-1-7"));
+  screen.settle();
+  assert!(!screen.is_there(&bot()));
+  assert_eq!(stop(&computers).at, Computer::THIS);
+  let forgets = |ask: &Ask| match ask {
+    Ask::RememberWith { computer, value: None } => Some(computer.clone()),
+    _ => None,
+  };
+  screen.until("nothing is kept of it", |_| stage.asked(forgets) == [MINI]);
+}
+
+#[test]
+fn computers_say_that_this_one_was_removed_until_the_person_goes_on() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let is_removed = |stands: &mut Stands| {
+    *stands = Stands {
+      name: HERE.into(),
+      removed_from: Some(RELAY.into()),
+      ..Stands::default()
+    };
+  };
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  stage.keeper.change(is_removed);
+  screen.awaits_id("this-was-removed");
+  screen.settle();
+  assert!(!screen.is_there("chat-1-7") && screen.is_there("chat-7"));
+  screen.picture("computers-this-was-removed");
+  screen.click("connect-again");
+  screen.awaits_id("connect-to-relay");
+  screen.key("Escape");
+  screen.settle();
+  screen.click("chat-7");
+  screen.awaits("Last CSV row missing");
+  screen.until("it is read", |screen| !screen.is_there("this-was-removed"));
+}
+
+#[test]
+fn computers_that_were_never_reached_are_named_with_their_projects() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut first, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  first.settle();
+  stage.block_on(computers.leave());
+  drop((first, computers));
+  offline(&mini);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.until("it is offline", |screen| {
+    screen.is_there(&bot()) && screen.text(&bot()).contains("Mini PC offline")
+  });
+}
+
+#[test]
+fn computers_come_one_after_the_other() {
+  let stage = this_pc();
+  let (mini, laptop) = (mini_pc(&stage), {
+    let mut world = World::first();
+    world.chats = Vec::new();
+    Stage::beside(&stage, "Laptop", world)
+  });
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini), (LAPTOP, &laptop)]);
+  let busy = |screen: &Screen| {
+    let chats = screen.desk.known.chats().get_untracked();
+    chats.iter().filter_map(|shown| Busy::of(shown)).count()
+  };
+  let before = busy(&screen);
+  assert!(before > 0);
+  stage
+    .keeper
+    .change(|stands| stands.devices.push(device(LAPTOP, "Laptop", true)));
+  screen.until("it is there as well", |_| computers.all().len() == 3);
+  assert_eq!(busy(&screen), before);
+}

@@ -7,23 +7,25 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_link::chat::ChatId;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{ByKey, Handle, Menu, item, menu};
 use simpleharness_ui::motion::{Fades, reaches, unfolds};
-use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
+use simpleharness_ui::rows::{Elsewhere, Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::Near;
 use simpleharness_ui::theme::{Space, height};
 
 use super::chat::{ListedChat, WithFocusOrName};
-use super::filed::{Files, most_urgent};
+use super::filed::Files;
 use super::here::{Here, Row};
 use super::onward::Onward;
+use crate::computers::{ChatAt, Computers};
 use crate::desk::Desk;
 use crate::frame::room::{Layout, Part};
 use crate::place::{Dialog, Page, Place};
 use crate::projects;
+use crate::projects::all::Project;
+use crate::way::Computer;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU_WIDTH: f32 = 200.0;
@@ -32,13 +34,13 @@ const MORE: usize = 100;
 
 #[derive(Clone, PartialEq)]
 pub struct ProjectProps {
-  pub folder: String,
-  pub differs_in: Option<String>,
+  pub project: Project,
   pub is_archive: bool,
 }
 
 pub struct ListedProject {
   desk: Desk,
+  computers: Computers,
   layout: Option<Layout>,
   folded: Memo<Option<(usize, Option<Mark>)>>,
   hides_open: Memo<bool>,
@@ -53,27 +55,27 @@ impl Component for ListedProject {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
+    let ProjectProps { project, is_archive } = ctx.props::<ProjectProps>().clone();
+    let id = project.id.to_string();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let folds = folds(&desk, &here, is_archive);
     let folded = {
-      let (known, folder, folds) = (desk.known.clone(), folder.clone(), folds.clone());
+      let (id, folds) = (id.clone(), folds.clone());
       ctx.memo(move || {
-        let is_folded = folds.with(|folded| folded.contains(&folder));
+        let is_folded = folds.with(|folded| folded.contains(&id));
         files.with(|files| {
-          let chats = files.in_project(&folder, is_archive);
-          let hidden = chats.iter().filter(|_| is_folded).filter_map(|id| files.chat(*id));
-          let mark = most_urgent(&known, hidden);
+          let chats = files.in_project(&id, is_archive);
+          let mark = files.most_urgent(chats.iter().copied().filter(|_| is_folded));
           is_folded.then_some((chats.len(), mark))
         })
       })
     };
     let hides_open = {
-      let (here, folder, folded) = (here.clone(), folder.clone(), folded.clone());
+      let (here, id, folded) = (here.clone(), id.clone(), folded.clone());
       ctx.memo(move || {
         let is_folded = folded.with(Option::is_some);
-        let is_in = |row: &Arc<Row>| row.project == folder && row.is_archived == is_archive;
+        let is_in = |row: &Arc<Row>| *row.project == *id && row.is_archived == is_archive;
         here.row.with(|row| row.as_ref().is_some_and(is_in)) && is_folded
       })
     };
@@ -82,11 +84,12 @@ impl Component for ListedProject {
       Arc::new(move || {
         // A chat that was folded away as the window began still waits to be scrolled to.
         asked.answers_all();
-        projects::fold_in(&folds, &folder, folded.with(Option::is_none));
+        projects::fold_in(&folds, &id, folded.with(Option::is_none));
       })
     };
     Self {
       layout: ctx.use_context::<Layout>(),
+      computers: Computers::of_window(ctx),
       desk,
       folded,
       hides_open,
@@ -100,13 +103,14 @@ impl Component for ListedProject {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let props = ctx.props::<ProjectProps>().clone();
-    let id = format!("project-{}", props.folder);
+    let project = &props.project;
+    let id = format!("project-{}", project.id);
     let (folded, is_menu_open) = (self.folded.get(), self.menu.is_open());
     let more = button(ctx, "ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     let mut buttons = vec![self.menu.on(more).mount(ctx)];
     if !props.is_archive {
       let (keys, id) = (Keys::of(ctx), format!("{id}-new-chat"));
-      let begins = keys.presses().once(&id, self.new_chat(&props.folder));
+      let begins = keys.presses().once(&id, self.new_chat(project));
       let new_chat = button(ctx, "square-pen", &words.t("sidebar.new_chat"))
         .id(id)
         .on_click(begins);
@@ -114,21 +118,23 @@ impl Component for ListedProject {
     }
     let heading = ProjectRow {
       id: id.as_str().into(),
-      folder: props.folder.clone(),
-      differs_in: props.differs_in.clone(),
+      name: Some(project.name.to_string()),
+      folder: project.first().folder.to_string(),
+      differs_in: project.differs_in.as_deref().map(str::to_owned),
+      elsewhere: self.elsewhere(project),
       folded,
       is_selected: self.hides_open.get(),
       buttons,
       on_click: self.on_click.clone(),
     };
     self.was_menu_open.update(|was_open| *was_open |= is_menu_open);
-    let menu = self.was_menu_open.get().then(|| self.menu(&words, &id, &props.folder));
-    let folder = props.folder.clone();
+    let menu = self.was_menu_open.get().then(|| self.menu(&words, &id, project));
+    let opens_by_itself = !self.here.is_opening(&project.id);
     let chats = folded
       .is_none()
       .then(|| ctx.mount_keyed::<ChatsOfProject>("chats", props));
     // Whoever is led to a chat needs its row where it will be: nothing scrolls to what is still folded.
-    let chats = unfolds("unfolds", chats).moves(!self.here.is_opening(&folder));
+    let chats = unfolds("unfolds", chats).moves(opens_by_itself);
     Column::new()
       .width(ALL)
       .child(heading.with_open_menu(is_menu_open))
@@ -138,13 +144,38 @@ impl Component for ListedProject {
 }
 
 impl ListedProject {
-  fn new_chat(&self, folder: &str) -> impl Fn() + Send + Sync + 'static {
-    let (desk, folder) = (self.desk.clone(), folder.to_owned());
-    move || projects::begin_chat(&desk, &folder)
+  /// `None` if it is on this computer as well. Of several others the first that can be reached is named.
+  fn elsewhere(&self, project: &Project) -> Option<Elsewhere> {
+    if project.on(Computer::THIS).is_some() {
+      return None;
+    }
+    let desks = project.places.iter().filter_map(|place| self.computers.of(place.on));
+    let named = desks.filter_map(|desk| {
+      Some(Elsewhere {
+        computer: desk.known.elsewhere()?.into(),
+        is_offline: desk.known.is_away(),
+      })
+    });
+    named.min_by_key(|there| there.is_offline)
   }
 
-  fn leaves_over_the_page(&self, does: impl Fn(&Desk) + Send + Sync + 'static) -> impl Fn() + Send + Sync + 'static {
-    let (desk, layout) = (self.desk.clone(), self.layout.clone());
+  fn new_chat(&self, project: &Project) -> impl Fn() + Send + Sync + 'static {
+    let (desk, project) = (self.desk.clone(), project.clone());
+    move || projects::begin_chat_in(&desk, &project)
+  }
+
+  /// Where it is set and removed: on the first computer that has it.
+  fn desk_of(&self, project: &Project) -> Desk {
+    let first = self.computers.of_untracked(project.first().on);
+    first.unwrap_or_else(|| self.desk.clone())
+  }
+
+  fn leaves_over_the_page(
+    &self,
+    desk: Desk,
+    does: impl Fn(&Desk) + Send + Sync + 'static,
+  ) -> impl Fn() + Send + Sync + 'static {
+    let layout = self.layout.clone();
     move || {
       if let Some(layout) = layout.as_ref().filter(|_| desk.keys.were_pressed_last()) {
         layout.focus().is_in_a_menu_of(Part::Sidebar);
@@ -153,9 +184,10 @@ impl ListedProject {
     }
   }
 
-  fn menu(&self, words: &Words, id: &str, folder: &str) -> Menu {
-    let (page, removed) = (Page::Project(folder.to_owned()), folder.to_owned());
-    let settings = self.leaves_over_the_page(move |desk| desk.places.go(Place::Settings(page.clone())));
+  fn menu(&self, words: &Words, id: &str, project: &Project) -> Menu {
+    let removed = project.first().folder.to_string();
+    let (desk, page) = (self.desk_of(project), Page::Project(removed.clone()));
+    let settings = self.leaves_over_the_page(desk.clone(), move |desk| desk.places.go(Place::Settings(page.clone())));
     menu(&self.menu)
       .id(format!("{id}-menu"))
       .width(MENU_WIDTH)
@@ -167,7 +199,7 @@ impl ListedProject {
         key: "N",
         can_be: true,
         keeps_open: false,
-        does: Arc::new(self.new_chat(folder)),
+        does: Arc::new(self.new_chat(project)),
       })
       .by_key(ByKey {
         item: item(&words.t("sidebar.project_settings"))
@@ -183,7 +215,7 @@ impl ListedProject {
         item(&words.t("sidebar.remove_from_list"))
           .id(format!("{id}-remove"))
           .icon("x")
-          .on_select(self.leaves_over_the_page(move |desk| {
+          .on_select(self.leaves_over_the_page(desk, move |desk| {
             desk.dialogs.open(Dialog::RemoveProject {
               project: removed.clone(),
             });
@@ -200,7 +232,7 @@ fn folds(desk: &Desk, here: &Here, is_archive: bool) -> Signal<Arc<BTreeSet<Stri
 }
 
 struct ChatsOfProject {
-  chats: Memo<Arc<[ChatId]>>,
+  chats: Memo<Arc<[ChatAt]>>,
   least_with_shown: Memo<usize>,
   extent: Arc<Extent>,
   on_there: Arc<dyn Fn() + Send + Sync>,
@@ -216,14 +248,14 @@ struct Extent {
   fades_from: Signal<usize>,
   fades: Fades,
   turns: Signal<u64>,
-  first_new: Ref<Option<ChatId>>,
+  first_new: Ref<Option<ChatAt>>,
   has_shrunk: Ref<bool>,
   more: ElementRef,
   onward: Onward,
 }
 
 impl Extent {
-  fn shows_more(&self, first_new: ChatId) {
+  fn shows_more(&self, first_new: ChatAt) {
     self.onward.leads_to(first_new);
     self.first_new.set(Some(first_new));
     let goes_on = !self.fades.is_over();
@@ -258,12 +290,12 @@ impl Component for ChatsOfProject {
   type Props = ProjectProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
+    let ProjectProps { project, is_archive } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let chats = {
-      let (files, folder) = (files.clone(), folder.clone());
-      ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)))
+      let files = files.clone();
+      ctx.memo(move || files.with(|files| files.in_project(&project.id, is_archive)))
     };
     let least_with_shown = {
       let (chats, here) = (chats.clone(), here.clone());
@@ -303,7 +335,7 @@ impl Component for ChatsOfProject {
       move || {
         let open = here.row.with(|row| row.as_ref().map(|row| row.chat));
         let (led_to, others) = (onward.asked().waits_for(), with_focus_or_name.0.get());
-        let is_kept = |chat: &ChatId| [open, led_to].contains(&Some(*chat)) || others.contains(chat);
+        let is_kept = |chat: &ChatAt| [open, led_to].contains(&Some(*chat)) || others.contains(chat);
         chats.with(|chats| (0..chats.len()).filter(|place| is_kept(&chats[*place])).collect())
       }
     };
@@ -336,18 +368,19 @@ impl Component for ChatsOfProject {
     }
     let shown = chats.len().min(most);
     let links = Links {
-      folder: ctx.props::<ProjectProps>().folder.clone(),
+      project: ctx.props::<ProjectProps>().project.id.clone(),
       hidden: chats.get(most).map(|first| (*first, chats.len() - most)),
       shows_less: (shown > least).then_some(least),
       extent: extent.clone(),
     };
     let fading = Some((extent.fades_from.get(), &extent.fades));
     let until_folded = most.max(extent.folds_from.get());
-    let list = self.near.list_that_fades(&chats, until_folded, fading, |chat| {
-      Element::component_keyed::<ListedChat>(chat.to_string(), chat)
+    let rows: Vec<u64> = chats.iter().map(|chat| chat.row()).collect();
+    let list = self.near.list_that_fades(&rows, until_folded, fading, |row| {
+      Element::component_keyed::<ListedChat>(row.to_string(), ChatAt::of_row(row))
     });
     if let Some(chat) = extent.onward.asked().waits_for() {
-      self.near.scrolls_to(ctx, chat);
+      self.near.scrolls_to(ctx, chat.row());
     }
     let high = shown as f32 * height::LINE;
     let list = reaches("list", extent.turns.get(), high, list, self.on_there.clone());
@@ -372,15 +405,15 @@ impl Component for ChatsOfProject {
 
 #[derive(Clone)]
 struct Links {
-  folder: String,
-  hidden: Option<(ChatId, usize)>,
+  project: Arc<str>,
+  hidden: Option<(ChatAt, usize)>,
   shows_less: Option<usize>,
   extent: Arc<Extent>,
 }
 
 impl PartialEq for Links {
   fn eq(&self, other: &Self) -> bool {
-    (&self.folder, self.hidden, self.shows_less) == (&other.folder, other.hidden, other.shows_less)
+    (&self.project, self.hidden, self.shows_less) == (&other.project, other.hidden, other.shows_less)
       && Arc::ptr_eq(&self.extent, &other.extent)
   }
 }
@@ -397,7 +430,7 @@ impl Component for BelowChats {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let Links {
-      folder,
+      project,
       hidden,
       shows_less,
       extent,
@@ -406,14 +439,14 @@ impl Component for BelowChats {
       let own = extent.clone();
       let more = sidebar_link("chevron-down", &words.t("common.show_more"))
         .detail(&*words.number(hidden))
-        .id(format!("project-{folder}-show-more"))
+        .id(format!("project-{project}-show-more"))
         .ref_element(extent.more.clone())
         .on_click(move |_| own.shows_more(first));
       more.into()
     });
     let less = shows_less.map(|least| {
       let less = sidebar_link("chevron-up", &words.t("common.show_less"))
-        .id(format!("project-{folder}-show-less"))
+        .id(format!("project-{project}-show-less"))
         .on_click(move |_| extent.shows_less(least));
       less.into()
     });

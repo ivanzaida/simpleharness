@@ -14,6 +14,7 @@ use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
+use simpleharness_link::project::Origin;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::server::{ServerState, ServerStatus};
@@ -216,6 +217,7 @@ struct Before {
   servers: Vec<ServerStatus>,
   held: Vec<HeldFile>,
   not_read: Vec<NotRead>,
+  origins: BTreeMap<String, Origin>,
   trees: Vec<Worktree>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
@@ -261,6 +263,7 @@ impl Before {
       servers: world.servers.clone(),
       held: world.held.clone(),
       not_read: world.not_read.clone(),
+      origins: world.origins.clone(),
       trees: trees(world),
       limits: world.limits.clone(),
       usage: world.usage.clone(),
@@ -320,6 +323,9 @@ impl Inside {
     }
     if world.not_read != before.not_read {
       queue.put_for_all(follow, &News::NotRead(world.not_read.clone()));
+    }
+    if world.origins != before.origins {
+      queue.put_for_all(follow, &News::Origins(world.origins.clone()));
     }
     if trees(world) != before.trees {
       queue.put_for_all(follow, &News::WorktreesChanged);
@@ -405,6 +411,7 @@ impl Inside {
       News::Servers(world.servers.clone()),
       News::Held(world.held.clone()),
       News::NotRead(world.not_read.clone()),
+      News::Origins(world.origins.clone()),
       News::Limits(world.limits.clone()),
       News::Usage(world.usage.clone()),
       News::Update(world.update.clone()),

@@ -346,7 +346,7 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.settle();
-  assert!(screen.shows("ferry-times on Mini PC"));
+  assert!(screen.shows("ferry-times · Mini PC"));
   screen.picture("devices-window-of-another");
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
@@ -386,7 +386,7 @@ fn devices_window_waits_for_another_computer_that_is_away() {
   stage.cut();
   screen.until("it says whom it waits for", |screen| {
     screen.wait(Duration::from_secs(1));
-    screen.shows("Connecting to Mini PC…")
+    screen.shows("The connection to Mini PC is gone. ")
   });
   stage.reach(Reach::Older("0.0.1".into()));
   screen.until("it says the versions", |screen| {

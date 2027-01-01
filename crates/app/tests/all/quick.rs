@@ -14,6 +14,7 @@ use simpleharness_ui::screen::Cost;
 use url::Url;
 
 use crate::support::conversation::{Conversation, who};
+use crate::support::keeper::{MINI, connected};
 use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
@@ -223,6 +224,36 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
   let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
   // 21 rows of 19.
   assert!(none > 0 && many <= none + 400, "{none} without them, {many} with them");
+}
+
+#[test]
+fn quick_200_chats_of_another_computer_cost_a_page_nothing() {
+  let costs = [false, true].map(|with_another| {
+    let stage = Stage::with(world(MANY));
+    let mini = Stage::beside(&stage, "Mini PC", world(Size { entries: 10, ..MANY }));
+    stage.keeper.change(|stands| {
+      *stands = connected();
+      stands.devices.retain(|device| device.id == MINI && with_another);
+    });
+    let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+    screen.open(CSV);
+    screen.settle();
+    screen.click("message-text");
+    screen.write("a");
+    screen.settle();
+    let names_one = |id: &String| id.ends_with("-computer");
+    assert_eq!(screen.ids("chat-1-").iter().any(names_one), with_another);
+    [
+      screen.cost(|screen| screen.write("b")),
+      screen.cost(|screen| {
+        stage.chat(CSV, |chat| chat.text(" and goes on"));
+        screen.settle();
+      }),
+      screen.cost(|_| mini.chat(CSV, |chat| chat.text(" and goes on"))),
+    ]
+  });
+  let [alone, beside] = costs.map(|costs| costs.map(|cost| cost.renders));
+  assert_eq!(alone, beside);
 }
 
 #[test]

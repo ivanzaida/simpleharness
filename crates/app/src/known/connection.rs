@@ -25,7 +25,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::desk;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
-use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
+use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, lock, remembered};
 use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -92,7 +92,8 @@ pub async fn ask(known: &Known, ask: Ask) -> Result<Reply, Refusal> {
 
 /// It is on its way when this returns, so what is asked after it begins after it. What waits for the answer holds nothing of
 /// the window, and ends with it.
-pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>> + Send + use<> {
+pub fn asking(known: &Known, mut ask: Ask) -> impl Future<Output = Result<Reply, No>> + Send + use<> {
+  is_written_here(known, &mut ask);
   let line = &known.0.line;
   let link = lock(&line.here).as_ref().map(|here| here.link.clone());
   let over = line.over.clone();
@@ -126,6 +127,18 @@ pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>
 }
 
 /// If the runner goes meanwhile the next one is asked, so it must do no harm twice. `done` is not called if one refuses it.
+/// What is written for another computer shows there from where it came.
+fn is_written_here(known: &Known, ask: &mut Ask) {
+  if let Ask::Say { message, .. }
+  | Ask::Steer { message, .. }
+  | Ask::SayInstead { message, .. }
+  | Ask::Plan { message, .. } = ask
+    && message.device.is_none()
+  {
+    message.device = known.name_here().map(|name| name.to_string());
+  }
+}
+
 pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'static) {
   let when_lost = || {};
   until_answered(known, ask, when_lost, |known, answer| {
@@ -236,6 +249,12 @@ pub fn lost_at(known: &Known) -> Option<u64> {
   known.is_away().then(|| known.0.line.lost_at.load(Ordering::Relaxed))
 }
 
+/// Until when it is known what goes on there. This computer's own runner takes along what it did.
+pub fn last_seen(known: &Known) -> Option<u64> {
+  let at = lost_at(known).filter(|at| *at > 0);
+  at.filter(|_| known.elsewhere().is_some())
+}
+
 pub fn not_there() -> Refusal {
   refusal(told!("runner.not_there"))
 }
@@ -311,10 +330,19 @@ impl From<Told> for NotReached {
 }
 
 async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
-  let (clock, again) = {
-    let Known(inner) = window(&known).await;
-    (inner.clock.clone(), inner.line.again.clone())
+  let (clock, again, beside) = {
+    let known = window(&known).await;
+    let Known(inner) = &known;
+    (
+      inner.clock.clone(),
+      inner.line.again.clone(),
+      remembered::read_beside(&known),
+    )
   };
+  if let Some(reading) = beside {
+    let kept = reading.await;
+    remembered::is_read_beside(&window(&known).await, kept);
+  }
   let mut runs = Runs::default();
   let mut by_itself = false;
   loop {
@@ -455,15 +483,19 @@ async fn read(known: &Weak<Inner>) -> Result<Option<Kept>, Option<No>> {
     if known.remembered().is_read.get_untracked() {
       return Ok(None);
     }
-    if known.elsewhere().is_some() {
-      return Ok(Some(Kept::default()));
+    match known.0.kept_with {
+      KeptWith::ItsRunner => Ok(asking(&known, Ask::Remembered)),
+      KeptWith::RunnerHere { .. } => Err(known.0.line.saver.beside()),
+      KeptWith::Nobody => return Ok(Some(Kept::default())),
     }
-    asking(&known, Ask::Remembered)
   };
-  let kept = match reading.await {
-    Ok(Reply::Remembered(Some(value))) => Kept::read(value),
-    Err(No::Lost(_)) => return Err(None),
-    _ => Kept::default(),
+  let kept = match reading {
+    Ok(reading) => match reading.await {
+      Ok(Reply::Remembered(Some(value))) => Kept::read(value),
+      Err(No::Lost(_)) => return Err(None),
+      _ => Kept::default(),
+    },
+    Err(kept) => kept,
   };
   let known = window(known).await;
   accounts::were_tried(&known, kept.tried());
@@ -520,7 +552,7 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
   let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
-  let (mut not_read, mut have_worktrees_changed) = (None, false);
+  let (mut not_read, mut origins, mut have_worktrees_changed) = (None, None, false);
   let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
   let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
@@ -532,7 +564,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Held(new) => held = Some(new),
       News::NotRead(new) => not_read = Some(new),
       News::WorktreesChanged => have_worktrees_changed = true,
-      News::Origins(_) => {}
+      News::Origins(new) => origins = Some(new),
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
@@ -562,11 +594,15 @@ fn hear(known: &Known, all: Vec<News>) {
         does,
       }))),
       News::LeavePage(call) => in_pages.push(Wanted::Leaves(call)),
+      News::Notice { chat, notice } => known.shows_notice(chat, notice),
       News::FromScript { chat, what, .. } => chats::from_script(known, chat, what),
     }
   }
   if let Some(settings) = settings {
     accounts::told(known, settings);
+  }
+  if let Some(origins) = origins {
+    set(&inner.origins, Arc::new(origins));
   }
   if let Some(servers) = servers {
     set(&inner.servers, servers.into());

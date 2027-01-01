@@ -429,6 +429,11 @@ fn plan_steps(words: &Words) -> Shown {
     )
     .within(
       COLUMN,
+      "At work when its computer was last reached",
+      of("Skip blank lines and write them to the log", PlanState::LastSeen),
+    )
+    .within(
+      COLUMN,
       "Still to come",
       of("Add tests for blank lines and for a line of commas", PlanState::ToCome),
     )
