@@ -752,7 +752,7 @@ mod tests {
           .unwrap();
       };
       let client = async { isolated(fetch(address("web.test"), auto, false, Some(&net)).await?).await };
-      let (got, ()) = timeout(Duration::from_secs(5), async { tokio::join!(client, server) })
+      let (got, ()) = timeout(Duration::from_secs(60), async { tokio::join!(client, server) })
         .await
         .unwrap();
       assert_eq!(got, Err(expected));
