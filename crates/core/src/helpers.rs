@@ -54,9 +54,9 @@ const LONGEST_NAME: usize = 40;
 const NOTHING_CHANGED: &str = "It changed no files.";
 const GIVEN_UP: &str = "The call was given up.";
 /// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
-const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(10);
 const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
+const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(10);
 
 /// Whoever stops the helper waits for the look as well, also if it was done before that.
 pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) {
@@ -75,8 +75,7 @@ pub trait Staff: Send + Sync + 'static {
     Vec::new()
   }
 
-  /// Those of its account that are not over, whichever model they are for.
-  fn limits(&self, _seat: &Seat) -> Vec<Limit> {
+  fn limits_of_its_account(&self, _seat: &Seat) -> Vec<Limit> {
     Vec::new()
   }
 
@@ -1236,7 +1235,7 @@ impl Helpers {
       }
       seat.choose(order, label).await?;
       if matches!(order.from, GivenBy::Agent)
-        && let Some(limit) = self.limit_of(&mut seat).await
+        && let Some(limit) = self.longest_limit_of(&mut seat).await
         && limit.until.is_some()
       {
         let mut why = NotGiven::from(match limit.model {
@@ -1265,9 +1264,8 @@ impl Helpers {
     Ok(seat)
   }
 
-  /// The one that is over last.
-  async fn limit_of(&self, seat: &mut Seat) -> Option<Limit> {
-    let limits = self.staff.limits(seat);
+  async fn longest_limit_of(&self, seat: &mut Seat) -> Option<Limit> {
+    let limits = self.staff.limits_of_its_account(seat);
     let may_hold = |limit: &Limit| limit.model.is_some() && !seat.is_held_by(limit);
     if !seat.knows_its_model() && limits.iter().any(may_hold) {
       seat.learns_its_model().await;
@@ -1292,7 +1290,7 @@ impl Helpers {
     if order.model.is_some() {
       seat.model.clone_from(&order.model);
     }
-    let can_work = seat.agent.standing().await.is_ok() && self.limit_of(&mut seat).await.is_none();
+    let can_work = seat.agent.standing().await.is_ok() && self.longest_limit_of(&mut seat).await.is_none();
     can_work && !seat.surely_lacks_its_model()
   }
 

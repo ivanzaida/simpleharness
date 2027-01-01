@@ -510,7 +510,7 @@ impl Staff for Kit {
       .collect()
   }
 
-  fn limits(&self, seat: &Seat) -> Vec<Limit> {
+  fn limits_of_its_account(&self, seat: &Seat) -> Vec<Limit> {
     let met = self.parts.limits.of(&seat.account);
     let shown = self.parts.usage.used_up(&seat.account, seat.agent.source_of_usage());
     met.into_iter().chain(shown).collect()
