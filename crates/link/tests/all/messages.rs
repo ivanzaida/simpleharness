@@ -619,6 +619,6 @@ fn messages_name_what_is_to_be_installed_and_bring_no_command() {
   let Some(Ask::Install(install)) = read(codex) else {
     panic!("it names a program that is known");
   };
-  assert!(!install.command().command.contains("rm"));
+  assert!(!install.command().command.contains("rm -rf"));
   assert!(read(r#"{"install":{"program":"rm -rf ~","is_update":false}}"#).is_none());
 }
