@@ -9,6 +9,7 @@ mod installed;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use std::{fs, io};
@@ -198,7 +199,7 @@ impl Inner {
     let page = engine.blank(options);
     let inside = Inside::new(&page, &hands, &arrivals, self.runtime.clone());
     let listening = page.journal().listen({
-      let (heard, asks) = (heard.clone(), asks.clone());
+      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
       move |entry| {
         let Happens::Crashed(crash) = &entry.what else {
           heard.has_failed(&entry.what);
@@ -207,6 +208,9 @@ impl Inner {
         // Of a page that it loads again by itself after a fall, lurq_browser says it nowhere else.
         if crash.of != Part::Frame {
           asks.is_over();
+          if let Some(page) = own.upgrade() {
+            page.inside.has_fallen();
+          }
         }
       }
     });
@@ -222,7 +226,6 @@ impl Inner {
           asks.is_another_page();
           // The browser can have fallen, and then the page is made anew and knows none of it.
           if let Some(page) = own.upgrade() {
-            set(page.led.page.close_wanted(), false);
             engine::tell_the_theme(&page.led.page, page.theme.get_untracked());
             page.inside.has_another_document();
           }
@@ -238,25 +241,16 @@ impl Inner {
       }),
     };
     let hears_arrivals = arrivals.listen(&page, hears);
-    follows_documents(
-      &page,
-      {
-        let own = own.clone();
-        move || own.upgrade().map(|page| page.led.page.clone())
-      },
-      {
-        let own = own.clone();
-        move || {
-          if let Some(page) = own.upgrade() {
-            page.is_made_anew();
-          }
-        }
-      },
-    );
+    follows_documents(&page, {
+      let own = own.clone();
+      move || own.upgrade().map(|page| page.led.page.clone())
+    });
     let follows = [
       follows_loading(&page, &heard, &asks, &arrivals),
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
+      follows_touches(&page, &hands),
+      follows_what_is_made(&page, own),
     ];
     let complaints = complaints::are_heard(&page, &hands);
     Shown {
@@ -317,8 +311,12 @@ impl Inner {
           }
           return None;
         }
-        Request::Navigate { address, reply } => {
-          if hands.may_go_to(&address) {
+        Request::Navigate {
+          address,
+          by_person,
+          reply,
+        } => {
+          if hands.may_go_to(&address, heard.is_led_by_the_person(by_person)) {
             heard.goes_to(&address);
             arrivals.goes_to(&address);
             asks.goes_somewhere();
@@ -638,6 +636,29 @@ fn follows_theme(page: &WebPage, theme: &Signal<Theme>) -> Effect {
   Effect::new(move || engine::tell_the_theme(&page, theme.get()))
 }
 
+fn follows_touches(page: &WebPage, hands: &Arc<Hands>) -> Effect {
+  let (touched, hands) = (page.touched().clone(), hands.clone());
+  let known = AtomicU64::new(0);
+  Effect::new(move || {
+    let touched = touched.get();
+    if known.swap(touched, Ordering::Relaxed) != touched {
+      hands.is_touched();
+    }
+  })
+}
+
+fn follows_what_is_made(page: &WebPage, own: &Weak<Shown>) -> Effect {
+  let (made, life, own) = (page.made().clone(), page.life().clone(), own.clone());
+  Effect::new(move || {
+    let made = made.get();
+    // What was asked of the first one waits for it, unless it could not be made at once.
+    let knows_nothing = made > 1 || (made == 1 && life.get_untracked() != Life::Awake);
+    if let Some(page) = own.upgrade().filter(|_| knows_nothing) {
+      page.is_made_anew();
+    }
+  })
+}
+
 #[derive(Clone)]
 struct Led {
   page: WebPage,
@@ -665,6 +686,7 @@ impl Led {
 
   fn goes(&self, way: Way, goes: impl FnOnce(&WebPage)) {
     let is_a_step = way == Way::ThroughHistory;
+    // lurq_browser takes it back only once another document is there, and until then the tab could still be closed.
     set(self.page.close_wanted(), false);
     self.heard.is_sent(way);
     self.asks.is_left();
@@ -688,13 +710,11 @@ struct Shown {
   theme: Signal<Theme>,
   runtime: Handle,
   _listening: (Listening, Listens, complaints::Listens),
-  _follows: [Effect; 3],
+  _follows: [Effect; 5],
   _counted: Counted,
 }
 
 impl Shown {
-  /// Not only after a fall of the whole browser: a page that does not come back in the view that it had gets another one, and
-  /// lurq_browser tells nobody.
   fn is_made_anew(&self) {
     self.inside.watches_from_the_start();
     if self.hands().is_shared() {

@@ -444,7 +444,7 @@ fn browser_real_page_without_a_history_goes_nowhere() {
   window.screen.click("browser-address");
   window.screen.write(&format!("{address}/#today"));
   window.screen.key("Enter");
-  // Of an address with a place in it `lurq_browser` 0.90 does not say on a Mac that the page goes there, so nobody knows whose
+  // Of an address with a place in it `lurq_browser` 0.91 does not say on a Mac that the page goes there, so nobody knows whose
   // failure this is.
   let says = if IS_A_MAC {
     "could not be loaded"
@@ -593,7 +593,7 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("", false, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.90 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.91 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("?in", false, "#in"), ("", true, "#there")]);
@@ -776,7 +776,7 @@ fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 takes the Enter that ends an address for a press on the page"
+  ignore = "lurq_browser 0.91 takes the Enter that ends an address for a press on the page"
 )]
 #[test]
 fn browser_real_page_opens_no_window_by_itself() {
@@ -792,7 +792,7 @@ fn browser_real_page_opens_no_window_by_itself() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 has one press open any number of windows"
+  ignore = "lurq_browser 0.91 has one press open any number of windows"
 )]
 #[test]
 fn browser_real_press_opens_one_window() {
