@@ -1,6 +1,7 @@
 mod agents;
 mod keyboard;
 mod moves;
+mod profiles;
 #[cfg(windows)]
 mod still;
 #[cfg_attr(windows, path = "real/windows.rs")]
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 use lurq::app::events::MouseButton;
 use simpleharness::place::Pane;
 use simpleharness::web::pages::OfChat;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
 use simpleharness::web::{Page, Web};
 use simpleharness_ui::keys::IS_A_MAC;
@@ -80,6 +82,7 @@ fn browser_in(folder: &Path, stage: &Stage) -> Arc<Browser> {
   let folder = folder.to_owned();
   Arc::new(Browser::new(
     move || Some(folder.clone()),
+    THIS_COMPUTER,
     stage.clock.clone(),
     words().clone(),
     stage.runtime(),
