@@ -96,7 +96,8 @@ method by its script in the page.
 ### On a Mac a form is sent again from a place in the page that it led to
 
 `WebPage::reload` asks by `Request::Resend` before it sends a form once more, but not if the address of the page names a place in it. Then
-the form is sent at once, and nobody is asked. Found by reading, and by what 0.91.0 did; on Windows it asks there as well.
+the form is sent at once, and nobody is asked. 0.91.0 sent it there too, and by reading
+0.92.0 has the same code. On Windows it asks there as well.
 
 Where: `goes` in `src/mac/asks.rs:147` of `lurq_browser_engine` allows all for which `stays` holds before it looks for
 `FormResubmitted`, and `stays` leaves out only `Reload`.
