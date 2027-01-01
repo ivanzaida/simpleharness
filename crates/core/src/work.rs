@@ -63,7 +63,7 @@ use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
-use storing::{Storing, projects_of};
+use storing::{Storing, worked_in};
 use timekeeper::Timekeeper;
 use updating::{Around, Updating};
 use usage::Usage;
@@ -956,17 +956,17 @@ impl Work {
 
       Ask::CountData => self.storing.counts()?,
       Ask::LookAtFolder(folder) => {
-        let looks = while_there(window, self.storing.looks(folder, projects_of(&settings.now())));
+        let looks = while_there(window, self.storing.looks(folder, worked_in(&settings.now())));
         return looks.await.map(Reply::Target);
       }
       Ask::MoveData { to, stops_everything } => {
         if self.updating.is_under_way() {
           return Err(refused(told!("storage.updates")));
         }
-        let projects = projects_of(&settings.now());
+        let worked_in = worked_in(&settings.now());
         self
           .storing
-          .moves(self.around(window), to, projects, stops_everything)?;
+          .moves(self.around(window), to, worked_in, stops_everything)?;
       }
       Ask::DoNotMove => self.storing.take_back(),
       Ask::LeavesData => {}

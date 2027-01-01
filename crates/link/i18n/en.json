@@ -735,6 +735,7 @@
     "same": "The app data is in {{folder}} already.",
     "inside": "{{folder}} is inside the folder where the app data is now. Choose one outside of it.",
     "in_project": "The app data can’t be kept in a project, for agents work there: {{project}}. Choose a folder outside of it.",
+    "in_trusted": "The app data can’t be kept in a folder that a project trusts, for agents work there: {{folder}}. Choose a folder outside of it.",
     "other_copy": "{{folder}} holds the app data of another copy of simpleharness. Choose another folder.",
     "not_empty": "{{folder}} has something in it now. Choose the folder again.",
     "not_writable": "simpleharness can’t write to {{folder}}: {{why}}.",
