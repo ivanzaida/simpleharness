@@ -142,7 +142,7 @@ Reading goes on beside it. Keys and tokens are never in the database, only the n
 The log of the tool calls stays a text file per chat, which is written before a change is made.
 
 For each turn the database also keeps how every file was before the first change that our tools made to it in that turn, so that
-going back can put it back. It keeps nothing of a file that is likely to hold keys and nothing over 1 MB. All of a chat together
+going back can put it back. It keeps nothing of a file that is likely to hold keys or has one of your secrets in it, and nothing over 1 MB. All of a chat together
 stays within 64 MB, the oldest go first, and it goes with the chat.
 
 ### Shared tools

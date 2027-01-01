@@ -21,7 +21,7 @@ pub struct Secrets {
   /// The project of the chat, also where it works in a worktree or a helper has one of its own.
   of: Option<(Arc<SettingsStore>, String)>,
   hidden: Hidden,
-  /// Apart from those that a command has had: what none has used yet does not hold up the changing of files.
+  /// The chat and what is saved go by these. What no command has had an agent still reads in a file as it is.
   whole: Hidden,
 }
 

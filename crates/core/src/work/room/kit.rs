@@ -173,7 +173,7 @@ impl Kit {
       let tasks = Tasks::hiding(&parts.outputs, desk.hidden().clone());
       let secrets = Secrets::new(parts.settings.clone(), &chat.project, desk.hidden().clone());
       let covers = Covers::of(secrets.clone());
-      desk.covers_its_log(covers.clone());
+      desk.hides_with(covers.clone());
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());

@@ -1,3 +1,4 @@
+use simpleharness_link::approval::Part;
 use simpleharness_link::chat::Message;
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::State;
@@ -492,6 +493,8 @@ async fn no_secret_that_an_agent_or_its_helper_writes_is_shown_or_saved() {
     for step in in_pieces("The helper took {2}.", Step::Text) {
       stage.step(step).await;
     }
+    let write = json!({"path": "its.ini", "content": both("key={2}")});
+    succeeds(stage.uses("write_file", write).await);
   });
   office.cast.plays(CODEX, helps);
   knows_both(&office).await;
@@ -504,6 +507,8 @@ async fn no_secret_that_an_agent_or_its_helper_writes_is_shown_or_saved() {
     }
     let order = json!({"agent": "Codex", "name": FOR_ALL, "task": both("{1} is to be used.")});
     succeeds(stage.uses("delegate", order).await);
+    let write = json!({"path": "own.ini", "content": both("key={1}")});
+    succeeds(stage.uses("write_file", write).await);
   });
   office.cast.plays(CLAUDE, works);
   let seen = screen.say(&room, "Use it.", CLAUDE).await;
@@ -531,6 +536,12 @@ async fn no_secret_that_an_agent_or_its_helper_writes_is_shown_or_saved() {
   assert_eq!(of_helper, "The helper took [hidden].");
   has(&given_to(&office, CODEX)[0].prompt, "[hidden] is to be used.");
   is_nowhere_saved(&office, &room).await;
+  let edited = room.chat().changed_files().borrow().clone();
+  assert_eq!(edited.len(), 2, "{edited:?}");
+  for file in edited.iter() {
+    let shown = room.chat().file_change(&file.path).await.unwrap().expect("a change");
+    assert!(matches!(shown.after, Some(Part::LeftOut { .. })), "{shown:?}");
+  }
 }
 
 #[tokio::test]
@@ -584,14 +595,22 @@ fn says_with_thoughts(thought: &str, text: &str) -> Say {
 #[tokio::test]
 async fn no_secret_is_saved_in_the_session_of_an_agent_that_is_an_api() {
   let breaks_off = CancellationToken::new();
+  let config = |key: &str, size: u32| format!("key={key}\nsize={size}\n");
+  let whole = json!({"path": "app.ini", "content": config("[hidden]", 2)});
   let model = Model::start([
     Say::call("read_file", json!({"path": FOR_ALL})),
+    Say::call("read_file", json!({"path": "app.ini"})),
     says_with_thoughts("I think of {1}.", "I have read {1}."),
+    Say::call("write_file", whole),
+    Say::text("It is refused."),
+    Say::call("edit_file", edit("app.ini", "size=1", "size=3")),
+    Say::text("It is changed."),
     Say::half("Now made-up/Everywhere", &breaks_off),
     Say::text("Done."),
   ])
   .await;
-  let office = Office::with(Arc::new(OfSettings), Cast::default(), &[]).await;
+  let files = [("app/app.ini", &*config(OF_PROJECT, 1))];
+  let office = Office::with(Arc::new(OfSettings), Cast::default(), &files).await;
   knows_both(&office).await;
   let account = NewAccount {
     name: "Main".into(),
@@ -608,6 +627,13 @@ async fn no_secret_is_saved_in_the_session_of_an_agent_that_is_an_api() {
   let account = account.unwrap().unwrap();
   let (room, mut screen, _goes_on) = begins(&office).await;
   screen.say(&room, "Use it.", &account).await;
+  is_nowhere_saved(&office, &room).await;
+  let now = || std::fs::read_to_string(office.path("app/app.ini")).unwrap();
+  let seen = format!("{:?}", screen.say(&room, "Make it larger.", &account).await);
+  has(&seen, "The file has a secret of the user in it");
+  assert_eq!(now(), config(OF_PROJECT, 1));
+  screen.say(&room, "Change only the size.", &account).await;
+  assert_eq!(now(), config(OF_PROJECT, 3));
   is_nowhere_saved(&office, &room).await;
 
   room
