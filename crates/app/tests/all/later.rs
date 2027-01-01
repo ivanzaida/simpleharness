@@ -2432,14 +2432,16 @@ fn later_mail_in_a_turn_moves_no_plan_card() {
       chat.ends(Ended::Done);
       chat.ends_at(scene::now());
     });
+    // The line of the plan opens between the text and the mail.
+    let mut room = BETWEEN_PARTS;
     for moment in [MOMENT; 10].into_iter().chain([REST]) {
-      assert_eq!(
-        room_above(&mut screen, &line),
-        BETWEEN_PARTS,
-        "mail of {of}, when the turn ends"
-      );
+      let now = room_above(&mut screen, &line);
+      assert!(now >= room, "mail of {of}, when the turn ends: from {room} to {now}");
+      room = now;
       screen.after(moment);
     }
+    let (plan, mail) = (screen.bounds(&plan), screen.bounds(&line));
+    assert_eq!(mail.y - plan.y - plan.height, BETWEEN_PARTS, "mail of {of}, at the end");
   }
 }
 
