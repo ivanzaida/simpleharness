@@ -239,6 +239,10 @@ page shows it elsewhere or has it in its next address: `***` stands there, and `
 sight has something in it that the agent has not written itself, there is no picture, for the eye that the browser puts into the field
 leaves no sign by which one could tell. The same holds for a frame of another site that you have typed in.
 
+A picture also comes of a page that is not in sight: behind another tab, in a chat that is not open, with the pane put away or the window
+minimized. Nothing comes to the front for it. If the page answers but draws nothing, as while it waits for its stylesheet, the agent is told
+that, and not that a script of it hangs.
+
 What it asks is [the same](#what-it-asks), with these differences. A page can go to another site between two acts, for you use it as
 well. Then nothing is done or read there before you have allowed that site, and until then the agent is told only the site, such as
 `https://login.example`, for the rest of an address can hold the key to a sign-in. You are asked only if the page is still there: if

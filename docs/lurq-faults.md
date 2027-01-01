@@ -114,6 +114,15 @@ assert_eq!(page.touched().get_untracked(), 2); // which of the two was the press
 Mend: a kind with it, such as `At::Pressed`, `At::Scrolled`. Until then the app hears presses and keys around the `WebView`, and an input
 method by its script in the page.
 
+## Mended in 0.91.0
+
+### A hidden page gives no picture
+
+lurq hides a page that no view shows, and a hidden page draws nothing, so `Page.captureScreenshot` by `WebPage::cdp` never answered
+there: a tab behind another, a chat that is not open, a pane put away, a minimized window. Until 0.90.2 only the tools of a `Desk` could
+wake the page. Reported as [lurq#527](https://github.com/ivanzaida/lurq/issues/527). `WebPage::stay_awake()` holds it awake now, and
+`picture` in `crates/app/src/web/system/inside.rs` does so until it has the picture.
+
 ## Meant so, or no fault
 
 - An unknown icon name leaves an empty place: `ui::Icon` says that it "draws nothing"; a line in the log is a wish.
