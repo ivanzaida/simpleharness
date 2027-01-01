@@ -864,10 +864,13 @@ impl Approval {
 
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
+    self.verdict_in(self.mode(), workspace, call, needs)
+  }
+
+  pub(crate) fn verdict_in(&self, mode: Mode, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
     if self.wants_plan() && !plan_first::only_reads(call, needs) {
       return Verdict::Refuses(plan_first::REFUSED);
     }
-    let mode = self.mode();
     if mode == Mode::Autopilot && !needs.iter().any(Need::asks_in_every_mode) {
       return Verdict::Runs(Decided::Mode(mode));
     }
