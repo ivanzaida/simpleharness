@@ -287,6 +287,7 @@ pub enum Showed {
   Pictures(Arc<[Picture]>),
   Notice { title: String, text: String },
   Sent(String),
+  Reason(told::Told),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
