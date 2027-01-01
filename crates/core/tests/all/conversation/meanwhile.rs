@@ -77,6 +77,7 @@ fn with_picture(words: &str, bytes: &[u8]) -> Message {
     text: words.into(),
     images: vec![image(bytes)],
     command: None,
+    device: None,
   }
 }
 

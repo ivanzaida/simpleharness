@@ -82,6 +82,7 @@ fn entry(what: What) -> Entry {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   }
 }
 
@@ -101,6 +102,7 @@ fn script_is_started_with_a_message_and_managed_in_the_settings() {
         text: "/changelog patch".into(),
         images: Vec::new(),
         command: Some(command),
+        device: None,
       },
       with: With {
         account: "work".into(),

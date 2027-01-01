@@ -25,6 +25,7 @@ pub mod memory;
 pub mod messages;
 pub mod on_screen;
 pub mod pages;
+pub mod phone;
 pub mod project;
 pub mod question;
 pub mod runner;

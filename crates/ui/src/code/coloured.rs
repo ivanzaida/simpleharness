@@ -257,7 +257,7 @@ fn costs(line: &str) -> usize {
   long * (1 + long / SHORT)
 }
 
-fn colour(language: Language, line: &str, at: usize, state: &mut ScanState, runs: &mut Vec<Run>) {
+pub(crate) fn colour(language: Language, line: &str, at: usize, state: &mut ScanState, runs: &mut Vec<Run>) {
   let mut seen = 0;
   for token in language.0.line_tokens(line, state) {
     // One that overlaps another or cuts through a letter is left out by lurq as well, before it draws them.

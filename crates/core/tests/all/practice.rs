@@ -45,6 +45,7 @@ use crate::support::files::quiet;
 use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
+mod phone;
 #[cfg(windows)]
 mod programs;
 
@@ -254,6 +255,7 @@ impl Chatting {
         text: text.into(),
         images: Vec::new(),
         command: Some(command),
+        device: None,
       },
       with: with(&self.account),
       place: None,
@@ -2190,6 +2192,7 @@ async fn practice_has_skills_and_commands_to_pick() {
         text: "/broken".into(),
         images: Vec::new(),
         command: Some(skill("broken")),
+        device: None,
       },
       with: with(&chatting.account),
       place: None,
@@ -2388,6 +2391,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
     text: text.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   };
   let back = Ask::GoBack {
     chat,

@@ -349,6 +349,7 @@ pub fn compact(chat: &OpenChat, keep: &str, with: With) {
     text: text.trim_end().to_owned(),
     images: Vec::new(),
     command: Some(Command::Compact),
+    device: None,
   };
   let ask = |chat| Ask::Say {
     thinking_since: None,

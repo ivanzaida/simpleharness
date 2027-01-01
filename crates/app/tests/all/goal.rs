@@ -131,6 +131,7 @@ fn goal_begins_with_enter_and_stands_above_the_box() {
     text: GOAL.into(),
     images: Vec::new(),
     command: Some(Command::Goal),
+    device: None,
   };
   assert_eq!(said(&stage), [expected]);
   assert_eq!(screen.value(TEXT), "");
@@ -300,6 +301,7 @@ fn goal_stands_in_the_chat_with_a_line_for_each_check() {
     text: GOAL.into(),
     images: Vec::new(),
     command: Some(Command::Goal),
+    device: None,
   });
   chat.begins(&claude());
   chat.text("I begin with the reader.");

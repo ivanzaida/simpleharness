@@ -404,6 +404,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
       text: "go".into(),
       images: Vec::new(),
       command: None,
+      device: None,
     };
     room
       .say(message, &with(&account), None, &CancellationToken::new())
@@ -552,6 +553,7 @@ fn runner_takes_a_picture_and_gives_it_back() {
         text: text.into(),
         images,
         command: None,
+        device: None,
       },
       with: with(&account),
       place: None,

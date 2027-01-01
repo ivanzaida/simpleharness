@@ -53,6 +53,7 @@ fn message() -> Message {
       bytes: [0, 159].as_slice().into(),
     }],
     command: None,
+    device: None,
   }
 }
 
@@ -120,6 +121,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     now: Now::Idle,
     ended: None,
     agent_at_work: None,
+    last_agent: None,
     over_before: 0,
     still_open: Vec::new(),
     next_planned: None,

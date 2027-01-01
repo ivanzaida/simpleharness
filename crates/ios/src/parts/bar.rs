@@ -8,7 +8,7 @@ use simpleharness_ui::theme::Shade;
 
 use super::ALL;
 use super::buttons::round_glass;
-use crate::look::{BAR, MARGIN, Size, TOUCH, line};
+use crate::look::{BAR, MARGIN, Size, TOUCH, short_line};
 
 /// From the top of the bar: above it nothing that scrolls may be read through the title.
 const TITLE_ENDS: f32 = 46.0;
@@ -50,13 +50,13 @@ pub fn with_title(ctx: &mut Ctx, ground: Shade, title: &str, below: Option<&str>
       navigator.back();
     }
   });
-  let below = below.map(|below| line(below, Size::Footnote, Shade::Soft).max_lines(1));
+  let below = below.map(|below| short_line(below, Size::Footnote, Shade::Soft).max_width(ALL));
   let title = Column::new()
     .flex(1.0)
     .min_width(0.0)
     .spacing(1.0)
     .align_items(Alignment::Center)
-    .child(line(title, Size::BodyStrong, Shade::Text).max_lines(1))
+    .child(short_line(title, Size::BodyStrong, Shade::Text).max_width(ALL))
     .with_children(below);
   let nothing = || Row::new().size(TOUCH, TOUCH).into();
   let row = Row::new()

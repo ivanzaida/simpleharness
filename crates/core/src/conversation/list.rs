@@ -175,7 +175,7 @@ impl List {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListNews {
-  Chat(Listed),
+  Chat(Box<Listed>),
   /// It can be one that was never told of.
   Gone(ChatId),
 }
@@ -209,7 +209,7 @@ impl ListWatch {
       .add_now(found.iter_mut().filter_map(|(_, listed)| listed.as_mut()));
     self.seen = newest;
     let news = found.into_iter().map(|(chat, listed)| match listed {
-      Some(listed) => ListNews::Chat(listed),
+      Some(listed) => ListNews::Chat(Box::new(listed)),
       None => ListNews::Gone(chat),
     });
     Ok(news.collect())

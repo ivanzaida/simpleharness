@@ -11,6 +11,7 @@ use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::{Element, Style};
 use lurq::ui::{Button, ButtonPart};
 use simpleharness_link::changes::Lines;
+use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{icon_button, tip};
@@ -66,6 +67,8 @@ pub struct UnderMessage {
   pub at: u64,
   pub acts: Vec<Act>,
   pub sum: Option<Sum>,
+  /// The phone on which your message was written. It is always seen.
+  pub from: Option<Arc<str>>,
   pub shows: Shows,
 }
 
@@ -121,6 +124,7 @@ impl From<UnderMessage> for Element {
       at,
       acts,
       sum,
+      from,
       shows,
     } = row;
     let when = WhenProps {
@@ -133,6 +137,10 @@ impl From<UnderMessage> for Element {
       let id = format!("{id}-sum").into();
       let sum = Element::component_keyed::<Summed>("sum", SummedProps { id, sum });
       Row::new().flex_shrink(1.0).shrink_limit(ShrinkLimit::Drop).child(sum)
+    });
+    let from = from.map(|device| {
+      let id = format!("{id}-from").into();
+      Element::component_keyed::<FromDevice>("from", FromProps { id, device })
     });
     let has_acts = !acts.is_empty();
     let acts = acts.into_iter().map(|act| match act {
@@ -160,7 +168,16 @@ impl From<UnderMessage> for Element {
       Under::YourMessage => {
         let right = if has_acts { Space::Xs.px() } else { 0.0 };
         let when = Row::new().padding_right(right).child(when);
-        row.child(when).with_children(acts)
+        let row = row.child(when).with_children(acts);
+        match from {
+          None => row,
+          Some(from) => Row::new()
+            .height(HIGH)
+            .spacing(Space::Xs)
+            .align_items(Alignment::Center)
+            .child(row)
+            .child(from),
+        }
       }
       Under::Reply => {
         let left = if has_acts { Space::Xs.px() } else { LEFT_OF_WORDS };
@@ -251,6 +268,32 @@ impl Component for When {
       .color(Shade::Soft)
       .nowrap();
     below(&words.in_full(self.at, &self.clock.zone())).mount(ctx, says)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct FromProps {
+  id: Arc<str>,
+  device: Arc<str>,
+}
+
+struct FromDevice;
+
+impl Component for FromDevice {
+  type Props = FromProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (words, FromProps { id, device }) = (Words::of(ctx), ctx.props::<FromProps>().clone());
+    let says = words.t_args("under_message.from", [("device", &*written_out(&device))]);
+    Text::new(&says)
+      .id(id)
+      .variant(Type::Caption)
+      .color(Shade::Soft)
+      .nowrap()
   }
 }
 
