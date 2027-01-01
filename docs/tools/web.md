@@ -243,7 +243,7 @@ The page is in the window and ends with it. An agent is told each of these, and 
 | | |
 |---|---|
 | no window is open | there is no page that you could see. It uses hidden ones, and says in its answer what only you can do |
-| the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed and signed in to. It is never done in a hidden page instead |
+| the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed. It is never done in a hidden page instead |
 | you close the tab of the page, or keep it for yourself | it goes on without it |
 | you put the side pane away, or look at another tab | nothing changes for it: the page stays, and it works on there |
 | you come into the page in the middle of a press | nobody knows whether that was still done, so the agent looks before it goes on |
@@ -260,7 +260,10 @@ line there, as in every app of the Mac, and `ControlOrMeta+a` selects all. A pag
 written in it, so `F5` and a link leave it at once.
 
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
-Each page that an agent has opened has cookies and sign-ins of its own, which are gone once it is closed.
+All pages that agents of one chat open there, those of its helpers too, share their cookies and sign-ins, also with the pages of servers
+on this computer that you open in that chat. They stay when the pages are closed and when the app is started again, and are deleted with
+the chat. No other chat has them, and neither do the hidden pages and `web_fetch`. Pages of the web that you open yourself have your own
+sign-ins, which no agent gets by this.
 With several windows, further pages open where the chat has some already, or else where you look at the chat.
 
 ### What script and page may do

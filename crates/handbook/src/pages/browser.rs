@@ -222,9 +222,10 @@ fn asks() -> Shown {
     AgentAsks {
       agent: "Codex".into(),
       words: "Please sign in to the harbour office. Then I can look up your berths.".into(),
-      note: "harbour-office.example. Codex sees this page once you are signed in. The sign-in is forgotten when you \
-             close the page."
-        .into(),
+      note:
+        "harbour-office.example. Codex sees this page once you are done. The sign-in is kept for all such pages of \
+             this chat, until you delete the chat."
+          .into(),
       on_press: Arc::new(|_| {}),
     },
   )

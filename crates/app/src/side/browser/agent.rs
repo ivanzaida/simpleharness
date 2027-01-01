@@ -92,8 +92,7 @@ impl Component for OfAgent {
       let address = Url::parse(&page.address().get()).ok();
       let site = address.as_ref().map(site).unwrap_or_default();
       let note = match lasts {
-        SignInLasts::WithPage => "browser.asks.ends_with_page",
-        SignInLasts::ForProject => "browser.asks.kept_for_project",
+        SignInLasts::ForChat => "browser.asks.kept_for_chat",
         SignInLasts::ForYou => "browser.asks.kept_for_you",
       };
       let note = Words::of(ctx).t_args(note, [("site", &*site), ("agent", &*asks.agent)]);

@@ -1132,12 +1132,17 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   signed in. The small button beside such an address opens it in the pane.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
-  Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
+  Edge and Chrome.
+- Each chat has one profile of the browser for its servers on this PC and the pages that its agents open, those of its helpers too:
+  whoever has signed in on one of them is signed in on the others and on each that is opened later. No two chats share one, also in the
+  same project. It stays when the pages are closed, when the app is started again and when the chat is archived, and is deleted with the
+  chat. A site can still end a sign-in itself, or give one only until the browser ends.
 - A page has the keyboard only once you have pressed or led it there. What it asks stands in a small box over it, and only the page is
   dimmed; what it opens later by itself, such as a list, it opens only while you are in it. One press anywhere else, and you write there.
   F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
-  tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
+  tab of its own beside it. A page of a new chat stays as it is, with its sign-ins, when the chat goes into another
+  project and when it gets its first message.
 - A page that closes itself waits while you have the keyboard in its address, and stays if you send it elsewhere.
 - An agent in a page waits while you click, type or scroll there, and for two seconds after it, and as long as the page asks you
   something or has a menu or a list of yours open. "Take over" puts it out until you give the page back. Meanwhile it neither does nor

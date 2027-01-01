@@ -46,7 +46,7 @@ const NO_PAGES: &str = "The window of simpleharness that is open cannot show pag
                         sign-ins. If only the user can go on, say so in your answer.";
 const NO_ANSWER: &str = "The window of simpleharness does not answer, so nobody knows which pages it shows. Use `page`, or \
                          try it again later.";
-const PAGE_IS_GONE: &str = "The page is gone, with what was typed and signed in to.";
+const PAGE_IS_GONE: &str = "The page is gone, with what was typed.";
 const CLOSED: &str = "The user has closed this page. Go on without it, and do not open it again unless they ask.";
 const ONLY_THEIRS: &str = "The user has taken this page for themselves. Go on without it.";
 const ONLY_THEY_CLOSE: &str = "This page is the user's own, and only they close it. Leave it open.";

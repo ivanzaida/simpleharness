@@ -719,19 +719,16 @@ fn browser_real_agent_gets_no_password_from_a_page_that_could_not_start_at_first
 }
 
 #[test]
-fn browser_real_agent_is_not_who_you_were_in_the_page_of_the_one_before() {
+fn browser_real_agent_is_who_you_were_in_the_page_of_the_one_before() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   // An address that you type opens a page of yours, so you go there by the link in that of the agent.
   let way = site.page(&format!("/way?{}/staff", site.address()));
   let mut real = Real::shows(&stage, &folder, &way);
   let asks = format!("{} wants a name and a password", site.address());
-  let goes_to_staff = |real: &mut Real<'_>| {
-    real.presses(18.0, 18.0);
-    real.until("it asks who one is", |real| real.own.screen.shows(&asks));
-    assert_eq!(real.own.tabs(), 1);
-  };
-  goes_to_staff(&mut real);
+  real.presses(18.0, 18.0);
+  real.until("it asks who one is", |real| real.own.screen.shows(&asks));
+  assert_eq!(real.own.tabs(), 1);
   real.own.screen.click("browser-asks-name");
   real.own.screen.write("kim");
   real.own.screen.key("Tab");
@@ -753,7 +750,11 @@ fn browser_real_agent_is_not_who_you_were_in_the_page_of_the_one_before() {
   let call = real.own.asks(&who("Codex"), None, shows);
   real.own.answers(call).unwrap();
   real.rests();
-  goes_to_staff(&mut real);
+  real.presses(18.0, 18.0);
+  real.until("one is signed in without being asked", |real| {
+    assert!(!real.own.screen.shows(&asks));
+    real.page().title().get_untracked() == "Staff"
+  });
   drop(real);
 }
 
@@ -909,7 +910,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
   });
   assert_eq!((&*now.title, site.posts()), ("Still Kim", 1), "{:?}", site.asked());
 
-  // Its sign-ins are its own, and end with it.
+  // Its sign-ins are those of its chat, and outlast it.
   let own = real.site.clone();
   let mut open = |address: &str| {
     let call = real
@@ -920,7 +921,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
       other => panic!("{other:?}"),
     }
   };
-  assert_eq!(open(&format!("{own}/berths")).title, "Nobody is signed in");
+  assert_eq!(open(&format!("{own}/berths")).title, "Signed in as Kim");
   let number = real.number;
   let closes = real.own.asks(&who("Codex"), Some((number, &own)), Does::Close);
   assert_eq!(real.own.answers(closes), Ok(Said::Closed));
@@ -934,7 +935,7 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
     let Ok(Said::Done(now)) = real.own.answers(call) else {
       panic!("{:?}", real.own.answer(call));
     };
-    assert_eq!(now.title, "Nobody is signed in");
+    assert_eq!(now.title, "Signed in as Kim");
     let closes = real.own.asks(&who("Codex"), Some((now.number, &own)), Does::Close);
     assert_eq!(real.own.answers(closes), Ok(Said::Closed));
     real.rests();
