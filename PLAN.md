@@ -611,7 +611,8 @@ What the screens share:
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
     The paths of a helper begin in its own folder. One that cannot be shown says why.
   - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
-    with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
+    with a sign-in and one that may hold a key always wait for that and are seen whole before. In what a command has shown, Autopilot
+    loads none: each waits for Show with its whole address, but for one from an allowed site. What has loaded is kept with the
     chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
   - Your pictures stand above your message. Those that a step brought stand small at the right end of its line, also when steps are put
     together: three at most, then "+2". A click on one opens it over the window. Opened, the step has them large.
@@ -1067,8 +1068,8 @@ Each step is one module or more.
        network drive, in the present folder, with the data of another copy, without room or without the right to write is refused, and
        so is one on a drive that keeps nobody out, such as a stick with exFAT. The folder is open only to the person, Windows and its
        administrators, for sign-ins lie in it. An update and a move exclude each other.
-     - The data are never moved into a project of the app, by whatever way the path leads there: agents work in it, and what a move
-       leaves there would be open to them.
+     - The data are never moved into a project of the app or a folder that one trusts, by whatever way the path leads there: agents
+       work in it, and what a move leaves there would be open to them. Data that lie in one already stay there and are guarded.
      - Before anything is copied, after the wait, the folder is looked at once more. Only what the move has made itself is ever deleted,
        and only in the same folder on the same disk: a drive letter can go to another one. What is left of a move on a drive that is
        away stays closed to agents until it is deleted. Nobody works in the new folder before it is noted that it counts.
@@ -1283,7 +1284,8 @@ and its helpers is on the page `Worktrees and Helpers`.
   chat, in the list of planned messages, and for a command of one's own that reads the chat. If the secrets cannot be read, that is not
   sent, and it says why. A helper that waits for its place gets its task without those that were added meanwhile. What the person writes
   goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps it as they
-  wrote it.
+  wrote it. What they write after a command of their own in JavaScript goes to the command as it is, and stands in the chat and its title
+  with `[hidden]`; if the secrets cannot be read, or the text still has `[hidden]` in it, the command does not begin and says why.
 - What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
   of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
   cannot be read, the text is shown without hiding that one, and the log says so.

@@ -57,10 +57,10 @@ class Github(unittest.TestCase):
         self.assertEqual([program.filters for program in local], [["whole::"], ["--skip", "whole::"], ()])
         programs, output = self.run_suite("--ci", sources=sources)
         self.assertEqual(len(programs), 4)
-        self.assertEqual(programs[0].filters, ["--exact", dev.ALONE[dev.APP_TESTS]])
+        self.assertEqual(programs[0].filters, ["--exact", dev.FIRST_ON_GITHUB[dev.APP_TESTS]])
         for program, ordinary in zip(programs[1:], local):
             skipped = dev.NEED_CAPTURE[program.name]
-            separate = ["--skip", dev.ALONE[dev.APP_TESTS]] if ordinary.waits else []
+            separate = ["--skip", dev.FIRST_ON_GITHUB[dev.APP_TESTS]] if ordinary.waits else []
             self.assertEqual(program.filters, [*ordinary.filters, *separate, *(part for name in skipped for part in ("--skip", name))])
             for name in skipped:
                 self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
@@ -168,7 +168,7 @@ test result: FAILED. 1 passed; 2 failed"""
             "test claude_code::search::live_claude_code_search ... ignored, runs the installed Claude Code",
         ])
         self.assertEqual([program.filters for program in programs], [
-            ["--exact", dev.ALONE[dev.CORE_TESTS]], ["--skip", dev.ALONE[dev.CORE_TESTS]], (),
+            ["--exact", dev.FIRST_ON_GITHUB[dev.CORE_TESTS]], ["--skip", dev.FIRST_ON_GITHUB[dev.CORE_TESTS]], (),
         ])
         self.assertEqual([line for line in output if line.startswith("test: skipped")], [
             "test: skipped chat::live_deepseek: needs a key",
@@ -176,6 +176,116 @@ test result: FAILED. 1 passed; 2 failed"""
             "test: skipped server::wait: takes ten minutes",
             "test: skipped hands::act: takes the mouse",
         ])
+
+
+def is_there(file, path):
+    text, folder = file.read_text(encoding="utf-8"), file.parent
+    for at, name in enumerate(path):
+        if at == len(path) - 1 and re.search(rf"^ *(async )?fn {name}\(", text, re.M):
+            return True
+        module = re.search(rf"^((?: *#\[.*\]\n)*) *(?:pub(?:\(\w+\))? )?mod {name}( \{{|;)", text, re.M)
+        if not module:
+            return False
+        attributes, begins = module.groups()
+        if begins != ";":
+            text = text[module.end():]
+            continue
+        named = re.search(r'#\[(?:cfg_attr\(windows, )?path = "([^"]+)"', attributes)
+        file = file.parent / named[1] if named else folder / f"{name}.rs"
+        folder = file.with_suffix("")
+        file = file if file.exists() else folder / "mod.rs"
+        text = file.read_text(encoding="utf-8")
+    return True
+
+
+class Alone(unittest.TestCase):
+    NAMES = ["door::opens", "hands_act::live::live_types", "hands_act::presses", "room::hands_act_alike", "steered::waits"]
+
+    def counted(self, *filters):
+        built = {"executable": "all.exe", "manifest_path": "Cargo.toml"}
+        tests = dev.Tests("core", built, filters, {}, waits=True, apart=("hands_act::", "steered::waits"))
+
+        def lists(command, **_):
+            names = [name for name in self.NAMES if "live_" in name or "--ignored" not in command]
+            named = [each for each in command[2:] if re.match(r"[a-z_:]+$", each) and each != "never"]
+            return mock.Mock(stdout="".join(f"{name}: test\n" for name in names if not named or any(part in name for part in named)))
+
+        with mock.patch.object(dev.subprocess, "run", side_effect=lists):
+            tests.count()
+        return tests
+
+    def groups(self, tests):
+        return [group.filters for group in tests.those_alone()]
+
+    def test_group_is_left_out_of_the_others_and_runs_after_them(self):
+        skipped = ["--skip", "hands_act::", "--skip", "steered::waits"]
+        for filters, others, alone in [
+            ((), ["door::opens", "room::hands_act_alike"], ["hands_act::presses", "steered::waits"]),
+            (("steered", "door"), ["door::opens"], ["steered::waits"]),
+            (("hands_act::presses",), [], ["hands_act::presses"]),
+        ]:
+            with self.subTest(filters):
+                tests = self.counted(*filters)
+                self.assertEqual((tests.names, tests.left, tests.alone), (others, len(others), alone))
+                self.assertEqual(tests.filters, [*filters, *skipped])
+                self.assertEqual(self.groups(tests), [["--exact", *alone]])
+
+    def test_only_what_fails_beside_others_runs_one_at_a_time(self):
+        with mock.patch.dict(dev.ONE_AT_A_TIME, {"core": ("steered::waits",)}):
+            one_by_one = ["--exact", "--test-threads=1", "steered::waits"]
+            self.assertEqual(self.groups(self.counted()), [["--exact", "hands_act::presses"], one_by_one])
+            self.assertEqual(self.groups(self.counted("steered", "--test-threads=8")), [one_by_one])
+        for source, names in dev.ONE_AT_A_TIME.items():
+            for name in names:
+                self.assertTrue(any(part in name for part in dev.ALONE[source]), name)
+
+    def test_group_follows_the_options_of_libtest(self):
+        tests = self.counted("--exact", "hands_act::presses", "--nocapture", "--test-threads", "4")
+        self.assertEqual(tests.filters[-2:], ["--skip", "hands_act::presses"], "it is exact there too")
+        self.assertEqual(self.groups(tests), [["--exact", "--nocapture", "--test-threads", "4", "hands_act::presses"]])
+        ignored = self.counted("--ignored", "live_types")
+        self.assertEqual(self.groups(ignored), [["--exact", "--ignored", "hands_act::live::live_types"]])
+        for given, kept in [
+            (["--color", "never"], ["--color", "never"]),
+            (["--color=never", "-q"], ["--color=never", "-q"]),
+            (["-Z", "unstable-options", "--format", "json"], ["-Z", "unstable-options", "--format", "json"]),
+            (["--skip", "door", "--logfile", "a.txt", "--skip=room"], ["--logfile", "a.txt"]),
+        ]:
+            with self.subTest(given):
+                self.assertEqual(self.groups(self.counted("hands_act::", *given)), [["--exact", *kept, "hands_act::presses"]])
+
+    def test_call_without_a_test_of_a_group_waits_for_nobody(self):
+        for filters in [("door",), ("live_types",)]:
+            tests = self.counted(*filters)
+            self.assertEqual((tests.alone, tests.filters), ([], filters))
+            with mock.patch.object(dev, "turn") as turn:
+                self.assertEqual(dev.run_alone([tests]), ([], 0))
+            turn.assert_not_called()
+
+    def test_second_call_waits_for_the_group_of_the_first_and_says_so(self):
+        tests, ran = [self.counted("presses"), self.counted("steered")], []
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(dev, "git", return_value=folder),
+            mock.patch.object(dev, "run_tests", side_effect=ran.append),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            with dev.turn(["alone"]), dev.turn():
+                second = threading.Thread(target=dev.run_alone, args=[tests])
+                second.start()
+                self.assertTrue(dev.comes_true(output.getvalue))
+                self.assertEqual(ran, [])
+            second.join(10)
+        self.assertEqual([len(some) for some in ran], [1, 1])
+        self.assertEqual(output.getvalue().count("another call"), 1)
+
+    def test_every_name_in_a_group_is_there(self):
+        for source, parts in [*dev.ALONE.items(), *dev.ONE_AT_A_TIME.items(), *((source, [name]) for source, name in dev.FIRST_ON_GITHUB.items())]:
+            for part in parts:
+                with self.subTest(part):
+                    self.assertTrue(is_there(dev.ROOT / source, part.strip(":").split("::")))
+        self.assertFalse(is_there(dev.ROOT / dev.CORE_TESTS, ["rooms", "room_can_be_made_anew_after_a_program_was_killed"]))
+        self.assertFalse(is_there(dev.ROOT / dev.CORE_TESTS, ["room_can_be_made_anew_after_a_program_was_killed"]))
 
 
 class Answers(http.server.BaseHTTPRequestHandler):

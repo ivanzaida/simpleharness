@@ -265,9 +265,10 @@ mod tests {
     assert_eq!((heard.stop.check(), heard.since().last), (Ok(()), long_ago));
     assert!(touches.click.is_none() && touches.key.or(touches.window_switch).or(touches.mouse).is_none());
 
+    let before = Instant::now();
     heard.hears(0, Touch::Click(Handle(0)));
     let touches = heard.since().touches;
-    assert!(heard.since().last.elapsed() < LONG / 2);
+    assert!(heard.since().last >= before);
     assert!(touches.click.is_some() && touches.mouse.is_some() && touches.key.is_none());
     heard.hears(0, command);
     let touches = mem::take(&mut heard.since().touches);

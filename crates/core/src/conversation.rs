@@ -92,7 +92,7 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use look_back::{LookBack, Said as SaidBefore, Search as SearchBack, Words};
 pub(crate) use memory::cover_or_why;
 pub use memory::{Around, Cover};
-pub(crate) use scripts::Wrote;
+pub(crate) use scripts::Author;
 pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;

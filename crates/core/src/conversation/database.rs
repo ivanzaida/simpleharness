@@ -552,6 +552,15 @@ pub(super) fn between(
   })
 }
 
+pub(super) fn containing(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Entry>> {
+  let mut found = None;
+  walk(look, chat, number.saturating_sub(1), |_, _, entry| {
+    found = entry.filter(|entry| pieces::contains(entry, number));
+    false
+  })?;
+  Ok(found)
+}
+
 /// `None` also if it is of an unknown kind.
 pub(super) fn one(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Entry>> {
   let mut find = look.prepare_cached("SELECT entry FROM chat_entries WHERE chat = ? AND number = ?")?;

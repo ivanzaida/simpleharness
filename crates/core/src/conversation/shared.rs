@@ -776,6 +776,16 @@ impl Shared {
     self.until(kept).await;
   }
 
+  pub async fn entry_containing(&self, number: u64) -> Result<Option<What>, ChatError> {
+    let unsaved = self.state().unsaved_containing(number);
+    if let Some(entry) = unsaved {
+      return Ok(Some(entry.what.clone()));
+    }
+    let chat = self.chat;
+    let read = self.store.read(move |look| database::containing(look, chat, number));
+    Ok(read.await?.map(|entry| entry.what))
+  }
+
   pub async fn saved_for_copy(&self, until: Until) -> Result<(), ChatError> {
     let needed = {
       let state = self.state();
@@ -1456,6 +1466,16 @@ impl State {
       _ if at <= self.base => self.saved,
       _ => at.min(self.newest),
     })
+  }
+
+  fn unsaved_containing(&self, number: u64) -> Option<Arc<Entry>> {
+    let mut unsaved = self.unsaved.iter();
+    let found = unsaved.find(|unsaved| pieces::contains(&unsaved.entry, number));
+    found.map(|unsaved| unsaved.entry.clone())
+  }
+
+  pub fn has_open(&self, question: u64) -> bool {
+    self.questions.contains_key(&question)
   }
 
   /// `None` if some of it is only in the database.

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,8 @@ pub struct Secrets {
 /// settings.
 pub struct Covers {
   secrets: Secrets,
-  known: Mutex<HashSet<String>>,
+  /// By their keys, and a value that is replaced gets another one.
+  known: Mutex<HashMap<String, Secret>>,
   last_read: Mutex<Option<LastRead>>,
 }
 
@@ -76,20 +77,20 @@ impl Secrets {
 
   /// All that a command of this project can have used, and none counts as used by it. It blocks. `known` has the keys of those
   /// that are hidden already.
-  fn hide_all(&self, known: &mut HashSet<String>) -> Result<(), String> {
+  fn hide_all(&self, known: &mut HashMap<String, Secret>) -> Result<(), String> {
     let Some((settings, project)) = &self.of else {
       return Ok(());
     };
     let mut failed = None;
     for secret in &settings.now().secrets {
       let is_here = secret.project.as_ref().is_none_or(|its| its == project);
-      if !is_here || known.contains(&secret.key) {
+      if !is_here || known.contains_key(&secret.key) {
         continue;
       }
       match settings.value_of(&secret.id) {
         Ok(value) => {
           self.whole.add_any(&value);
-          known.insert(secret.key.clone());
+          known.insert(secret.key.clone(), value);
         }
         // The person has just removed it.
         Err(why) if why.key == "secret.gone" => {}
@@ -200,6 +201,23 @@ impl Covers {
     read.await.unwrap_or_else(|_| {
       Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
     })
+  }
+
+  /// A command gets the text as it is, so what it shows, keeps or runs hides the secrets in there as if it had used them.
+  pub async fn are_given_in(self: &Arc<Self>, text: &str) -> Result<(), String> {
+    self.read().await?;
+    if !self.whole().finds_something(text) {
+      return Ok(());
+    }
+    let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+    for value in known.values() {
+      let alone = Hidden::default();
+      alone.add_any(value);
+      if alone.finds_something(text) {
+        self.secrets.hidden.add_any(value);
+      }
+    }
+    Ok(())
   }
 
   pub async fn cover(self: &Arc<Self>) -> Result<Cover, String> {

@@ -11,6 +11,7 @@ use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::server::Switches;
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Busy, Look, Stage, WorktreeId};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
@@ -18,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
 use super::room::refusal::fault;
-use super::room::{begun, kit, prepare_message, takes_no_pictures};
+use super::room::{begun, can_be_given, kit, prepare_message};
 use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
 use crate::tools::in_worktrees::keep_empty;
@@ -143,7 +144,9 @@ impl Work {
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
     self.has_project(listed.id).await?;
-    takes_no_pictures(message)?;
+    can_be_given(message)?;
+    let can_be_hidden = self.rooms.covers(&listed.project).cover().await;
+    can_be_hidden.map_err(|why| refused(Told::said(why)))?;
     begun(&self.parts.settings.now(), with)?;
     match &message.command {
       Some(command) => will_have(&self.parts, listed, command, given_up).await,

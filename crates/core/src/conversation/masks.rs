@@ -193,6 +193,17 @@ fn tell_apart(label: &mut String, others: &mut HashSet<String>) {
   others.insert(label.clone());
 }
 
+/// With a part of its name hidden the message would start nothing once it is back in the box.
+fn hidden_behind(name: &str, text: String, hidden: &Hidden) -> String {
+  let begins = format!("/{name}");
+  match text.split_once(&begins) {
+    Some((before, behind)) if before.trim().is_empty() => {
+      format!("{before}{begins}{}", hidden.text(behind.to_owned()))
+    }
+    _ => hidden.text(text),
+  }
+}
+
 fn is_nothing(step: &Step) -> bool {
   matches!(step, Step::Text(text) | Step::Thought(text) if text.is_empty())
 }
@@ -264,9 +275,7 @@ impl Masks {
         cover_what_the_app_tells(&mut what, &cover);
         match &mut what {
           What::Said(text) | What::SaidMeanwhile(text) if is_of_agent => *text = hidden.text(take(text)),
-          What::Runs {
-            called: Some(_), text, ..
-          } => *text = hidden.text(take(text)),
+          What::Runs { name, text, .. } => *text = hidden_behind(name, take(text), &hidden),
           What::Helped(Helped {
             what: HelperNews::Begun { task, .. },
             ..
@@ -411,6 +420,15 @@ mod tests {
       let letters = said.chars().map(|letter| text(&letter.to_string()));
       assert_eq!(shown(helper, letters).0, is);
     }
+  }
+
+  #[test]
+  fn name_of_a_command_stays_also_if_it_is_a_secret() {
+    let hidden = Hidden::default();
+    hidden.add_any(&Secret::new("deploy"));
+    let is = |text: &str| hidden_behind("deploy", text.into(), &hidden);
+    assert_eq!(is(" /deploy deploy now"), " /deploy [hidden] now");
+    assert_eq!(is("deploy /deploy"), "[hidden] /[hidden]");
   }
 
   #[test]

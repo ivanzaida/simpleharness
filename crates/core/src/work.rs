@@ -33,7 +33,7 @@ use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::clock::{Clock, SystemClock};
-use crate::conversation::{BegunFrom, ChatError, Chats, Happened, Reach, ToPlan, title};
+use crate::conversation::{BegunFrom, ChatError, Chats, Happened, Reach, ToPlan};
 use crate::imports::{Offered, Others};
 use crate::keys::{Keys, SystemKeys};
 use crate::mcp::Servers;
@@ -63,7 +63,7 @@ use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
-use storing::{Storing, projects_of};
+use storing::{Storing, worked_in};
 use timekeeper::Timekeeper;
 use updating::{Around, Updating};
 use usage::Usage;
@@ -578,7 +578,11 @@ impl Work {
           if is_to_be_made(&listed) {
             self.can_run_first(&listed, &message, &with, &door.given_up).await?;
           }
-          door.called = title(&message);
+          door.called = Some(Message {
+            text: message.text.clone(),
+            images: Vec::new(),
+            command: message.command.clone(),
+          });
           let say = async |room: &Room, given_up: &CancellationToken| {
             room
               .say_at(message, &with, place, steer, thinking_since, given_up)
@@ -956,17 +960,17 @@ impl Work {
 
       Ask::CountData => self.storing.counts()?,
       Ask::LookAtFolder(folder) => {
-        let looks = while_there(window, self.storing.looks(folder, projects_of(&settings.now())));
+        let looks = while_there(window, self.storing.looks(folder, worked_in(&settings.now())));
         return looks.await.map(Reply::Target);
       }
       Ask::MoveData { to, stops_everything } => {
         if self.updating.is_under_way() {
           return Err(refused(told!("storage.updates")));
         }
-        let projects = projects_of(&settings.now());
+        let worked_in = worked_in(&settings.now());
         self
           .storing
-          .moves(self.around(window), to, projects, stops_everything)?;
+          .moves(self.around(window), to, worked_in, stops_everything)?;
       }
       Ask::DoNotMove => self.storing.take_back(),
       Ask::LeavesData => {}
