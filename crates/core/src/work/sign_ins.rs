@@ -1,9 +1,14 @@
 use std::collections::HashMap;
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
+use reqwest::Client;
+use reqwest::header::{CONTENT_TYPE, HeaderName, LOCATION};
+use reqwest::redirect::Policy;
 use simpleharness_link::messages::{Messages, News, Refusal};
 use simpleharness_link::serve::Window;
+use simpleharness_link::sign_in::{Handed, SignInTo, comes_back_to};
 use simpleharness_link::told;
 
 use tokio_util::sync::CancellationToken;
@@ -11,28 +16,25 @@ use url::{Host, Url};
 
 use super::refusal::refused;
 use crate::agent::Browser;
+use crate::here::past_proxy;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum To {
-  /// By its id.
-  Account(String),
-  /// By its name.
-  Server(String),
-}
+/// An agent asks its maker before it answers the browser.
+const LONGEST_ANSWER: Duration = Duration::from_secs(60);
+const LONGEST_PAGE: usize = 512 * 1024;
 
 #[derive(Default)]
 pub struct SignIns(Mutex<Places>);
 
 #[derive(Default)]
 struct Places {
-  open: HashMap<To, Arc<Open>>,
+  open: HashMap<SignInTo, Arc<Open>>,
   /// One can be in it twice, for two can hold the same one closed.
-  closed: Vec<To>,
+  closed: Vec<SignInTo>,
 }
 
 pub struct Closed<'a> {
   places: &'a Mutex<Places>,
-  to: To,
+  to: SignInTo,
 }
 
 impl Drop for Closed<'_> {
@@ -45,6 +47,9 @@ impl Drop for Closed<'_> {
 }
 
 struct Open {
+  window: Window<Messages>,
+  /// Where its page sends the browser.
+  back: OnceLock<Url>,
   stop: CancellationToken,
   over: CancellationToken,
 }
@@ -57,18 +62,22 @@ impl Open {
 }
 
 pub struct Way {
-  window: Window<Messages>,
-  over: CancellationToken,
+  open: Arc<Open>,
+  to: SignInTo,
 }
 
 impl Way {
   /// The window would open anything it is given, a program as well.
   fn show(&self, address: &str) -> io::Result<()> {
     let page = page(address).ok_or_else(|| io::Error::other(told!("browser.no_page_for_sign_in")))?;
-    if self.over.is_cancelled() {
+    if self.open.over.is_cancelled() {
       return Err(io::Error::other(told!("sign_in.over")));
     }
-    let told = self.window.tell(&News::Show(page));
+    if let Some(back) = comes_back_to(&page) {
+      let _ = self.open.back.set(back);
+    }
+    let to = self.to.clone();
+    let told = self.open.window.tell(&News::SignInAt { page, to });
     told.map_err(|error| io::Error::other(error.told()))
   }
 
@@ -91,11 +100,13 @@ impl SignIns {
   /// One that is open already is ended first, for its page may have been closed.
   pub async fn run(
     &self,
-    to: To,
+    to: SignInTo,
     window: &Window<Messages>,
     sign_in: impl AsyncFnOnce(Way) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
     let open = Arc::new(Open {
+      window: window.clone(),
+      back: OnceLock::new(),
       stop: CancellationToken::new(),
       over: CancellationToken::new(),
     });
@@ -111,8 +122,8 @@ impl SignIns {
       before.end().await;
     }
     let way = Way {
-      window: window.clone(),
-      over: open.over.clone(),
+      open: open.clone(),
+      to: to.clone(),
     };
     // Whatever wins, `select!` has dropped the sign-in before this goes on, and with it the program that it started.
     let done = tokio::select! {
@@ -128,7 +139,21 @@ impl SignIns {
     done
   }
 
-  pub async fn end(&self, to: &To) {
+  /// Nothing but what waits for a sign-in of this window is asked: any other program here could be at a port as well.
+  pub async fn comes_back(&self, window: &Window<Messages>, port: u16, path: &str) -> Result<Handed, Refusal> {
+    let back = {
+      let places = locked(&self.0);
+      let mut own = places.open.values().filter(|open| open.window.is(window));
+      own.find_map(|open| open.back.get().filter(|back| back.port() == Some(port)).cloned())
+    };
+    let handed = match back {
+      Some(back) => hands(back, path).await,
+      None => None,
+    };
+    handed.ok_or_else(|| refused(told!("sign_in.not_answered")))
+  }
+
+  pub async fn end(&self, to: &SignInTo) {
     let open = locked(&self.0).open.get(to).cloned();
     if let Some(open) = open {
       open.end().await;
@@ -136,12 +161,45 @@ impl SignIns {
   }
 
   /// Nobody can begin another while this is held: what they got by it would stay behind.
-  pub async fn close(&self, to: To) -> Closed<'_> {
+  pub async fn close(&self, to: SignInTo) -> Closed<'_> {
     locked(&self.0).closed.push(to.clone());
     let closed = Closed { places: &self.0, to };
     self.end(&closed.to).await;
     closed
   }
+}
+
+async fn hands(mut address: Url, path: &str) -> Option<Handed> {
+  let (path, query) = match path.split_once('?') {
+    Some((path, query)) => (path, Some(query)),
+    None => (path, None),
+  };
+  address.set_path(path);
+  address.set_query(query);
+  let client = past_proxy(Client::builder(), &address)
+    .redirect(Policy::none())
+    .timeout(LONGEST_ANSWER)
+    .build()
+    .ok()?;
+  let mut answer = client.get(address.clone()).send().await.ok()?;
+  let said = |name: HeaderName| Some(answer.headers().get(name)?.to_str().ok()?.to_owned());
+  let location = said(LOCATION).and_then(|to| address.join(&to).ok());
+  let kind = said(CONTENT_TYPE).filter(|kind| kind.starts_with("text/"));
+  let mut bytes = Vec::new();
+  while kind.is_some()
+    && let Ok(Some(more)) = answer.chunk().await
+  {
+    bytes.extend_from_slice(&more);
+    if bytes.len() > LONGEST_PAGE {
+      return None;
+    }
+  }
+  Some(Handed {
+    status: answer.status().as_u16(),
+    location,
+    kind,
+    text: String::from_utf8_lossy(&bytes).into_owned(),
+  })
 }
 
 fn locked(places: &Mutex<Places>) -> MutexGuard<'_, Places> {

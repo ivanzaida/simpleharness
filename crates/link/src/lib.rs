@@ -36,6 +36,7 @@ pub mod scripts;
 pub mod serve;
 pub mod server;
 pub mod settings;
+pub mod sign_in;
 pub mod storage;
 pub mod task;
 pub mod told;

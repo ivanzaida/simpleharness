@@ -22,10 +22,9 @@ use tokio::task::unconstrained;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-use crate::desk;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
-use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, lock, remembered};
+use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, lock, remembered};
 use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -577,7 +576,8 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
-      News::Show(url) => desk::show(&*inner.outside, &url),
+      News::SignInAt { page, to } => coming_back::shows(known, page, to),
+      News::BrowserCameBack { reception, visit, path } => coming_back::has_come(known, reception, visit, path),
       News::InPage {
         call,
         chat,

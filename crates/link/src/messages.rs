@@ -25,6 +25,7 @@ use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
 use crate::server::{ServerStatus, Switches};
 use crate::settings::{Change, Settings};
+use crate::sign_in::{Handed, SignInTo};
 use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
 use crate::told::Told;
@@ -115,6 +116,20 @@ pub enum Ask {
   ClaudeLogins,
   SignInWith(String, LoginMethod),
   CancelSignIn(String),
+  /// To the runner on the computer with the browser, for a sign-in on another one. It takes what comes to this port of its
+  /// computer and tells it with [`News::BrowserCameBack`].
+  Receive(u16),
+  StopReceiving(u64),
+  /// `None` if there is none to show.
+  ShowBrowser {
+    visit: u64,
+    page: Option<Handed>,
+  },
+  /// To the runner with the sign-in. The port has to be the one to which the page of a sign-in of this window comes back.
+  BrowserCameBack {
+    port: u16,
+    path: String,
+  },
   /// What [`Ask::Install`] would run there.
   HowToInstall(Install),
   /// Answered only once it is over. It goes on if this window is gone.
@@ -615,6 +630,9 @@ pub enum Reply {
   Imported(Vec<Told>),
   Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
+  /// Its number, by which it is ended.
+  Receives(u64),
+  Handed(Handed),
   HowToInstall(Command),
   Installed(Installed),
   Models(Vec<Model>),
@@ -744,7 +762,16 @@ pub enum News {
     why: Told,
   },
 
-  Show(Url),
+  SignInAt {
+    page: Url,
+    to: SignInTo,
+  },
+  BrowserCameBack {
+    reception: u64,
+    visit: u64,
+    /// With its query, as the browser has asked for it.
+    path: String,
+  },
   /// For the one window that shows the chat, and else for the one that the person used last.
   FromScript {
     chat: ChatId,

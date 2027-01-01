@@ -97,6 +97,7 @@ pub struct Screen {
   pub patience: Duration,
   pub passed_over: usize,
   pub pages: Vec<Url>,
+  pub came_back: Vec<(u64, String)>,
   pub in_page: VecDeque<News>,
   pub from_scripts: Vec<(ChatId, Script, ForWindow)>,
 }
@@ -201,6 +202,7 @@ impl Screen {
       patience: SOON,
       passed_over: 0,
       pages: Vec::new(),
+      came_back: Vec::new(),
       in_page: VecDeque::new(),
       from_scripts: Vec::new(),
     }
@@ -438,7 +440,8 @@ impl Screen {
           open.lost = Some(why.sentence);
         }
       }
-      News::Show(page) => self.pages.push(page),
+      News::SignInAt { page, .. } => self.pages.push(page),
+      News::BrowserCameBack { visit, path, .. } => self.came_back.push((visit, path)),
       in_page @ (News::InPage { .. } | News::LeavePage(_)) => self.in_page.push_back(in_page),
       News::FromScript { chat, script, what } => self.from_scripts.push((chat, script, what)),
     }

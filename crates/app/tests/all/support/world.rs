@@ -19,6 +19,7 @@ use simpleharness_link::project::{Folder, FolderKind, Found, Origin, Page, Surro
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, CrashReports, Settings, deepseek};
+use simpleharness_link::sign_in::Handed;
 use simpleharness_link::storage::{self, Storage, Target};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
@@ -42,6 +43,8 @@ const MOST_REMEMBERED: usize = 64 * 1024;
 
 #[derive(Clone, Default)]
 pub struct World {
+  /// Else [`SIGN_IN_PAGE`](super::stage::SIGN_IN_PAGE).
+  pub sign_in_page: Option<url::Url>,
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
   pub on_in_new: Vec<String>,
@@ -199,6 +202,16 @@ impl World {
         }));
       }
       Ask::Install(_) => return refused("Nothing can be installed there."),
+      Ask::Receive(port) => return Ok(Reply::Receives(u64::from(*port))),
+      Ask::StopReceiving(_) | Ask::ShowBrowser { .. } => {}
+      Ask::BrowserCameBack { .. } => {
+        return Ok(Reply::Handed(Handed {
+          status: 200,
+          location: None,
+          kind: Some("text/html".to_owned()),
+          text: "You are signed in".to_owned(),
+        }));
+      }
       Ask::Standing(account) => return self.checked(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 

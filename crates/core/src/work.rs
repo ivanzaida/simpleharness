@@ -18,6 +18,7 @@ use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Shown, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
+use simpleharness_link::sign_in::SignInTo;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
@@ -59,12 +60,13 @@ use on_screen::Stopped;
 use origins::Origins;
 use pages::Pages;
 use project::Lists;
+use receptions::Receptions;
 use refusal::refused;
 use room::kit;
 use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message, prepare_to_wait};
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
-use sign_ins::{SignIns, To, Way};
+use sign_ins::{SignIns, Way};
 use standstill::Standstill;
 use storing::{Storing, worked_in};
 use timekeeper::Timekeeper;
@@ -88,6 +90,7 @@ mod daily;
 mod gate;
 mod installing;
 mod mover;
+mod receptions;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -170,6 +173,7 @@ pub struct Work {
   origins: Arc<Origins>,
   sign_ins: SignIns,
   installing: Installing,
+  receptions: Receptions,
   pictures: reply_picture::Pictures,
   others: Others,
   _finishes: AbortOnDropHandle<()>,
@@ -310,6 +314,7 @@ impl Work {
       store,
       sign_ins: SignIns::default(),
       installing: Installing::default(),
+      receptions: Receptions::default(),
       pictures: Default::default(),
       others,
       _finishes: AbortOnDropHandle::new(finishes),
@@ -470,10 +475,19 @@ impl Work {
           _ => None,
         };
         let sign_in = async |way: Way| Ok(self.agent(account, way.browser()).await?.sign_in_with(method).await?);
-        self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
+        self
+          .sign_ins
+          .run(SignInTo::Account(account.clone()), window, sign_in)
+          .await?;
         self.parts.models.forget(account);
       }
-      Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
+      Ask::CancelSignIn(account) => self.sign_ins.end(&SignInTo::Account(account)).await,
+      Ask::Receive(port) => return Ok(Reply::Receives(self.receptions.open(window, port).await?)),
+      Ask::StopReceiving(reception) => self.receptions.close(reception),
+      Ask::ShowBrowser { visit, page } => self.receptions.answer(window, visit, page),
+      Ask::BrowserCameBack { port, path } => {
+        return Ok(Reply::Handed(self.sign_ins.comes_back(window, port, &path).await?));
+      }
       Ask::HowToInstall(install) => return Ok(Reply::HowToInstall(install.command())),
       Ask::Install(install) => {
         let installs = self.parts.agents.installs(install, self.parts.data.folder().to_owned());
@@ -483,11 +497,14 @@ impl Work {
       Ask::Reconnect(server) => servers.reconnect(&server),
       Ask::SignInToServer(server) => {
         let sign_in = async |way: Way| Ok(servers.sign_in(&server, &way.browser()).await?);
-        self.sign_ins.run(To::Server(server.clone()), window, sign_in).await?;
+        self
+          .sign_ins
+          .run(SignInTo::Server(server.clone()), window, sign_in)
+          .await?;
       }
-      Ask::CancelSignInToServer(server) => self.sign_ins.end(&To::Server(server)).await,
+      Ask::CancelSignInToServer(server) => self.sign_ins.end(&SignInTo::Server(server)).await,
       Ask::SignOutOfServer(server) => {
-        let _nobody = self.sign_ins.close(To::Server(server.clone())).await;
+        let _nobody = self.sign_ins.close(SignInTo::Server(server.clone())).await;
         servers.sign_out(&server).await?;
       }
 
@@ -1106,8 +1123,8 @@ impl Work {
     // Somebody may be about to sign in to what goes now, or begin to while it goes. What they would get by it would
     // stay behind, and their program has files open in the folder of the account.
     let going = match &change {
-      Change::RemoveAccount(account) => Some(To::Account(account.clone())),
-      Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(To::Server(server.clone())),
+      Change::RemoveAccount(account) => Some(SignInTo::Account(account.clone())),
+      Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(SignInTo::Server(server.clone())),
       _ => None,
     };
     let _nobody = match going {

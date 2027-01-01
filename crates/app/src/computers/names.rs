@@ -23,6 +23,14 @@ pub fn name(words: &Words, desk: &Desk) -> Arc<str> {
   }
 }
 
+/// Of a dialog about what belongs to one computer alone. `there` is its text with the name of another one.
+pub fn title(words: &Words, desk: &Desk, here: &str, there: &str) -> Arc<str> {
+  match desk.known.elsewhere() {
+    Some(name) => words.t_args(there, [("computer", written_out(name))]),
+    None => words.t(here),
+  }
+}
+
 fn within_a_sentence(words: &Words, desk: &Desk) -> Arc<str> {
   match desk.computer {
     Computer::THIS if IS_A_MAC => words.t("computers.here_mac"),

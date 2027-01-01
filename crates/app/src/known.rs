@@ -2,6 +2,7 @@ mod accounts;
 mod busy;
 mod changing;
 mod chats;
+mod coming_back;
 pub(crate) mod connection;
 mod installs;
 mod looks;
@@ -14,6 +15,7 @@ pub use accounts::{Last, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
 pub use installs::{Ended, Installing};
+pub use simpleharness_link::sign_in::SignInTo;
 pub use usage::{Room, allowances};
 pub use worktrees::{Again, Choice, makes_worktree};
 
@@ -95,6 +97,7 @@ struct Inner {
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
   installs: Signal<Arc<[Installing]>>,
+  receptions: coming_back::Receptions,
   remembered: Remembered,
   kept_with: KeptWith,
   line: connection::Line,
@@ -205,6 +208,7 @@ impl Known {
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
         installs: Signal::new(Arc::default()),
+        receptions: coming_back::Receptions::default(),
         remembered: Remembered::default(),
         kept_with,
         name_here: Mutex::default(),
@@ -736,13 +740,6 @@ impl Known {
   pub(crate) fn new_chat(&self) -> OpenChat {
     chats::new_chat(self)
   }
-}
-
-/// An account by its id, a server by its name.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum SignInTo {
-  Account(String),
-  Server(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

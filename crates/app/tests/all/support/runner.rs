@@ -832,9 +832,12 @@ impl Here {
     let (done, wait) = oneshot::channel();
     self.does(life, |inside| {
       inside.world.has_sign_in(&to)?;
-      inside.sign_ins.insert(to, done);
-      let page = Url::parse(SIGN_IN_PAGE).expect("it is an address");
-      inside.queue.put(To::Window(window.clone()), News::Show(page));
+      inside.sign_ins.insert(to.clone(), done);
+      let usual = || Url::parse(SIGN_IN_PAGE).expect("it is an address");
+      let page = inside.world.sign_in_page.clone().unwrap_or_else(usual);
+      inside
+        .queue
+        .put(To::Window(window.clone()), News::SignInAt { page, to });
       Ok(())
     })??;
     tokio::select! {

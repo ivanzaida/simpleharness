@@ -1,11 +1,14 @@
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::way::Computer;
 use simpleharness_link::install::{Install, Installed, Program};
-use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::messages::{Ask, News, Reply};
 use simpleharness_link::settings::Change;
+use simpleharness_link::sign_in::SignInTo;
+use simpleharness_link::turn::FailureKind;
+use url::Url;
 
 use super::{BOT, FERRY_THERE, chat_on, mini_pc, offline, stop, this_pc};
-use crate::agents::{not_installed, signed_out};
+use crate::agents::{fails, not_installed, signed_out};
 use crate::support::keeper::MINI;
 use crate::support::scene::{self, CLAUDE, CODEX, FERRY_TIMES};
 use crate::support::screen::Screen;
@@ -101,6 +104,7 @@ fn computers_hear_what_is_done_to_their_own_part() {
   let open = screen.desk.dialogs.all().get_untracked();
   let dialogs: Vec<_> = open.iter().map(|opened| opened.dialog().clone()).collect();
   assert_eq!(dialogs, [Dialog::AddAccount { agent: None }]);
+  screen.awaits("Add account on Mini PC");
   screen.key("Escape");
   screen.until("it is closed", |screen| !screen.desk.dialogs.is_open());
   screen.settle();
@@ -246,4 +250,113 @@ fn computers_install_an_agent_there_once_its_command_was_seen() {
   };
   assert_eq!(mini.asked(installs), [install, install]);
   assert_eq!(stage.asked(installs), []);
+}
+
+const COMES_BACK: &str = "https://sign-in.example/?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback";
+
+fn signed_out_there() -> (Stage, Stage) {
+  let (stage, mini) = two();
+  mini.change(|world| {
+    world.standings.insert(CODEX.to_owned(), Err(signed_out()));
+    world.sign_in_page = Some(Url::parse(COMES_BACK).unwrap());
+  });
+  (stage, mini)
+}
+
+#[test]
+fn computers_are_signed_in_to_with_the_browser_of_this_one() {
+  let (stage, mini) = signed_out_there();
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::Agents);
+  let sign_in = format!("sign-in-{CODEX}-on-1");
+  screen.awaits_id(&sign_in);
+  screen.settle();
+  screen.click(&sign_in);
+  screen.until("the page is open here", |_| stage.shown() == [COMES_BACK]);
+  let receives = |ask: &Ask| matches!(ask, Ask::Receive(1455)).then_some(());
+  assert_eq!(stage.asked(receives).len(), 1, "before the page is there");
+
+  let path = "/auth/callback?code=of-this-sign-in";
+  stage.tells(&News::BrowserCameBack {
+    reception: 1455,
+    visit: 9,
+    path: path.to_owned(),
+  });
+  screen.until("the browser has its page", |_| {
+    let shown = stage.asked(|ask| match ask {
+      Ask::ShowBrowser { visit: 9, page } => page.clone(),
+      _ => None,
+    });
+    shown.iter().any(|page| page.text == "You are signed in")
+  });
+  let came = mini.asked(|ask| match ask {
+    Ask::BrowserCameBack { port, path } => Some((*port, path.clone())),
+    _ => None,
+  });
+  assert_eq!(came, [(1455, path.to_owned())]);
+
+  let stops = |ask: &Ask| matches!(ask, Ask::StopReceiving(1455)).then_some(());
+  assert_eq!(stage.asked(stops), []);
+  mini.signs_in(&SignInTo::Account(CODEX.to_owned()));
+  screen.until("nobody listens any more", |_| stage.asked(stops).len() == 1);
+}
+
+#[test]
+fn computers_say_why_the_browser_cannot_come_back_to_this_one() {
+  let (stage, mini) = signed_out_there();
+  stage.refuses(|ask| matches!(ask, Ask::Receive(_)), "The port is taken.");
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::Agents);
+  let sign_in = format!("sign-in-{CODEX}-on-1");
+  screen.awaits_id(&sign_in);
+  screen.settle();
+  screen.click(&sign_in);
+  screen.awaits("The port is taken.");
+  screen.settle();
+  assert!(screen.shows("The port is taken."), "it stays");
+  assert!(screen.is_there(&sign_in));
+  assert_eq!(stage.shown(), [""; 0]);
+  let cancels = mini.asked(|ask| matches!(ask, Ask::CancelSignIn(_)).then_some(()));
+  assert_eq!(cancels.len(), 1);
+}
+
+#[test]
+fn computers_get_a_key_that_is_typed_here_once() {
+  const KEY: &str = "sk-typed-on-this-computer";
+  let (stage, mini) = two();
+  let deepseek = scene::world().settings.accounts;
+  let deepseek = deepseek.into_iter().find(|own| own.agent.name() == "DeepSeek").unwrap();
+  let id = deepseek.id.clone();
+  mini.change(|world| {
+    world
+      .settings
+      .accounts
+      .push(simpleharness_link::settings::Account { key: None, ..deepseek });
+    world
+      .standings
+      .insert(id.clone(), Err(fails(FailureKind::KeyRefused, "There is no key.")));
+  });
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::Agents);
+  let add = format!("add-key-{id}-on-1");
+  screen.awaits_id(&add);
+  screen.settle();
+  screen.painted();
+  screen.click(&add);
+  screen.awaits("Add key on Mini PC");
+  screen.settle();
+  screen.click("key");
+  screen.write(KEY);
+  mini.change(|world| world.standings.remove(&id));
+  let keys = |ask: &Ask| match ask {
+    Ask::Change(Change::AccountKey { key: Some(key), .. }) => Some(key.reveal().to_owned()),
+    _ => None,
+  };
+  screen.key("Enter");
+  screen.until("it has it", |_| !mini.asked(keys).is_empty());
+  screen.until("it is closed", |screen| !screen.desk.dialogs.is_open());
+  screen.wait(std::time::Duration::from_secs(5));
+  assert_eq!(mini.asked(keys), [KEY]);
+  let here = stage.asked(|ask| Some(serde_json::to_string(ask).unwrap()));
+  assert!(!here.iter().any(|ask| ask.contains(KEY)), "not even to be kept");
 }

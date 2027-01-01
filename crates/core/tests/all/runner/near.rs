@@ -23,10 +23,12 @@ use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, serve_one};
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Theme};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Theme, Typed};
+use simpleharness_link::sign_in::Handed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind};
 use tokio::io::{DuplexStream, duplex};
+use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::unconstrained;
@@ -1123,5 +1125,125 @@ fn runner_installs_an_agent_once_and_to_its_end() {
       panic!("it says how it ended");
     };
     assert!(installed.has_worked);
+  });
+}
+
+#[test]
+fn runner_hands_the_browser_on_only_to_what_waits_for_this_sign_in() {
+  let runtime = Runtime::new().unwrap();
+  let asked = Arc::new(Mutex::new(Vec::new()));
+  let (port, _served) = runtime.block_on(async {
+    let heard = asked.clone();
+    let router = Router::new().fallback(move |request: axum::extract::Request| {
+      heard.lock().unwrap().push(request.uri().to_string());
+      async { ([("Location", "/done")], "You are signed in") }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let served = AbortOnDropHandle::new(tokio::spawn(axum::serve(listener, router).into_future()));
+    (port, served)
+  });
+  let page = format!("https://sign-in.example/?redirect_uri=http%3A%2F%2F127.0.0.1%3A{port}%2Fcallback");
+  let shared = SigningIn::with([&*page.leak()]);
+
+  near(Arc::new(Accounts(shared.clone())), async |near| {
+    let (mut one, other) = (Screen::following(near).await, Screen::following(near).await);
+    let account = one.add_account("Main", "http://127.0.0.1:9").await;
+    let comes = |port: u16, path: &str| Ask::BrowserCameBack {
+      port,
+      path: path.into(),
+    };
+    let refused = async |screen: &Screen, ask: Ask| {
+      is_a_sentence(&asks(screen, ask).reply().await.unwrap_err());
+    };
+    refused(&one, comes(port, "/callback?code=1")).await;
+
+    let signs_in = asks(&one, Ask::SignIn(account));
+    one.until(|one| one.pages.len() == 1).await;
+    refused(&other, comes(port, "/callback?code=2")).await;
+    refused(&one, comes(port.wrapping_add(1), "/callback?code=3")).await;
+    assert!(asked.lock().unwrap().is_empty());
+
+    let Ok(Reply::Handed(page)) = asks(&one, comes(port, "//elsewhere.example/?code=4")).reply().await else {
+      panic!("it is asked");
+    };
+    assert_eq!((page.status, &*page.text), (200, "You are signed in"));
+    assert_eq!(page.location.unwrap().as_str(), format!("http://127.0.0.1:{port}/done"));
+    assert_eq!(*asked.lock().unwrap(), ["//elsewhere.example/?code=4"]);
+
+    shared.signed_in.notify_one();
+    signs_in.reply().await.unwrap();
+    refused(&one, comes(port, "/callback?code=5")).await;
+  });
+}
+
+#[test]
+fn runner_takes_the_browser_in_for_a_sign_in_on_another_computer() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut one = Screen::following(near).await;
+    let free = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = free.local_addr().unwrap().port();
+    let taken = asks(&one, Ask::Receive(port)).reply().await.unwrap_err();
+    is_a_sentence(&taken);
+    assert!(taken.told.sentence.contains(&port.to_string()), "{taken:?}");
+    drop(free);
+
+    let Ok(Reply::Receives(reception)) = asks(&one, Ask::Receive(port)).reply().await else {
+      panic!("nobody else has the port now");
+    };
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let address = format!("http://127.0.0.1:{port}/callback?code=7");
+    let strange = client
+      .get(&address)
+      .header("Host", "evil.example")
+      .send()
+      .await
+      .unwrap();
+    assert_eq!(strange.status(), 400);
+
+    let browser = tokio::spawn(client.get(&address).header("Cookie", "of=another").send());
+    one.until(|one| !one.came_back.is_empty()).await;
+    let (visit, path) = one.came_back.remove(0);
+    assert_eq!(path, "/callback?code=7");
+    let page = Some(Handed {
+      status: 200,
+      location: None,
+      kind: Some("text/html".into()),
+      text: "You are signed in".into(),
+    });
+    one.done(Ask::ShowBrowser { visit, page }).await;
+    let shown = browser.await.unwrap().unwrap().text().await.unwrap();
+    assert_eq!(shown, "You are signed in");
+
+    one.done(Ask::StopReceiving(reception)).await;
+    let is_over = async || TcpListener::bind(("127.0.0.1", port)).await.is_ok();
+    soon(async {
+      while !is_over().await {
+        sleep(Duration::from_millis(10)).await;
+      }
+    })
+    .await;
+  });
+}
+
+#[test]
+fn runner_tells_no_window_the_key_that_one_has_typed() {
+  const KEY: &str = "sk-typed-in-another-window";
+  near(Arc::new(OfSettings), async |near| {
+    let (one, mut other) = (Screen::following(near).await, Screen::following(near).await);
+    let account = one.add_account("Main", "http://127.0.0.1:9").await;
+    let change = Change::AccountKey {
+      account: account.clone(),
+      key: Some(Typed::new(KEY)),
+    };
+    let reply = asks(&one, Ask::Change(change)).reply().await;
+    assert!(!serde_json::to_string(&reply).unwrap().contains(KEY));
+    let has_it = |screen: &Screen| {
+      let settings = screen.settings.as_ref().unwrap();
+      settings.account(&account).is_some_and(|own| own.key.is_some())
+    };
+    other.until(has_it).await;
+    let told = serde_json::to_string(other.settings.as_ref().unwrap()).unwrap();
+    assert!(!told.contains(KEY));
   });
 }

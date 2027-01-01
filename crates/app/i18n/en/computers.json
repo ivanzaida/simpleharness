@@ -2,6 +2,16 @@
   "connect_again": "Connect again",
   "connection_gone": "The connection to {{computer}} is gone. If it is on, its agents go on working. Connecting again…",
   "connects": "Connecting…",
+  "dialogs": {
+    "add_account": "Add account on {{computer}}",
+    "add_key": "Add key on {{computer}}",
+    "add_server": "Add server on {{computer}}",
+    "edit_server": "Edit {{name}} on {{computer}}",
+    "import_servers": "Import MCP servers on {{computer}}?",
+    "remove_account": "Remove this account on {{computer}}?",
+    "remove_server": "Remove this server on {{computer}}?",
+    "replace_key": "Replace key on {{computer}}"
+  },
   "folder_on": "Folder on {{computer}}",
   "folder_on_this_mac": "Folder on this Mac",
   "folder_on_this_pc": "Folder on this PC",
@@ -19,13 +29,13 @@
   "project_there": "{{project}}, {{computer}}",
   "relay_away": "{{relay}} doesn’t answer, so {{computer}} can’t be reached. Its agents go on. Your chats on this computer work as before. Trying again every minute.",
   "relay_away_since": "{{relay}} hasn’t answered {{since}}, so {{computer}} can’t be reached. Its agents go on. Your chats on this computer work as before. Trying again every minute.",
-  "removed_mac": "This Mac was removed from your devices. The chats of the others are gone from here, and those of this Mac stay. To connect it again, take a new code from “Add device” on one of them.",
-  "removed_pc": "This PC was removed from your devices. The chats of the others are gone from here, and those of this PC stay. To connect it again, take a new code from “Add device” on one of them.",
   "remove": {
     "from": "It goes from the lists of {{computers}}.",
     "only_there": "It goes from the list of {{computers}}.",
     "stays_on": "It stays in the list of {{computers}}, which can’t be reached now."
   },
+  "removed_mac": "This Mac was removed from your devices. The chats of the others are gone from here, and those of this Mac stay. To connect it again, take a new code from “Add device” on one of them.",
+  "removed_pc": "This PC was removed from your devices. The chats of the others are gone from here, and those of this PC stay. To connect it again, take a new code from “Add device” on one of them.",
   "this_mac": "This Mac",
   "this_pc": "This PC",
   "two": "{{first}} and {{second}}",

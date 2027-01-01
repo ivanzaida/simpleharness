@@ -24,6 +24,7 @@ use simpleharness_ui::words::agent_symbol;
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in};
 use super::{address, cancel, key, on_enter, sees_pictures};
 use crate::chat::models::instead::all_look_again;
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Opened;
@@ -163,7 +164,13 @@ impl Adding {
       is_going: stand == Stand::Going,
     };
     on_enter(&inner.opened, inner, form.submit());
-    dialog(ctx, &inner.opened, &words.t("common.add_account"))
+    let title = names::title(
+      &words,
+      &inner.desk,
+      "common.add_account",
+      "computers.dialogs.add_account",
+    );
+    dialog(ctx, &inner.opened, &title)
       .child(
         come_and_go("fields")
           .gap(Space::Lg)
