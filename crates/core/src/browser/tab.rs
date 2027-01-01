@@ -21,7 +21,7 @@ use super::script::NewProblem;
 use super::silence::{self, Patience, Silence};
 use super::{Browser, BrowserError, Lease};
 pub use hand::{Button, Choice, Click, Picture, Source};
-pub use keys::{Held, Pressed};
+pub use keys::{Held, OfTheBrowser, Pressed};
 use notes::Notes;
 use view::{View, Wants};
 

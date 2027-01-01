@@ -254,6 +254,7 @@ impl Inside {
         self.run_unless_the_person_is_there(&choose).await.map(drop)
       }
       Act::Scroll { spot, right, down } => self.scrolls(spot, (right, down)).await,
+      Act::Leave(_) => Err(NotDone::Never(words::NOT_KNOWN.into())),
     }
   }
 
