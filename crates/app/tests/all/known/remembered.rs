@@ -109,17 +109,20 @@ fn known_window_finds_again_how_it_was_left() {
   }
 }
 
+const CHANGES: Pane = Pane::Changes { file: None };
+const HELPERS: Pane = Pane::Helpers { helper: None };
+
 #[test]
 fn known_window_finds_the_tabs_of_every_chat_again() {
   let stage = Stage::drawn();
   let desk = stage.desk();
   open(&stage, &desk, HEIC);
-  desk.side.open(Pane::Browser);
-  desk.side.open(Pane::Changes { file: None });
-  desk.side.open(Pane::Browser);
+  desk.side.open(HELPERS);
+  desk.side.open(CHANGES);
+  desk.side.open(HELPERS);
   desk.side.put_away();
   new_chat(&desk);
-  desk.side.open(Pane::Browser);
+  desk.side.open(HELPERS);
   open(&stage, &desk, ROUTES);
   closes(&stage, desk);
 
@@ -127,13 +130,10 @@ fn known_window_finds_the_tabs_of_every_chat_again() {
   let opened = |desk: &Desk| desk.side.opened().get_untracked();
   assert!(opened(&desk).tabs.is_empty());
   open(&stage, &desk, HEIC);
-  assert_eq!(*opened(&desk).tabs, [Pane::Browser, Pane::Changes { file: None }]);
-  assert_eq!(
-    (opened(&desk).front(), opened(&desk).is_open),
-    (Some(&Pane::Browser), false)
-  );
+  assert_eq!(*opened(&desk).tabs, [HELPERS, CHANGES]);
+  assert_eq!((opened(&desk).front(), opened(&desk).is_open), (Some(&HELPERS), false));
   new_chat(&desk);
-  assert_eq!(opened(&desk).shown(), Some(&Pane::Browser));
+  assert_eq!(opened(&desk).shown(), Some(&HELPERS));
 }
 
 #[test]

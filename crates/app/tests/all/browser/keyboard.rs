@@ -9,7 +9,10 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Choice, Command, Fault, Opens, Picker, Picks, Question, Wish};
 use simpleharness_ui::keys::BACK;
 
-use super::{OFFICE, TIMES, addresses, adds_a_page, answers, beside, screen_on, stage, types, waits_for_approval};
+use super::{
+  OFFICE, TIMES, addresses, adds_a_page, answers, beside, puts_the_pane_away, screen_on, stage, types,
+  waits_for_approval,
+};
 use crate::support::scene::{CSV, FERRY_TIMES, HEIC, PHOTO_SORTER};
 use crate::support::screen::{Screen, light};
 use crate::support::stage::Stage;
@@ -573,7 +576,7 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
   beside(&mut screen, OFFICE);
   let page = stage.web().last();
   waits_for_approval(&stage, &mut screen);
-  let tab = screen.ids("browser-tab-").pop().unwrap();
+  let tab = screen.ids("tab-page-").pop().unwrap();
   for place in ["browser-address", "browser-reload", "played-page", &tab] {
     screen.click(place);
     screen.settle();
@@ -581,6 +584,21 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
     screen.settle();
     assert_eq!(answers(&stage), 0, "{place}");
   }
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
+  screen.click("tab-changes");
+  for (key, place) in [("Left", "tab-page-"), ("Tab", "close-page-")] {
+    screen.key(key);
+    screen.settle();
+    let focus = screen.focus().unwrap_or_default();
+    assert!(focus.starts_with(place), "{focus}");
+    screen.key("Ctrl+Enter");
+    screen.settle();
+    assert_eq!(answers(&stage), 0, "{focus} behind the changes");
+    assert!(screen.desk.side.is_open(&Pane::Changes { file: None }));
+  }
+  screen.desk.side.open(Pane::Browser);
+  screen.settle();
   screen.click("browser-address");
   screen.settle();
   for _ in 0..2 {
@@ -624,7 +642,7 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
   screen.key("Ctrl+Enter");
   screen.settle();
   assert_eq!(answers(&stage), 0, "the file is gone: {:?}", screen.focus());
-  let cross = screen.ids("browser-close-").remove(0);
+  let cross = screen.ids("close-page-").remove(0);
   screen.click(&cross);
   screen.settle();
   screen.key("Ctrl+Enter");
@@ -682,7 +700,7 @@ fn browser_keyboard_is_where_it_was_when_one_comes_back_to_a_tab() {
   types(&mut screen, "localhost:3000/wide?month=1");
   let wide = stage.web().last();
   assert!(wide.is_with_the_keyboard(), "one types where one has gone");
-  let tabs = screen.ids("browser-tab-");
+  let tabs = screen.ids("tab-page-");
   for _ in 0..3 {
     screen.click(&tabs[0]);
     screen.settle();
@@ -744,6 +762,8 @@ fn browser_keyboard_has_one_text_cursor() {
   screen.settle();
   screen.click("message-text");
   screen.settle();
+  let chat = screen.desk.known.shown().get_untracked();
+  screen.desk.pages.show(&chat);
   screen.desk.side.open(Pane::Browser);
   screen.settle();
   assert_eq!(text_cursors(&mut screen), 1);
@@ -775,7 +795,7 @@ fn browser_keyboard_has_one_text_cursor() {
     screen.settle();
     assert_eq!(text_cursors(&mut screen), 1, "{address}");
   }
-  let first = screen.ids("browser-tab-").remove(0);
+  let first = screen.ids("tab-page-").remove(0);
   screen.click(&first);
   screen.settle();
   screen.click(TEXT);
@@ -902,7 +922,7 @@ fn browser_keyboard_is_in_the_page_that_a_link_has_opened() {
   assert!(times.asked().is_empty());
   fares.closes_by_itself();
   drop(fares);
-  screen.until("it is gone", |screen| !screen.is_there("browser-tabs"));
+  screen.until("it is gone", |screen| screen.ids("tab-page-").len() == 1);
   screen.settle();
   assert!(times.is_with_the_keyboard(), "it goes back to the one that opened it");
 
@@ -929,12 +949,11 @@ fn browser_keeps_what_a_page_asks_until_somebody_sees_it() {
   }
   screen.settle();
   assert!(screen.shows(OFFICE) && !screen.shows(&format!("{TIMES} ")));
-  let first = screen.ids("browser-tab-").remove(0);
+  let first = screen.ids("tab-page-").remove(0);
   screen.click(&first);
   screen.settle();
   assert_eq!(screen.text("browser-asks-text"), TIMES);
-  screen.click("close-browser");
-  screen.settle();
+  puts_the_pane_away(&mut screen);
   screen.open(HEIC);
   screen.open(CSV);
   screen.settle();
@@ -986,6 +1005,7 @@ pub fn goes_into(screen: &mut Screen<'_>, folder: &str) {
 
 pub fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
+  screen.desk.side.widen(520.0, true);
   screen.desk.places.go(Place::NewChat {
     project: Some(FERRY_TIMES.to_owned()),
   });

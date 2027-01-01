@@ -75,12 +75,16 @@ impl Shortcuts {
 
 fn leads_into_the_browser(desk: &Desk) -> bool {
   let is_on_page = !matches!(desk.places.now().get_untracked(), Place::Settings(_));
-  let is_shown = is_on_page && desk.side.is_open(&Pane::Browser);
-  if is_shown {
+  let opened = desk.side.opened().get_untracked();
+  let has_page = is_on_page && opened.is_open && opened.tabs.contains(&Pane::Browser);
+  if has_page {
+    if !desk.side.is_open(&Pane::Browser) {
+      desk.side.goes_to(Pane::Browser);
+    }
     let chat = desk.known.shown().get_untracked();
     desk.pages.of(&chat).leads_the_keyboard_to_the_page();
   }
-  is_shown
+  has_page
 }
 
 pub fn search(desk: &Desk) {

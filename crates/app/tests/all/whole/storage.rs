@@ -241,7 +241,7 @@ fn whole_moves_its_data_away_from_a_browser_that_has_shown_a_page() {
     window.awaits_the_end();
     has_a_page_of_yours(&mut window);
     if !is_open {
-      window.press("close-browser");
+      window.press("close-panes");
       window.awaits_that_it_is_gone("browser-page");
     }
     // By this the runner knows them.
