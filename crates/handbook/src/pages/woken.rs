@@ -140,7 +140,11 @@ fn draw(ctx: &mut Ctx) -> Element {
     .within(
       NARROWEST,
       "The words of an agent, longer than their room",
-      in_words("says-long", LONG, "Checks the whole workspace, runs all tests and imports week 44"),
+      in_words(
+        "says-long",
+        LONG,
+        "Checks the whole workspace, runs all tests and imports week 44",
+      ),
     );
   let helper = |id, name: &str, agent: &str, how, (commits, not_committed), why| {
     tried(Begins {

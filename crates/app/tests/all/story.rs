@@ -4426,7 +4426,12 @@ fn story_names_what_has_woken_an_agent_by_the_words_of_its_command() {
   let mut chat = begun();
   // Some agents count their calls anew in each turn.
   for (command, says) in [("cargo test", "Runs the tests"), ("cargo doc", "Writes the pages")] {
-    chat.uses("a", "run_command", run(command, says), "It runs in the background, as task 1.");
+    chat.uses(
+      "a",
+      "run_command",
+      run(command, says),
+      "It runs in the background, as task 1.",
+    );
   }
   chat.ends(Ended::Done);
   for (task, says) in [
@@ -4452,7 +4457,9 @@ fn story_names_what_has_woken_an_agent_by_the_words_of_its_command() {
     json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
   );
   hands(&mut chat, 1, "d1", "docs");
-  chat.as_helper(1, |chat| chat.calls("a", "run_command", run("cargo test", "Its own tests")));
+  chat.as_helper(1, |chat| {
+    chat.calls("a", "run_command", run("cargo test", "Its own tests"))
+  });
   let its = OfTask {
     who: helper("DeepSeek", "Codex", 1),
     ..of("a", "cargo test", None)

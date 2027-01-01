@@ -86,10 +86,7 @@ impl SoFar {
   }
 
   fn untold(&mut self, untold: Vec<Untold>) {
-    self.untold_lines = woken::keep(
-      &self.untold_lines,
-      woken::lines(&untold, |of| self.chat.words_of(of)),
-    );
+    self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold, |of| self.chat.words_of(of)));
     self.untold = untold;
     self.chat.mail_waits(&self.untold, &self.not_read_there);
   }

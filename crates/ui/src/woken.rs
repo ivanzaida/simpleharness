@@ -442,9 +442,7 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
 }
 
 pub(crate) fn holder() -> Row {
-  Row::new()
-    .flex_shrink(1.0)
-    .shrink_limit(ShrinkLimit::ContentOr(LEAST))
+  Row::new().flex_shrink(1.0).shrink_limit(ShrinkLimit::ContentOr(LEAST))
 }
 
 fn said_of(words: &Words, untold: &Untold) -> (Arc<str>, Option<Arc<str>>) {
