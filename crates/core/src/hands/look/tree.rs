@@ -190,9 +190,34 @@ impl Node {
       Lacks::Value => format!(", look inside {number} for it"),
     };
     format!(
-      "{number} {}",
-      self.said(&self.states, self.texts(LONGEST_NAME, LONGEST_VALUE), how)
+      "{number} {}{}",
+      self.said(&self.states, self.texts(LONGEST_NAME, LONGEST_VALUE), how),
+      self.actions()
     )
+  }
+
+  pub(super) fn actions(&self) -> &'static str {
+    if self.states_but_for_the_focus().split(", ").next() == Some("disabled") {
+      return "";
+    }
+    let press = self
+      .offers
+      .iter()
+      .any(|offer| matches!(offer, Offer::Press | Offer::Tick | Offer::Open | Offer::Choose));
+    match (
+      self.offers.contains(&Offer::Set),
+      press,
+      self.offers.contains(&Offer::Scroll),
+    ) {
+      (true, true, true) => " [set press scroll]",
+      (true, true, false) => " [set press]",
+      (true, false, true) => " [set scroll]",
+      (true, false, false) => " [set]",
+      (false, true, true) => " [press scroll]",
+      (false, true, false) => " [press]",
+      (false, false, true) => " [scroll]",
+      _ => "",
+    }
   }
 
   /// Where it is cut, the usual line names the number as well.
@@ -221,7 +246,7 @@ impl Node {
       // A paragraph is the name of a text.
       None => self.texts(LONGEST_INSIDE, 0),
     };
-    format!("{number} {}", self.said(&self.states, texts, how))
+    format!("{number} {}{}", self.said(&self.states, texts, how), self.actions())
   }
 
   /// All of it, but nothing that only passes, unless the line says nothing else. Where the focus is belongs to the person: it
@@ -233,6 +258,22 @@ impl Node {
       false => &self.lasting_states,
     };
     self.said(states, self.texts(usize::MAX, usize::MAX), |_| String::new())
+  }
+
+  pub(super) fn scroll_card(&self) -> String {
+    let (right, down) = self.scrolled.unwrap_or_default();
+    let states = self
+      .states_but_for_the_focus()
+      .split(", ")
+      .take_while(|state| !state.starts_with("scrolls"));
+    let states = states.collect::<Vec<_>>().join(", ");
+    let said = self.said(&states, self.texts(usize::MAX, usize::MAX), |_| String::new());
+    format!(
+      "{said} {:?} {} {}",
+      self.lasting_states,
+      right.is_some(),
+      down.is_some()
+    )
   }
 
   fn texts(&self, longest_name: usize, longest_value: usize) -> Texts {
@@ -1202,14 +1243,16 @@ pub mod tests {
     ]);
     raws[4].value = Some("old".into());
     raws[4].offers = vec![Offer::Set];
+    raws[5].offers = vec![Offer::Press];
+    raws[9].offers = vec![Offer::Tick, Offer::Choose];
     assert_eq!(
       lines(&tree(raws, &mut Controls::default())),
       [
         "1 window \"Notes\"",
-        "  2 field \"Name\" = \"old\"",
-        "  3 button \"Save\"",
+        "  2 field \"Name\" = \"old\" [set]",
+        "  3 button \"Save\" [press]",
         "  4 group \"Options\"",
-        "    5 checkbox \"Large\"",
+        "    5 checkbox \"Large\" [press]",
         "  6 scroll bar \"Vertical\"",
       ]
     );

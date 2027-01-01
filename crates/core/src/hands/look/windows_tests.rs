@@ -924,7 +924,7 @@ fn look_comes_to_what_was_asked_for_before_the_time_is_over() {
   looking.mark();
   assert!(looking.number("Second").is_none() && looking.number("Second 6").is_none());
   let row = looking.look(Some(last));
-  let line = format!("{last} list item \"Second 6\" out of sight\n");
+  let line = format!("{last} list item \"Second 6\" [press] out of sight\n");
   assert!(row.text.ends_with(&line), "{}", row.text);
   looking.mark();
   let aim = looking.aim_at(last).unwrap();

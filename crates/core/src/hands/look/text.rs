@@ -452,7 +452,13 @@ pub(in crate::hands) fn report(
     if !before.get(&node.number).is_some_and(is_other) {
       continue;
     }
-    let line = format!("With the same number as before: {}\n", node.line_without_its_number());
+    let actions = node.actions();
+    let changed = !before[&node.number].ends_with(actions);
+    let hint = if changed { actions } else { "" };
+    let line = format!(
+      "With the same number as before: {}{hint}\n",
+      node.line_without_its_number()
+    );
     if text.len() + line.len() > room {
       return (text + "... and more that has the same number as before.\n", false);
     }

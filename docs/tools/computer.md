@@ -35,6 +35,10 @@ does goes through the same check as a call of any other tool.
 - **Related actions.** Get the window again in each script. A script can set several fields, check the result and continue
   in one call. After rows move, read the row again with `win.look()` before using a cell number. For a unique button in
   a known window, `win.waitFor({control: "Next"}, 2)` gives the current number of the first visible match.
+- **Actions.** Brackets on a numbered control show the actions the app offers. Use `set` on an editable cell without
+  clicking first. A control can offer more than one action. Some apps do not report everything they support.
+- **Scrolling.** A table, list, tree or pane with a unique ID that only offers scrolling can keep its number as the
+  scroll position and visible rows change. Its surroundings still count. Check the row again before acting on a cell.
 - **Dates on Windows.** A native date picker showing `YYYY-MM-DD` without a checkbox can appear as `date` with its value.
   Use `win.set(number, "2030-08-21")`. It checks the date before typing, then reads back each part. If the app rejects a
   part, it stops. Look at the value before continuing because earlier parts may already have changed.

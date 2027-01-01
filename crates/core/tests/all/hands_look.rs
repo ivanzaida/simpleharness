@@ -270,7 +270,15 @@ fn has_lines(text: &str, lines: &[&str]) {
     .replace(", not read to its end", "");
   let mut all = of_a_quick_app.lines().map(|line| {
     let line = line.trim_start();
-    line.trim_start_matches(|sign: char| sign.is_ascii_digit()).trim_start()
+    let line = line.trim_start_matches(|sign: char| sign.is_ascii_digit()).trim_start();
+    let (body, suffix) = line
+      .strip_suffix(" out of sight")
+      .map_or((line, ""), |body| (body, " out of sight"));
+    let body = body
+      .rsplit_once(" [")
+      .filter(|(_, hint)| hint.ends_with(']'))
+      .map_or(body, |(text, _)| text);
+    format!("{body}{suffix}")
   });
   for line in lines {
     assert!(
@@ -290,6 +298,8 @@ fn look_lists_the_controls_of_a_window() {
   let window = stage.own(made.window);
   assert_eq!(window.title, "a.txt");
   let seen = stage.see(&window);
+  assert!(seen.text.contains("button \"Save\" [press]"), "{}", seen.text);
+  assert!(!seen.text.contains("button \"Send\" (disabled) ["), "{}", seen.text);
   has_lines(
     &seen.text,
     &[
@@ -540,7 +550,7 @@ fn look_compares_two_looks() {
   assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(false));
   made::send_text(made.name, WM_SETTEXT, 0, "Grace");
   stage.settle_when(&window, |seen| seen.text.contains("field \"Name\" = \"Grace\""));
-  let since = stage.since_until(&window, seen.mark, "field \"Name\" = \"Grace\"\n");
+  let since = stage.since_until(&window, seen.mark, "field \"Name\" = \"Grace\" [set]\n");
   assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(true));
   assert_eq!(stage.since(&window, since.mark), "");
   // An old mark is as good as a new one.
@@ -1032,7 +1042,7 @@ fn look_says_which_values_did_not_come_in_time() {
   made::tell_the_text_slowly(field, Duration::ZERO);
   for name in ["Grace", "Ada"] {
     made::send_text(field, WM_SETTEXT, 0, name);
-    let read = format!("field \"Name\" = \"{name}\"\n");
+    let read = format!("field \"Name\" = \"{name}\" [set]\n");
     stage.until(&window, since.mark, &read);
   }
   let again = stage.see(&window);

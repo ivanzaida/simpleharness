@@ -277,11 +277,26 @@ fn cards_refuse_a_row_that_has_changed_places_with_another() {
 
 #[test]
 fn cards_refuse_a_row_that_stands_for_another_file_while_the_list_is_scrolled() {
-  let mut scene = Scene::of(&FILES);
+  let mut scene = Scene::of(&FILES).all_in_sight();
+  scene.raws[1].name.clear();
+  scene.raws[1].offers = vec![Offer::Scroll];
+  scene.raws[1].scrolled = Some((None, Some(100.0)));
   let seen = scene.look();
+  let list = scene.numbered_for(AGENT).nodes[1].number;
+  assert!(
+    seen.contains(&format!("{list} list (scrolls, at 100 %) [scroll]")),
+    "{seen}"
+  );
   let [a, b] = ["a.txt", "b.txt"].map(|row| first_number_behind(&seen, row, "Delete"));
+  scene.raws[1].scrolled = Some((None, Some(0.0)));
   scene.renames("a.txt", "c.txt");
   scene.renames("b.txt", "d.txt");
+  assert!(scene.aims(AGENT, list).unwrap().gets_its_click.is_some());
+  assert!(
+    scene
+      .look_inside(list)
+      .contains(&format!("{list} list (scrolls, at 0 %) [scroll]"))
+  );
   let (c, why) = scene.new_number_after_refusal(a);
   assert!(why.contains("list item \"c.txt\"\n"), "{why}");
   scene.new_number_after_refusal(b);
@@ -295,6 +310,12 @@ fn cards_refuse_a_row_that_stands_for_another_file_while_the_list_is_scrolled() 
   scene.renames("b.txt", "a.txt");
   let why = scene.act(a).unwrap_err().to_string();
   assert!(why.contains("it is gone"), "{why}");
+  scene.act(list).unwrap();
+  scene.renames("2 files", "Another folder");
+  scene.new_number_after_refusal(list);
+  scene.renames("Another folder", "2 files");
+  scene.raws[1].id = vec![500];
+  assert!(scene.act(list).is_err());
 }
 
 const QUESTION: [(&str, UIA_CONTROLTYPE_ID, &str); 5] = [

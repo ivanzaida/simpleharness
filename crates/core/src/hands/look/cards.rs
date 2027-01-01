@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::iter::once;
 use std::ops::Range;
 
-use super::super::{Aim, Handle, Trouble};
+use super::super::{Aim, Handle, Offer, Trouble};
 use super::text;
 use super::tree::{Node, Tree, is_row};
 use crate::question::Who;
@@ -64,6 +64,7 @@ fn row_around(tree: &Tree, at: usize) -> Option<usize> {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Card {
+  scroller: Option<u32>,
   above: Vec<u32>,
   lines: Vec<u32>,
   own_line: usize,
@@ -104,7 +105,11 @@ impl Known {
       was.iter().all(|line| is.any(|other| other == line))
     };
     let [was, is] = [self, now].map(|known| known.card.lines.split_at(known.card.own_line));
-    self.card.above == now.card.above && was.1[0] == is.1[0] && is_in(was.0, is.0) && is_in(was.1, is.1)
+    self.card.scroller == now.card.scroller
+      && self.card.above == now.card.above
+      && was.1[0] == is.1[0]
+      && is_in(was.0, is.0)
+      && is_in(was.1, is.1)
   }
 
   /// If a line is there more often than it was, nobody knows which of them has come.
@@ -264,7 +269,13 @@ impl Numbers {
     let is = now.nodes[at].number;
     let (then, card) = (&book.known[&number], &book.known[&is]);
     // Whoever has it on the card means what a click there does.
-    let gets_its_click = super::gets_its_click(&now, at).filter(|inside| !then.had_the_line(card, inside - at));
+    let gets_its_click = if card.card.scroller.is_some() {
+      // Its rows can have changed. A click or drag needs the number of the actual target.
+      let middle = super::in_front_in_its_middle(&now, at);
+      (middle != at).then_some(middle)
+    } else {
+      super::gets_its_click(&now, at).filter(|inside| !then.had_the_line(card, inside - at))
+    };
     let aim = Aim {
       gets_its_click: gets_its_click.map(|inside| now.nodes[inside].line_without_its_number()),
       ..aimed(&now, at)
@@ -329,10 +340,38 @@ impl Book {
     let lines: Vec<_> = all().map(|at| self.lines.id(line(tree, at))).collect();
     let names: Vec<_> = all().map(|at| self.lines.id(name(&tree.nodes[at]))).collect();
     let near = lines_near_each(tree).into_iter().enumerate();
+    let mut ids = HashSet::new();
+    let mut repeated = HashSet::new();
+    for node in &tree.nodes {
+      if !node.id.is_empty() && !ids.insert(&node.id) {
+        repeated.insert(&node.id);
+      }
+    }
     let known = near.map(|(at, near)| {
       let (node, first) = (&tree.nodes[at], &tree.nodes[near.start]);
       let above = tree.above(at).filter(|around| !near.contains(around));
       let has_all_of_it = first.end == near.end;
+      let scrolls = matches!(node.kind, "table" | "list" | "tree" | "pane" | "grid")
+        && node.offers == [Offer::Scroll]
+        && !node.id.is_empty()
+        && !repeated.contains(&node.id)
+        && !node.lacks_some_inside;
+      // A container's own card skips its scrolling rows. Other controls still compare them.
+      let mut skip_until = 0;
+      let include = |&i: &usize| {
+        if scrolls && tree.nodes[i].parent == Some(at) && is_row(&tree.nodes[i]) {
+          skip_until = tree.nodes[i].end;
+        }
+        i >= skip_until
+      };
+      let (mut card_lines, controls): (Vec<_>, Vec<_>) = near
+        .clone()
+        .filter(include)
+        .map(|i| (lines[i], tree.nodes[i].control))
+        .unzip();
+      if scrolls {
+        card_lines[at - near.start] = self.lines.id(node.scroll_card());
+      }
       Known {
         window,
         control: node.control,
@@ -340,11 +379,12 @@ impl Book {
         id: node.id.clone(),
         needs_all_inside: if has_all_of_it { first.control } else { node.control },
         card: Card {
+          scroller: scrolls.then_some(node.control),
           above: above.map(|around| names[around]).collect(),
-          lines: lines[near.clone()].to_vec(),
+          lines: card_lines,
           own_line: at - near.start,
         },
-        controls_of_the_lines: tree.nodes[near].iter().map(|node| node.control).collect(),
+        controls_of_the_lines: controls,
       }
     });
     known.collect()

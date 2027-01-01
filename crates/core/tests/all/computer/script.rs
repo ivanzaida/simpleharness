@@ -1237,7 +1237,7 @@ fn computer_tells_what_is_new_since_the_agent_and_not_the_script_has_looked() {
   let save = last_number(&hands.says(LOOK), "Save");
   let said = hands.says(&format!("{WINDOW} win.press({save}); show(win.look())"));
   assert!(
-    said.contains("\"Error\"") && said.ends_with("button \"Save\""),
+    said.contains("\"Error\"") && said.ends_with("button \"Save\" [press]"),
     "{said}"
   );
 }

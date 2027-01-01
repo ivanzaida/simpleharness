@@ -49,6 +49,7 @@ impl Line {
     let kind = KINDS.into_iter().find(|kind| rest.starts_with(&format!("{kind} ")))?;
     let (rest, _) = rest.rsplit_once(LOOK_INSIDE).unwrap_or((rest, ""));
     let rest = rest.trim_end_matches(" out of sight");
+    let rest = rest.strip_suffix(" [set]").unwrap_or(rest);
     let (said, states) = rest.split_once(" (").unwrap_or((rest, ""));
     let states = states
       .trim_end_matches(')')

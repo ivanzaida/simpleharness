@@ -246,7 +246,7 @@ async fn hands_ask_in_the_middle_of_a_script_and_say_what_they_do() {
   };
   assert_eq!(
     end.text,
-    "1 window \"a.txt\"\n  2 field \"Name\" = \"old\"\n  3 button \"Save\"\n"
+    "1 window \"a.txt\"\n  2 field \"Name\" = \"old\" [set]\n  3 button \"Save\" [press]\n"
   );
   assert_eq!(&*end.pictures[0].bytes, b"a.txt");
   assert_eq!(
@@ -357,7 +357,7 @@ fn hands_made_up_are_refused_like_real_ones() {
   let seen = look.look(&window, &Wanted::default()).unwrap();
   assert_eq!(
     seen.text,
-    "1 window \"a.txt\"\n  2 field \"Name\" = \"\"\n  3 button \"Save\"\n  4 field \"Word\"\n"
+    "1 window \"a.txt\"\n  2 field \"Name\" = \"\" [set]\n  3 button \"Save\" [press]\n  4 field \"Word\" [set]\n"
   );
   let at = Target::Control;
   let mut does = |action: Action| act.act(&mut *look, &window, &action);
@@ -392,7 +392,7 @@ fn hands_made_up_are_refused_like_real_ones() {
   let since = look.since(&window, Some(seen.mark)).unwrap();
   assert_eq!(
     changes(&seen.tree, &since.tree, &[].into(), 1000),
-    "9 window \"a.txt\"\n  10 button \"Save\"\n  11 field \"Word\"\nGone: field \"Name\".\n"
+    "9 window \"a.txt\"\n  10 button \"Save\" [press]\n  11 field \"Word\" [set]\nGone: field \"Name\".\n"
   );
   assert_eq!(look.has_changed(&window, since.mark), Ok(false));
 
@@ -439,7 +439,7 @@ fn hands_made_up_close_a_window_and_know_whose_it_is() {
   let seen = look.look(&window, &inside(3)).unwrap();
   assert_eq!(
     seen.text,
-    "1 window \"a.txt\"\n  2 button \"Close\"\n  3 button \"Save\"\n"
+    "1 window \"a.txt\"\n  2 button \"Close\" [press]\n  3 button \"Save\" [press]\n"
   );
   let close = Action::Press(Target::Control(2));
   let done = act.act(&mut *look, &window, &close);
