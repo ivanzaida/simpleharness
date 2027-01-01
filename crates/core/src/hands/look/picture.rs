@@ -40,6 +40,8 @@ pub struct Camera {
 #[derive(Clone, Debug, PartialEq)]
 struct Shot {
   pixels: Vec<u32>,
+  /// Which of them may not be what the window shows. None if it is empty.
+  unsure: Vec<bool>,
   width: usize,
   height: usize,
 }
@@ -47,6 +49,8 @@ struct Shot {
 pub struct Scene {
   /// Red, green, blue and 255.
   pixels: Vec<u32>,
+  /// As in [`Shot`].
+  unsure: Vec<bool>,
   width: usize,
   height: usize,
   /// From that of the window.
@@ -56,6 +60,8 @@ pub struct Scene {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tiles {
   tiles: Vec<u32>,
+  /// As in [`Shot`].
+  unsure: Vec<bool>,
   columns: usize,
   size: (usize, usize),
   corner: Point,
@@ -71,9 +77,8 @@ pub enum Compared {
 
 #[derive(Clone, Copy)]
 pub enum Stands {
-  /// Whatever it shows is believed.
   Alone,
-  /// The next one shows whether it was right.
+  /// The next one shows [whether it was right](Tiles::confirmed_by).
   InARow,
 }
 
@@ -84,6 +89,12 @@ pub enum NoPicture {
 }
 
 impl Camera {
+  #[cfg(all(test, windows))]
+  pub(super) fn spoils_each_print(&mut self, spoils: system::Spoils) {
+    self.source.printed.clear();
+    self.source.spoils = Some(spoils);
+  }
+
   pub(super) fn watch(&mut self, window: Handle, stop: &Stop) -> Result<Option<Watching>, Trouble> {
     self.source.watch(window, stop)
   }
@@ -150,6 +161,8 @@ fn put_together(window: Area, shots_from_below: &[(Area, Shot)]) -> Scene {
   let top = shots_from_below.iter().map(|(at, _)| at.y).min().unwrap_or(0);
   let (width, height) = ((right - left).max(1) as usize, (bottom - top).max(1) as usize);
   let mut pixels = vec![WHITE; width * height];
+  let is_sure = shots_from_below.iter().all(|(_, shot)| shot.unsure.is_empty());
+  let mut unsure = vec![false; if is_sure { 0 } else { width * height }];
   for (at, shot) in shots_from_below {
     let place = common(
       from(*at, Point { x: left, y: top }),
@@ -168,10 +181,19 @@ fn put_together(window: Area, shots_from_below: &[(Area, Shot)]) -> Scene {
       for (to, colour) in to.iter_mut().zip(colours) {
         *to = over(*colour, *to);
       }
+      if !is_sure {
+        let start_of_row = row * shot.width;
+        for (at, colour) in colours.iter().enumerate().take(place.width as usize) {
+          let is_own = shot.unsure.get(start_of_row + at).is_some_and(|is| *is);
+          let is_hidden = colour >> 24 == 255;
+          unsure[start + at] = is_own || unsure[start + at] && !is_hidden;
+        }
+      }
     }
   }
   Scene {
     pixels,
+    unsure,
     width,
     height,
     corner: Point {
@@ -207,8 +229,13 @@ impl Scene {
         }
       }
     }
+    let mut unsure = vec![false; if self.unsure.is_empty() { 0 } else { tiles.len() }];
+    for (at, _) in self.unsure.iter().enumerate().filter(|(_, is)| **is) {
+      unsure[at / self.width / TILE_HEIGHT * columns + at % self.width / TILE_WIDTH] = true;
+    }
     Tiles {
       tiles,
+      unsure,
       columns,
       size: (self.width, self.height),
       corner: self.corner,
@@ -261,11 +288,40 @@ fn fit(width: u32, height: u32, largest: Largest) -> (u32, u32) {
 impl Tiles {
   /// Not if only a line blinks in a field, or no window would ever be at rest.
   pub fn differ(&self, other: &Self) -> bool {
+    self.differ_where(other, |_| true)
+  }
+
+  pub fn surely_differ(&self, other: &Self) -> bool {
+    self.differ_where(other, |at| [self, other].iter().all(|of| !of.is_unsure(at)))
+  }
+
+  fn is_unsure(&self, at: usize) -> bool {
+    self.unsure.get(at).is_some_and(|is| *is)
+  }
+
+  /// What both show alike is sure.
+  pub fn confirmed_by(&self, before: &Self) -> Self {
+    let mut confirmed = self.clone();
+    if (self.size, self.corner) == (before.size, before.corner) {
+      let pairs = self.tiles.iter().zip(&before.tiles);
+      for (unsure, (now, before)) in confirmed.unsure.iter_mut().zip(pairs) {
+        *unsure &= now != before;
+      }
+      if !confirmed.unsure.contains(&true) {
+        confirmed.unsure.clear();
+      }
+    }
+    confirmed
+  }
+
+  fn differ_where(&self, other: &Self, counts: impl Fn(usize) -> bool) -> bool {
     if (self.size, self.corner) != (other.size, other.corner) {
       return true;
     }
     let changed = self.tiles.iter().zip(&other.tiles).enumerate();
-    let changed = changed.filter(|(_, (one, other))| one != other).map(|(at, _)| at);
+    let changed = changed
+      .filter(|(at, (one, other))| one != other && counts(*at))
+      .map(|(at, _)| at);
     let places: Vec<_> = changed.map(|at| (at % self.columns, at / self.columns)).collect();
     let span = |of: fn(&(usize, usize)) -> usize| {
       let least = places.iter().map(of).min().unwrap_or(0);
@@ -301,6 +357,7 @@ impl Tiles {
     };
     let cut_out = |of: &Self| Self {
       tiles: cut(of),
+      unsure: Vec::new(),
       columns: columns.clone().count(),
       size: (0, 0),
       corner: Point::default(),
@@ -337,6 +394,7 @@ mod tests {
   pub(super) fn plain(colour: u32, width: usize, height: usize) -> Shot {
     Shot {
       pixels: vec![colour; width * height],
+      unsure: Vec::new(),
       width,
       height,
     }
@@ -407,6 +465,53 @@ mod tests {
     let line = with(area(103, 50, 2, 40));
     assert!(near(&line, 100, 60) == may_blink && near(&line, 300, 60) == same);
     assert_eq!(near(&scene(plain(WHITE, 200, 100)).tiles(), 195, 95), other);
+  }
+
+  #[test]
+  fn look_counts_no_change_where_a_picture_is_unsure() {
+    let window = area(0, 0, 400, 300);
+    let with = |changed: &[Area], unsure: &[Area]| {
+      let mut shot = plain(WHITE, 400, 300);
+      shot.unsure = vec![false; if unsure.is_empty() { 0 } else { 400 * 300 }];
+      for at in 0..400 * 300 {
+        let is_in = |those: &[Area]| {
+          those
+            .iter()
+            .any(|those| common(*those, area(at % 400, at / 400, 1, 1)).is_some())
+        };
+        if is_in(changed) {
+          shot.pixels[at as usize] = BLACK;
+        }
+        if is_in(unsure) {
+          shot.unsure[at as usize] = true;
+        }
+      }
+      shot
+    };
+    let (strip, button) = (area(0, 100, 400, 50), area(40, 200, 60, 20));
+    let whole = scene(with(&[], &[])).tiles();
+    let partial = scene(with(&[strip], &[strip])).tiles();
+    assert!(partial.differ(&whole) && !partial.surely_differ(&whole) && !whole.surely_differ(&partial));
+    assert!(partial.surely_differ(&scene(with(&[button], &[])).tiles()));
+
+    let unproven = scene(with(&[strip], &[window])).tiles();
+    assert!(!unproven.surely_differ(&whole));
+    assert!(!unproven.confirmed_by(&whole).surely_differ(&whole));
+    assert!(unproven.confirmed_by(&unproven).surely_differ(&whole));
+    let moves = scene(with(&[strip, button], &[window])).tiles();
+    assert!(
+      moves
+        .confirmed_by(&scene(with(&[button], &[])).tiles())
+        .surely_differ(&whole)
+    );
+
+    let popup = area(0, 90, 400, 80);
+    let covered = |popups: &[(Area, Shot)]| {
+      let below = [(window, with(&[strip], &[strip]))];
+      put_together(window, &[&below[..], popups].concat()).tiles()
+    };
+    let menu = [(popup, plain(RED, 400, 80))];
+    assert!(covered(&menu).surely_differ(&whole) && !covered(&[]).surely_differ(&whole));
   }
 
   #[test]

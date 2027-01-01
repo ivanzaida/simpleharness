@@ -150,5 +150,10 @@ fn drawn(image: &CGImage, width: usize, height: usize) -> Option<Shot> {
     let all = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(width as f64, height as f64));
     CGContext::draw_image(Some(&to), all, Some(image));
   }
-  Some(Shot { pixels, width, height })
+  Some(Shot {
+    pixels,
+    unsure: Vec::new(),
+    width,
+    height,
+  })
 }

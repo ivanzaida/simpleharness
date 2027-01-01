@@ -422,10 +422,16 @@ impl Look for Eyes {
       let moved = last.as_ref().is_some_and(|(previous, pixels)| {
         *previous != attached || (!Rc::ptr_eq(pixels, &tiles) && pixels.differ(&tiles))
       });
+      let tiles = match &last {
+        Some((previous, pixels)) if *previous == attached && !Rc::ptr_eq(pixels, &tiles) => {
+          Rc::new(tiles.confirmed_by(pixels))
+        }
+        _ => tiles,
+      };
       let changed = then
         .as_ref()
         .and_then(|then| then.tiles.as_ref())
-        .is_some_and(|before| before.differ(&tiles));
+        .is_some_and(|before| before.surely_differ(&tiles));
       if rested(moved, changed)? {
         drop(watch);
         let Some(then) = then else { return Ok(false) };
@@ -1454,7 +1460,7 @@ fn popups(window: &Window) -> Result<Vec<Handle>, Trouble> {
 
 fn has_other_pixels(then: &Moment, now: &Moment) -> bool {
   match (&then.tiles, &now.tiles) {
-    (Some(then), Some(now)) => then.differ(now),
+    (Some(then), Some(now)) => then.surely_differ(now),
     _ => false,
   }
 }

@@ -503,17 +503,79 @@ fn look_takes_no_picture_of_a_popup_that_is_not_drawn_yet() {
     handle: popup,
     ..looking.window.clone()
   };
-  let take = |looking: &mut Looking| {
-    looking
-      .until_it_is_captured(|eyes, _| {
-        let taken = eyes.camera.take(&alone, &[], picture::Stands::Alone, &Stop::never());
-        taken.map(|scene| scene.tiles()).map_err(|_| missing_picture())
-      })
-      .unwrap()
+  let first = looking.until_it_is_captured(|eyes, _| {
+    let taken = eyes.camera.take(&alone, &[], picture::Stands::Alone, &Stop::never());
+    taken.map_err(|_| missing_picture())
+  });
+  let largest = Largest {
+    side: 1000,
+    pixels: 1_000_000,
   };
-  let at_once = take(&mut looking);
-  thread::sleep(PAUSE);
-  assert!(at_once == take(&mut looking));
+  let picture = first.unwrap().picture(largest).unwrap();
+  let image = image::load_from_memory(&picture.image.bytes).unwrap().into_rgb8();
+  assert_eq!(image.get_pixel(20, 60).0, [0, 0, 255]);
+}
+
+#[test]
+fn look_takes_no_unfinished_picture_for_an_answer() {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_takes_no_unfinished_picture_for_an_answer") {
+    return;
+  }
+  let (window, label) = window_with(|window| {
+    child(window, w!("STATIC"), "End", WINDOW_STYLE(0), [160, 70, 120, 40]);
+    child(window, w!("STATIC"), "Start", WINDOW_STYLE(0), [10, 70, 120, 40])
+  });
+  let mut looking = Looking::new(window);
+  looking.look_with_a_picture();
+  let target = Target::Control(looking.number("End").unwrap());
+  let Looking { mut eyes, window } = looking;
+  let scroll = Action::Scroll {
+    target,
+    down: 1,
+    right: 0,
+  };
+  let black = |pixels: &mut [u32], width: usize, rows: std::ops::Range<usize>| {
+    pixels[rows.start * width..rows.end * width].fill(0xff00_0000);
+  };
+  for (is_before, answers) in [(true, false), (false, false), (false, true)] {
+    let desk = desk::MadeUpDesk::new(window.handle);
+    desk.covers(window.handle);
+    desk.turns_the_animations_off();
+    let call = Call::new(Stop::never(), Rc::new(Granted));
+    let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
+    let has_scrolled = {
+      let desk = desk.clone();
+      move || {
+        let sent = desk.sent();
+        sent
+          .iter()
+          .flatten()
+          .any(|event| matches!(event, act::Event::Wheel { .. }))
+      }
+    };
+    let mut count = 0;
+    eyes.camera.spoils_each_print(Box::new(move |pixels, width| {
+      if has_scrolled() == is_before {
+        return;
+      }
+      count += 1;
+      if is_before {
+        // The last one of those that are taken again is unfinished.
+        if count % 2 == 0 {
+          black(pixels, width, 200..300);
+        }
+      } else {
+        // It is never at rest, so the time ends with a picture that none has confirmed.
+        let top = 150 + count % 5 * 60;
+        black(pixels, width, top..top + 50);
+        if answers && count == 1 {
+          send(label, WM_SETTEXT, "Moved");
+        }
+      }
+    }));
+    let done = hand.act(&mut eyes, &window, &scroll).unwrap();
+    assert_eq!(done.arrived, answers, "before: {is_before}");
+  }
 }
 
 #[test]

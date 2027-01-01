@@ -55,8 +55,14 @@ pub struct Source {
   has_asked: bool,
   rests_until: Option<Instant>,
   /// The [sign](Shot::sign) of the last one, for a window that is at rest need not be printed again.
-  printed: HashMap<Handle, u64>,
+  pub(super) printed: HashMap<Handle, u64>,
+  /// What a test makes of each printed picture, row after row of so many pixels.
+  #[cfg(test)]
+  pub(super) spoils: Option<Spoils>,
 }
+
+#[cfg(test)]
+pub type Spoils = Box<dyn FnMut(&mut [u32], usize)>;
 
 pub struct Watching {
   gpu: Rc<Gpu>,
@@ -104,6 +110,7 @@ impl Shot {
     let area = common(area, self.area())?;
     Some(Self {
       pixels: self.rows(area).flatten().copied().collect(),
+      unsure: Vec::new(),
       width: area.width as usize,
       height: area.height as usize,
     })
@@ -119,6 +126,7 @@ impl Shot {
     let image = imageops::resize(&image, width, height, FilterType::Triangle);
     Some(Self {
       pixels: image.pixels().map(|pixel| u32::from_le_bytes(pixel.0)).collect(),
+      unsure: Vec::new(),
       width: width as usize,
       height: height as usize,
     })
@@ -173,11 +181,21 @@ impl Source {
     self.printed.retain(|window, _| exists(*window));
     let last = self.printed.get(&window).copied();
     let mut sign = last;
+    #[cfg(test)]
+    let mut spoils = self.spoils.take();
     let mut frame = || self.frame(window, stop);
     let mut print = || {
+      let ends = Instant::now() + PRINT;
+      let take = || {
+        let left = ends.saturating_duration_since(Instant::now());
+        let shot = (!left.is_zero()).then(|| print(window, left, stop)).flatten()?;
+        #[cfg(test)]
+        let shot = spoiled(shot, &mut spoils);
+        Some(shot)
+      };
       let shot = match stands {
-        Stands::Alone => print_whole(window, last, stop),
-        Stands::InARow => print(window, stop),
+        Stands::Alone => same_twice(last, take),
+        Stands::InARow => unproven(take),
       }?;
       sign = Some(shot.sign());
       Some(shot)
@@ -189,6 +207,10 @@ impl Source {
     };
     let shot = first_with_something(ways, inner).ok_or(NoPicture::Failed);
     self.printed.extend(sign.map(|sign| (window, sign)));
+    #[cfg(test)]
+    {
+      self.spoils = spoils;
+    }
     shot
   }
 
@@ -320,7 +342,12 @@ impl Gpu {
         pixels.extend_from_slice(std::slice::from_raw_parts(start.cast::<u32>(), width));
       }
       self.context.Unmap(&to, 0);
-      Ok(Shot { pixels, width, height })
+      Ok(Shot {
+        pixels,
+        unsure: Vec::new(),
+        width,
+        height,
+      })
     }
   }
 }
@@ -415,36 +442,56 @@ fn inner(window: Handle) -> Area {
 }
 
 /// `PrintWindow` has the app draw its window anew, and now and then gives what is there before that is done. What was shown or
-/// made larger a moment ago comes as black. It tells neither, so one picture alone can show a window that is not drawn to its end.
-fn print_whole(window: Handle, last: Option<u64>, stop: &Stop) -> Option<Shot> {
-  let ends = Instant::now() + PRINT;
-  same_twice(last, || Instant::now() < ends, || print(window, stop))
-}
-
-fn same_twice(
-  mut last: Option<u64>,
-  has_time: impl Fn() -> bool,
-  mut take: impl FnMut() -> Option<Shot>,
-) -> Option<Shot> {
+/// made larger a moment ago comes as black. It tells neither, so only what two pictures show alike is sure.
+fn same_twice(last: Option<u64>, mut take: impl FnMut() -> Option<Shot>) -> Option<Shot> {
   let mut shot = take()?;
-  for _ in 0..MOST_AGAIN {
-    let sign = Some(shot.sign());
-    if sign == last || !has_time() {
-      break;
-    }
-    last = sign;
-    shot = take()?;
+  if Some(shot.sign()) == last {
+    return Some(shot);
   }
+  let mut moves: Option<Vec<bool>> = None;
+  for _ in 0..MOST_AGAIN {
+    let Some(next) = take() else { break };
+    let is_same = next == shot;
+    if (next.width, next.height) == (shot.width, shot.height) {
+      let moves = moves.get_or_insert_with(|| vec![false; next.pixels.len()]);
+      for (moves, (one, other)) in moves.iter_mut().zip(shot.pixels.iter().zip(&next.pixels)) {
+        *moves |= one != other;
+      }
+    } else {
+      moves = None;
+    }
+    shot = next;
+    if is_same {
+      return Some(shot);
+    }
+  }
+  shot.unsure = moves.unwrap_or_else(|| vec![true; shot.pixels.len()]);
   Some(shot)
 }
 
+fn unproven(take: impl FnOnce() -> Option<Shot>) -> Option<Shot> {
+  let shot = take()?;
+  Some(Shot {
+    unsure: vec![true; shot.pixels.len()],
+    ..shot
+  })
+}
+
+#[cfg(test)]
+fn spoiled(mut shot: Shot, spoils: &mut Option<Spoils>) -> Shot {
+  if let Some(spoils) = spoils {
+    spoils(&mut shot.pixels, shot.width);
+  }
+  shot
+}
+
 /// The app itself is asked to draw, so it can take as long as the app wants.
-fn print(window: Handle, stop: &Stop) -> Option<Shot> {
+fn print(window: Handle, limit: Duration, stop: &Stop) -> Option<Shot> {
   let (whole, seen) = (place_with_edges(window), place_in_sight(window));
   let scale = drawn_scale(window);
   let side = |side: i32| (side as f32 * scale).round() as i32;
   let (width, height) = (side(whole.width), side(whole.height));
-  let shot = within(PRINT, stop, move || printed(window.into(), width, height))??;
+  let shot = within(limit, stop, move || printed(window.into(), width, height))??;
   let shot = shot.enlarged(whole.width, whole.height)?;
   let part = common(whole, seen)?;
   shot.part(from(part, Point { x: whole.x, y: whole.y }))
@@ -488,7 +535,12 @@ fn printed(window: HWND, width: i32, height: i32) -> Option<Shot> {
     SelectObject(canvas, before);
     let _ = DeleteObject(bitmap.into());
     let _ = DeleteDC(canvas);
-    pixels.map(|pixels| Shot { pixels, width, height })
+    pixels.map(|pixels| Shot {
+      pixels,
+      unsure: Vec::new(),
+      width,
+      height,
+    })
   }
 }
 
@@ -752,23 +804,28 @@ mod tests {
   }
 
   #[test]
-  fn look_believes_a_picture_that_is_the_same_twice() {
+  fn look_is_sure_only_of_what_two_pictures_show_alike() {
     let whole = plain(RED, 8, 8);
     let mut half = whole.clone();
     half.pixels[32..].fill(BLACK);
-    let taken = |last: Option<&Shot>, has_time: bool, shots: &[&Shot]| {
+    let taken = |last: Option<&Shot>, shots: &[&Shot]| {
       let mut left = shots.iter().map(|shot| (*shot).clone());
-      let shot = same_twice(last.map(Shot::sign), || has_time, || left.next());
+      let shot = same_twice(last.map(Shot::sign), || left.next()).unwrap();
       (shot, left.count())
     };
-    let is_whole = |left| (Some(whole.clone()), left);
-    assert_eq!(taken(Some(&whole), true, &[&whole, &half]), is_whole(1));
-    assert_eq!(taken(None, true, &[&whole, &whole, &half]), is_whole(1));
-    assert_eq!(taken(Some(&whole), true, &[&half, &whole, &whole, &half]), is_whole(1));
-    assert_eq!(taken(None, false, &[&whole, &half]), is_whole(1));
-    assert_eq!(taken(None, true, &[&whole]), (None, 0));
-    // It moves by itself.
-    assert_eq!(taken(None, true, &[&half, &whole, &half, &whole, &half]), is_whole(1));
+    assert_eq!(taken(Some(&whole), &[&whole, &half]), (whole.clone(), 1));
+    assert_eq!(taken(None, &[&whole, &whole, &half]), (whole.clone(), 1));
+    assert_eq!(taken(Some(&whole), &[&half, &whole, &whole, &half]), (whole.clone(), 1));
+    let unsure = |shot: &Shot, from: usize| Shot {
+      unsure: (0..64).map(|at| at >= from).collect(),
+      ..shot.clone()
+    };
+    assert_eq!(
+      taken(None, &[&whole, &half, &whole, &half, &half]),
+      (unsure(&half, 32), 1)
+    );
+    assert_eq!(taken(None, &[&half]), (unsure(&half, 0), 0));
+    assert_eq!(taken(None, &[&plain(RED, 4, 4), &half]), (unsure(&half, 0), 0));
   }
 
   #[test]
