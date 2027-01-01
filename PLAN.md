@@ -651,8 +651,9 @@ What the screens share:
 - A message that an agent has planned stands in such a line as well once it goes, with a clock, its words, "planned by Codex, 3 of 6",
   and all of its words below it at a click. Under it one can copy it, go back to before it or begin another chat there, but not edit
   it. What you have planned stands in your bubble.
-- In the middle of a turn such a line, that of a background task or a helper, and your own message stand as close to the step above
-  them as two steps stand to each other. What another agent is told later keeps the room for the time and the buttons of the reply.
+- In the middle of a turn such a line, that of a background task or a helper, a message of another chat or of a helper, and your own
+  message stand as close to the step above them as two steps stand to each other. What another agent is told later keeps the room for
+  the time and the buttons of the reply.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
   menu with the server switches. Autopilot is orange for as long as it is on.
