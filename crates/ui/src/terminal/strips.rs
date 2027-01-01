@@ -145,7 +145,6 @@ fn drawn(ctx: &mut Ctx, id: &'static str, says: Says, does: impl Fn() + Send + S
     .child(button)
 }
 
-/// Above the output of a background task that came from the terminal.
 #[derive(Clone)]
 pub struct AboveTask {
   /// Made once, in `create`.

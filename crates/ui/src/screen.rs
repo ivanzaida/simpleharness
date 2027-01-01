@@ -868,7 +868,6 @@ impl Screen {
     self.stroke(key.into());
   }
 
-  /// For a key that is not written in the same way on both systems, or writes another sign than it has.
   pub fn stroke(&mut self, stroke: Stroke) {
     self.goes_down(stroke.clone());
     self.comes_up(stroke);

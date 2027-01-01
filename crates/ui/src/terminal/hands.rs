@@ -22,13 +22,11 @@ use crate::theme::Space;
 const NOTCH: f32 = 40.0;
 const LINES_OF_A_NOTCH: f32 = 3.0;
 
-/// What a person does with the keys and the pointer while they are in the screen.
 pub(super) struct Hands {
   pub screen: Screen,
   pub element: ElementRef,
   pub grid: Grid,
   pub composed: Signal<String>,
-  /// The shell hears what is typed.
   pub works: AtomicBool,
   pub is_a_mac: bool,
   does: Arc<dyn Fn(Does) + Send + Sync>,
@@ -238,7 +236,6 @@ impl Hands {
     }
   }
 
-  /// One step while the pointer stays above or below.
   pub fn goes_on(&self) {
     let (x, y) = {
       let pointer = lock(&self.pointer);

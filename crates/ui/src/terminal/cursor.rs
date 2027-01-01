@@ -8,6 +8,7 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::{TextStyle, TextUnderline};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::terminal::{Cursor, Ink, Shape};
 
 use super::cells::{Cell, cell_at};
@@ -84,12 +85,9 @@ impl Component for TerminalCursor {
     } = ctx.props::<CursorView>().clone();
     let (cursor, composed) = (screen.cursor().get(), composed.get());
     let has_focus = element.focus_signal().get() && self.keys.has_the_window_in_front();
-    let all = Column::new()
-      .absolute(Space::Lg.px(), Space::Md.px(), 0.0, 0.0)
-      .overflow_visible();
     let Some(cursor) = cursor else {
       self.blinks.stop();
-      return all;
+      return Column::new().absolute(0.0, 0.0, 0.0, 0.0);
     };
     composer.set_caret(ImeCursorArea {
       x: Space::Lg.px() + grid.at(cursor.column),
@@ -104,7 +102,9 @@ impl Component for TerminalCursor {
       self.blinks.stop();
     }
     self.was.set(may_blink.then_some(cursor));
-    let all = all.absolute(Space::Lg.px(), Space::Md.px() + f32::from(cursor.row) * HIGH, 0.0, HIGH);
+    let all = Column::new()
+      .absolute(0.0, f32::from(cursor.row) * HIGH, Dimension::Pct(100.0), HIGH)
+      .overflow_visible();
     let paints = Paints::of(ctx);
     if !composed.is_empty() {
       let style = styled(&Ink::default(), paints.ink(&Ink::default(), false).letters);

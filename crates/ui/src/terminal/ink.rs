@@ -40,7 +40,7 @@ impl Paints {
     if ink.reversed {
       (letters, behind) = (behind, letters);
     }
-    let is_hidden_by_its_colour = letters.0 == behind.0 && !is_selected;
+    let is_hidden_by_its_colour = ink.letters.is_some() && ink.letters == ink.behind && !is_selected;
     if is_selected {
       behind = (self.selected, true);
     }
@@ -170,7 +170,7 @@ mod tests {
             };
             let paint = paints.ink(&ink, is_selected);
             let ground = paint.behind.unwrap_or(paints.ground);
-            let of_one_colour = letters == behind;
+            let of_one_colour = letters.is_some() && letters == behind;
             assert!(
               of_one_colour || contrast(paint.letters, ground) >= ENOUGH,
               "{theme:?}: {letters:?} on {behind:?}"

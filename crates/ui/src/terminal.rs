@@ -51,7 +51,6 @@ pub struct Terminal {
   pub on_press: Arc<dyn Fn(Does) + Send + Sync>,
 }
 
-/// The person wants it closed while something still runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closing {
   pub runs: Runs,
@@ -92,7 +91,7 @@ impl PartialEq for Terminal {
 
 impl From<Terminal> for Element {
   fn from(terminal: Terminal) -> Self {
-    Element::component_keyed::<Whole>("terminal", terminal)
+    Element::component_keyed::<Whole>(format!("terminal {}", terminal.screen.lines().id()), terminal)
   }
 }
 

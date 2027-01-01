@@ -113,7 +113,6 @@ fn letters(line: &str, ink: &mut Ink) -> Vec<(char, Ink)> {
   all
 }
 
-/// Between `[` and `m`.
 fn numbers(line: &mut Peekable<Chars<'_>>) -> Vec<u8> {
   let code: String = line.by_ref().skip(1).take_while(|letter| *letter != 'm').collect();
   code
