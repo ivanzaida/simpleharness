@@ -697,6 +697,8 @@ fn browser_keyboard_allows_no_approval_as_a_page_closes_itself() {
     (true, "browser-reload"),
     (false, "played-page"),
     (false, "browser-reload"),
+    (true, "tab-page-"),
+    (true, "close-page-"),
   ] {
     let stage = stage();
     let mut screen = screen_on(&stage);
@@ -705,8 +707,19 @@ fn browser_keyboard_allows_no_approval_as_a_page_closes_itself() {
     }
     beside(&mut screen, TIMES);
     waits_for_approval(&stage, &mut screen);
-    screen.click(place);
-    screen.settle();
+    if place.ends_with("page-") {
+      screen.click("tab-changes");
+      screen.key("Right");
+      if place.starts_with("close") {
+        screen.key("Tab");
+      }
+      screen.settle();
+      let focus = screen.focus().unwrap_or_default();
+      assert!(focus.starts_with(place), "{focus}");
+    } else {
+      screen.click(place);
+      screen.settle();
+    }
     screen.wait(A_PAUSE);
     screen.hold_key("Control");
     stage.web().last().closes_by_itself();

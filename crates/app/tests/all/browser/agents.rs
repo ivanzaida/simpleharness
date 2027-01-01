@@ -1571,6 +1571,36 @@ fn browser_agent_page_comes_to_the_front_once_nobody_has_to_decide() {
 }
 
 #[test]
+fn browser_agent_page_that_goes_with_the_empty_pane_allows_nothing_by_a_key_at_its_tab() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.desk.side.bring_back();
+  super::waits_for_approval(&stage, &mut window.screen);
+  let (page, _) = window.shows(IMPORT, &who("Codex"));
+  let is_at_its_tab = |window: &Beside<'_>| window.screen.focus().is_some_and(|at| at.starts_with("tab-page-"));
+  for _ in 0..60 {
+    if !is_at_its_tab(&window) {
+      window.screen.key("Tab");
+    }
+  }
+  assert!(is_at_its_tab(&window), "{:?}", window.screen.focus());
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.hold_key("Control");
+  page.closes_by_itself();
+  drop(page);
+  window
+    .screen
+    .until("it has closed itself", |_| stage.web().pages().is_empty());
+  window.screen.settle();
+  assert!(!window.screen.desk.side.opened().get_untracked().is_open);
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.key("Ctrl+Enter");
+  window.screen.settle();
+  let answers = stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(()));
+  assert!(answers.is_empty(), "{:?}", window.screen.focus());
+}
+
+#[test]
 fn browser_agent_change_waits_behind_the_empty_pane_over_the_chat() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
