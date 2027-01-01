@@ -246,6 +246,14 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
       let to = path.split_once('?').map_or("", |(_, to)| to);
       return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
     }
+    "/slowly" => {
+      let (after, to) = path.split_once('?').and_then(|(_, rest)| rest.split_once(',')).unwrap();
+      thread::sleep(Duration::from_millis(after.parse().unwrap()));
+      if !to.is_empty() {
+        return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
+      }
+      ("200 OK", html("Slowly"))
+    }
     "/stays" if method == "POST" => (
       "200 OK\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
       WELCOME.to_owned(),

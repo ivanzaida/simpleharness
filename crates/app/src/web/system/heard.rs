@@ -86,6 +86,7 @@ impl Heard {
   }
 
   pub fn stays_after_all(&self) {
+    self.hands.leads_the_page_no_more();
     self.has_not_begun.store(false, Ordering::Relaxed);
     self.is_where_it_was();
   }
@@ -235,6 +236,7 @@ impl Heard {
       Came::Why { going } if !self.is_missing() => self.fails(Missing::Other, Some(&going)),
       Came::Why { .. } => {}
       Came::Page { address } => {
+        self.hands.leads_the_page_no_more();
         // The page that has opened this one can write there, and no address of another may stand above that.
         if address == "about:blank" {
           lock(&self.has_come_to).clear();

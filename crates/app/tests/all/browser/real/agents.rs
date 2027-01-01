@@ -1,11 +1,12 @@
 mod keyboard;
 
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use lurq::app::events::{ImeEvent, MouseButton};
 use simpleharness::place::Pane;
-use simpleharness::web::agent::hands::REST;
+use simpleharness::web::agent::hands::{REST, Shared};
 use simpleharness::web::{Act, Aim, NotDone, Page, Reading, What};
 use simpleharness_link::messages::News;
 use simpleharness_link::pages::{
@@ -157,7 +158,7 @@ impl<'s> Real<'s> {
     all.join("\n")
   }
 
-  fn page(&self) -> std::sync::Arc<dyn Page> {
+  fn page(&self) -> Arc<dyn Page> {
     front(&self.own.screen).unwrap()
   }
 }
@@ -588,7 +589,7 @@ fn browser_real_agent_finds_nothing_of_what_you_type_for_nobody_else() {
   let list = looked.split('[').find(|line| line.contains("select \"Port\"")).unwrap();
   let number = list.split(' ').next().unwrap().parse().unwrap();
   let hands = page.hands();
-  let _acting = hands.begins_to_act(hands.is_free().unwrap());
+  let _acting = hands.begins_to_act(hands.is_free().unwrap(), &Arc::default());
   let chooses = |choice: &str| {
     let began = Instant::now();
     loop {
@@ -940,6 +941,191 @@ fn browser_real_agent_loads_a_page_anew_without_its_form() {
     assert_eq!(real.own.answers(closes), Ok(Said::Closed));
     real.rests();
   }
+  drop(real);
+}
+
+fn goes_to(address: &str) -> Does {
+  Does::GoTo {
+    address: address.into(),
+    within: None,
+  }
+}
+
+const BACK: Does = Does::GoBack { within: None };
+const FORWARD: Does = Does::GoForward { within: None };
+
+#[test]
+fn browser_real_agent_goes_back_and_forward_and_to_an_address() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let nowhere = |real: &mut Real<'_>, does: Does| {
+    let answer = real.does(does);
+    assert!(
+      matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("it stayed where it is")),
+      "{answer:?}"
+    );
+  };
+  nowhere(&mut real, BACK);
+  nowhere(&mut real, FORWARD);
+  let is_at = |now: &PageNow, path: &str, title: &str| {
+    assert_eq!((now.address.as_str(), &*now.title), (&*site.page(path), title));
+  };
+  is_at(&real.is_done(goes_to("/fares")), "/fares", "Fares");
+  is_at(&real.is_done(BACK), "/import", "Import");
+  assert!(real.look().contains("text field \"Name\""));
+  nowhere(&mut real, BACK);
+  is_at(&real.is_done(FORWARD), "/fares", "Fares");
+  nowhere(&mut real, FORWARD);
+  is_at(&real.is_done(goes_to(&site.page("/moves"))), "/moves", "Moves");
+  real.is_done(click("Push"));
+  is_at(&real.is_done(BACK), "/moves", "Moves");
+  is_at(&real.is_done(goes_to("#there")), "/moves#there", "Moves");
+  assert_eq!(real.own.tabs(), 1);
+  drop(real);
+  has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_agent_goes_back_to_what_came_of_a_form_without_sending_it_again() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/stays"));
+  assert_eq!(real.is_done(click("Sign in")).title, "Welcome, Kim");
+  assert_eq!(real.is_done(goes_to("/fares")).title, "Fares");
+  let now = real.is_done(BACK);
+  assert_eq!(now.address.path(), "/stays");
+  // What the browser has not kept it loads again after a moment, by the address alone.
+  real.own.screen.wait(super::super::TRIES_AGAIN);
+  real.rests();
+  assert_eq!(site.posts(), 1, "{:?}", site.asked());
+  real.is_done(FORWARD);
+  real.is_done(BACK);
+  real.is_done(goes_to("/stays"));
+  assert_eq!(site.posts(), 1, "{:?}", site.asked());
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_stays_at_the_site_of_a_page_that_is_yours() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let other = Site::new();
+  let mut real = Real::shows(&stage, &folder, &other.page("/fares"));
+  real.page().go(&Url::parse(&site.page("/import")).unwrap());
+  real.until("it is there", |real| real.page().title().get_untracked() == "Import");
+  real.rests();
+  let own = site.page("/").trim_end_matches('/').to_owned();
+  real.site.clone_from(&own);
+  // As the switch does it for a page of the person at a site of the web, which no test can reach.
+  real.page().hands().shares(Shared::OnlyAt(own.clone()));
+  let elsewhere = format!("http://{}", other.address());
+  let stays = |real: &mut Real<'_>, does: Does, at: &str| {
+    let now = real.is_done(does);
+    assert_eq!(now.address.as_str(), site.page(at));
+    let refused = Happened {
+      site: own.clone(),
+      what: Refused::Site(Some(elsewhere.clone())),
+    };
+    assert_eq!(now.happened, [refused]);
+    assert!(now.let_in);
+    assert_eq!(real.page().address().get_untracked(), site.page(at));
+  };
+  stays(&mut real, BACK, "/import");
+  assert!(real.page().can_go_back().get_untracked(), "the person still can");
+  stays(&mut real, goes_to(&format!("/moved?{}", other.address())), "/import");
+  assert_eq!(real.is_done(goes_to("/fares")).title, "Fares");
+  assert_eq!(real.is_done(BACK).title, "Import");
+  assert!(real.look().contains("Name"));
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_leads_no_page_of_yours_away_by_a_late_redirect() {
+  let _one = one_at_a_time();
+  for ends in ["takes over", "takes over and gives back at once", "is given up"] {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let other = Site::new();
+    let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+    let own = real.site.clone();
+    real.page().hands().shares(Shared::OnlyAt(own.clone()));
+    let goes = goes_to(&format!("/slowly?1500,{}", other.address()));
+    let call = real.own.asks(&who("Codex"), Some((real.number, &own)), goes);
+    let is_asked = |site: &Site| site.asked().iter().any(|asked| asked.contains("/slowly"));
+    real.until("the server is asked", |_| is_asked(&site));
+    match ends {
+      "is given up" => stage.tells(&News::LeavePage(call)),
+      _ => real.own.screen.click("browser-take-over"),
+    }
+    if ends == "takes over and gives back at once" {
+      real.own.screen.click("browser-take-over");
+    }
+    real.until("nothing is on its way any more", |real| {
+      let page = real.page();
+      !page.hands().is_acting() && !page.loads().get_untracked()
+    });
+    real.rests();
+    let page = real.page();
+    assert_eq!(page.address().get_untracked(), site.page("/import"), "{ends}");
+    assert!(page.hands().is_shared(), "{ends}");
+
+    if ends == "takes over" {
+      real.own.screen.click("browser-take-over");
+    }
+    if ends != "is given up" {
+      let Ok(Said::Done(now)) = real.own.answers(call) else {
+        panic!("{ends}: {:?}", real.own.answer(call));
+      };
+      let refused = Happened {
+        site: own.clone(),
+        what: Refused::Site(None),
+      };
+      assert_eq!(now.happened, [refused], "{ends}");
+    }
+    assert_eq!(real.is_done(goes_to("/moves")).happened, [], "{ends}");
+
+    page.go(&Url::parse(&other.page("/fares")).unwrap());
+    real.until("the person can go there", |real| {
+      real.page().title().get_untracked() == "Fares"
+    });
+    assert!(!real.page().hands().is_shared());
+    drop((page, real));
+    has_ended(folder.path());
+  }
+}
+
+#[test]
+fn browser_real_agent_waits_for_a_slow_page_no_longer_than_it_wants() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let goes = |after: u64, within: u64| Does::GoTo {
+    address: format!("/slowly?{after},"),
+    within: Some(Within::new(within)),
+  };
+  let now = real.is_done(goes(700, 60_000));
+  assert_eq!(now.title, "Slowly");
+  let answer = real.does(goes(5_000, 1_000));
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_leaves_a_page_that_did_not_come() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let (at, own) = (site.address(), real.site.clone());
+  drop(site);
+  let now = real.is_done(goes_to("/fares"));
+  let is_told = |problem: &Problem| problem.text.contains("does not answer");
+  assert!(now.problems.iter().any(is_told), "{now:?}");
+  let _again = Site::at(&at);
+  assert_eq!(real.is_done(goes_to("/moves")).address.as_str(), format!("{own}/moves"));
+  assert!(real.look().contains("Push"));
   drop(real);
 }
 

@@ -28,6 +28,13 @@ pub const GOES_NOWHERE: &str = "The page wanted to go to an address that is neit
                                 has made. That is not shown beside the chat, so it stayed where it is.";
 pub const ONLY_THE_USER_ALLOWS: &str = "The page asked for something that only the user can allow, such as the microphone or where \
                                         they are. It was refused.";
+pub const NOTHING_BEFORE: &str = "There is no page before this one to go back to, so it stayed where it is.";
+pub const NOTHING_AFTER: &str = "There is no page after this one to go forward to, so it stayed where it is.";
+pub const NO_ADDRESS: &str = "That is no address, so the page stayed where it is.";
+pub const ONLY_ITS_SITE: &str = "The page stays at the site where it is, with the same scheme, host and port, so it did not go there. \
+                                 `browser.show` opens a page of its own for another site.";
+pub const STILL_ON_ITS_WAY: &str = "The page has not come yet: its server takes longer than was waited for, and until then the one \
+                                    before is still there. `waitForURL` waits on for its address.";
 pub const ONLY_WEB: &str = "Only pages with `http` or `https` are shown.";
 pub const NOT_KNOWN: &str = "The window did not understand what is to be done there.";
 
