@@ -429,7 +429,7 @@ fn browser_real_agent_works_where_nobody_looks() {
   real.rests();
   assert!(real.own.screen.is_there("browser-page"));
   works(&mut real, "Eve");
-  real.own.screen.desk.side.close(&Pane::Browser);
+  real.own.screen.desk.side.put_away();
   real.rests();
   works(&mut real, "Kim");
 }

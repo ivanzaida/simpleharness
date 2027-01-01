@@ -17,7 +17,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
-use simpleharness::place::Pane;
 use simpleharness::web::pages::OfChat;
 use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
@@ -27,8 +26,8 @@ use simpleharness_ui::screen::until_within;
 use tempfile::TempDir;
 use url::Url;
 
-use super::adds_a_page;
 use super::site::Site;
+use super::{adds_a_page, presses_the_cross_of_the_page};
 use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -97,10 +96,7 @@ impl<'s> Window<'s> {
   fn on(stage: &'s Stage, browser: &Arc<Browser>) -> Self {
     let mut screen = Screen::browsing(stage, browser.clone());
     screen.open(CSV);
-    // After a window with the same stage its tab is still open.
-    if !screen.desk.side.is_open(&Pane::Browser) {
-      screen.click("open-browser");
-    }
+    screen.click("open-browser");
     Self { screen }
   }
 
@@ -477,13 +473,13 @@ fn browser_real_page_goes_on_until_its_tab_is_closed() {
   adds_a_page(&mut window.screen);
   window.screen.settle();
   window.goes_to(&format!("{}/fares", site.address()), "Fares");
-  window.screen.click("close-browser");
+  window.screen.click("close-panes");
   let before = ticks();
   window.until("it goes on, while nobody sees it", |_| ticks() > before + 1);
 
   window.screen.click("open-browser");
   window.screen.settle();
-  let first = window.screen.ids("browser-close-").remove(0);
+  let first = window.screen.ids("close-page-").remove(0);
   window.screen.click(&first);
   window.rests();
   let last = ticks();
@@ -1040,10 +1036,7 @@ fn browser_real_ends_a_while_after_its_last_page() {
   window.screen.wait(WITHOUT_PAGES * 2);
   assert!(browser.is_running());
   let closes = |window: &mut Window<'_>| {
-    window.screen.click("browser-more");
-    window.screen.settle();
-    window.screen.click("browser-close-page");
-    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
   };
   closes(&mut window);
   window.screen.wait(WITHOUT_PAGES / 2);

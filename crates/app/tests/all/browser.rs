@@ -4,10 +4,12 @@ mod keyboard;
 pub mod real;
 pub mod site;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq::core::Effect;
 use lurq_browser::{MenuItem, MenuKind};
 use serde_json::json;
 use simpleharness::chat::transcript::leads_there;
@@ -82,13 +84,33 @@ fn closes_all(screen: &mut Screen<'_>) {
   let pages = screen.desk.pages.clone();
   let chat = screen.desk.known.shown().get_untracked();
   for tab in pages.of(&chat).tabs().get_untracked().iter() {
-    assert!(pages.closes_unless_it_is_used(&chat, tab.number, false));
+    assert!(pages.closes_unless_it_is_used(&chat, tab.number));
   }
   screen.settle();
 }
 
 fn parsed(address: &str) -> Url {
   Url::parse(address).unwrap()
+}
+
+pub fn puts_the_pane_away(screen: &mut Screen<'_>) {
+  screen.click("close-panes");
+  screen.settle();
+}
+
+pub fn presses_the_cross_of_the_page(screen: &mut Screen<'_>) {
+  let tabs = screen.ids("tab-page-");
+  let front = tabs
+    .iter()
+    .find(|tab| screen.said(tab, "a11y_selected").as_deref() == Some("true"))
+    .expect("a page is in front");
+  screen.click(&front.replacen("tab-", "close-", 1));
+  screen.settle();
+}
+
+fn symbols(screen: &Screen<'_>) -> Vec<String> {
+  let first = |tab: &String| screen.text(tab).chars().next().map(String::from);
+  screen.ids("tab-page-").iter().filter_map(first).collect()
 }
 
 /// Without the symbols, which are letters of a font of their own.
@@ -123,7 +145,11 @@ fn browser_opens_from_the_environment_and_asks_where_to_go() {
   screen.settle();
   assert!(screen.desk.side.is_open(&Pane::Browser));
   assert_eq!(screen.focus().as_deref(), Some("browser-address"));
-  assert!(stage.web().pages().is_empty() && !screen.is_there("browser-tabs"));
+  assert!(stage.web().pages().is_empty());
+  let [new] = &screen.ids("tab-page-")[..] else {
+    panic!("it has a tab")
+  };
+  assert_eq!(says(&screen, new), "New page");
 
   screen.write("localhost:3000/import");
   screen.key("Enter");
@@ -132,8 +158,7 @@ fn browser_opens_from_the_environment_and_asks_where_to_go() {
   assert!(is_of_the_chat(&page));
   assert!(screen.shows("The page http://localhost:3000/import"));
   page.is_called("Import");
-  screen.click("close-browser");
-  screen.settle();
+  puts_the_pane_away(&mut screen);
   assert_eq!(stage.web().pages().len(), 1, "the page goes on");
   let [row] = &screen.ids("page-")[..] else {
     panic!("one page is on the card")
@@ -144,8 +169,7 @@ fn browser_opens_from_the_environment_and_asks_where_to_go() {
   screen.settle();
   assert!(screen.is_there("played-page"));
   assert_eq!(screen.value("browser-address"), "localhost:3000/import");
-  screen.click("close-browser");
-  screen.settle();
+  puts_the_pane_away(&mut screen);
   screen.click(&row);
   screen.settle();
   assert!(screen.is_there("played-page"));
@@ -224,7 +248,6 @@ fn browser_keeps_one_page_for_one_address() {
   let stage = stage();
   let mut screen = screen_on(&stage);
   beside(&mut screen, TIMES);
-  assert!(!screen.is_there("browser-tabs"), "one page needs no tab");
   beside(&mut screen, OFFICE);
   beside(&mut screen, "http://localhost:8080/#today");
   assert_eq!(addresses(&stage), [TIMES, OFFICE]);
@@ -241,6 +264,7 @@ fn browser_keeps_one_page_for_one_address() {
 fn browser_has_a_tab_for_each_page() {
   let stage = stage();
   let mut screen = screen_on(&stage);
+  screen.desk.side.widen(700.0, true);
   for (address, title) in [
     (TIMES, "Ferry times"),
     (OFFICE, "Harbour office"),
@@ -250,14 +274,14 @@ fn browser_has_a_tab_for_each_page() {
     stage.web().last().is_called(title);
   }
   screen.settle();
-  let tabs = screen.ids("browser-tab-");
+  let tabs = screen.ids("tab-page-");
   let names: Vec<_> = tabs.iter().map(|tab| says(&screen, tab)).collect();
   assert_eq!(names, ["Ferry times", "Harbour office", "docs.example"]);
   screen.click(&tabs[0]);
   screen.settle();
   assert_eq!(screen.value("browser-address"), "localhost:8080");
 
-  let close = |tab: &str| tab.replace("-tab-", "-close-");
+  let close = |tab: &str| tab.replacen("tab-", "close-", 1);
   screen.click("message-text");
   screen.click(&close(&tabs[0]));
   screen.settle();
@@ -269,37 +293,182 @@ fn browser_has_a_tab_for_each_page() {
   screen.wait(Duration::from_secs(1));
   screen.click(&close(&tabs[2]));
   screen.settle();
-  assert!(!screen.is_there("browser-tabs"));
+  assert_eq!(screen.ids("tab-page-"), tabs[1..2]);
 
   adds_a_page(&mut screen);
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("browser-address"));
   assert_eq!(screen.value("browser-address"), "");
-  assert_eq!(screen.ids("browser-tab-").len(), 2);
+  assert_eq!(screen.ids("tab-page-").len(), 2);
   screen.wait(Duration::from_secs(1));
   adds_a_page(&mut screen);
   screen.settle();
-  assert_eq!(screen.ids("browser-tab-").len(), 2, "one that goes nowhere is enough");
+  assert_eq!(screen.ids("tab-page-").len(), 2, "one that goes nowhere is enough");
   types(&mut screen, "localhost:3000");
   assert_eq!(addresses(&stage), [OFFICE, "http://localhost:3000/"]);
-  assert_eq!(screen.ids("browser-tab-").len(), 2);
+  assert_eq!(screen.ids("tab-page-").len(), 2);
 }
 
 #[test]
-fn browser_closes_the_only_page_with_its_pane() {
+fn browser_goes_with_its_last_page() {
   let stage = stage();
   let mut screen = screen_on(&stage);
   beside(&mut screen, TIMES);
-  chooses(&mut screen, "browser-close-page");
+  presses_the_cross_of_the_page(&mut screen);
   assert!(stage.web().pages().is_empty());
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
   assert!(!screen.desk.side.is_open(&Pane::Browser) && !screen.is_there("browser"));
 
   let changes = Pane::Changes { file: None };
   screen.desk.side.open(changes.clone());
   beside(&mut screen, TIMES);
-  chooses(&mut screen, "browser-close-page");
+  presses_the_cross_of_the_page(&mut screen);
   assert!(stage.web().pages().is_empty());
-  assert!(screen.desk.side.is_open(&changes) && !screen.is_there("tab-browser"));
+  assert!(screen.desk.side.is_open(&changes) && screen.ids("tab-page-").is_empty());
+
+  screen.desk.side.close(&changes);
+  for is_shown in [true, false] {
+    beside(&mut screen, TIMES);
+    if !is_shown {
+      screen.open(HEIC);
+    }
+    stage.web().last().closes_by_itself();
+    screen.until("it has closed itself", |_| stage.web().pages().is_empty());
+    screen.open(CSV);
+    screen.settle();
+    let opened = screen.desk.side.opened().get_untracked();
+    assert!(opened.tabs.is_empty() && !opened.is_open, "{opened:?}");
+  }
+}
+
+#[test]
+fn browser_has_a_tab_as_long_as_it_has_a_page_whatever_comes_at_the_same_moment() {
+  let stage = Arc::new(stage());
+  let mut screen = screen_on(&stage);
+  let (pages, side) = (screen.desk.pages.clone(), screen.desk.side.clone());
+  let chat = screen.desk.known.shown().get_untracked();
+  let closes = |number| assert!(pages.closes_unless_it_is_used(&chat, number));
+  for _ in 0..200 {
+    for address in [TIMES, OFFICE] {
+      screen.desk.show_beside(&parsed(address));
+    }
+    let both = pages.of(&chat).tabs().get_untracked();
+    let at_once = Barrier::new(both.len());
+    std::thread::scope(|scope| {
+      for tab in both.iter() {
+        scope.spawn(|| {
+          at_once.wait();
+          closes(tab.number);
+        });
+      }
+    });
+    let opened = side.opened().get_untracked();
+    assert!(opened.tabs.is_empty() && !opened.is_open, "{opened:?}");
+  }
+
+  beside(&mut screen, TIMES);
+  let times = stage.web().last();
+  let has_opened = AtomicBool::new(false);
+  let opens_as_it_closes = {
+    let (opened, stage) = (side.opened().clone(), stage.clone());
+    Effect::new(move || {
+      if opened.with(|opened| opened.tabs.is_empty()) && !has_opened.swap(true, Ordering::Relaxed) {
+        assert!(stage.web().opens_a_window(&times, "https://sign-in.example/"));
+      }
+    })
+  };
+  closes(pages.of(&chat).front().get_untracked());
+  drop(opens_as_it_closes);
+  screen.settle();
+  assert!(screen.shows("The page https://sign-in.example/"));
+  assert_eq!(screen.ids("tab-page-").len(), 1);
+}
+
+#[test]
+fn browser_has_its_pages_among_the_other_tabs() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  let changes = Pane::Changes { file: None };
+  screen.desk.side.open(changes.clone());
+  beside(&mut screen, TIMES);
+  beside(&mut screen, OFFICE);
+  stage.web().last().is_called("Berths");
+  screen.settle();
+  let all = |screen: &Screen<'_>| {
+    screen
+      .ids("tab-")
+      .iter()
+      .map(|tab| says(screen, tab))
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(all(&screen), ["Changes", "localhost:8080", "Berths"]);
+  let signs = symbols(&screen);
+  assert_ne!(signs[0], signs[1], "only one of the two is open to agents");
+  let pages = screen.ids("tab-page-");
+
+  screen.click(&pages[0]);
+  screen.settle();
+  screen.click("tab-changes");
+  screen.settle();
+  assert!(screen.desk.side.shows(&changes) && !screen.is_there("played-page"));
+  assert_eq!(all(&screen).len(), 3);
+  adds_a_page(&mut screen);
+  assert!(
+    screen.shows(&format!("The page {TIMES}")),
+    "the plus leads to the one that was in front last"
+  );
+  assert_eq!(all(&screen).len(), 3);
+
+  screen.click("tab-changes");
+  screen.settle();
+  screen.click("message-text");
+  screen.key("F6");
+  screen.settle();
+  assert!(stage.web().pages()[0].is_with_the_keyboard(), "also from behind");
+
+  screen.wait(Duration::from_secs(1));
+  screen.click("tab-changes");
+  screen.settle();
+  screen.click(&pages[1].replacen("tab-", "close-", 1));
+  screen.settle();
+  assert!(screen.desk.side.shows(&changes), "what is behind goes unnoticed");
+  assert_eq!(addresses(&stage), [TIMES]);
+
+  puts_the_pane_away(&mut screen);
+  screen.click("title-bar-panes");
+  screen.settle();
+  assert!(screen.desk.side.shows(&changes) && screen.ids("tab-page-").len() == 1);
+}
+
+#[test]
+fn browser_that_was_opened_from_the_details_keeps_its_page_when_esc_leads_back() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  for _ in 0..40 {
+    if screen.focus().as_deref() == Some("open-browser") {
+      break;
+    }
+    screen.key("Tab");
+  }
+  assert_eq!(screen.focus().as_deref(), Some("open-browser"));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-address"));
+  screen.write("localhost:3000");
+  screen.key("Enter");
+  screen.settle();
+  screen.key("F6");
+  screen.key("Shift+Tab");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-reload"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.desk.side.is_open(&Pane::Browser));
+  assert_eq!(addresses(&stage), ["http://localhost:3000/"]);
+  screen.click("title-bar-panes");
+  screen.settle();
+  assert!(screen.is_there("played-page"));
+  assert_eq!(screen.ids("tab-page-").len(), 1);
 }
 
 #[test]
@@ -319,14 +488,14 @@ fn browser_decides_anew_whose_page_it_is_for_what_is_typed() {
   beside(&mut screen, OFFICE);
   stage.web().last().is_called("Berths");
   screen.settle();
-  let first = screen.ids("browser-tab-").remove(0);
+  let first = screen.ids("tab-page-").remove(0);
   screen.click(&first);
   screen.settle();
   types(&mut screen, "parcels.example");
   let parcels = stage.web().last();
   parcels.is_called("Parcels");
   screen.settle();
-  let tabs = screen.ids("browser-tab-");
+  let tabs = screen.ids("tab-page-");
   let names: Vec<_> = tabs.iter().map(|tab| says(&screen, tab)).collect();
   assert_eq!(
     names,
@@ -470,7 +639,7 @@ fn browser_has_a_window_of_a_page_as_a_tab_beside_it() {
   let mut screen = screen_on(&stage);
   beside(&mut screen, TIMES);
   beside(&mut screen, OFFICE);
-  let first = screen.ids("browser-tab-").remove(0);
+  let first = screen.ids("tab-page-").remove(0);
   screen.click(&first);
   screen.settle();
   let times = stage.web().pages().remove(0);
@@ -479,7 +648,7 @@ fn browser_has_a_window_of_a_page_as_a_tab_beside_it() {
   let window = stage.web().last();
   assert_eq!(window.whose, times.whose, "or a sign-in in it is of no use");
   assert!(screen.shows("The page https://sign-in.example/"));
-  let tabs = screen.ids("browser-tab-");
+  let tabs = screen.ids("tab-page-");
   assert_eq!(
     says(&screen, &tabs[1]),
     "sign-in.example",
@@ -488,7 +657,7 @@ fn browser_has_a_window_of_a_page_as_a_tab_beside_it() {
 
   window.closes_by_itself();
   drop(window);
-  screen.until("it is gone", |screen| screen.ids("browser-tab-").len() == 2);
+  screen.until("it is gone", |screen| screen.ids("tab-page-").len() == 2);
   assert_eq!(addresses(&stage), [TIMES, OFFICE]);
 
   let desk = screen.desk.clone();
@@ -529,8 +698,7 @@ fn browser_says_why_a_page_does_not_come_and_looks_for_a_server_of_this_pc() {
   screen.settle();
   screen.click("browser-load-again");
   assert_eq!(page.asked(), ["load again"]);
-  screen.click("close-browser");
-  screen.settle();
+  puts_the_pane_away(&mut screen);
   screen.wait(TRIES_AGAIN * 3);
   assert!(page.asked().is_empty(), "nobody looks at it");
 
@@ -558,7 +726,7 @@ fn browser_says_that_it_cannot_start_and_can_be_asked_again() {
   screen.click("browser-load-again");
   screen.settle();
   assert_eq!(addresses(&stage), [OFFICE]);
-  assert!(!screen.is_there("browser-tabs") && screen.is_there("played-page"));
+  assert!(screen.ids("tab-page-").len() == 1 && screen.is_there("played-page"));
 }
 
 fn answers(stage: &Stage) -> usize {
@@ -747,8 +915,7 @@ fn browser_has_the_pages_of_each_chat_apart() {
   };
   assert_ne!(of_csv, of_heic, "at the same site as well");
   screen.open(CSV);
-  screen.click("close-browser");
-  screen.settle();
+  puts_the_pane_away(&mut screen);
   assert_eq!(screen.ids("page-").len(), 1);
 
   stage.crash();
@@ -905,14 +1072,21 @@ fn browser_tells_the_runner_nothing_of_a_page() {
 }
 
 #[test]
-fn browser_that_was_open_comes_back_without_taking_the_focus() {
+fn browser_comes_back_with_no_tab_of_a_page_that_has_gone_with_the_window() {
   let stage = stage();
-  let tabs = json!({"all": [{"pane": Pane::Browser, "came": 1}], "is_open": true});
-  let remembered = json!({ "tabs": { CSV.to_string(): tabs } });
-  stage.change(|world| world.remembered = Some(remembered));
-  let screen = screen_on(&stage);
-  assert!(screen.is_there("browser-new"), "{}", screen.outline());
-  assert_ne!(screen.focus().as_deref(), Some("browser-address"));
+  let changes = Pane::Changes { file: None };
+  let browser = json!({"pane": Pane::Browser, "came": 2});
+  let tabs = json!({
+    CSV.to_string(): {"all": [browser], "is_open": true},
+    HEIC.to_string(): {"all": [{"pane": changes, "came": 1}, browser], "is_open": true},
+  });
+  stage.change(|world| world.remembered = Some(json!({ "tabs": tabs })));
+  let mut screen = screen_on(&stage);
+  assert!(!screen.is_there("place-of-panes"), "{}", screen.outline());
+  screen.open(HEIC);
+  screen.settle();
+  assert!(screen.desk.side.shows(&changes));
+  assert_eq!(screen.ids("tab-"), ["tab-changes"]);
 }
 
 #[test]
@@ -937,7 +1111,7 @@ fn browser_renders_only_what_shows_the_change() {
   expects(
     &mut screen,
     &|_| page.is_called("Berths"),
-    &["Strip", "Drawn", "OneTab", "TooltipHost"],
+    &["Panes", "Drawn", "OneTab", "Floats", "TooltipHost"],
   );
   expects(
     &mut screen,

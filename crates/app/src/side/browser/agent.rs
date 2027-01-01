@@ -10,7 +10,7 @@ use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
 use simpleharness_link::chat::{Question, Reply as Answered};
 use simpleharness_link::messages::Ask;
-use simpleharness_ui::browser::{AgentAsks, AgentRow, Answer, At, InUse, Reply, Uses};
+use simpleharness_ui::browser::{AgentAsks, AgentRow, Answer, At, InUse, Reply};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::marks::{Corners, Frame, Line};
 use simpleharness_ui::signals::until;
@@ -21,7 +21,6 @@ use url::Url;
 use super::{ALL, OfChatProps, OnePage, PageProps};
 use crate::desk::Desk;
 use crate::known::{OpenChat, lock};
-use crate::place::Pane;
 use crate::story::Asked;
 use crate::web::Page;
 use crate::web::pages::SignInLasts;
@@ -222,15 +221,7 @@ impl Component for AsksToClose {
     });
     let on_press = move |answer| match answer {
       Answer::Keep => desk.pages.keeps_open(&chat),
-      Answer::Close => {
-        if desk
-          .pages
-          .closes_anyway(&chat)
-          .is_some_and(|closing| closing.closes_pane)
-        {
-          desk.side.close(&Pane::Browser);
-        }
-      }
+      Answer::Close => desk.pages.closes_anyway(&chat),
     };
     Self {
       has_focus,
@@ -244,17 +235,12 @@ impl Component for AsksToClose {
     if of.keyboard().is_led_to_the_page() {
       self.led.set(self.led.get() + 1);
     }
-    let used = of.are_to_be_closed();
-    let uses = match &*used {
-      [] => return Element::from(Column::new().absolute_position(0.0, 0.0)),
-      [one] => {
-        let agent = one.hands().and_then(|hands| hands.shown().agent.get());
-        Uses::Agent(agent.unwrap_or_default())
-      }
-      _ => Uses::Several,
+    let used = of.is_to_be_closed();
+    let Some(agent) = used.and_then(|used| used.hands()?.shown().agent.get()) else {
+      return Element::from(Column::new().absolute_position(0.0, 0.0));
     };
     let asks = InUse {
-      uses,
+      agent,
       asks_for_focus: self.led.get(),
       on_press: self.on_press.clone(),
     };
