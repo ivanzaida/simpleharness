@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
-use std::fs::{File, Metadata};
-use std::io::Read;
-use std::path::Path;
+use std::fs::{self, File, Metadata};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 
 use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Contents, Names, Unfiltered};
@@ -42,7 +42,7 @@ pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<(
     unfiltered(git, repository),
   )?;
   status.uncommitted.extend(index.kept_quiet());
-  contents.seen = seen(&status);
+  contents.seen = seen(repository, &status).await?;
   contents.uncommitted = names(status.uncommitted);
   contents.ignored = names(status.ignored);
   Ok((contents, None))
@@ -55,19 +55,92 @@ pub fn names(all: BTreeSet<String>) -> Names {
   }
 }
 
-fn seen(status: &Status) -> String {
-  let mut all = String::new();
+/// Git names a folder that it does not look into, and not what is in it, where something can be added as well.
+async fn seen(repository: &Repository, status: &Status) -> Result<String, GitError> {
+  let mut all = Vec::new();
   for names in [&status.uncommitted, &status.ignored] {
-    names.iter().for_each(|name| all.extend([name, "\0"]));
-    all.push('\0');
+    names
+      .iter()
+      .for_each(|name| all.extend([name.as_bytes(), b"\0"].concat()));
+    all.push(0);
   }
-  hash(all.as_bytes())
+  let folders = status.uncommitted.iter().chain(&status.ignored);
+  let folders: Vec<_> = folders
+    .filter_map(|name| name.strip_suffix('/'))
+    .map(str::to_owned)
+    .collect();
+  let top = repository.top.clone();
+  blocking(move || {
+    let workspace = Workspace::open(&top, &[], None)?;
+    for folder in folders {
+      for name in names_below(&workspace, &folder)? {
+        all.extend(name);
+        all.push(0);
+      }
+      all.push(0);
+    }
+    Ok(hash(&all))
+  })
+  .await
+}
+
+/// A link is named and not followed.
+fn names_below(workspace: &Workspace, folder: &str) -> Result<BTreeSet<Vec<u8>>, GitError> {
+  let mut names = BTreeSet::new();
+  let Some(top) = look_at(workspace, folder)
+    .map_err(GitError::fault)?
+    .filter(|(_, found)| found.is_dir())
+    .map(|(top, _)| top)
+  else {
+    return Ok(names);
+  };
+  let mut open = vec![top.clone()];
+  while let Some(folder) = open.pop() {
+    let entries = match fs::read_dir(&folder) {
+      Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+      entries => entries?,
+    };
+    for entry in entries {
+      let entry = entry?;
+      let path = entry.path();
+      if entry.file_type()?.is_dir() {
+        open.push(path);
+      } else {
+        let name = path.strip_prefix(&top).unwrap_or(&path);
+        names.insert(name.as_os_str().as_encoded_bytes().to_vec());
+      }
+    }
+  }
+  Ok(names)
+}
+
+/// Whether more is in it than git has written there. What a checkout that was cut off has not written yet, or has only opened, is
+/// nothing of somebody.
+pub async fn was_used(git: &Git, repository: &Repository) -> Result<bool, GitError> {
+  let index = Index::read(git, repository, "").await?;
+  let status = Status::read(git, repository, &index, None).await?;
+  if !status.new.is_empty() || !status.ignored.is_empty() || index.kept_quiet().next().is_some() {
+    return Ok(true);
+  }
+  let top = repository.top.clone();
+  blocking(move || {
+    let workspace = Workspace::open(&top, &[], None)?;
+    for name in &status.uncommitted {
+      let found = look_at(&workspace, name).map_err(GitError::fault)?;
+      if found.is_some_and(|(_, found)| !found.is_file() || found.len() > 0) {
+        return Ok(true);
+      }
+    }
+    Ok(false)
+  })
+  .await
 }
 
 /// No link above it is followed to a share. One in its place is not followed at all.
-fn look_at(workspace: &Workspace, name: &str) -> Result<Option<Metadata>, String> {
+fn look_at(workspace: &Workspace, name: &str) -> Result<Option<(PathBuf, Metadata)>, String> {
   let (above, last) = name.rsplit_once('/').unwrap_or((".", name));
-  Ok(workspace.find(above)?.full.join(last).symlink_metadata().ok())
+  let path = workspace.find(above)?.full.join(last);
+  Ok(path.symlink_metadata().ok().map(|found| (path, found)))
 }
 
 #[derive(Debug, Default)]
@@ -221,7 +294,7 @@ async fn unfiltered(git: &Git, repository: &Repository) -> Result<Vec<Unfiltered
     );
     let as_kept = blocking(move || {
       let workspace = Workspace::open(&top, &[], None)?;
-      let length = |name: &str| Some(look_at(&workspace, name).ok()??.len());
+      let length = |name: &str| Some(look_at(&workspace, name).ok()??.1.len());
       let files = names.iter().zip(sizes);
       Ok(
         files

@@ -183,11 +183,12 @@ impl Work {
     let (mut works, mut waits, mut commands) = (false, false, 0);
     let of_helpers = worktrees.helpers_with(row.id).await?;
     let made_by = worktrees.made_by_chats(row.id).await?;
-    if !made_by.is_empty() {
-      works = self.rooms.helper_in(row.top.as_ref()).is_some();
-      commands = self.rooms.all_running_below(row.top.as_ref());
-    }
-    for chat in worktrees.chats(row.id).await? {
+    let all = worktrees.chats(row.id).await?;
+    // Those that work in it themselves are looked at one by one.
+    let looked_at = if made_by.is_empty() { &*all } else { &[] };
+    works |= self.rooms.helper_in(row.top.as_ref(), looked_at).is_some();
+    commands += self.rooms.all_running_below(row.top.as_ref(), looked_at);
+    for chat in all {
       let listed = chats.listed(chat).await?;
       if made_by.contains(&chat) {
         // Its agent can turn to it at any moment.
@@ -245,7 +246,12 @@ impl Work {
       self.parts.chats.refresh_open_changes(&chats);
       return Ok(done);
     }
+    let top = worktrees.row(id).await?.top;
+    let _nobody = keep_empty(top.as_ref()).ok_or_else(busy)?;
     if of_helpers.is_empty() {
+      if self.rooms.others_work_in(top.as_ref(), &chats) {
+        return Err(busy());
+      }
       let done = self.rooms.without(&chats, work).await?;
       self.parts.chats.refresh_open_changes(&chats);
       return Ok(done);

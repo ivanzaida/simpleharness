@@ -346,6 +346,78 @@ fn runner_deletes_for_an_agent_only_what_its_chat_has_made() {
 }
 
 #[test]
+fn runner_tells_an_agent_nothing_of_a_chat_of_another_project_in_the_repository() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let inner = set.folder.join("inner");
+    commit(&set.folder, &[("inner/b.txt", "one\n")]);
+    let inner = set.one.add_project(&inner).await;
+    let other = set.one.begin(&inner, Some(Mode::Autopilot)).await;
+    set.one.open(other).await;
+    cast.plays(CLAUDE, makes("of-another"));
+    goes_well(&mut set, other).await;
+    let title = "Only for the other project".into();
+    set.one.done(Ask::Rename { chat: other, title }).await;
+
+    let chat = begins(&mut set, Mode::Autopilot, false).await;
+    let play = async move |stage: Stage| {
+      let deleted = stage.uses("worktree_delete", branch("of-another")).await;
+      let said = format!("{deleted:?}");
+      refused(deleted, "belongs to another project");
+      assert!(!said.contains("Only for") && !said.contains("chat 1"), "{said}");
+    };
+    cast.plays(CLAUDE, scene(play));
+    goes_well(&mut set, chat).await;
+    assert!(has_branch(&set.folder, "of-another"));
+  });
+}
+
+#[test]
+fn runner_deletes_no_chat_while_a_helper_of_another_one_works_in_its_worktree() {
+  for in_worktree in [false, true] {
+    with_cast(async |near, cast| {
+      let mut set = set(near).await;
+      let chat = begins(&mut set, Mode::Autopilot, in_worktree).await;
+      cast.plays(
+        CLAUDE,
+        if in_worktree {
+          writes_down("b.txt")
+        } else {
+          makes("winter")
+        },
+      );
+      goes_well(&mut set, chat).await;
+      let all = set.worktrees(chat).await;
+      let top = PathBuf::from(&all[0].look.worktree.folder);
+
+      let other = begins(&mut set, Mode::Autopilot, false).await;
+      cast.plays(CODEX, scene(async move |_: Stage| std::future::pending::<()>().await));
+      let mut helper = order("in-it", false);
+      helper["task"] = json!(format!("Work in {}.", top.display()));
+      let gives = async move |stage: Stage| _ = succeeds(stage.uses("delegate", helper).await);
+      cast.plays(CLAUDE, scene(gives));
+      set.says(other, "Go.").await;
+
+      assert_eq!(set.worktrees(chat).await[0].look.busy, Some(Busy::Working));
+      let refused = set.delete(chat, &all).await.unwrap_err();
+      assert_eq!(refused.told.key, "worktree.busy");
+      let remove = Ask::RemoveWorktree {
+        worktree: all[0].look.worktree.id,
+        seen: contents(&all[0]).seen.clone(),
+      };
+      assert_eq!(set.one.refused(remove).await.told.key, "worktree.busy");
+      assert!(top.join("a.txt").exists());
+
+      set.one.done(Ask::StopHelper { chat: other, helper: 1 }).await;
+      is_quiet(&mut set.one, other).await;
+      assert_eq!(set.delete(chat, &all).await, Ok(Reply::Done));
+      set.gone(chat).await;
+      assert!(!top.exists());
+    });
+  }
+}
+
+#[test]
 fn runner_asks_before_it_reads_through_a_link_in_place_of_a_made_worktree() {
   with_cast(async |near, cast| {
     let mut set = set(near).await;

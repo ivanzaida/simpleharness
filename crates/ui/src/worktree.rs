@@ -59,7 +59,6 @@ pub struct Branch {
   /// The menu stands beside the row, with whoever shows it.
   pub menu: Option<Handle>,
   pub is_restoring: bool,
-  /// Made once, in `create`.
   pub on_restore: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -342,7 +341,6 @@ pub struct Listed {
   pub refused: Option<Arc<str>>,
   pub picks: ListedPicks,
   pub menu: Handle,
-  /// Made once, in `create`.
   pub on_pick: Arc<dyn Fn(PickOfListed) + Send + Sync>,
 }
 

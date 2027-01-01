@@ -112,13 +112,13 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
   it. If git has got a name in it since that no file on Windows can have, nobody can say what is not committed, and it goes unseen once
   you say so.
 - **What git ignores** goes too, and is told apart, for git does not count it as a change.
-- The yes holds for what was named, what git ignores included. If something has been added since, nothing is removed and the question
+- The yes holds for what was named, what git ignores included, and for each file in a folder that is named as a whole. If something has been added since, nothing is removed and the question
   comes again.
 - The branch goes only if another one has all of it, and only the one that was made for the worktree, whatever it is called by then. One
   that was there before, or that an agent has made, stays. So does one whose log git has cleared, as it does after 90 days, for nobody can
   say any more who has made it. If the agent was at no branch, as in the middle of a rebase, commits that no branch has get one,
   `<name>-2`.
-- It is not removed while an agent or a command works in it, while another program has something open there, and while another worktree
+- It is not removed while an agent or a command works in it, a helper of another chat included, while another program has something open there, and while another worktree
   lies in it. Then nothing of it is removed, not a half.
 - What a link or a junction in it leads to stays.
 - If another chat works in it as well, deleting one of them leaves it there.
@@ -136,7 +136,9 @@ it cannot be connected either, because the repository of the project was deleted
 
 One that you have removed yourself is nothing wrong: its row says "removed", and "Restore" is in its menu.
 
-After a crash the next start takes back what was only half made, and finishes what was being removed.
+After a crash the next start takes back what was only half made, and finishes what was being removed. If somebody has made another
+worktree in the place of a half made one since, or has changed something in it, it stays as it is and counts as one made with git. So
+does one with a file that was only half written.
 
 ## What a repository cannot do
 
