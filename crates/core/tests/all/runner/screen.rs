@@ -84,6 +84,7 @@ pub struct Screen {
   pub usage: Option<Vec<AccountUsage>>,
   pub held: Vec<HeldFile>,
   pub not_read: Vec<NotRead>,
+  pub worktrees_changed: usize,
   pub update: Option<Update>,
   pub crash: Option<Box<Crash>>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
@@ -185,6 +186,7 @@ impl Screen {
       usage: None,
       held: Vec::new(),
       not_read: Vec::new(),
+      worktrees_changed: 0,
       update: None,
       crash: None,
       chats: None,
@@ -367,6 +369,7 @@ impl Screen {
       News::Usage(usage) => self.usage = Some(usage),
       News::Held(held) => self.held = held,
       News::NotRead(all) => self.not_read = all,
+      News::WorktreesChanged => self.worktrees_changed += 1,
       News::Update(update) => self.update = Some(update),
       News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,

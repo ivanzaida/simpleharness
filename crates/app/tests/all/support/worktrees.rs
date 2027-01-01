@@ -7,7 +7,8 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews};
 use simpleharness_link::worktree::{
-  Beginning, Busy, Contents, Look, Names, Obstacle, Stage, Stand, Worktree, WorktreeId, Worktrees,
+  Beginning, Busy, Contents, Found, InProject, Kept, Look, MadeWithGit, Names, Obstacle, Stage, Stand, Worktree,
+  WorktreeId, Worktrees,
 };
 
 use super::conversation::{Conversation, name_of_helper};
@@ -22,6 +23,13 @@ pub struct Tree {
   pub stand: Stand,
   pub helper: Option<(ChatId, u32)>,
   pub made_by: Option<ChatId>,
+}
+
+/// What git knows of a project besides the worktrees of the app.
+#[derive(Clone, Default)]
+pub struct BesideGit {
+  pub made: Vec<(MadeWithGit, Stand)>,
+  pub why_not: Option<Obstacle>,
 }
 
 fn keyed(told: Told) -> Refusal {
@@ -92,6 +100,73 @@ impl World {
     self.has_worktree(id, chat, None, contents);
     self.chat_mut(chat).expect("the chat is there").listed.worktree = own;
     self.tree(id).made_by = Some(chat);
+  }
+
+  pub fn has_made_with_git(&mut self, project: &str, branch: &str, commits: u64) {
+    let made = MadeWithGit {
+      folder: format!(r"D:\beside\{branch}"),
+      branch: Some(branch.to_owned()),
+      commit: LATER.to_owned(),
+    };
+    let stand = Stand::There(contents(branch, commits, commits, &[]));
+    let own = self.beside_git.entry(project.to_owned()).or_default();
+    own.made.push((made, stand));
+  }
+
+  fn owner(&self, tree: &Tree) -> Option<(ChatId, Option<u32>)> {
+    let works_in_it = |chat: &&Conversation| {
+      let own = chat.listed.worktree.as_ref();
+      own.is_some_and(|own| own.id == tree.worktree.id)
+    };
+    let own = self.chats.iter().find(works_in_it);
+    let own = own.map(|chat| (chat.listed.id, None));
+    let of_helper = tree.helper.map(|(chat, helper)| (chat, Some(helper)));
+    own.or(of_helper).or(tree.made_by.map(|chat| (chat, None)))
+  }
+
+  pub(super) fn all_worktrees(&self) -> Vec<Kept> {
+    let there = self
+      .trees
+      .iter()
+      .filter(|tree| matches!(tree.worktree.stage, Stage::Making | Stage::Made));
+    let kept = there.filter_map(|tree| {
+      let (chat, helper) = self.owner(tree)?;
+      let own = self.chat(chat)?;
+      Some(Kept {
+        project: own.listed.project.clone(),
+        worktree: tree.worktree.clone(),
+        chat,
+        name_of_helper: helper.and_then(|helper| name_of_helper(own, helper)),
+      })
+    });
+    let mut kept: Vec<_> = kept.collect();
+    kept.sort_by_key(|kept| std::cmp::Reverse(kept.worktree.id));
+    kept
+  }
+
+  pub(super) fn worktrees_in(&self, project: &str) -> InProject {
+    let own = self.all_worktrees().into_iter().filter(|kept| kept.project == project);
+    let is_lost = |id| {
+      let tree = self.trees.iter().find(|tree| tree.worktree.id == id);
+      tree.is_some_and(|tree| matches!(tree.stand, Stand::Gone | Stand::Replaced | Stand::Forgotten { .. }))
+    };
+    let own = own.map(|kept| Found::Kept {
+      worktree: kept.worktree.id,
+      is_lost: is_lost(kept.worktree.id),
+    });
+    let beside = self.beside_git.get(project).cloned().unwrap_or_default();
+    let made = beside.made.into_iter().map(|(made, _)| Found::MadeWithGit(made));
+    InProject {
+      all: own.chain(made).collect(),
+      why_not_all: beside.why_not,
+    }
+  }
+
+  pub(super) fn look_at_made_with_git(&self, project: &str, folder: &str) -> Answer {
+    let beside = self.beside_git.get(project);
+    let made = beside.and_then(|beside| beside.made.iter().find(|(made, _)| made.folder == folder));
+    let stand = made.map_or(Stand::Gone, |(_, stand)| stand.clone());
+    Ok(Reply::MadeWithGit(Box::new(stand)))
   }
 
   pub(super) fn can_have_worktrees(&self, project: &str) -> Worktrees {

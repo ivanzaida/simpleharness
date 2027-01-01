@@ -542,6 +542,15 @@ impl Work {
         let looks = while_there(window, self.worktrees_of_chat(chat));
         return looks.await.map(Reply::WorktreesOfChat);
       }
+      Ask::AllWorktrees => return self.all_worktrees().await.map(Reply::AllWorktrees),
+      Ask::WorktreesInProject(project) => {
+        let looks = while_there(window, self.worktrees_in_project(&project));
+        return looks.await.map(Reply::WorktreesInProject);
+      }
+      Ask::LookAtMadeWithGit { project, folder } => {
+        let look = while_there(window, self.look_at_made_with_git(&project, &folder));
+        return look.await.map(|stand| Reply::MadeWithGit(Box::new(stand)));
+      }
       Ask::RemoveWorktree { worktree, seen } => {
         let branches = self.remove_worktree(worktree, &seen).await?;
         return Ok(Reply::WorktreeRemoved(branches));

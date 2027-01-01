@@ -13,7 +13,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Contents, Names, Obstacle, Stand, WorktreeId, Worktrees as Possible};
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::{OwnedMutexGuard, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::instructions::project::{git_folder, git_line};
@@ -37,6 +37,7 @@ mod look;
 mod name;
 pub mod of_chats;
 pub mod of_helpers;
+pub mod of_projects;
 mod repository;
 pub mod table;
 
@@ -98,6 +99,7 @@ pub struct Worktrees {
   git: Git,
   store: Arc<Store>,
   listener: OnceLock<Listener>,
+  changed: watch::Sender<()>,
   /// For each repository, held while a name is taken or given back. What takes long in a new worktree goes on without it.
   doors: Mutex<Doors<PathBuf>>,
   /// Taken before the others, so that nobody makes one that somebody else removes at this moment.
@@ -117,6 +119,7 @@ impl Worktrees {
       git: Git::new(program, data),
       store,
       listener: OnceLock::new(),
+      changed: watch::Sender::new(()),
       doors: Mutex::default(),
       alone: Mutex::default(),
     }
@@ -125,6 +128,10 @@ impl Worktrees {
   /// Only the first one hears of anything.
   pub fn tell(&self, listener: Listener) {
     let _ = self.listener.set(listener);
+  }
+
+  pub fn follow(&self) -> watch::Receiver<()> {
+    self.changed.subscribe()
   }
 
   pub async fn possible(&self, project: &str) -> Possible {
@@ -188,6 +195,7 @@ impl Worktrees {
   }
 
   async fn tells(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+    self.changed.send_replace(());
     if let Some(listener) = self.listener.get() {
       self.chats(id).await?.into_iter().for_each(listener);
     }

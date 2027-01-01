@@ -106,7 +106,7 @@ impl Component for Accounts {
       accounts.map(|account| account.id).collect()
     };
     let leads_on = Lines::of(ctx).leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
-      Dialog::RemoveAccount { account } => Some(account),
+      Dialog::RemoveAccount { account } => Some(account.clone()),
       _ => None,
     });
     let known = desk.known.clone();

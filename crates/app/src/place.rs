@@ -33,6 +33,7 @@ pub enum Page {
   Agents,
   Usage,
   Servers,
+  Worktrees,
   Devices,
   /// By its folder.
   Project(String),

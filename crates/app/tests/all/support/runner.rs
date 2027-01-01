@@ -23,6 +23,7 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::Update;
 use simpleharness_link::woken::Untold;
+use simpleharness_link::worktree::Worktree;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
@@ -215,6 +216,7 @@ struct Before {
   servers: Vec<ServerStatus>,
   held: Vec<HeldFile>,
   not_read: Vec<NotRead>,
+  trees: Vec<Worktree>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
   update: Update,
@@ -236,6 +238,10 @@ struct Known {
   suggestion: Option<Suggestion>,
 }
 
+fn trees(world: &World) -> Vec<Worktree> {
+  world.trees.iter().map(|tree| tree.worktree.clone()).collect()
+}
+
 impl Before {
   fn of(world: &World) -> Self {
     let known = |chat: &Conversation| Known {
@@ -255,6 +261,7 @@ impl Before {
       servers: world.servers.clone(),
       held: world.held.clone(),
       not_read: world.not_read.clone(),
+      trees: trees(world),
       limits: world.limits.clone(),
       usage: world.usage.clone(),
       update: world.update.clone(),
@@ -313,6 +320,9 @@ impl Inside {
     }
     if world.not_read != before.not_read {
       queue.put_for_all(follow, &News::NotRead(world.not_read.clone()));
+    }
+    if trees(world) != before.trees {
+      queue.put_for_all(follow, &News::WorktreesChanged);
     }
     if world.limits != before.limits {
       queue.put_for_all(follow, &News::Limits(world.limits.clone()));

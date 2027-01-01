@@ -256,6 +256,7 @@ impl Window {
       | News::Gone(_)
       | News::Held(_)
       | News::NotRead(_)
+      | News::WorktreesChanged
       | News::Limits(_)
       | News::Usage(_)
       | News::Update(_)
