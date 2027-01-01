@@ -886,6 +886,15 @@ impl Work {
         let found = while_there(window, async { Ok(folder::find(path).await?) });
         return found.await.map(Reply::Folder);
       }
+      Ask::Folders(path) => {
+        let projects = &self.parts.settings.now().projects;
+        let projects = projects.iter().map(|project| project.folder.clone()).collect();
+        let found = while_there(window, project::folders::inside(path, projects)).await?;
+        return Ok(Reply::Folders(Box::new(found)));
+      }
+      Ask::NewFolder { within, name } => {
+        return project::folders::make(within, name).await.map(Reply::Folder);
+      }
       Ask::Surroundings(project) => {
         let surroundings = while_there(window, project::surroundings(&self.parts, project));
         return surroundings.await.map(Reply::Surroundings);

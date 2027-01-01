@@ -10,7 +10,7 @@ use simpleharness_link::told;
 use simpleharness_link::update::Update;
 
 use crate::support::keeper::{FOR_PHONE, HERE, LAPTOP, LINE, MINI, RELAY, connected, device};
-use crate::support::scene::{CSV, FERRY_TIMES};
+use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -350,10 +350,11 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   screen.picture("devices-window-of-another");
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
-  for id in ["settings-devices", "move-data", "look-for-update", "commands-folder"] {
+  for id in ["settings-devices", "move-data", "look-for-update"] {
     assert!(!screen.is_there(id), "{id}");
   }
   assert!(screen.is_there("new-command") && screen.shows("Mini PC"));
+  assert_eq!(screen.label("commands-folder"), "Copy path");
   let remembers = |ask: &messages::Ask| {
     let is_one = matches!(ask, messages::Ask::Remember(_) | messages::Ask::Remembered);
     is_one.then_some(())
@@ -361,11 +362,9 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   stage.block_on(screen.desk.known.leave());
   assert_eq!(stage.asked(remembers), []);
 
-  stage.picks(FERRY_TIMES);
-  let add = simpleharness::errand::Errand::default();
-  simpleharness::projects::add(&screen.desk, &add);
-  screen.settle();
-  assert_eq!(add.refused().unwrap().told.key, "device.folder_there");
+  // The dialog of this system would show the folders of this computer.
+  simpleharness::projects::add(&screen.desk, &simpleharness::errand::Errand::default());
+  screen.awaits("Choose a folder on Mini PC");
 }
 
 #[test]

@@ -6,6 +6,7 @@ use simpleharness::way::{Computer, Stop};
 use simpleharness_link::address::Address;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::devices::{Line, Stands};
+use simpleharness_link::folders::Subfolder;
 use simpleharness_link::messages::{Ask, News};
 use simpleharness_link::notice::Notice;
 use simpleharness_link::project::Origin;
@@ -69,6 +70,31 @@ fn mini_pc(first: &Stage) -> Stage {
     done(BOT_CHAT, BOT, "Answer in the chat", 3 * MINUTE),
   ];
   Stage::beside(first, "Mini PC", world)
+}
+
+fn folder(name: &str) -> Subfolder {
+  Subfolder {
+    name: name.into(),
+    has_git: name != "timetable-data",
+    is_project: name == "ferry-times" || name == "timetable-bot",
+    is_link: false,
+  }
+}
+
+fn with_folders(mini: &Stage) {
+  let code = [
+    "backup-scripts",
+    "ferry-times",
+    "home-server",
+    "timetable-bot",
+    "timetable-data",
+  ];
+  mini.change(|world| {
+    world.disk = vec![
+      ("/home/kim".into(), code.map(folder).into()),
+      ("/home/kim/timetable-data".into(), vec![folder("tides")]),
+    ];
+  });
 }
 
 fn project(folder: &str) -> String {
@@ -473,4 +499,76 @@ fn computers_come_one_after_the_other() {
     .change(|stands| stands.devices.push(device(LAPTOP, "Laptop", true)));
   screen.until("it is there as well", |_| computers.all().len() == 3);
   assert_eq!(busy(&screen), before);
+}
+
+#[test]
+fn computers_add_a_project_from_the_folders_of_another_one() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  with_folders(&mini);
+  let (mut screen, _computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  screen.click("sidebar-add");
+  screen.settle();
+  screen.picture("computers-add-project");
+  screen.click("folder-on-1");
+  screen.awaits("Choose a folder on Mini PC");
+  screen.settle();
+  assert!(screen.shows("added, Git"));
+  screen.click("choose-folder-in-home-server");
+  assert_eq!(screen.label("choose-folder-take"), "Add home-server");
+  screen.settle();
+  screen.picture("computers-choose-folder");
+
+  screen.double_click("choose-folder-in-timetable-data");
+  screen.awaits("tides");
+  assert_eq!(screen.label("choose-folder-take"), "Add timetable-data");
+  screen.double_click("choose-folder-in-tides");
+  screen.awaits("Nobody can open /home/kim/timetable-data/tides.");
+  for id in ["choose-folder-new-folder", "choose-folder-take"] {
+    assert!(screen.is_dimmed(id), "{id}");
+  }
+  screen.picture("computers-folder-not-opened");
+
+  // Whoever goes up sees where they were.
+  screen.click("choose-folder-up");
+  screen.awaits("tides");
+  screen.settle();
+  assert_eq!(screen.label("choose-folder-take"), "Add tides");
+
+  screen.click("choose-folder-new-folder");
+  screen.settle();
+  screen.write("tides");
+  screen.key("Enter");
+  screen.awaits("It is there already.");
+  screen.key("Ctrl+A");
+  screen.write("tide-alerts");
+  screen.settle();
+  assert_eq!(screen.label("choose-folder-take"), "Add tide-alerts");
+  screen.picture("computers-new-folder");
+  screen.key("Enter");
+  let added = "/home/kim/timetable-data/tide-alerts";
+  screen.awaits_id(&project(&format!("{MINI}:{added}")));
+  screen.settle();
+  assert!(!screen.desk.dialogs.is_open());
+  let adds = |ask: &Ask| match ask {
+    Ask::Change(Change::AddProject(folder)) => Some(folder.clone()),
+    _ => None,
+  };
+  assert_eq!((stage.asked(adds), mini.asked(adds)), (vec![], vec![added.to_owned()]));
+}
+
+#[test]
+fn computers_choose_no_folder_on_one_that_is_offline() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  with_folders(&mini);
+  let (mut screen, _computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  offline(&mini);
+  screen.click("sidebar-add");
+  screen.until("its line is dimmed", |screen| {
+    screen.said("folder-on-1", "a11y_disabled").as_deref() == Some("true")
+  });
+  assert_ne!(screen.said("folder-on-0", "a11y_disabled").as_deref(), Some("true"));
 }

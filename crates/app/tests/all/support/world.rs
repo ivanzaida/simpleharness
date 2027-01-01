@@ -10,6 +10,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::crash::Crash;
+use simpleharness_link::folders::{Folders, Inside, Places, Subfolder, join};
 use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::import::Importable;
 use simpleharness_link::mail::{HeldFile, NotRead};
@@ -72,6 +73,8 @@ pub struct World {
   pub found_for: BTreeMap<String, Found>,
   pub offered: Vec<Offered>,
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
+  /// Each folder with what is in it. The first one is where a dialog begins.
+  pub disk: Vec<(String, Vec<Subfolder>)>,
   pub remembered: Option<Value>,
   /// By the id of another computer.
   pub remembered_with: BTreeMap<String, Value>,
@@ -195,6 +198,19 @@ impl World {
       Ask::Reconnect(server) => self.connects_anew(server),
 
       Ask::Folder(path) => return self.folder(path).map(Reply::Folder),
+      Ask::Folders(path) => return Ok(Reply::Folders(Box::new(self.in_folder(path.as_deref())))),
+      Ask::NewFolder { within, name } => {
+        let inside = self.disk.iter_mut().find(|(folder, _)| folder == within);
+        let (_, all) = inside.expect("the window makes one only where it has looked");
+        if all.iter().any(|folder| folder.name == *name) {
+          return refused("It is there already.");
+        }
+        all.push(Subfolder {
+          name: name.clone(),
+          ..Subfolder::default()
+        });
+        return self.folder(&join(within, name)).map(Reply::Folder);
+      }
       Ask::Surroundings(project) => {
         self.has_project(project)?;
         let surroundings = self.surroundings.get(project).cloned();
@@ -952,6 +968,33 @@ impl World {
         kind: FolderKind::Ordinary,
       })
     })
+  }
+
+  fn in_folder(&self, path: Option<&str>) -> Folders {
+    let inside = match path {
+      Some(path) => self.disk.iter().find(|(folder, _)| folder == path),
+      None => self.disk.first(),
+    };
+    let path = inside.map(|(folder, _)| &**folder).or(path).unwrap_or("/");
+    let above = path
+      .rsplit_once('/')
+      .map(|(above, _)| if above.is_empty() { "/" } else { above });
+    Folders {
+      path: path.to_owned(),
+      above: above.filter(|_| path != "/").map(str::to_owned),
+      places: Places {
+        home: Some("/home/kim".into()),
+        own: vec!["/home/kim/Desktop".into(), "/home/kim/Documents".into()],
+        drives: vec!["/".into()],
+      },
+      inside: match inside {
+        Some((_, all)) => Inside::Folders {
+          all: all.clone(),
+          left_out: 0,
+        },
+        None => Inside::NotOpened(Told::said(format!("Nobody can open {path}."))),
+      },
+    }
   }
 
   fn has_project(&self, folder: &str) -> Result<(), Refusal> {

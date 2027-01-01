@@ -13,6 +13,7 @@ pub mod data_folder;
 pub mod devices;
 pub mod diff;
 pub mod fault;
+pub mod folders;
 pub mod goal;
 pub mod helper;
 pub mod import;

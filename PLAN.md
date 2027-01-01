@@ -1385,7 +1385,7 @@ A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-Of several computers: choosing a folder on another one, settings for each and a runner of another version. See "On another computer".
+Of several computers: settings for each and a runner of another version, and cloning from Git there. See "On another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1679,7 +1679,7 @@ that they belong to. The two meet over the relay.
 - **A new chat** in such a project has a choice of the computer under the message box, and remembers the last one. The choice shows the branch
   of each and what is not committed. With the computer come its accounts, MCP servers and tools. A chat never moves to another one.
 - **Files are never kept in step** between the two: that is what Git is for.
-- **"Add project"** asks from which computer as soon as there are two.
+- **"Add project"** asks from which computer as soon as there are two. One that is offline is dimmed there.
 - **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. General holds for all of them. What
   belongs to one PC alone, such as where the app data lies, is that of the PC at which you sit.
 - **Notices** of all computers come on the PC at which you sit.
@@ -1692,8 +1692,12 @@ that they belong to. The two meet over the relay.
     needs the window open there; else it comes at the one where the agent works.
 - **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you say so.
 - **Choosing a folder** there is a dialog of our own, for the one of Windows sees only this PC: its drives and folders, a path that
-  can be typed, a new folder, and a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
+  can be typed, a new folder, and later a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
   takes. The same dialog chooses a trusted folder.
+  - It begins beside the project that was chosen last on that computer, and says which folders are projects already and which have Git.
+  - Only folders are told, never files. Hidden ones are left out, but their path can be typed, and a link is called one.
+  - A Mac asks on its own screen before a program looks into the desktop and the like, and nobody may sit there. So nothing in those is
+    looked at before the person opens one, and what does not answer within 10 seconds says so.
 - **What this PC can't open:** Explorer and an editor don't reach a folder there, so its path is copied instead. A page on `localhost` in
   the side pane is that of the other computer and comes over the relay, as does the answer of a sign-in.
 - **When the connection goes**, the agents there go on. The window connects again by itself, first at once and then every minute, and

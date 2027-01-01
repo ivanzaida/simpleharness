@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Effect;
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::menu::{Handle, item};
+use simpleharness_ui::menu::{Handle, Menu, item};
 use simpleharness_ui::under_box::{Opens, project, project_menu};
 use simpleharness_ui::words;
 
@@ -15,6 +17,7 @@ use crate::known::{Choosing, OpenChat};
 use crate::place::Place;
 use crate::projects;
 use crate::projects::all::{Project, used_last};
+use crate::projects::folders_on;
 use crate::way::Computer;
 
 #[derive(Clone, PartialEq)]
@@ -27,6 +30,7 @@ pub struct ProjectMenu {
   desk: Desk,
   computers: Computers,
   adds: Errand,
+  adds_on: Arc<dyn Fn(&Desk) + Send + Sync>,
   after_choice: AfterChoice,
   _refused: Effect,
 }
@@ -52,6 +56,10 @@ impl Component for ProjectMenu {
     Self {
       desk,
       computers: Computers::of_window(ctx),
+      adds_on: {
+        let adds = adds.clone();
+        Arc::new(move |desk| projects::add_for_draft(desk, &adds))
+      },
       adds,
       after_choice,
       _refused: refused,
@@ -90,6 +98,11 @@ impl Component for ProjectMenu {
       true => menu,
       false => menu.lines(lines).separator(),
     };
+    if self.computers.others().with(|others| !others.is_empty()) {
+      let menu = menu.heading(&words.t("under_box.add_project"));
+      let adds = folders_on(&words, &self.computers, &self.adds_on);
+      return adds.into_iter().fold(menu, Menu::item);
+    }
     let (desk, adds) = (self.desk.clone(), self.adds.clone());
     let add = item(&words.t("under_box.add_project"))
       .id("choose-new-project")

@@ -10,7 +10,9 @@ use crate::chats::remove_worktree::{RemoveWorktree, RemoveWorktreeProps};
 use crate::chats::search::{Search, SearchProps};
 use crate::closing::{Closing, ClosingProps};
 use crate::place::{Dialog, Opened};
-use crate::projects::{FolderQuestion, FolderQuestionProps, RemoveProject, RemoveProjectProps};
+use crate::projects::{
+  ChooseFolder, ChooseFolderProps, FolderQuestion, FolderQuestionProps, RemoveProject, RemoveProjectProps,
+};
 use crate::settings::accounts::{
   AddAccount, AddAccountProps, AddApi, AddApiProps, EditApi, EditApiProps, KeyOf, KeyOfProps,
 };
@@ -47,6 +49,17 @@ impl dialogs::Dialog for Dialog {
           takes_draft,
         };
         ctx.mount_keyed::<FolderQuestion>(key, props)
+      }
+      Dialog::ChooseFolder {
+        trusted_by,
+        takes_draft,
+      } => {
+        let props = ChooseFolderProps {
+          opened,
+          trusted_by,
+          takes_draft,
+        };
+        ctx.mount_keyed::<ChooseFolder>(key, props)
       }
       Dialog::RemoveProject { project } => {
         ctx.mount_keyed::<RemoveProject>(key, RemoveProjectProps { opened, project })

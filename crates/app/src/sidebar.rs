@@ -27,13 +27,17 @@ use crate::computers::Computers;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::{Dialog, Page, Place};
+use crate::projects::WhereToAdd;
 use crate::{projects, updates};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const FILTER_WIDTH: f32 = 200.0;
 
 pub struct Sidebar {
+  computers: Computers,
   filter: Handle,
+  add_menu: Handle,
+  adds: Arc<dyn Fn(&Desk) + Send + Sync>,
   is_archive: Signal<bool>,
   adding: Errand,
   stands: Memo<Stands>,
@@ -135,18 +139,24 @@ impl Component for Sidebar {
       ctx.memo(move || update.with(|now| updates::line(now)))
     };
     let adding = Errand::default();
-    let on_press = {
+    let adds: Arc<dyn Fn(&Desk) + Send + Sync> = {
       let (is_archive, adding) = (is_archive.clone(), adding.clone());
+      Arc::new(move |desk| {
+        adding.forget();
+        // A folder that is a project already does not come anew, and is to be seen as well.
+        set(&is_archive, false);
+        projects::add(desk, &adding);
+      })
+    };
+    let on_press = {
+      let (is_archive, adding, adds) = (is_archive.clone(), adding.clone(), adds.clone());
+      let front = computers.front().clone();
       Arc::new(move |pressed| {
         adding.forget();
         match pressed {
-          Pressed::NewChat => computers.front().get_untracked().new_chat(),
+          Pressed::NewChat => front.get_untracked().new_chat(),
           Pressed::Search => desk.dialogs.open(Dialog::Search),
-          Pressed::AddProject => {
-            // A folder that is a project already does not come anew, and is to be seen as well.
-            set(&is_archive, false);
-            projects::add(&desk, &adding);
-          }
+          Pressed::AddProject => adds(&desk),
           Pressed::BackToChats => set(&is_archive, false),
           Pressed::Settings => desk.places.go(Place::Settings(Page::General)),
           Pressed::Update => updates::open(&desk),
@@ -155,6 +165,9 @@ impl Component for Sidebar {
     };
     Self {
       filter: Handle::new(ctx),
+      add_menu: Handle::new(ctx),
+      adds,
+      computers,
       is_archive,
       adding,
       stands,
@@ -180,12 +193,14 @@ impl Component for Sidebar {
       let pointed = IsPointed(self.is_pointed.clone());
       Element::component_with::<Pointed>(pointed, rows).key("projects")
     });
+    let has_others = self.computers.others().with(|others| !others.is_empty());
     let shown = sidebar::Sidebar {
       id: Arc::from("sidebar"),
       shows,
       is_new_chat: self.is_new_chat.get(),
       new_chat: self.new_chat.clone(),
       filter: self.filter.clone(),
+      adds: has_others.then(|| self.add_menu.clone()),
       is_adding: self.adding.is_busy(),
       refused: self.adding.refused().map(|refusal| words.told(&refusal.told)),
       update: self.update.get(),
@@ -204,7 +219,16 @@ impl Component for Sidebar {
       .width(FILTER_WIDTH)
       .item(choice("sidebar.chats", "sidebar-show-chats", false))
       .item(choice("sidebar.archived_chats", "sidebar-show-archived", true));
-    Column::new().size(WIDTH, ALL).child(shown).child(filter)
+    let add = has_others.then(|| WhereToAdd {
+      id: "sidebar-add-menu",
+      handle: self.add_menu.clone(),
+      adds: self.adds.clone(),
+    });
+    Column::new()
+      .size(WIDTH, ALL)
+      .child(shown)
+      .child(filter)
+      .with_children(add)
   }
 
   fn after_layout(&self) {

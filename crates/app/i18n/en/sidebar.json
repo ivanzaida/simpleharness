@@ -1,5 +1,13 @@
 {
   "chats": "Chats",
+  "choose": {
+    "add": "Add folder",
+    "add_named": "Add {{name}}",
+    "heading": "Choose a folder on {{computer}}",
+    "new_folder": "New folder",
+    "trust": "Trust folder",
+    "trust_named": "Trust {{name}}"
+  },
   "choose_another": "Choose another folder",
   "more": "More",
   "project_settings": "Project settings",

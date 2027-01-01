@@ -73,6 +73,7 @@ impl Component for Holds {
       is_new_chat: false,
       new_chat: ElementRef::new(),
       filter: self.filter.clone(),
+      adds: None,
       is_adding: false,
       refused: None,
       update: None,

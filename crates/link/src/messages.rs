@@ -10,6 +10,7 @@ use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::crash::Crash;
+use crate::folders::Folders;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
@@ -129,6 +130,12 @@ pub enum Ask {
   ServersOfNewChat(Vec<String>),
 
   Folder(String),
+  /// Without a path it begins beside the project that was chosen last.
+  Folders(Option<String>),
+  NewFolder {
+    within: String,
+    name: String,
+  },
   Surroundings(String),
   /// A question has its paths written out: with such a one, a file with a hidden character in its name is not found.
   File {
@@ -633,7 +640,9 @@ pub enum Reply {
   ReplyPicture(ReplyPicture),
   /// `None` if the chat has not changed this file, or it is again as it was.
   FileChange(Option<FileChange>),
+  /// Also the answer to [`Ask::NewFolder`].
   Folder(Folder),
+  Folders(Box<Folders>),
   Surroundings(Surroundings),
   File(Page),
   Found(Found),

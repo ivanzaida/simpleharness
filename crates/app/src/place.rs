@@ -1175,6 +1175,11 @@ pub enum Dialog {
     trusted_by: Option<String>,
     takes_draft: bool,
   },
+  /// On another computer, where this one's own dialog cannot look.
+  ChooseFolder {
+    trusted_by: Option<String>,
+    takes_draft: bool,
+  },
   RemoveProject {
     project: String,
   },

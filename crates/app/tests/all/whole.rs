@@ -73,7 +73,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[..at].ends_with(goes_on) && !window[at + name.len()..].starts_with(goes_on))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 105),
+    ("messages.rs", "Ask", 107),
     ("messages.rs", "News", 23),
     ("settings.rs", "Change", 32),
   ] {

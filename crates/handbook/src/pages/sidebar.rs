@@ -209,6 +209,7 @@ impl Component for Nothing {
       is_new_chat: false,
       new_chat: ElementRef::new(),
       filter: self.filter.clone(),
+      adds: None,
       is_adding: false,
       refused: None,
       update: None,
@@ -328,6 +329,7 @@ impl Component for Stands {
       is_new_chat: self.open.get().is_none() && !shown.is_empty(),
       new_chat: ElementRef::new(),
       filter: self.filter.clone(),
+      adds: None,
       is_adding: self.is_adding.get(),
       refused: self
         .is_refused

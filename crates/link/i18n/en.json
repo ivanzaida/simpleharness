@@ -131,6 +131,17 @@
     "leads_elsewhere": "the path to it now leads somewhere else",
     "given_up": "nobody waits for it any more"
   },
+  "folder": {
+    "denied": "Windows doesn't let {{who}} open `{{folder}}`: {{why}}.",
+    "denied_on_a_mac": "This Mac doesn't let {{who}} open `{{folder}}`: {{why}}.",
+    "not_opened": "`{{folder}}` cannot be opened: {{why}}.",
+    "no_answer": "`{{folder}}` does not answer. Its disk may be asleep or not there.",
+    "no_answer_on_a_mac": "`{{folder}}` does not answer. Its disk may be asleep or not there, or that Mac asks on its own screen whether simpleharness may look into it.",
+    "no_such_name": "No folder can be called `{{name}}`.",
+    "no_such_name_on_windows": "Windows does not allow a folder to be called `{{name}}`.",
+    "is_there": "There is already something called `{{name}}` in here.",
+    "not_made": "`{{name}}` cannot be made in `{{folder}}`: {{why}}."
+  },
   "chat": {
     "gone": "this chat is no longer there",
     "working": "an agent is still working in this chat. Stop it or wait until it is done",
@@ -784,8 +795,7 @@
     "not_let": "The other computer doesn’t let your devices use it. That is turned on there, in Settings, Devices.",
     "not_there": "It is no longer one of your devices.",
     "not_kept": "What is kept of the relay here can’t be saved: {{why}}",
-    "other_version": "{{name}} has version {{version}} of simpleharness, and this computer {{own}}. Install the same version on both.",
-    "folder_there": "A folder of {{name}} can’t be chosen from here yet. Do that in the window there."
+    "other_version": "{{name}} has version {{version}} of simpleharness, and this computer {{own}}. Install the same version on both."
   },
   "phone": {
     "not_known": "The simpleharness on this computer doesn’t know this yet. Install its newest version there.",
