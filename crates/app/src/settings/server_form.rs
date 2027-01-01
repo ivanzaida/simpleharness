@@ -28,6 +28,7 @@ use self::follows::{Followed, Follows, Goes};
 use self::form::{At, Form, Runs, Wrong};
 use self::pairs::One;
 use self::trying::{Stands, Trying};
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::place::Opened;
 
@@ -125,9 +126,13 @@ impl Component for ServerForm {
     self.shows_what_opened();
     let send = self.sends();
     opened.on_enter(send.clone());
-    let title = match &self.edits {
-      Some(name) => words.t_args("server_form.edit", [("name", written_out(name))]),
-      None => words.t("server_form.add"),
+    let title = match (&self.edits, self.desk.known.elsewhere()) {
+      (Some(name), None) => words.t_args("server_form.edit", [("name", written_out(name))]),
+      (Some(name), Some(computer)) => {
+        let of = [("name", written_out(name)), ("computer", written_out(computer))];
+        words.t_args("computers.dialogs.edit_server", of)
+      }
+      (None, _) => names::title(&words, &self.desk, "server_form.add", "computers.dialogs.add_server"),
     };
     let form = &self.form;
     let own = match form.runs.get() {

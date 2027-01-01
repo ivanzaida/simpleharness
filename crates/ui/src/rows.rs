@@ -20,7 +20,7 @@ use simpleharness_link::changes::Lines;
 pub use self::cut::{Cut, cut};
 pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP, Tip};
 use self::cut::{LEAST_OF_A_TITLE, Whole};
-pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
+pub use self::sidebar::{ChatRow, Elsewhere, ProjectRow, Reached, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;

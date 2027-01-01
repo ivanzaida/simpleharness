@@ -19,7 +19,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::at_sign_in::command;
-use super::{AtSignIn, OfSystem, Phones, Pipes};
+use super::{AtSignIn, GivesWay, OfSystem, Phones, Pipes, UpdatesHere};
 use crate::keys::{Keys, SystemKeys};
 use crate::process::{leave_no_crash_report, show_no_box};
 use crate::work::log;
@@ -67,10 +67,10 @@ fn serve(home: &Path, runner: &Path, folder: PathBuf, given: &[OsString]) -> io:
         AtSignIn::Starts(command(&[&program, of_home, home, of_runner, runner, &folder])?)
       }
     };
-    let runner = Arc::new(OfThisComputer {
+    let runner = GivesWay::new(Arc::new(OfThisComputer {
       program: runner.into(),
       home: home.into(),
-    });
+    }));
     let (keeper, remote) = Keeper::new(Means {
       safe: Arc::new(OfSystem(keys(given, &folder))),
       gives: Gives::Computer {
@@ -78,11 +78,13 @@ fn serve(home: &Path, runner: &Path, folder: PathBuf, given: &[OsString]) -> io:
           let runner = runner.clone();
           Arc::new(move |phone| Arc::new(Phones::new(runner.clone(), phone)))
         },
+        updates: UpdatesHere::new(runner.clone()),
         runner,
       },
       doors: Box::new(Pipes::new(folder.clone())),
       is_there: Box::new(move |is_there| at_sign_in.set(is_there)),
       name: name_of_this_computer(),
+      version: env!("CARGO_PKG_VERSION").into(),
       folder,
     })?;
     let keeping = AbortOnDropHandle::new(tokio::spawn(keeper.keep()));

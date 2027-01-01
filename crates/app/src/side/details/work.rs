@@ -15,6 +15,7 @@ use simpleharness_ui::step::State;
 
 use super::{CardProps, Kept, card_if_any};
 use crate::desk::Desk;
+use crate::known::connection::last_seen;
 use crate::side::helpers::row::{Row, followed};
 use crate::side::stops::Rows;
 use crate::side::worktree::branches_of_helpers;
@@ -104,11 +105,12 @@ impl Component for TasksOfChat {
   fn create(ctx: &mut Ctx) -> Self {
     let chat = ctx.props::<CardProps>().chat.clone();
     let kept = Kept::with(&chat);
-    let tasks = chat.tasks.clone();
+    let (tasks, known) = (chat.tasks.clone(), Desk::of(ctx).known.clone());
     let shown = move || {
+      let last_seen = last_seen(&known);
       let mut tasks: Vec<Task> = tasks.with(|tasks| {
         let in_background = tasks.iter().filter(|task| task.background);
-        in_background.map(|task| of_task(task)).collect()
+        in_background.map(|task| of_task(task, last_seen)).collect()
       });
       tasks.sort_by_key(|task| place(task.state));
       tasks.into()
@@ -132,16 +134,19 @@ impl Component for TasksOfChat {
 
 pub(in crate::side) fn place(state: State) -> u8 {
   match state {
-    State::Running { .. } => 0,
+    State::Running { .. } | State::LastSeen { .. } => 0,
     State::Failed { .. } => 1,
     State::Done { .. } | State::Stopped { .. } => 2,
   }
 }
 
-pub(in crate::side) fn of_task(task: &task::Task) -> Task {
+pub(in crate::side) fn of_task(task: &task::Task, last_seen: Option<u64>) -> Task {
   let after = |at: u64| Some(at.saturating_sub(task.begun));
   let state = match task.state {
-    TaskState::Running | TaskState::LeftRunning { .. } => State::Running { since: task.begun },
+    TaskState::Running | TaskState::LeftRunning { .. } => match last_seen {
+      Some(at) => State::LastSeen { since: task.begun, at },
+      None => State::Running { since: task.begun },
+    },
     TaskState::Ended { code: 0, at } => State::Done { after: after(at) },
     TaskState::Ended { at, .. } => State::Failed { after: after(at) },
     TaskState::Stopped { at } => State::Stopped { after: after(at) },

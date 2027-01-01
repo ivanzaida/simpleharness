@@ -13,6 +13,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 use simpleharness_link::agent::Quota;
+use simpleharness_link::install::Program;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -380,7 +381,7 @@ impl Codex {
   fn program(&self) -> Result<PathBuf, AgentError> {
     Ok(match &self.path {
       Some(path) => process::find_in("codex", path)?,
-      None => crate::agent::installed("codex", ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin"))?,
+      None => crate::agent::place_of(Program::Codex)?,
     })
   }
 

@@ -59,6 +59,11 @@ impl Story {
     self.0.breaks_off(at);
   }
 
+  /// What went on may still do so, but nobody here hears of it: it is shown as it was at that time.
+  pub fn is_out_of_reach(&mut self, at: u64) {
+    self.0.is_out_of_reach(at);
+  }
+
   pub fn last(&self) -> u64 {
     self.0.last()
   }
@@ -66,6 +71,21 @@ impl Story {
   /// What has not changed is the same `Arc` as before, so that only what is new renders.
   pub fn told(&self) -> Told {
     self.0.told()
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lost {
+  BrokeOff { at: u64 },
+  OutOfReach { at: u64 },
+}
+
+impl Lost {
+  fn last_seen(self, state: State) -> State {
+    match (self, state) {
+      (Self::OutOfReach { at }, State::Running { since }) => State::LastSeen { since, at },
+      (_, state) => state,
+    }
   }
 }
 
@@ -468,8 +488,7 @@ pub enum Unread {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waits {
   pub did: Did,
-  /// In milliseconds since 1970.
-  pub since: u64,
+  pub state: State,
   pub opens: Option<Pane>,
 }
 
@@ -558,6 +577,10 @@ pub enum CompactsEnd {
   Failed(Failure),
   Stopped,
   Interrupted,
+  /// It still went on when its computer was last reached.
+  LastSeen {
+    at: u64,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -702,6 +725,10 @@ pub enum HelperIsAt {
   Agent,
   Work {
     since: u64,
+  },
+  /// It still worked when its computer was last reached.
+  LastSeen {
+    after: u64,
   },
   End {
     how: Ended,

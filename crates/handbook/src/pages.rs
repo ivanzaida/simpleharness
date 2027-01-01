@@ -10,6 +10,7 @@ pub mod controls;
 pub mod details;
 pub mod dialogs;
 pub mod file_menu;
+pub mod folders;
 pub mod goal;
 pub mod helper_task;
 pub mod imports;
@@ -63,6 +64,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
     "Settings",
     &[
       dialogs::PAGE,
+      folders::PAGE,
       settings::PAGE,
       accounts::PAGE,
       servers::PAGE,

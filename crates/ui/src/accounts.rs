@@ -183,6 +183,9 @@ impl<T: Copy + PartialEq> Becomes<T> {
 pub enum Help {
   HowToInstall,
   HowToUpdate,
+  /// On another computer, which does it by itself.
+  Install,
+  Update,
   SignIn,
   Cancel,
   AddAccount,
@@ -197,6 +200,8 @@ impl Help {
     let (id, label, whose) = match self {
       Self::HowToUpdate => ("how-to-update", "common.how_to_update", "common.of.how_to_update"),
       Self::HowToInstall => ("how-to-install", "common.how_to_install", "common.of.how_to_install"),
+      Self::Install => ("install", "common.install", "common.of.install"),
+      Self::Update => ("update", "common.update", "common.of.update"),
       Self::SignIn => ("sign-in", "common.sign_in", "common.of.sign_in"),
       Self::Cancel => ("cancel", "common.cancel", "common.of.cancel"),
       Self::AddAccount => ("add-account", "common.add_account", "common.of.add_account"),

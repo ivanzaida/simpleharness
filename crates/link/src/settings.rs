@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::approval::Mode;
+use crate::install::Program;
 use crate::messages::With;
+use crate::project::name_of;
 use crate::server::Server;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +206,14 @@ impl AgentKind {
     }
   }
 
+  pub fn program(&self) -> Option<Program> {
+    match self {
+      Self::ClaudeCode { .. } => Some(Program::ClaudeCode),
+      Self::Codex { .. } => Some(Program::Codex),
+      Self::Api { .. } => None,
+    }
+  }
+
   pub fn can_search(&self) -> bool {
     matches!(self, Self::ClaudeCode { .. } | Self::Codex { .. })
   }
@@ -241,8 +251,7 @@ pub struct Project {
 
 impl Project {
   pub fn name(&self) -> &str {
-    let mut parts = self.folder.split(['\\', '/']);
-    parts.rfind(|part| !part.is_empty()).unwrap_or(&self.folder)
+    name_of(&self.folder)
   }
 }
 

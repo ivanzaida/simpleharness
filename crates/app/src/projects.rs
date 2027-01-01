@@ -1,5 +1,9 @@
+pub mod all;
+mod begins;
+mod choose_folder;
 mod question;
 mod remove;
+mod where_to_add;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -11,13 +15,16 @@ use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
 
+use self::all::id_in_list;
+pub(crate) use self::begins::{begin_chat, begin_chat_in, new_chat};
+pub use self::choose_folder::{ChooseFolder, ChooseFolderProps};
 pub use self::question::{FolderQuestion, FolderQuestionProps};
 pub use self::remove::{RemoveProject, RemoveProjectProps};
+pub(crate) use self::where_to_add::{WhereToAdd, folders_on};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
-use crate::known::connection::refusal;
-use crate::place::{Dialog, Opened, Place};
+use crate::place::{Dialog, Opened};
 
 pub fn add(desk: &Desk, errand: &Errand) {
   choose(desk, errand, Wanted::default(), None);
@@ -52,12 +59,15 @@ enum Chosen {
 }
 
 fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
+  if desk.known.elsewhere().is_some() {
+    return desk.dialogs.open(Dialog::ChooseFolder {
+      trusted_by: wanted.trusted_by,
+      takes_draft: wanted.takes_draft,
+    });
+  }
   let choosing = {
     let (desk, trusted_by) = (desk.clone(), wanted.trusted_by.clone());
     async move {
-      if let Some(name) = desk.known.elsewhere() {
-        return Err(refusal(told!("device.folder_there", name)));
-      }
       // Without a title Windows gives its own, in the language that the rest of its dialog has.
       let chosen = desk.outside.folder("", &desk.window).await;
       let Some(path) = chosen else {
@@ -67,38 +77,46 @@ fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
       let Reply::Folder(folder) = desk.known.ask(asked).await? else {
         return Ok(Chosen::Nothing);
       };
-      let settings = desk.known.settings().get_untracked();
-      match &trusted_by {
-        None if settings.project(&folder.path).is_some() => return Ok(Chosen::Taken(folder.path)),
-        Some(project) if trusts(&settings, project, &folder.path) => {
-          return Err(Refusal {
-            kind: FailureKind::Other,
-            told: told!("project.is_trusted", folder = folder.path),
-          });
-        }
-        _ => {}
-      }
-      if folder.kind != FolderKind::Ordinary {
-        return Ok(Chosen::Asks(folder));
-      }
-      take(&desk.known, folder.path, trusted_by).await.map(Chosen::Taken)
+      checked(&desk.known, folder, trusted_by).await
     }
   };
   let shows = desk.clone();
-  errand.run(desk, choosing, move |chosen| match chosen {
+  errand.run(desk, choosing, move |chosen| is_chosen(&shows, chosen, wanted, asked));
+}
+
+async fn checked(known: &Known, folder: Folder, trusted_by: Option<String>) -> Result<Chosen, Refusal> {
+  let settings = known.settings().get_untracked();
+  match &trusted_by {
+    None if settings.project(&folder.path).is_some() => return Ok(Chosen::Taken(folder.path)),
+    Some(project) if trusts(&settings, project, &folder.path) => {
+      return Err(Refusal {
+        kind: FailureKind::Other,
+        told: told!("project.is_trusted", folder = folder.path),
+      });
+    }
+    _ => {}
+  }
+  if folder.kind != FolderKind::Ordinary {
+    return Ok(Chosen::Asks(folder));
+  }
+  take(known, folder.path, trusted_by).await.map(Chosen::Taken)
+}
+
+fn is_chosen(desk: &Desk, chosen: Chosen, wanted: Wanted, asked: Option<Opened>) {
+  match chosen {
     Chosen::Nothing => {}
     Chosen::Taken(folder) => {
       if let Some(asked) = asked {
-        shows.dialogs.close(&asked);
+        desk.dialogs.close(&asked);
       }
-      is_taken(&shows, &folder, &wanted);
+      is_taken(desk, &folder, &wanted);
     }
-    Chosen::Asks(folder) => shows.dialogs.open(Dialog::Folder {
+    Chosen::Asks(folder) => desk.dialogs.open(Dialog::Folder {
       folder,
       trusted_by: wanted.trusted_by,
       takes_draft: wanted.takes_draft,
     }),
-  });
+  }
 }
 
 fn trusts(settings: &Settings, project: &str, folder: &str) -> bool {
@@ -130,8 +148,10 @@ fn is_taken(desk: &Desk, folder: &str, wanted: &Wanted) {
   }
 }
 
-pub(crate) fn fold(desk: &Desk, project: &str, folds: bool) {
-  fold_in(&desk.known.remembered().folded, project, folds);
+/// The list is that of the window, and is folded with this computer.
+pub(crate) fn fold(desk: &Desk, folder: &str, folds: bool) {
+  let id = id_in_list(desk, folder);
+  fold_in(&desk.all()[0].known.remembered().folded, &id, folds);
 }
 
 pub(crate) fn fold_in(folded: &Signal<Arc<BTreeSet<String>>>, project: &str, folds: bool) {
@@ -145,17 +165,4 @@ pub(crate) fn fold_in(folded: &Signal<Arc<BTreeSet<String>>>, project: &str, fol
       false => folded.remove(project),
     };
   });
-}
-
-pub(crate) fn begin_chat(desk: &Desk, project: &str) {
-  let new = Place::NewChat {
-    project: Some(project.to_owned()),
-  };
-  let has_moved = desk.known.move_new(project);
-  let now = desk.places.now().get_untracked();
-  // There is only one new chat, so a step back would lead to the same.
-  if has_moved && matches!(now, Place::NewChat { .. }) {
-    desk.places.becomes(&now, &new);
-  }
-  desk.places.go(new);
 }

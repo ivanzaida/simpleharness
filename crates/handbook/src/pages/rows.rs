@@ -11,8 +11,8 @@ use simpleharness_ui::controls::{Rename, switch};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{
-  ChatRow, Mark, ProjectRow, badge, button, card, card_heading, changed, cut, folding, help, row, show_more,
-  sidebar_link,
+  ChatRow, Elsewhere, Mark, ProjectRow, Reached, badge, button, card, card_heading, changed, cut, folding, help, row,
+  show_more, sidebar_link,
 };
 use simpleharness_ui::theme::{Radius, Shade, Type};
 
@@ -233,6 +233,14 @@ struct Project {
   mark: Option<Mark>,
   is_folded: bool,
   is_selected: bool,
+  elsewhere: Option<Elsewhere>,
+}
+
+fn on_mini_pc(reached: Reached) -> Option<Elsewhere> {
+  Some(Elsewhere {
+    computer: "Mini PC".into(),
+    reached,
+  })
 }
 
 fn projects() -> Shown {
@@ -242,6 +250,7 @@ fn projects() -> Shown {
     mark,
     is_folded,
     is_selected: false,
+    elsewhere: None,
   };
   let drawn = |project| {
     keeps(project, |ctx, kept| {
@@ -252,11 +261,14 @@ fn projects() -> Shown {
         mark,
         is_folded,
         is_selected,
+        elsewhere,
       } = kept.get();
       ProjectRow {
         id: folder.into(),
         folder: folder.to_owned(),
         differs_in: differs_in.map(str::to_owned),
+        name: None,
+        elsewhere,
         folded: is_folded.then_some((2, mark)),
         is_selected: is_selected && is_folded,
         buttons: vec![
@@ -295,6 +307,22 @@ fn projects() -> Shown {
     )
     .within(
       SIDEBAR,
+      "Only on another computer",
+      drawn(Project {
+        elsewhere: on_mini_pc(Reached::Well),
+        ..project("/home/kim/timetable-bot", Some(Mark::Works), true)
+      }),
+    )
+    .within(
+      SIDEBAR,
+      "Only on one that is offline",
+      drawn(Project {
+        elsewhere: on_mini_pc(Reached::Offline),
+        ..project("/home/kim/timetable-bot", None, false)
+      }),
+    )
+    .within(
+      SIDEBAR,
       "Folded, with a chat that is done",
       drawn(project(r"E:\code\notes-site", Some(Mark::New), true)),
     )
@@ -315,6 +343,7 @@ fn chat(id: &str, name: &str, age: &str, mark: Option<Mark>, more: Element) -> C
     mark,
     agent: None,
     next_message: None,
+    elsewhere: None,
     age: age.to_owned(),
     is_selected: false,
     menu: Some(more),
@@ -413,6 +442,11 @@ fn chats(ctx: &mut Ctx) -> Shown {
     renaming: Some(from_the_start(name)),
     ..chat("chat-renaming", csv, "now", None)
   };
+  let elsewhere = [Reached::Well, Reached::OtherVersion, Reached::Offline].map(|reached| ChatRow {
+    elsewhere: on_mini_pc(reached),
+    ..chat(&format!("chat-elsewhere-{reached:?}"), csv, "3h", None)
+  });
+  let [there, other_version, offline] = elsewhere;
   let shown = component("rows::ChatRow").on(Shade::Frame);
   let shown = works
     .into_iter()
@@ -422,6 +456,9 @@ fn chats(ctx: &mut Ctx) -> Shown {
     .within(SIDEBAR, "It waits for you", needs)
     .within(SIDEBAR, "Finished, not read yet", new)
     .within(SIDEBAR, "Nothing new", read)
+    .within(SIDEBAR, "On another computer", there)
+    .within(SIDEBAR, "On one of another version", other_version)
+    .within(SIDEBAR, "On one that is offline", offline)
     .within(SIDEBAR, "Open", open)
     .within(SIDEBAR, "A long name", long)
     .within(SIDEBAR, "Messages are planned in it", planned)

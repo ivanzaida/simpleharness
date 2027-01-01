@@ -9,6 +9,7 @@ pub mod at_work;
 pub mod attached;
 pub mod comes;
 pub mod compacts;
+pub mod computers_menu;
 pub mod end;
 pub mod goal;
 pub mod going_back;

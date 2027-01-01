@@ -81,6 +81,16 @@ const SINCE: Days = Days {
   later_year: "words.since.later_year",
 };
 
+const AS_OF: Days = Days {
+  yesterday: Some("words.as_of.yesterday"),
+  // Nobody was seen later than now.
+  tomorrow: "words.as_of.today",
+  from_monday: ["words.as_of.today"; 7],
+  today: "words.as_of.today",
+  later: "words.as_of.later",
+  later_year: "words.as_of.later_year",
+};
+
 const GOES_ON: Days = Days {
   yesterday: None,
   today: "words.goes_on.today",
@@ -249,6 +259,10 @@ impl Words {
 
   pub fn since_time(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     self.day_and_time(&SINCE, time.min(now), now, zone)
+  }
+
+  pub fn as_of_time(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    self.day_and_time(&AS_OF, time.min(now), now, zone)
   }
 
   pub fn for_time(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {

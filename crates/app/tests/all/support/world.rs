@@ -10,14 +10,16 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::crash::Crash;
+use simpleharness_link::folders::{Folders, Inside, Places, Subfolder, join};
 use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::import::Importable;
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
-use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
+use simpleharness_link::project::{Folder, FolderKind, Found, Origin, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, CrashReports, Settings, deepseek};
+use simpleharness_link::sign_in::Handed;
 use simpleharness_link::storage::{self, Storage, Target};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
@@ -41,11 +43,15 @@ const MOST_REMEMBERED: usize = 64 * 1024;
 
 #[derive(Clone, Default)]
 pub struct World {
+  /// Else [`SIGN_IN_PAGE`](super::stage::SIGN_IN_PAGE).
+  pub sign_in_page: Option<url::Url>,
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
   pub on_in_new: Vec<String>,
   pub held: Vec<HeldFile>,
   pub not_read: Vec<NotRead>,
+  /// By the folders of the projects.
+  pub origins: BTreeMap<String, Option<Origin>>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
   /// An account that is not in it never says anything.
@@ -70,7 +76,11 @@ pub struct World {
   pub found_for: BTreeMap<String, Found>,
   pub offered: Vec<Offered>,
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
+  /// Each folder with what is in it. The first one is where a dialog begins.
+  pub disk: Vec<(String, Vec<Subfolder>)>,
   pub remembered: Option<Value>,
+  /// By the id of another computer.
+  pub remembered_with: BTreeMap<String, Value>,
   pub seen: Option<Seen>,
   pub importable: Importable,
   pub saw_import: bool,
@@ -185,12 +195,42 @@ impl World {
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
       Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
+      Ask::HowToInstall(_) => {
+        return Ok(Reply::HowToInstall(simpleharness_link::install::Command {
+          shell: "PowerShell".to_owned(),
+          command: "irm https://chatgpt.com/codex/install.ps1 | iex".to_owned(),
+        }));
+      }
+      Ask::Install(_) => return refused("Nothing can be installed there."),
+      Ask::Receive(port) => return Ok(Reply::Receives(u64::from(*port))),
+      Ask::StopReceiving(_) | Ask::ShowBrowser { .. } => {}
+      Ask::BrowserCameBack { .. } => {
+        return Ok(Reply::Handed(Handed {
+          status: 200,
+          location: None,
+          kind: Some("text/html".to_owned()),
+          text: "You are signed in".to_owned(),
+        }));
+      }
       Ask::Standing(account) => return self.checked(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 
       Ask::Reconnect(server) => self.connects_anew(server),
 
       Ask::Folder(path) => return self.folder(path).map(Reply::Folder),
+      Ask::Folders(path) => return Ok(Reply::Folders(Box::new(self.in_folder(path.as_deref())))),
+      Ask::NewFolder { within, name } => {
+        let inside = self.disk.iter_mut().find(|(folder, _)| folder == within);
+        let (_, all) = inside.expect("the window makes one only where it has looked");
+        if all.iter().any(|folder| folder.name == *name) {
+          return refused("It is there already.");
+        }
+        all.push(Subfolder {
+          name: name.clone(),
+          ..Subfolder::default()
+        });
+        return self.folder(&join(within, name)).map(Reply::Folder);
+      }
       Ask::Surroundings(project) => {
         self.has_project(project)?;
         let surroundings = self.surroundings.get(project).cloned();
@@ -226,6 +266,15 @@ impl World {
         self.remembered = Some(value.clone());
       }
       Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
+      Ask::RememberWith { computer, value } => match value {
+        Some(value) => _ = self.remembered_with.insert(computer.clone(), value.clone()),
+        None => _ = self.remembered_with.remove(computer),
+      },
+      Ask::RememberedWith(computer) => {
+        return Ok(Reply::Remembered(self.remembered_with.get(computer).cloned()));
+      }
+      Ask::ForgetOthers => self.remembered_with.clear(),
+      Ask::IsUsed { .. } | Ask::FollowOrigins | Ask::ShowNotice { .. } => {}
 
       Ask::Begin { project, mode, servers }
       | Ask::BeginInWorktree {
@@ -533,6 +582,8 @@ impl World {
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
+      // Only the connection to the relay asks it.
+      Ask::UpdateTo { .. } => return refused("No window asks for this."),
       Ask::LookForUpdate => self.update.looked = Some(now),
       Ask::Update { version, .. } => {
         if self.update.offer.is_none() {
@@ -939,6 +990,33 @@ impl World {
         kind: FolderKind::Ordinary,
       })
     })
+  }
+
+  fn in_folder(&self, path: Option<&str>) -> Folders {
+    let inside = match path {
+      Some(path) => self.disk.iter().find(|(folder, _)| folder == path),
+      None => self.disk.first(),
+    };
+    let path = inside.map(|(folder, _)| &**folder).or(path).unwrap_or("/");
+    let above = path
+      .rsplit_once('/')
+      .map(|(above, _)| if above.is_empty() { "/" } else { above });
+    Folders {
+      path: path.to_owned(),
+      above: above.filter(|_| path != "/").map(str::to_owned),
+      places: Places {
+        home: Some("/home/kim".into()),
+        own: vec!["/home/kim/Desktop".into(), "/home/kim/Documents".into()],
+        drives: vec!["/".into()],
+      },
+      inside: match inside {
+        Some((_, all)) => Inside::Folders {
+          all: all.clone(),
+          left_out: 0,
+        },
+        None => Inside::NotOpened(Told::said(format!("Nobody can open {path}."))),
+      },
+    }
   }
 
   fn has_project(&self, folder: &str) -> Result<(), Refusal> {

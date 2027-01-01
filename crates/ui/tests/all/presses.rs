@@ -52,8 +52,10 @@ fn rows(pressed: &Pressed) -> Screen {
     let new = icon_button("plus", "New chat").id("new").on_click(move |_| new());
     let project = ProjectRow {
       id: "project".into(),
+      name: None,
       folder: "ferry-times".to_owned(),
       differs_in: None,
+      elsewhere: None,
       folded: Some((3, Some(Mark::Works))),
       is_selected: false,
       buttons: vec![new.mount(ctx)],
@@ -166,8 +168,10 @@ fn presses_of_a_double_click_do_not_reach_what_the_first_one_has_brought() {
 fn project(pressed: &Pressed) -> Element {
   let project = ProjectRow {
     id: "project".into(),
+    name: None,
     folder: "ferry-times".to_owned(),
     differs_in: None,
+    elsewhere: None,
     folded: None,
     is_selected: false,
     buttons: Vec::new(),

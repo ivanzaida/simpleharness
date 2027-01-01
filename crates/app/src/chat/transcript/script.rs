@@ -18,10 +18,13 @@ use super::{ALL, OnPress};
 use crate::chat::asking::script_name;
 use crate::chat::picture::small;
 use crate::chat::step::{StepLine, StepLineProps};
-use crate::known::{Fold, OpenChat};
+use crate::desk::Desk;
+use crate::known::connection::last_seen;
+use crate::known::{Fold, Known, OpenChat};
 use crate::story::{Key, Says, Showed};
 
 pub struct ScriptLine {
+  known: Known,
   fold: Signal<Fold>,
   toggle: Arc<dyn Fn() + Send + Sync>,
 }
@@ -34,6 +37,7 @@ impl Component for ScriptLine {
     let fold = props.chat.fold(props.line.key);
     let toggle = fold.clone();
     Self {
+      known: Desk::of(ctx).known.clone(),
       fold,
       toggle: Arc::new(move || {
         toggle.update(|fold| {
@@ -61,7 +65,10 @@ impl Component for ScriptLine {
     let failed = State::Failed { after };
     let (state, verb, result) = match run.end.as_ref().map(|(_, end)| end) {
       None => match run.began {
-        Some(since) => (State::Running { since }, "scripts.running", None),
+        Some(since) => match last_seen(&self.known) {
+          Some(at) => (State::LastSeen { since, at }, "scripts.running", None),
+          None => (State::Running { since }, "scripts.running", None),
+        },
         None => (done, "scripts.run", None),
       },
       Some(ScriptEnded::Done) => (done, "scripts.ran", None),

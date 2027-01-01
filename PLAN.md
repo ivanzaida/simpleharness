@@ -132,7 +132,7 @@ would be the same program there, and the relay would carry the same messages. Fo
 - What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
   showing notices, waking at a time of day. A runner on Linux needs those written once more, and nothing in the window.
 
-Runners on other computers are not in the first version. How they are meant is in "Relay" and "On another computer".
+One window shows the runners of all your computers, see "Relay" and "On another computer".
 
 ### Storage
 
@@ -487,7 +487,7 @@ movement stays where it is.
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, a chat that has made some beside it and deleting that, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 | `iPhone - Components`, `iPhone - Screens` | the app on an iPhone, see "On an iPhone": its shared parts; connecting, the list of chats, a chat, approvals, a question, a plan, a new chat, the menu of a chat with renaming and deleting, its settings, two screens in the light theme; choosing agent, model, effort, mode, project and computer; several questions, an answer of your own, a plan sent back, an approval put away; opened steps, messages that wait, a turn that failed, stopped or met a limit, a computer that is offline, pictures, code in a reply; the search, no chats yet and chats of two computers |
 | `Relay` | the relay, see "Relay": on the phone who works on what, a chat to look at, a notice, and what comes later; in the settings the page `Devices`, connecting to a relay and setting one up, adding and removing a device |
-| `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents of two computers |
+| `Another Computer` | working on another computer, see "On another computer": projects of two computers in one list, choosing where a chat works, choosing and cloning a folder there, a chat there and the same one seen at that computer, a computer that is away or has an older version, a relay that doesn't answer, the agents, the usage and the MCP servers of two computers, also with one of them offline |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -877,7 +877,7 @@ What the screens share:
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
-    `simpleharness://chat/12`. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
+    `simpleharness://chat/12`, or `simpleharness://chat/12/on/<id>` for a chat of another computer. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
     an address, it opens a chat and nothing else. If the chat is no longer there, the window stays as it was.
   - For this the app writes its name, its symbol and the address into the part of the registry that is yours alone, each time that it
     opens from another place. If Windows takes no notice, since you have switched them off there, one line in the log says so.
@@ -1094,7 +1094,8 @@ Each step is one module or more.
        Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
-       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
+       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed". It waits for an agent
+       that is being installed as well.
      - After an update the window shows by itself, once, what changed in every version since the one that was there before, the newest
        first. With only one there is no number inside. It can be opened again beside the version under General.
      - Under General stands whether it looks once a day and what is sent, with "Look now". While that is off nothing is sent at all.
@@ -1394,8 +1395,7 @@ A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-The relay, with it the phone and runners on other computers. The window is built for them, see "Window and runner", "Relay" and "On
-another computer".
+Of several computers: cloning from Git there. See "On another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1667,11 +1667,11 @@ everywhere: to see on the phone who works on what while they are away from the P
 - **What it says to the phone is a format of its own**, small and able to grow, for a window and a runner have to be of the same version, and a
   phone must not break with every update.
 - **When the relay doesn't answer**, each computer works on as before, and only the others are out of sight.
-- **Still to come:** the chats of several computers in one list on a computer, and the notices.
+- **Still to come:** the notices on the phone.
 
 ## On another computer
 
-Not in the first version, and drawn on the page `Another Computer`. Agents work on a computer that stays on, such as a mini PC, and the
+Drawn on the page `Another Computer`. Agents work on a computer that stays on, such as a mini PC, and the
 window on your PC shows their chats together with those of your PC. Files, accounts, keys, projects and chats stay on the computer
 that they belong to. The two meet over the relay.
 
@@ -1680,7 +1680,8 @@ that they belong to. The two meet over the relay.
   at the end of its line in the sidebar. The title bar, the line under the message box and the search name the computer of a chat.
 - **The same project on two computers is one.** Each runner says with a project the address of its Git repository, `origin`, and where in
   the repository the project lies. Different ways to write the same address count as one, and a name or a token in it is
-  left out. Whoever shows the projects puts those with the same address together: the relay can't, for it can't read them.
+  left out. Whoever shows the projects puts those with the same address together: the relay can't, for it can't read them. They are only
+  looked for once a window shows more than one computer.
   - Its chats then have a small screen in the sidebar if they are on another computer, and the tip over it names that one.
   - Folders of different names go under the name of the repository.
   - Two folders of one computer are never put together. Neither are forks, for they have another address.
@@ -1688,31 +1689,53 @@ that they belong to. The two meet over the relay.
     keep it, not the relay.
 - **A new chat** in such a project has a choice of the computer under the message box, and remembers the last one. The choice shows the branch
   of each and what is not committed. With the computer come its accounts, MCP servers and tools. A chat never moves to another one.
+  What is written for it goes along, but not to a computer that hasn't been there since the window was opened: that one can't be chosen.
 - **Files are never kept in step** between the two: that is what Git is for.
-- **"Add project"** asks from which computer as soon as there are two.
-- **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. General holds for all of them. What
-  belongs to one PC alone, such as where the app data lies, is that of the PC at which you sit.
+- **"Add project"** asks from which computer as soon as there are two. One that is offline is dimmed there.
+- **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. What General says of
+  the mode for new chats, the suggested next message, the notices and the theme holds for all of them, as does "Delegation" on the page
+  Agents. The rest is that of the PC at which you sit: with which account a chat begins and the web is searched, its programs, secrets and
+  commands, its updates and crash reports, and where the app data lies.
+  - A change goes to the others as it is made. One that is offline takes over the last one as soon as it is back. Nothing is brought in
+    line without a change: each computer keeps what it had before.
+  - "Add account" and "Add server" stand beside the name of the computer that gets it. "Refresh" asks all of them, and below each part
+    stands how old its numbers are. The built-in tools are the same everywhere and stand once.
+  - Of a computer that is offline stays what was known, dimmed, with "Offline since 14:20" beside its name. If it was away since the window
+    was opened, a line says that its part shows once it is back.
 - **Notices** of all computers come on the PC at which you sit.
 - **At the other computer itself** the person installs the app as on any PC. Opened there, its window shows the same chats: what you
   send from your PC appears there at once, and an approval can be given at either. Under the pointer a message that came from
   another PC says from which. One that was written on a phone says so below it at all times. The chats of your PC are seen there as well, as long as it lets the other devices use it.
   - Each PC keeps for itself what belongs to its window: its place and size, the open chat, what is folded, and what is written and not
-    sent. Today the runner keeps one of these for all windows, and the last one to save would overwrite the others.
-  - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window.
-- **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you say so.
+    sent. Its runner keeps them for its window alone, those about the chats of other computers as well.
+  - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window. To come at another PC it
+    needs the window open there; else it comes at the one where the agent works.
+- **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you have seen it and say so.
+  The runner there knows these few commands itself, so nothing else can be run this way. If one fails, its output is shown.
+- **Signing in there** opens the page in the browser of the PC at which you sit, and its answer goes on to the computer that waits for it.
+  If that can't be, the app says what to do. A key that is typed here goes there once, encrypted, and never comes back.
 - **Choosing a folder** there is a dialog of our own, for the one of Windows sees only this PC: its drives and folders, a path that
-  can be typed, a new folder, and a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
+  can be typed, a new folder, and later a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
   takes. The same dialog chooses a trusted folder.
+  - It begins beside the project that was chosen last on that computer, and says which folders are projects already and which have Git.
+  - Only folders are told, never files. Hidden ones are left out, but their path can be typed, and a link is called one.
+  - A Mac asks on its own screen before a program looks into the desktop and the like, and nobody may sit there. So nothing in those is
+    looked at before the person opens one, and what does not answer within 10 seconds says so.
 - **What this PC can't open:** Explorer and an editor don't reach a folder there, so its path is copied instead. A page on `localhost` in
   the side pane is that of the other computer and comes over the relay, as does the answer of a sign-in.
 - **When the connection goes**, the agents there go on. The window connects again by itself, first at once and then every minute, and
-  what it shows is marked with the time up to which it is true. The chats of that computer are dimmed and their small screen is
+  what it shows is marked with the time up to which it is true: a command that ran says "as of 14:20" and turns no mark. The chats of that computer are dimmed and their small screen is
   crossed out, and a project that is only there says "offline". That stays so after a new start of the window, which keeps their names.
   Everything else works on. What you wrote stays in the box. A relay that doesn't answer is told apart from a computer that is away.
 - **Closing the window** asks nothing for what works on another computer, for it goes on.
-- **Another version there** is replaced as soon as nothing works, as on this PC. Until then only its chats can't be opened. An agent
+- **Another version there** is updated as soon as nothing works there. Until then only its chats can't be opened. An agent
   that waits for an answer would hold that up for ever, so "Stop and update" is there as well.
-  If this window is the older one, it says so and offers to update this PC.
+  - The newer computer only says which version it has. The older one looks for exactly that one where its updates always come from, with
+    the same checks, and takes no program from the other. It does so only for a computer that may work with its runner, and
+    never for a phone.
+  - If that fails, the window says why in the words of that computer. The same version is tried again only when the person presses.
+  - Windows of other computers and phones let go of a runner that is about to be updated, and come back by themselves.
+  - If this window is the older one, it says so and offers to update this PC.
 - **Removing one** takes its chats out of the list. simpleharness, projects and chats stay there, and its agents go on.
 - **In this order:** one list of chats with the same project as one; choosing a folder. After that has been used for a while: cloning,
   `localhost`, and saying oneself that two projects are one.

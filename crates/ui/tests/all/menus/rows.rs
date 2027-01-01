@@ -41,6 +41,7 @@ fn chat(id: &str, name: &str, heard: &Heard) -> ChatRow {
   ChatRow {
     id: id.into(),
     name: name.to_owned(),
+    elsewhere: None,
     mark: None,
     agent: None,
     next_message: None,
@@ -64,8 +65,10 @@ fn project(id: &str, name: &str, heard: &Heard, ctx: &mut Ctx) -> ProjectRow {
     .on_click(move |_| new());
   ProjectRow {
     id: id.into(),
+    name: None,
     folder: format!(r"E:\code\{name}"),
     differs_in: None,
+    elsewhere: None,
     folded: None,
     is_selected: false,
     buttons: vec![more.mount(ctx), new.mount(ctx)],
@@ -356,8 +359,10 @@ fn menus_rows_of_projects_with_the_same_name_say_their_folder() {
   let mut screen = drawn(|ctx| {
     let heard = Heard::default();
     let old = ProjectRow {
+      name: None,
       folder: r"D:\old\ferry-times".to_owned(),
       differs_in: None,
+      elsewhere: None,
       ..project("old", "", &heard, ctx)
     };
     vec![project("new", "ferry-times", &heard, ctx).into(), old.into()]

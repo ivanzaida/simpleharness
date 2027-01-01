@@ -153,7 +153,7 @@ impl Summary {
         self.stopped = Some(step.result.clone());
         after
       }
-      State::Running { .. } => unreachable!(),
+      State::Running { .. } | State::LastSeen { .. } => unreachable!(),
     };
     let elapsed = after.or_else(|| call.back.as_ref().map(|(at, _)| at.saturating_sub(call.since())));
     self.millis = self.millis.saturating_add(elapsed.unwrap_or_default());

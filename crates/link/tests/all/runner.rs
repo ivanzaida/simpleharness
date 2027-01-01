@@ -725,11 +725,34 @@ async fn runner_is_the_same_for_windows_that_start_at_once() {
   assert_eq!(processes.len(), 1);
 }
 
+struct Elsewhere(Local);
+
+impl Runner for Elsewhere {
+  fn name(&self) -> &str {
+    "Elsewhere"
+  }
+
+  fn is_on_this_computer(&self) -> bool {
+    false
+  }
+
+  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
+    self.0.reach()
+  }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn runner_of_an_older_version_makes_room_when_it_does_nothing() {
   let stage = Stage::new();
   let (old, mut heard) = open::<0>(&stage.local(0)).await.unwrap();
   let first = process(&old).await;
+  // On another computer it would only be started again, as old as before.
+  let refused = open::<1>(&Elsewhere(stage.local(0))).await.err();
+  assert!(
+    matches!(&refused, Some(RunnerError::OtherVersion { version, .. }) if version == "1.9.0"),
+    "{refused:?}"
+  );
+  assert_eq!(process(&old).await, first);
   soon(old.ask(Ask::Hold(true))).await.unwrap();
   let refused = open::<1>(&stage.local(1)).await.err();
   assert!(

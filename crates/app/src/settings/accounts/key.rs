@@ -16,6 +16,7 @@ use simpleharness_ui::theme::Space;
 
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, stands};
 use super::{cancel, on_enter};
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::known::Known;
 use crate::place::Opened;
@@ -119,9 +120,13 @@ impl Component for KeyOf {
     let Self(inner) = self;
     let words = Words::of(ctx);
     let (stand, label) = (inner.attempt.stand(), inner.of.label(&words));
+    let title = |here, there| names::title(&words, &inner.desk, here, there);
     let (title, note) = match inner.of.had_key() {
-      true => (words.t("common.replace_key"), words.t(REPLACE_NOTE)),
-      false => (words.t("common.add_key"), words.t(NOTE)),
+      true => (
+        title("common.replace_key", "computers.dialogs.replace_key"),
+        words.t(REPLACE_NOTE),
+      ),
+      false => (title("common.add_key", "computers.dialogs.add_key"), words.t(NOTE)),
     };
     let key = {
       let inner = inner.clone();
