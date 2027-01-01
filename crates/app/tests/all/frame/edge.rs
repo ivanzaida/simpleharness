@@ -345,8 +345,7 @@ fn details_end_above_the_message_box_beside_the_chat_and_over_it() {
   }
 }
 
-/// How far each card stands below the top of its place.
-fn cards(screen: &mut Screen<'_>, place: &str) -> Vec<f32> {
+fn tops_of_cards_in(screen: &mut Screen<'_>, place: &str) -> Vec<f32> {
   let top = screen.bounds(place).y;
   let cards = ["project-folder", "context", "context-Codex", "servers"];
   cards.map(|card| screen.bounds(card).y - top).to_vec()
@@ -367,7 +366,7 @@ fn details_go_from_beside_the_chat_to_over_it_and_back_as_they_were() {
     for down in [0.0, 60.0] {
       screen.scroll("place-of-details", down);
       screen.settle();
-      let beside = cards(&mut screen, "place-of-details");
+      let beside = tops_of_cards_in(&mut screen, "place-of-details");
       screen.resize(700, HIGH);
       if waits {
         screen.settle();
@@ -376,16 +375,24 @@ fn details_go_from_beside_the_chat_to_over_it_and_back_as_they_were() {
       if waits {
         screen.settle();
       }
-      let over = cards(&mut screen, "details-over");
+      let over = tops_of_cards_in(&mut screen, "details-over");
       screen.settle();
-      assert_eq!(cards(&mut screen, "details-over"), over, "{waits}, {down}");
+      assert_eq!(tops_of_cards_in(&mut screen, "details-over"), over, "{waits}, {down}");
       screen.resize(SIZE.0, HIGH);
       if waits {
         screen.settle();
       }
-      assert_eq!(cards(&mut screen, "place-of-details"), beside, "{waits}, {down}");
+      assert_eq!(
+        tops_of_cards_in(&mut screen, "place-of-details"),
+        beside,
+        "{waits}, {down}"
+      );
       screen.settle();
-      assert_eq!(cards(&mut screen, "place-of-details"), beside, "{waits}, {down}");
+      assert_eq!(
+        tops_of_cards_in(&mut screen, "place-of-details"),
+        beside,
+        "{waits}, {down}"
+      );
       assert!(!screen.is_there("details-over"));
       stood.push([beside[0], over[0]]);
     }
