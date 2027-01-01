@@ -9,6 +9,7 @@ use simpleharness::place::Place;
 use simpleharness::way::{Computer, Stop};
 use simpleharness_link::address::Address;
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::devices::{self, Line, Stands, Updating};
 use simpleharness_link::folders::Subfolder;
 use simpleharness_link::messages::{Ask, News};
@@ -53,7 +54,7 @@ fn ferry() -> Origin {
 
 fn this_pc() -> Stage {
   let mut world = scene::world();
-  world.origins.insert(FERRY_TIMES.into(), ferry());
+  world.origins.insert(FERRY_TIMES.into(), Some(ferry()));
   let stage = Stage::with(world);
   stage.keeper.change(|stands| {
     *stands = connected();
@@ -69,7 +70,7 @@ fn mini_pc(first: &Stage) -> Stage {
     ..Project::default()
   };
   world.settings.projects = vec![project(FERRY_THERE), project(BOT)];
-  world.origins.insert(FERRY_THERE.into(), ferry());
+  world.origins.insert(FERRY_THERE.into(), Some(ferry()));
   world.chats = vec![
     done(TIDES, FERRY_THERE, "Tides of the harbour", MINUTE),
     done(BOT_CHAT, BOT, "Answer in the chat", 3 * MINUTE),
@@ -492,6 +493,32 @@ fn computers_lose_a_project_on_each_that_is_there() {
 }
 
 #[test]
+fn computers_lose_a_project_on_the_second_try_as_well() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let removes = |ask: &Ask| matches!(ask, Ask::Change(Change::RemoveProject(_)));
+  mini.refuses(removes, "Not now.");
+  let ferry = project(FERRY_TIMES);
+  screen.settle();
+  screen.hover(&ferry);
+  screen.click(&format!("{ferry}-more"));
+  screen.awaits_id(&format!("{ferry}-remove"));
+  screen.settle();
+  screen.click(&format!("{ferry}-remove"));
+  screen.awaits_id("remove-project");
+  screen.settle();
+  screen.click("remove");
+  screen.awaits("Not now.");
+  screen.settle();
+  mini.obeys();
+  screen.click("remove");
+  screen.until("the question is gone", |screen| !screen.is_there("remove-project"));
+  let asked = |ask: &Ask| removes(ask).then_some(());
+  assert_eq!((stage.asked(asked).len(), mini.asked(asked).len()), (1, 2));
+}
+
+#[test]
 fn computers_show_the_notices_of_another_here_and_a_press_opens_its_chat() {
   let stage = this_pc();
   let mini = mini_pc(&stage);
@@ -537,6 +564,17 @@ fn computers_show_the_notices_of_another_here_and_a_press_opens_its_chat() {
   comes_with(&computers, &Address::on(LAPTOP, TIDES).unwrap().to_string());
   screen.settle();
   assert_eq!(stop(&computers), chat_on(1, TIDES), "no such computer is there");
+
+  offline(&mini);
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  screen.until("it is gone", |_| there.known.is_away());
+  comes_with(&computers, &Address::on(MINI, BOT_CHAT).unwrap().to_string());
+  screen.wait(Duration::from_secs(120));
+  mini.reach(Reach::Works);
+  there.known.try_again();
+  screen.until("it is back", |_| there.known.is_there());
+  screen.settle();
+  assert_eq!(stop(&computers), chat_on(1, TIDES), "by now something else is done");
 }
 
 #[test]
@@ -617,6 +655,177 @@ fn computers_that_were_never_reached_are_named_with_their_projects() {
   let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
   screen.until("it is offline", |screen| {
     screen.is_there(&bot()) && screen.text(&bot()).contains("Mini PC offline")
+  });
+}
+
+#[test]
+fn computers_that_were_never_reached_take_nothing_that_is_written() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut first, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  first.settle();
+  first.click(&format!("{}-new-chat", bot()));
+  first.until("a new chat is there", |_| stop(&computers) == new_on(1, BOT));
+  first.settle();
+  first.write("Written there before");
+  first.settle();
+  stage.block_on(computers.leave());
+  drop((first, computers));
+
+  offline(&mini);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.awaits_id(&bot());
+  screen.click(&format!("{}-new-chat", project(FERRY_TIMES)));
+  screen.until("a new chat is here", |_| stop(&computers) == new_on(0, FERRY_TIMES));
+  screen.settle();
+  screen.write("Written here");
+  screen.settle();
+  screen.click("under-box-computer");
+  screen.awaits_id("choose-computer-1");
+  screen.settle();
+  screen.click("choose-computer-1");
+  screen.settle();
+  assert_eq!(stop(&computers), new_on(0, FERRY_TIMES));
+  screen.key("Escape");
+  screen.settle();
+
+  screen.click(&format!("{}-new-chat", bot()));
+  screen.until("its page is there", |_| stop(&computers) == new_on(1, BOT));
+  screen.settle();
+  screen.click("sidebar-new-chat");
+  screen.until("it is here", |_| stop(&computers) == new_on(0, FERRY_TIMES));
+  screen.settle();
+  assert!(screen.shows("Written here"));
+
+  mini.reach(Reach::Works);
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  there.known.try_again();
+  screen.until("it is there", |_| there.known.is_there());
+  screen.click(&format!("{}-new-chat", bot()));
+  screen.awaits("Written there before");
+}
+
+#[test]
+fn computers_lose_nothing_that_was_kept_if_the_runner_here_comes_late() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut first, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  first.click("chat-1-7");
+  first.awaits("Tides of the harbour is done.");
+  first.settle();
+  first.write("Not sent yet");
+  first.settle();
+  stage.block_on(computers.leave());
+  drop((first, computers));
+
+  let held = stage.holds(|ask| matches!(ask, Ask::RememberedWith(_)));
+  offline(&mini);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  mini.reach(Reach::Works);
+  screen.wait(Duration::from_secs(5));
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  screen.until("it is there", |_| there.known.is_there());
+  screen.click("chat-1-8");
+  screen.awaits("Answer in the chat is done.");
+  screen.settle();
+  screen.write("Nor is this");
+  screen.settle();
+  drop(held);
+  screen.wait(Duration::from_secs(5));
+  screen.settle();
+  stage.block_on(computers.leave());
+  drop((screen, computers));
+
+  let (mut screen, _computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  for (chat, text) in [("chat-1-7", "Not sent yet"), ("chat-1-8", "Nor is this")] {
+    screen.click(chat);
+    screen.awaits(text);
+  }
+}
+
+#[test]
+fn computers_take_a_picked_skill_along_only_with_the_file_that_it_has_there() {
+  let release = |folder: &str| Offered {
+    name: "release".into(),
+    description: "Makes a release".into(),
+    file: format!("{folder}/.claude/skills/release/SKILL.md"),
+    whose: Whose::Project,
+    has_commands: false,
+    is_script: false,
+    input: String::new(),
+    why_not: None,
+  };
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  stage.change(|world| world.offered = vec![release(FERRY_TIMES)]);
+  mini.change(|world| world.offered = vec![release(FERRY_THERE)]);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  screen.click(&format!("{}-new-chat", project(FERRY_TIMES)));
+  screen.until("a new chat is here", |_| stop(&computers) == new_on(0, FERRY_TIMES));
+  screen.settle();
+  screen.write("/rel");
+  screen.awaits("Makes a release");
+  screen.settle();
+  screen.key("Enter");
+  screen.settle();
+  screen.write("v2");
+  screen.click("under-box-computer");
+  screen.awaits_id("choose-computer-1");
+  screen.settle();
+  screen.click("choose-computer-1");
+  screen.until("it is there", |_| stop(&computers) == new_on(1, FERRY_THERE));
+  screen.settle();
+  screen.key("Enter");
+  let says = |ask: &Ask| match ask {
+    Ask::Say { message, .. } => message.command.clone(),
+    _ => None,
+  };
+  screen.until("it is sent", |_| !mini.asked(says).is_empty());
+  let Offered { name, file, .. } = release(FERRY_THERE);
+  assert_eq!(mini.asked(says), [Command::Skill { name, file }]);
+}
+
+#[test]
+fn computers_show_a_project_twice_once_one_has_no_origin_any_more() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut first, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  first.settle();
+  stage.block_on(computers.leave());
+  drop((first, computers));
+  // This one remembers what the one before has heard.
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.settle();
+  let there = project(&format!("{MINI}:{FERRY_THERE}"));
+  assert!(!screen.is_there(&there));
+  mini.change(|world| world.origins.insert(FERRY_THERE.into(), None));
+  screen.awaits_id(&there);
+  assert!(screen.is_there(&project(FERRY_TIMES)));
+}
+
+#[test]
+fn computers_let_go_of_one_that_is_about_to_be_updated_as_they_come() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let version = "9.0.0".into();
+  mini.change(|world| world.update.stands = update::Stands::Installing { version });
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  screen.until("it is let go of", |_| there.known.is_away());
+}
+
+#[test]
+fn computers_ask_for_origins_only_if_there_are_several() {
+  let asks = |ask: &Ask| matches!(ask, Ask::FollowOrigins).then_some(());
+  let alone = Stage::drawn();
+  Screen::on(&alone).settle();
+  assert_eq!(alone.asked(asks), []);
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, _computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.until("both are asked", |_| {
+    [&stage, &mini].iter().all(|stage| stage.asked(asks).len() == 1)
   });
 }
 

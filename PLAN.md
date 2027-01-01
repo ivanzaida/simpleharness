@@ -1086,7 +1086,8 @@ Each step is one module or more.
        Neither an update nor a removal of the app touches it.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
-       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
+       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed". It waits for an agent
+       that is being installed as well.
      - After an update the window shows by itself, once, what changed in every version since the one that was there before, the newest
        first. With only one there is no number inside. It can be opened again beside the version under General.
      - Under General stands whether it looks once a day and what is sent, with "Look now". While that is off nothing is sent at all.
@@ -1671,7 +1672,8 @@ that they belong to. The two meet over the relay.
   at the end of its line in the sidebar. The title bar, the line under the message box and the search name the computer of a chat.
 - **The same project on two computers is one.** Each runner says with a project the address of its Git repository, `origin`, and where in
   the repository the project lies. Different ways to write the same address count as one, and a name or a token in it is
-  left out. Whoever shows the projects puts those with the same address together: the relay can't, for it can't read them.
+  left out. Whoever shows the projects puts those with the same address together: the relay can't, for it can't read them. They are only
+  looked for once a window shows more than one computer.
   - Its chats then have a small screen in the sidebar if they are on another computer, and the tip over it names that one.
   - Folders of different names go under the name of the repository.
   - Two folders of one computer are never put together. Neither are forks, for they have another address.
@@ -1679,6 +1681,7 @@ that they belong to. The two meet over the relay.
     keep it, not the relay.
 - **A new chat** in such a project has a choice of the computer under the message box, and remembers the last one. The choice shows the branch
   of each and what is not committed. With the computer come its accounts, MCP servers and tools. A chat never moves to another one.
+  What is written for it goes along, but not to a computer that hasn't been there since the window was opened: that one can't be chosen.
 - **Files are never kept in step** between the two: that is what Git is for.
 - **"Add project"** asks from which computer as soon as there are two. One that is offline is dimmed there.
 - **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. What General says of
@@ -1722,7 +1725,7 @@ that they belong to. The two meet over the relay.
   - The newer computer only says which version it has. The older one looks for exactly that one where its updates always come from, with
     the same checks, and takes no program from the other. It does so only for a computer that may work with its runner, and
     never for a phone.
-  - If that fails, the window says why in the words of that computer. It is tried again only when the person presses.
+  - If that fails, the window says why in the words of that computer. The same version is tried again only when the person presses.
   - Windows of other computers and phones let go of a runner that is about to be updated, and come back by themselves.
   - If this window is the older one, it says so and offers to update this PC.
 - **Removing one** takes its chats out of the list. simpleharness, projects and chats stay there, and its agents go on.

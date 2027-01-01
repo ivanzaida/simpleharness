@@ -1,5 +1,6 @@
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
@@ -27,6 +28,9 @@ use crate::web::Web;
 use crate::web::pages::Pages;
 use crate::web::rules::is_web;
 
+/// The window is not to leave by itself what somebody writes by then.
+const WAITS_FOR: u64 = Duration::from_secs(60).as_millis() as u64;
+
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
 
@@ -49,7 +53,7 @@ pub struct Inner {
   pub window: WindowHandle,
   /// Of the projects in its settings, and the same while anything else in there changes.
   pub folders: Memo<Arc<[String]>>,
-  wanted: Signal<Option<ChatId>>,
+  wanted: Signal<Option<Wanted<ChatId>>>,
   runtime: Handle,
   all: All,
   _ticking: Option<AbortOnDropHandle<()>>,
@@ -272,7 +276,16 @@ impl Desk {
 
   /// As soon as the runner has told which chats there are. If it is not among them, the window stays as it is.
   pub fn opens(&self, chat: ChatId) {
-    self.wanted.set(Some(chat));
+    self.opens_what_is(self.wants(chat));
+  }
+
+  pub(crate) fn opens_what_is(&self, wanted: Wanted<ChatId>) {
+    self.wanted.set(Some(wanted));
+  }
+
+  pub(crate) fn wants<T>(&self, what: T) -> Wanted<T> {
+    let since = self.known.clock().now();
+    Wanted { what, since }
   }
 
   pub fn comes_to_front(&self) {
@@ -325,15 +338,32 @@ impl Desk {
   }
 }
 
-fn opens_what_is_wanted(known: Known, places: Places, wanted: Signal<Option<ChatId>>) -> Effect {
+/// By a press of the person, who does something else if nothing comes of it for long.
+#[derive(Clone)]
+pub(crate) struct Wanted<T> {
+  pub what: T,
+  since: u64,
+}
+
+impl<T> Wanted<T> {
+  pub fn map<U>(self, other: impl FnOnce(T) -> U) -> Wanted<U> {
+    Wanted {
+      what: other(self.what),
+      since: self.since,
+    }
+  }
+}
+
+fn opens_what_is_wanted(known: Known, places: Places, wanted: Signal<Option<Wanted<ChatId>>>) -> Effect {
   Effect::new(move || {
     let is_there = known.connection().with(|connection| *connection == Connection::There);
-    let Some(chat) = wanted.get().filter(|_| is_there) else {
+    let Some(Wanted { what, since }) = wanted.get().filter(|_| is_there) else {
       return;
     };
     wanted.set(None);
-    let place = Place::Chat(chat);
-    if known.has(&place) {
+    let place = Place::Chat(what);
+    let is_still_wanted = known.clock().now().saturating_sub(since) < WAITS_FOR;
+    if is_still_wanted && known.has(&place) {
       places.go(place);
     }
   })

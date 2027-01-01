@@ -51,7 +51,7 @@ pub struct World {
   pub held: Vec<HeldFile>,
   pub not_read: Vec<NotRead>,
   /// By the folders of the projects.
-  pub origins: BTreeMap<String, Origin>,
+  pub origins: BTreeMap<String, Option<Origin>>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
   /// An account that is not in it never says anything.
@@ -274,7 +274,7 @@ impl World {
         return Ok(Reply::Remembered(self.remembered_with.get(computer).cloned()));
       }
       Ask::ForgetOthers => self.remembered_with.clear(),
-      Ask::IsUsed { .. } | Ask::ShowNotice { .. } => {}
+      Ask::IsUsed { .. } | Ask::FollowOrigins | Ask::ShowNotice { .. } => {}
 
       Ask::Begin { project, mode, servers }
       | Ask::BeginInWorktree {

@@ -407,6 +407,8 @@ pub struct ComputerLine {
   pub name: Arc<str>,
   pub is_chosen: bool,
   pub is_offline: bool,
+  /// Since the window was opened. Before that nobody knows what a chat there can begin with.
+  pub has_been_there: bool,
   pub branch_or_commit: Option<Arc<str>>,
   /// `None` until somebody has counted them.
   pub uncommitted: Option<usize>,
@@ -425,6 +427,10 @@ pub fn computers_menu(
       .icon("monitor")
       .checked(computer.is_chosen);
     let line = match (computer.is_offline, &computer.branch_or_commit) {
+      (true, _) if !computer.has_been_there => {
+        let why = words.t("under_box.offline");
+        line.icon("monitor-off").unavailable(&why)
+      }
       (true, _) => line.icon("monitor-off").says(&behind(&words.t("under_box.offline"))),
       (false, Some(branch)) => line.says(&behind(&written_out(branch))),
       (false, None) => line,

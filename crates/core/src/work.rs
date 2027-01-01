@@ -490,7 +490,13 @@ impl Work {
       }
       Ask::HowToInstall(install) => return Ok(Reply::HowToInstall(install.command())),
       Ask::Install(install) => {
+        let gate = self.rooms.gate();
+        let pass = gate.enters().ok_or_else(|| refused(told!("update.installs")))?;
         let installs = self.parts.agents.installs(install, self.parts.data.folder().to_owned());
+        let installs = async move {
+          let _pass = pass;
+          installs.await
+        };
         return Ok(Reply::Installed(self.installing.run(install.program, installs).await?));
       }
 
@@ -982,6 +988,7 @@ impl Work {
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
       Ask::IsUsed { is_elsewhere } => self.windows.is_used(window, is_elsewhere),
+      Ask::FollowOrigins => self.windows.follows_origins(window),
       Ask::ShowNotice {
         computer,
         name,

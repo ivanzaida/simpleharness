@@ -24,7 +24,7 @@ use crate::place::{KeptTabs, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
 /// The other computers can be worked with also if the runner of this one cannot be started.
-const PATIENCE: Duration = Duration::from_secs(5);
+pub const PATIENCE: Duration = Duration::from_secs(5);
 /// The runner takes no more than this.
 const ROOM: usize = 64 * 1024;
 const CHATS_WITH_TABS: usize = 50;
@@ -38,12 +38,17 @@ pub struct Saver {
   is_leaving: AtomicBool,
   saving: Mutex<Option<AbortOnDropHandle<()>>>,
   beside: Mutex<Option<Kept>>,
-  /// Nobody knows what was kept, or nobody wants it any more.
+  /// Nobody knows yet what was kept, or nobody wants it any more.
   keeps_nothing: AtomicBool,
+  reading: Mutex<Option<AbortOnDropHandle<()>>>,
+  has_begun: AtomicBool,
+  /// What nobody has seen in this window, for the other computer was there before it.
+  came_late: Mutex<Option<Kept>>,
 }
 
 impl Saver {
   pub fn beside(&self) -> Kept {
+    self.has_begun.store(true, Ordering::Relaxed);
     lock(&self.beside).clone().unwrap_or_default()
   }
 }
@@ -187,6 +192,33 @@ impl Kept {
     }
   }
 
+  /// What was written since then counts more.
+  fn over(mut self, before: Self) -> Self {
+    if self.unsent_new.is_empty() {
+      self.unsent_new = before.unsent_new;
+      self.unsent_new_in = before.unsent_new_in;
+      self.unsent_new_servers = before.unsent_new_servers;
+    }
+    if self.tabs_new == Tabs::default() {
+      self.tabs_new = before.tabs_new;
+    }
+    if self.used.is_empty() {
+      self.used = before.used;
+    }
+    if self.skills_used.is_empty() {
+      self.skills_used = before.skills_used;
+    }
+    self.tried.extend(before.tried);
+    self.taken_back.extend(before.taken_back);
+    Self {
+      unsent: before.unsent.into_iter().chain(self.unsent).collect(),
+      changing: before.changing.into_iter().chain(self.changing).collect(),
+      tabs: before.tabs.into_iter().chain(self.tabs).collect(),
+      typed: before.typed.into_iter().chain(self.typed).collect(),
+      ..self
+    }
+  }
+
   fn within(mut self, room: usize) -> Value {
     loop {
       let value = serde_json::to_value(&self).expect("there is nothing in it but texts, numbers and lists");
@@ -251,8 +283,7 @@ pub fn read_beside(known: &Known) -> Option<impl Future<Output = Option<Kept>> +
   let KeptWith::RunnerHere { here, computer } = known.0.kept_with.clone() else {
     return None;
   };
-  let clock = known.0.clock.clone();
-  let reading = async move {
+  Some(async move {
     loop {
       let another = another(&here);
       match asking(&here, Ask::RememberedWith(computer.to_string())).await {
@@ -261,12 +292,6 @@ pub fn read_beside(known: &Known) -> Option<impl Future<Output = Option<Kept>> +
         Err(No::Lost(_)) => another.await,
         Err(_) => return None,
       }
-    }
-  };
-  Some(async move {
-    tokio::select! {
-      kept = reading => kept,
-      () = clock.after(PATIENCE) => None,
     }
   })
 }
@@ -286,10 +311,35 @@ pub fn is_read_beside(known: &Known, kept: Option<Kept>) {
   }
 }
 
+/// The window begins without it. Until it is there nothing is kept, for that would take its place.
+pub fn is_read_late(known: &Known, reading: impl Future<Output = Option<Kept>> + Send + 'static) {
+  let saver = &known.0.line.saver;
+  saver.keeps_nothing.store(true, Ordering::Relaxed);
+  let runtime = known.0.runtime.clone();
+  let known = Arc::downgrade(&known.0);
+  let reads = runtime.spawn(async move {
+    let Some(kept) = reading.await else { return };
+    let Some(known) = known.upgrade().map(Known) else {
+      return;
+    };
+    let saver = &known.0.line.saver;
+    if saver.has_begun.load(Ordering::Relaxed) {
+      for_all::were_owed(&known, kept.owed.clone());
+      *lock(&saver.came_late) = Some(kept);
+    } else {
+      is_read_beside(&known, Some(kept));
+    }
+    saver.keeps_nothing.store(false, Ordering::Relaxed);
+    changed(&known);
+  });
+  *lock(&saver.reading) = Some(AbortOnDropHandle::new(reads));
+}
+
 pub fn forget(known: &Known) {
   let KeptWith::RunnerHere { here, computer } = known.0.kept_with.clone() else {
     return;
   };
+  lock(&known.0.line.saver.reading).take();
   let known = known.clone();
   here.clone().spawn(async move {
     let saver = &known.0.line.saver;
@@ -454,7 +504,10 @@ async fn save_now(known: Weak<Inner>) {
     return;
   }
   let kept = match known.0.remembered.is_read.get_untracked() {
-    true => Kept::of(&known),
+    true => match lock(&saver.came_late).clone() {
+      Some(before) => Kept::of(&known).over(before),
+      None => Kept::of(&known),
+    },
     // Of a computer that has not been there in this window yet.
     false => {
       let Some(before) = lock(&saver.beside).clone() else {

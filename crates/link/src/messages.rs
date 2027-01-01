@@ -209,6 +209,8 @@ pub enum Ask {
   IsUsed {
     is_elsewhere: bool,
   },
+  /// By a window that shows more than one computer. Nobody looks for them before that.
+  FollowOrigins,
   /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes.
   ShowNotice {
     computer: String,
@@ -727,9 +729,9 @@ pub enum News {
   NotRead(Vec<NotRead>),
   /// One was made, removed or restored, or goes on with another branch. [`Ask::AllWorktrees`] tells which there are.
   WorktreesChanged,
-  /// Of the projects in the settings, by their folder. One that has none, or was not looked at yet, is not in it. All of them
-  /// whenever one has changed.
-  Origins(BTreeMap<String, Origin>),
+  /// Of the projects in the settings, by their folder. `None` for one that has none, and one that was not looked at yet is not
+  /// in it. All of them whenever one has changed, to a window that has asked with [`Ask::FollowOrigins`].
+  Origins(BTreeMap<String, Option<Origin>>),
   Update(Update),
   /// Never comes where the data cannot be moved.
   Storage(Storage),

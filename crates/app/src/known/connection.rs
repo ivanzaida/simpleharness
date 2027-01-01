@@ -14,7 +14,7 @@ use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
-use simpleharness_link::update::Stands;
+use simpleharness_link::update::{Stands, Update};
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::signals::set;
@@ -46,6 +46,7 @@ pub struct Line {
   stops: AtomicU64,
   lost_at: AtomicU64,
   is_updated: AtomicBool,
+  is_one_of_several: AtomicBool,
   again: Arc<Notify>,
   over: CancellationToken,
   carrying: Mutex<Option<AbortOnDropHandle<()>>>,
@@ -343,8 +344,11 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
     )
   };
   if let Some(reading) = beside {
-    let kept = reading.await;
-    remembered::is_read_beside(&window(&known).await, kept);
+    let mut reading = Box::pin(reading);
+    tokio::select! {
+      kept = &mut reading => remembered::is_read_beside(&window(&known).await, kept),
+      () = clock.after(remembered::PATIENCE) => remembered::is_read_late(&window(&known).await, reading),
+    }
   }
   let mut runs = Runs::default();
   let mut by_itself = false;
@@ -532,12 +536,26 @@ fn is_there(known: &Known, kept: Option<Kept>) {
   if let Some(number) = number {
     inner.line.last_there.send_replace(number);
   }
+  if known.elsewhere().is_some() || inner.line.is_one_of_several.load(Ordering::Relaxed) {
+    known.tells(Ask::FollowOrigins);
+  }
   accounts::ask_what_was_lost(known);
   for_all::tell(known);
   remembered::changed(known);
 }
 
+pub fn is_one_of_several(known: &Known) {
+  let was_one = known.0.line.is_one_of_several.swap(true, Ordering::Relaxed);
+  if !was_one && known.is_there() {
+    known.tells(Ask::FollowOrigins);
+  }
+}
+
 async fn listen(known: &Weak<Inner>, mut heard: Heard<Messages>, clock: &Clock) {
+  // The news of the update can have been among the first.
+  if gives_way(&window(known).await) {
+    return;
+  }
   loop {
     clock.gather().await;
     let Some(news) = together(&mut heard).await else {
@@ -645,7 +663,15 @@ fn hear(known: &Known, all: Vec<News>) {
     inner.line.is_updated.store(is_updated, Ordering::Relaxed);
   }
   let is_here = known.elsewhere().is_none();
-  if let Some(update) = update.filter(|_| is_here) {
+  if let Some(update) = update {
+    let update = match is_here {
+      true => update,
+      // The rest is said of the app in this window.
+      false => Update {
+        versions: update.versions,
+        ..Update::default()
+      },
+    };
     set(&inner.update, Arc::new(update));
   }
   if let Some(storage) = storage.filter(|_| is_here) {

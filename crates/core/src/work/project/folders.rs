@@ -35,17 +35,22 @@ pub async fn inside(path: Option<String>, projects: Vec<String>) -> Result<Folde
     Ok(looked) => looked,
     Err(_) => {
       let path = asked.unwrap_or_else(|| home().map(|home| plain(&home)).unwrap_or_default());
-      let why = match cfg!(target_os = "macos") {
-        true => told!("folder.no_answer_on_a_mac", folder = shortened(&path)),
-        false => told!("folder.no_answer", folder = shortened(&path)),
-      };
+      let why = no_answer(&path);
       Ok(not_opened(path, why))
     }
   }
 }
 
+fn no_answer(folder: &str) -> Told {
+  match cfg!(target_os = "macos") {
+    true => told!("folder.no_answer_on_a_mac", folder = shortened(folder)),
+    false => told!("folder.no_answer", folder = shortened(folder)),
+  }
+}
+
 pub async fn make(within: String, name: String) -> Result<Folder, Refusal> {
-  looking(move |_| {
+  let why = no_answer(&within);
+  let make = looking(move |_| {
     let name = name.trim();
     if !can_be_named(name) {
       return Err(refused(match cfg!(windows) {
@@ -65,8 +70,8 @@ pub async fn make(within: String, name: String) -> Result<Folder, Refusal> {
       path: plain(&folder),
       kind: kind_of(&folder),
     })
-  })
-  .await
+  });
+  timeout(LONGEST, make).await.unwrap_or_else(|_| Err(refused(why)))
 }
 
 fn beginning(projects: &[String]) -> String {

@@ -207,6 +207,7 @@ impl Service for Mover {
         // Nothing is written into a database before the new runner has found it to be the one that was copied.
         Ask::LooksAt(_)
         | Ask::IsUsed { .. }
+        | Ask::FollowOrigins
         | Ask::ShowNotice { .. }
         | Ask::StopAll
         | Ask::KeepWorking

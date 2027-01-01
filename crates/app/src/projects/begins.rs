@@ -3,6 +3,7 @@ use std::iter::once;
 use simpleharness_ui::signals::set;
 
 use crate::chat::attached::queue::{Queue, change};
+use crate::chat::slash::has_come_from_elsewhere;
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Place;
@@ -31,7 +32,8 @@ pub(crate) fn new_chat(desk: &Desk) {
   }
 }
 
-/// What is written goes along, also to another computer.
+/// What is written goes along, also to another computer. It stays here if that one was never there: nothing is shown of it then,
+/// and what was written there before is not known yet.
 pub(crate) fn begin_chat_in(desk: &Desk, project: &Project) {
   if let Some((desk, folder)) = used_last(&desk.all(), project) {
     begin_chat(&desk, &folder);
@@ -41,7 +43,8 @@ pub(crate) fn begin_chat_in(desk: &Desk, project: &Project) {
 pub(crate) fn begin_chat(desk: &Desk, folder: &str) {
   let desks = desk.all();
   let new = desk.known.new_chat();
-  for other in desks.iter().filter(|other| *other != desk) {
+  let has_begun = desk.known.has_begun().get_untracked();
+  for other in desks.iter().filter(|other| has_begun && *other != desk) {
     let from = other.known.new_chat();
     if is_free(&new) && is_free(&from) && !from.draft.is_empty() && new.draft.is_empty() {
       hands_over(&from, &new);
@@ -87,4 +90,5 @@ fn hands_over(from: &OpenChat, to: &OpenChat) {
   set(&to_draft.left_at, from_draft.left_at.get_untracked());
   change(&Queue::of(from), |queue| queue.hands_over(from_draft, to_draft));
   from_draft.is_emptied();
+  has_come_from_elsewhere(to);
 }

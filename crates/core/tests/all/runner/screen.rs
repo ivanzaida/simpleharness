@@ -87,7 +87,7 @@ pub struct Screen {
   pub held: Vec<HeldFile>,
   pub not_read: Vec<NotRead>,
   pub worktrees_changed: usize,
-  pub origins: BTreeMap<String, Origin>,
+  pub origins: BTreeMap<String, Option<Origin>>,
   pub notices: BTreeMap<ChatId, Option<Notice>>,
   pub update: Option<Update>,
   pub crash: Option<Box<Crash>>,

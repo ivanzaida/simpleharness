@@ -35,11 +35,13 @@ const BUILT_IN: usize = 16;
 const IN_PROJECT: &str = "in the project";
 const IN_WORKTREE: &str = "in a worktree";
 const SERVERS: [(&str, usize); 3] = [("github", 12), ("playwright", 9), ("postgres", 8)];
-const COMPUTERS: [(&str, Option<&str>, Option<usize>); 3] = [
+const COMPUTERS: [(&str, Option<&str>, Option<usize>); 4] = [
   ("Mini PC", Some("main"), Some(0)),
   ("This PC", Some("main"), Some(3)),
   ("Laptop", None, None),
+  (NEVER_THERE, None, None),
 ];
+const NEVER_THERE: &str = "Office";
 const LONG: &str = "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it";
 const DEEP: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
 
@@ -240,12 +242,13 @@ fn computers(ctx: &mut Ctx, handle: &Handle) -> Menu {
   computers_menu(&Words::of(ctx), handle, &lines("computers", Some("Mini PC")), |_| {})
 }
 
-fn lines(id: &str, chosen: Option<&str>) -> [ComputerLine; 3] {
+fn lines(id: &str, chosen: Option<&str>) -> [ComputerLine; 4] {
   COMPUTERS.map(|(name, branch, uncommitted)| ComputerLine {
     id: format!("{id}-{name}").into(),
     name: name.into(),
     is_chosen: chosen == Some(name),
     is_offline: branch.is_none(),
+    has_been_there: name != NEVER_THERE,
     branch_or_commit: branch.map(Arc::from),
     uncommitted,
   })

@@ -18,6 +18,7 @@ use simpleharness_core::work::room::Agents;
 use simpleharness_devices::{Updates as _, Wanted};
 use simpleharness_link::agent::{Installed as Program, Trial};
 use simpleharness_link::devices::Updating;
+use simpleharness_link::install::{Install, Program as ToInstall};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::phone::{self, Phone};
 use simpleharness_link::runner::{Runner, RunnerError};
@@ -35,7 +36,7 @@ mod on_a_mac;
 
 use super::later::{MORNING, plan};
 use super::means;
-use super::near::{Near, near_in, until};
+use super::near::{Installer as OfAgents, Near, asks, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::waiting::{Desk, NOT_SENT, Seats, Set, set, until_rows};
 use crate::support::clock::Played;
@@ -519,6 +520,43 @@ fn update_for_another_computer_says_why_it_fails_and_is_tried_again_only_by_a_pe
     assert_eq!((world.shipmap.checks(), &*updates.stands().borrow()), (before, &failed));
     updates.to(for_another_computer("1.0.2", false, false));
     until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+  });
+}
+
+#[test]
+fn update_for_another_computer_that_has_failed_says_nothing_of_a_later_version() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let mut one = Screen::following(near).await;
+    let updates = UpdatesHere::new(GivesWay::new(Arc::new(Near {
+      work: near.work.clone(),
+      folder: near.folder.clone(),
+    })));
+    updates.to(for_another_computer("1.0.1", false, true));
+    stand(&updates, |stands| matches!(stands, Updating::Failed { .. })).await;
+    updates.to(for_another_computer("1.0.2", false, true));
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+  });
+}
+
+#[test]
+fn update_waits_for_an_agent_that_is_being_installed() {
+  let installer = Arc::new(OfAgents::default());
+  let world = World::with(Some("1.0.2"));
+  world.runs_with(installer.clone(), "1.0.0", async |near| {
+    let mut one = Screen::following(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    let codex = Install {
+      program: ToInstall::Codex,
+      is_update: false,
+    };
+    let installs = asks(&one, Ask::Install(codex));
+    until(|| near.work.works()).await;
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::WhenDone { .. })).await;
+    installer.goes.notify_one();
+    until_stands(&mut one, |stands| matches!(stands, Stands::Installing { .. })).await;
+    drop(installs);
   });
 }
 

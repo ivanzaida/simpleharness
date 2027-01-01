@@ -17,7 +17,7 @@ use simpleharness_link::runner::Runner;
 use simpleharness_ui::signals::set;
 use tokio::task::JoinSet;
 
-use crate::desk::Desk;
+use crate::desk::{Desk, Wanted};
 use crate::devices::{Another, Following};
 use crate::other_version::updates_the_older;
 use crate::place::Place;
@@ -98,7 +98,7 @@ struct Inner {
   used: Mutex<Option<Instant>>,
   was_removed: Signal<bool>,
   /// Of a computer that is not in the list yet.
-  wanted: Signal<Option<Address>>,
+  wanted: Signal<Option<Wanted<Address>>>,
 }
 
 impl PartialEq for Computers {
@@ -227,11 +227,11 @@ impl Computers {
           return;
         };
         let (others, wanted) = (computers.0.others.get(), computers.0.wanted.get());
-        let device = wanted.as_ref().and_then(Address::computer);
+        let device = wanted.as_ref().and_then(|wanted| wanted.what.computer());
         let desk = others.iter().find(|desk| desk.device.as_deref() == device);
-        if let Some((desk, chat)) = desk.zip(wanted.as_ref()) {
+        if let Some((desk, wanted)) = desk.zip(wanted.clone()) {
           computers.0.wanted.set(None);
-          desk.opens(chat.chat());
+          desk.opens_what_is(wanted.map(|chat| chat.chat()));
         }
       })
     };
@@ -319,6 +319,9 @@ impl Computers {
     if gone.is_empty() && now.len() == before.len() {
       return;
     }
+    if !now.is_empty() {
+      self.0.here.known.is_one_of_several();
+    }
     self.0.others.set(now.into());
     for desk in gone {
       self.way().goes_without(desk.computer);
@@ -330,7 +333,7 @@ impl Computers {
   pub fn opens(&self, chat: Address) {
     match chat.computer() {
       None => self.0.here.opens(chat.chat()),
-      Some(_) => self.0.wanted.set(Some(chat)),
+      Some(_) => self.0.wanted.set(Some(self.0.here.wants(chat))),
     }
   }
 

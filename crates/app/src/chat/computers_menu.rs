@@ -72,6 +72,7 @@ impl Component for ComputersMenu {
         name: names::name(&words, desk),
         is_chosen: *desk == self.desk,
         is_offline: reached(&desk.known) == Reached::Offline,
+        has_been_there: desk.known.has_begun().get(),
         branch_or_commit,
         uncommitted,
       }

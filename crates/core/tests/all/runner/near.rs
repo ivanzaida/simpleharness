@@ -1068,9 +1068,9 @@ fn runner_cannot_open_what_is_no_database() {
 }
 
 #[derive(Default)]
-struct Installer {
+pub(super) struct Installer {
   begun: AtomicUsize,
-  goes: Arc<Notify>,
+  pub(super) goes: Arc<Notify>,
 }
 
 impl Agents for Installer {

@@ -8,7 +8,7 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Shown};
-use simpleharness_link::settings::{Change, KeptSecret};
+use simpleharness_link::settings::{Change, KeptSecret, Settings};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
@@ -192,6 +192,11 @@ impl RemoveProject {
       let reached: Vec<At> = places.iter().filter(|at| at.is_reached()).cloned().collect();
       let removes = async move {
         for At { desk, folder } in reached {
+          // The one before can have been the last that it worked on.
+          let is_gone = |settings: &Arc<Settings>| settings.project(&folder).is_none();
+          if desk.known.settings().with_untracked(is_gone) {
+            continue;
+          }
           let id = id_in_list(&desk, &folder);
           let remove = Ask::Change(Change::RemoveProject(folder.to_string()));
           desk.known.ask(remove).await?;

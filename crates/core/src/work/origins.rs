@@ -19,7 +19,8 @@ const EVERY: Duration = Duration::from_secs(10);
 /// There can be many projects when the runner begins, and somebody waits for other things then.
 const AT_ONCE: usize = 2;
 
-type All = BTreeMap<String, Origin>;
+/// `None` for a project that has none. One that is not in it has not been read yet, or its folder is not there.
+type All = BTreeMap<String, Option<Origin>>;
 
 pub struct Origins {
   reader: Reader,
@@ -115,22 +116,28 @@ impl Reader {
   async fn keep(self, folder: String) {
     let mut looks = self.looks.subscribe();
     let mut seen = None;
+    // Only where there are several computers somebody wants to know, and for nobody else a disk is kept awake.
+    while self.known.receiver_count() == 0 {
+      let _ = looks.changed().await;
+    }
     loop {
       let written = self.worktrees.written(&folder).await;
       if seen.as_ref() != Some(&written) {
         let read = match &written {
           Some(written) => {
             let _place = self.git.acquire().await;
-            self.worktrees.origin(written).await
+            self.worktrees.origin(written).await.map_err(Some)
           }
+          None if !is_there(&folder).await => Err(None),
           None => Ok(None),
         };
         // It can be installed while we run.
-        let is_read = !matches!(read, Err(GitError::NotInstalled));
-        if is_read && read.is_err() {
-          tracing::warn!(project = folder, "the settings of its repository cannot be read");
+        let is_read = !matches!(read, Err(None | Some(GitError::NotInstalled)));
+        match read {
+          Ok(origin) => self.tell(&folder, origin),
+          Err(_) if is_read => tracing::warn!(project = folder, "the settings of its repository cannot be read"),
+          Err(_) => {}
         }
-        self.tell(&folder, read.unwrap_or_default());
         seen = is_read.then_some(written);
       }
       tokio::select! {
@@ -152,17 +159,18 @@ impl Reader {
   fn tell(&self, folder: &str, origin: Option<Origin>) {
     self.known.send_if_modified(|known| {
       // It can have been taken out of the settings just now, and nobody would take this back.
-      let origin = origin.filter(|_| self.settings.borrow().project(folder).is_some());
-      if known.get(folder) == origin.as_ref() {
-        return false;
+      let is_new = known.get(folder) != Some(&origin) && self.settings.borrow().project(folder).is_some();
+      if is_new {
+        known.insert(folder.to_owned(), origin);
       }
-      match origin {
-        Some(origin) => known.insert(folder.to_owned(), origin),
-        None => known.remove(folder),
-      };
-      true
+      is_new
     });
   }
+}
+
+async fn is_there(folder: &str) -> bool {
+  let found = tokio::fs::metadata(folder).await;
+  found.is_ok_and(|found| found.is_dir())
 }
 
 #[cfg(test)]
@@ -201,7 +209,7 @@ mod tests {
       let config = format!("[remote \"origin\"]\n\turl = https://github.com/kim/{name}\n");
       fs::write(project.join(".git/config"), config).unwrap();
       let address = format!("github.com/kim/{name}");
-      let told = known.wait_for(|known| known.values().any(|origin| origin.address == address));
+      let told = known.wait_for(|known| known.values().flatten().any(|origin| origin.address == address));
       timeout(Duration::from_secs(60), told).await.unwrap().unwrap();
     }
     settings.send_replace(Arc::default());

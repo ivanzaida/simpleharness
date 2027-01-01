@@ -62,7 +62,12 @@ impl Runner for GivesWay {
 pub struct UpdatesHere {
   runner: Arc<GivesWay>,
   stands: watch::Sender<Updating>,
-  task: Mutex<Option<AbortOnDropHandle<()>>>,
+  task: Mutex<Option<Task>>,
+}
+
+struct Task {
+  version: String,
+  goes: AbortOnDropHandle<()>,
 }
 
 impl UpdatesHere {
@@ -78,11 +83,19 @@ impl UpdatesHere {
 impl Updates for UpdatesHere {
   fn to(&self, wanted: Wanted) {
     let mut task = self.task.lock().unwrap_or_else(PoisonError::into_inner);
-    // What comes by itself is never more than what goes on already, or what has failed.
-    if wanted.by_itself && *self.stands.borrow() != Updating::AtRest {
-      return;
+    let version = wanted.version.clone();
+    if wanted.by_itself {
+      let is_for_nothing = match &*self.stands.borrow() {
+        Updating::AtRest => false,
+        Updating::Failed { .. } => task.as_ref().is_some_and(|task| task.version == version),
+        Updating::Waits | Updating::Goes => true,
+      };
+      if is_for_nothing {
+        return;
+      }
     }
-    let (runner, stands, before) = (self.runner.clone(), self.stands.clone(), task.take());
+    let before = task.take().map(|task| task.goes);
+    let (runner, stands) = (self.runner.clone(), self.stands.clone());
     stands.send_replace(Updating::Goes);
     let goes = tokio::spawn(async move {
       let updated = updates(&*runner, wanted, &stands, before).await;
@@ -96,7 +109,8 @@ impl Updates for UpdatesHere {
       tracing::warn!(%why, "this computer is not updated for another one");
       stands.send_replace(Updating::Failed { why: why.sentence });
     });
-    *task = Some(AbortOnDropHandle::new(goes));
+    let goes = AbortOnDropHandle::new(goes);
+    *task = Some(Task { version, goes });
   }
 
   fn stands(&self) -> watch::Receiver<Updating> {

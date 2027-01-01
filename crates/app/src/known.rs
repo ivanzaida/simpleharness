@@ -94,7 +94,7 @@ struct Inner {
   crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   there: Signal<Option<Arc<BTreeSet<ChatId>>>>,
-  origins: Signal<Arc<BTreeMap<String, Origin>>>,
+  origins: Signal<Arc<BTreeMap<String, Option<Origin>>>>,
   named: Signal<Arc<[ProjectThere]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
@@ -318,6 +318,14 @@ impl Known {
     self.tells(Ask::IsUsed { is_elsewhere });
   }
 
+  pub(crate) fn clock(&self) -> &Clock {
+    &self.0.clock
+  }
+
+  pub(crate) fn is_one_of_several(&self) {
+    connection::is_one_of_several(self);
+  }
+
   /// Of a chat on another computer, by the runner here.
   fn shows_notice(&self, chat: ChatId, notice: Option<Notice>) {
     if let (KeptWith::RunnerHere { here, computer }, Some(name)) = (&self.0.kept_with, self.elsewhere()) {
@@ -386,7 +394,7 @@ impl Known {
     let before = |folder: &str| named.iter().find(|own| own.folder == folder)?.origin.clone();
     let projects = settings.projects.iter().map(|own| ProjectThere {
       folder: own.folder.clone(),
-      origin: origins.get(&own.folder).cloned().or_else(|| before(&own.folder)),
+      origin: origins.get(&own.folder).cloned().unwrap_or_else(|| before(&own.folder)),
     });
     projects.collect()
   }

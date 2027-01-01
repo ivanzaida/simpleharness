@@ -217,7 +217,7 @@ struct Before {
   servers: Vec<ServerStatus>,
   held: Vec<HeldFile>,
   not_read: Vec<NotRead>,
-  origins: BTreeMap<String, Origin>,
+  origins: BTreeMap<String, Option<Origin>>,
   trees: Vec<Worktree>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
