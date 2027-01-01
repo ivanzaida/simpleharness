@@ -387,10 +387,12 @@ fn details_go_from_beside_the_chat_to_over_it_and_back_as_they_were() {
       screen.settle();
       assert_eq!(cards(&mut screen, "place-of-details"), beside, "{waits}, {down}");
       assert!(!screen.is_there("details-over"));
-      stood.push((beside, over));
+      stood.push([beside[0], over[0]]);
     }
-    let moved = |of: fn(&(Vec<f32>, Vec<f32>)) -> &Vec<f32>| of(&stood[0])[0] - of(&stood[1])[0];
-    assert_eq!((moved(|(beside, _)| beside), moved(|(_, over)| over)), (60.0, 60.0));
+    let [[beside, over], [beside_scrolled, over_scrolled]] = stood[..] else {
+      panic!("it was scrolled once")
+    };
+    assert_eq!((beside - beside_scrolled, over - over_scrolled), (60.0, 60.0));
   }
 }
 
