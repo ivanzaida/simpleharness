@@ -754,13 +754,13 @@ impl Shared {
     self.until(kept).await;
   }
 
-  pub async fn entry(&self, number: u64) -> Result<Option<What>, ChatError> {
-    let unsaved = self.state().unsaved(number);
+  pub async fn entry_containing(&self, number: u64) -> Result<Option<What>, ChatError> {
+    let unsaved = self.state().unsaved_containing(number);
     if let Some(entry) = unsaved {
       return Ok(Some(entry.what.clone()));
     }
     let chat = self.chat;
-    let read = self.store.read(move |look| database::entry(look, chat, number));
+    let read = self.store.read(move |look| database::containing(look, chat, number));
     Ok(read.await?.map(|entry| entry.what))
   }
 
@@ -1434,8 +1434,9 @@ impl State {
     })
   }
 
-  fn unsaved(&self, number: u64) -> Option<Arc<Entry>> {
-    let found = self.unsaved.iter().find(|unsaved| unsaved.entry.number == number);
+  fn unsaved_containing(&self, number: u64) -> Option<Arc<Entry>> {
+    let mut unsaved = self.unsaved.iter();
+    let found = unsaved.find(|unsaved| pieces::contains(&unsaved.entry, number));
     found.map(|unsaved| unsaved.entry.clone())
   }
 

@@ -164,14 +164,6 @@ pub(super) struct Batch {
   pub suggestion: Option<suggestion::ToSave>,
 }
 
-pub(super) fn entry(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Entry>> {
-  let find = "SELECT entry FROM chat_entries WHERE chat = ? AND number = ?";
-  let found = look.prepare_cached(find)?.query_row([sql(chat), sql(number)], |row| {
-    Ok(serde_json::from_str(row.get_ref(0)?.as_str()?).ok())
-  });
-  Ok(found.optional()?.flatten())
-}
-
 pub(super) fn begin(
   change: &Transaction,
   project: &str,
@@ -558,6 +550,15 @@ pub(super) fn between(
     }
     wanted
   })
+}
+
+pub(super) fn containing(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Entry>> {
+  let mut found = None;
+  walk(look, chat, number.saturating_sub(1), |_, _, entry| {
+    found = entry.filter(|entry| pieces::contains(entry, number));
+    false
+  })?;
+  Ok(found)
 }
 
 /// `None` also if it is of an unknown kind.

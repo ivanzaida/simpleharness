@@ -552,6 +552,34 @@ fn runner_shows_only_the_files_of_the_workspace_in_a_reply() {
   });
 }
 
+/// The window names a text by it.
+fn first_byte(screen: &Screen, chat: ChatId, of: Option<u32>) -> Option<u64> {
+  screen.open[&chat].entries.iter().find_map(|entry| {
+    let text = match (&entry.what, of) {
+      (What::Step(Step::Text(text)), None) => text,
+      (
+        What::Helped(Helped {
+          helper,
+          what: HelperNews::Step(Step::Text(text)),
+        }),
+        Some(of),
+      ) if *helper == of => text,
+      _ => return None,
+    };
+    Some(entry.number + 1 - text.len() as u64)
+  })
+}
+
+fn refuses(near: &Near, words: &str) -> Connection {
+  let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+  let full = format!(
+    "CREATE TRIGGER full BEFORE INSERT ON chat_entries WHEN instr(NEW.entry, '{words}') > 0
+     BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+  );
+  database.execute_batch(&full).unwrap();
+  database
+}
+
 #[test]
 fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_them() {
   let cast = Cast::default();
@@ -580,21 +608,7 @@ fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_
     screen.say(chat, CLAUDE, "Go.").await;
     screen.until_ended(chat, 1).await;
 
-    let wrote = |of: Option<u32>| {
-      let entries = screen.open[&chat].entries.iter();
-      let mut wrote = entries.filter(|entry| match (&entry.what, of) {
-        (What::Step(Step::Text(_)), None) => true,
-        (
-          What::Helped(Helped {
-            helper,
-            what: HelperNews::Step(Step::Text(_)),
-          }),
-          Some(of),
-        ) => *helper == of,
-        _ => false,
-      });
-      wrote.next().unwrap().number
-    };
+    let wrote = |of| first_byte(&screen, chat, of).unwrap();
     let (own, same, main) = (wrote(Some(1)), wrote(Some(2)), wrote(None));
     let Ok(Reply::WorktreesOfChat(all)) = screen.ask(Ask::WorktreesOfChat(chat)).await else {
       panic!("they are not told")
@@ -629,6 +643,17 @@ fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_
     std::fs::remove_file(worktree.join(".git")).unwrap();
     let lost = asks_for_one_of(&screen, chat, Some(1), own, "a.png", false).await;
     assert_eq!(lost, ReplyPicture::Missing, "another one may lie there now");
+
+    let database = refuses(near, "![Unsaved]");
+    cast.plays(CLAUDE, says("c2", "![Unsaved](a.png)"));
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.say(chat, CLAUDE, "Go.").await;
+    screen.until(|screen| first_byte(screen, chat, None).is_some()).await;
+    let entry = first_byte(&screen, chat, None).unwrap();
+    let loaded = asks_for(&screen, chat, entry, &at(&site, "a.test", "/unsaved.png"), false).await;
+    assert_eq!(loaded, ReplyPicture::Loaded(blank(40, 20)));
+    database.execute_batch("DROP TRIGGER full").unwrap();
   });
 }
 
@@ -765,10 +790,7 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
     let waits = asks_for(&screen, chat, nobody, &at(&site, "a.test", "/five.png"), false).await;
     assert_eq!(waits, ReplyPicture::Ask(at(&site, "a.test", "/five.png")));
 
-    let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
-    let full = "CREATE TRIGGER full BEFORE INSERT ON chat_entries WHEN instr(NEW.entry, 'shows_markdown') > 0
-      BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
-    database.execute_batch(full).unwrap();
+    let database = refuses(near, "shows_markdown");
     starts(&screen, &(chat, account.clone(), project.clone()), "/report").await;
     answers(&mut screen, chat, Answer::ToRun(Allows::Once)).await;
     until_ended(&mut screen, chat, 2).await;

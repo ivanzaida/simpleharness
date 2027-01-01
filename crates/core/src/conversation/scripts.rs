@@ -95,7 +95,7 @@ pub(crate) struct Wrote {
 impl Chat {
   /// It waits for nothing to be saved: a window has an entry before that, also one that never can be.
   pub(crate) async fn author(&self, entry: u64) -> Result<Author, ChatError> {
-    let (run, reads) = match self.shared.entry(entry).await? {
+    let (run, reads) = match self.shared.entry_containing(entry).await? {
       Some(What::OfScript {
         run,
         what: ScriptNews::ShowsMarkdown { reads, .. },
@@ -105,7 +105,7 @@ impl Chat {
       None if self.shared.state().has_open(entry) => return Ok(Author::Another),
       None => return Ok(Author::Unknown),
     };
-    Ok(match self.shared.entry(run).await? {
+    Ok(match self.shared.entry_containing(run).await? {
       Some(What::Runs { name, .. }) => Author::Command(Wrote { command: name, reads }),
       _ => Author::Unknown,
     })
