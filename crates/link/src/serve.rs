@@ -308,10 +308,21 @@ impl<S: Service> Host<S> {
         // Otherwise a window that asks and never reads would fill the memory.
         window.replies.at_most(HALF).await;
         window.waiting.at_most(WAITING).await;
-        match wire::receive(incoming).await {
-          Ok((FromWindow::Ask { id, ask }, _)) => before = self.begin(&window, id, ask, before),
-          Ok((FromWindow::Took(weight), _)) => window.news.take(weight),
+        let message = match wire::take(incoming).await {
+          Ok(message) => message,
           Err(error) => break report(&error),
+        };
+        match wire::unpack(&message) {
+          Ok(FromWindow::Ask { id, ask }) => before = self.begin(&window, id, ask, before),
+          Ok(FromWindow::Took(weight)) => window.news.take(weight),
+          // Two builds can have the same version and not the same asks.
+          Err(error) => match wire::unpack(&message) {
+            Ok(FromWindow::Ask { id, ask: IgnoredAny }) => {
+              tracing::warn!(%error, "an ask of another build is refused");
+              window.fail(id, told!("runner.unknown_ask")).await;
+            }
+            _ => break report(&error),
+          },
         }
       }
     };

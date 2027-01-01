@@ -377,6 +377,29 @@ fn computers_offer_the_update_of_this_one_if_another_is_newer() {
 }
 
 #[test]
+fn computers_do_not_call_one_offline_that_breaks_off_and_try_it_again() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  screen.click("chat-1-7");
+  let met = || mini.asked(|ask| matches!(ask, Ask::Follow).then_some(())).len();
+  for times in 1..=3 {
+    screen.until("it is there", |_| met() == times && there.known.is_there());
+    mini.cut();
+  }
+  screen.awaits("Mini PC can be reached, but the connection breaks off each time.");
+  screen.settle();
+  assert_eq!(screen.label("chat-1-7-computer"), "Mini PC");
+  assert!(!screen.shows("offline"));
+
+  screen.wait(Duration::from_secs(50));
+  assert!(there.known.is_away(), "it is not asked all the time");
+  screen.wait(Duration::from_secs(15));
+  screen.until("it is there without a press", |_| there.known.is_there());
+}
+
+#[test]
 fn computers_let_go_of_one_that_is_updated_and_come_back() {
   let stage = this_pc();
   let mini = mini_pc(&stage);
