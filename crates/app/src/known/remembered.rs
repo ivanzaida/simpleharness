@@ -19,7 +19,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::known::changing::Changing;
 use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, another, asking, surely};
-use crate::known::{Inner, KeptWith, Known, ProjectThere, Seen, WindowPlace, accounts, chats, lock};
+use crate::known::{ForAll, Inner, KeptWith, Known, ProjectThere, Seen, WindowPlace, accounts, chats, for_all, lock};
 use crate::place::{KeptTabs, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
@@ -37,14 +37,14 @@ pub struct Saver {
   saved: Arc<tokio::sync::Mutex<Kept>>,
   is_leaving: AtomicBool,
   saving: Mutex<Option<AbortOnDropHandle<()>>>,
-  beside: Mutex<Kept>,
+  beside: Mutex<Option<Kept>>,
   /// Nobody knows what was kept, or nobody wants it any more.
   keeps_nothing: AtomicBool,
 }
 
 impl Saver {
   pub fn beside(&self) -> Kept {
-    lock(&self.beside).clone()
+    lock(&self.beside).clone().unwrap_or_default()
   }
 }
 
@@ -95,6 +95,8 @@ pub struct Kept {
   taken_back: BTreeSet<ChatId>,
   #[serde(deserialize_with = "or_none")]
   projects: Vec<ProjectThere>,
+  #[serde(deserialize_with = "or_none")]
+  owed: Vec<ForAll>,
 }
 
 enum Written {
@@ -163,6 +165,7 @@ impl Kept {
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
       projects: known.projects(),
+      owed: for_all::owed(known),
     };
     match inner.kept_with {
       KeptWith::RunnerHere { .. } => kept.without_the_window(),
@@ -273,7 +276,11 @@ pub fn is_read_beside(known: &Known, kept: Option<Kept>) {
   match kept {
     Some(kept) => {
       set(&known.0.named, kept.projects.clone().into());
-      *lock(&saver.beside) = kept;
+      for_all::were_owed(known, kept.owed.clone());
+      if let Ok(mut saved) = saver.saved.try_lock() {
+        *saved = kept.clone();
+      }
+      *lock(&saver.beside) = Some(kept);
     }
     None => saver.keeps_nothing.store(true, Ordering::Relaxed),
   }
@@ -351,7 +358,10 @@ pub fn begin(known: &Known, kept: Kept) {
   set(&remembered.is_read, true);
 
   let saver = &inner.line.saver;
-  if let Ok(mut saved) = saver.saved.try_lock() {
+  // What is kept beside can have been saved since it was read.
+  if lock(&saver.beside).is_none()
+    && let Ok(mut saved) = saver.saved.try_lock()
+  {
     *saved = read;
   }
   lock(&inner.rules).push(watch(known));
@@ -377,7 +387,8 @@ pub fn is_there(known: &Known, page: &Place) -> bool {
 /// For what no signal shows. What is in a signal is noticed by itself.
 pub fn changed(known: &Known) {
   let saver = &known.0.line.saver;
-  if saver.is_leaving.load(Ordering::Relaxed) {
+  let is_saving = lock(&saver.saving).is_some();
+  if !is_saving || saver.is_leaving.load(Ordering::Relaxed) {
     known.spawn(save_now(Arc::downgrade(&known.0)));
   } else {
     saver.changed.notify_one();
@@ -438,11 +449,21 @@ async fn save_now(known: Weak<Inner>) {
   let Some(known) = known.upgrade().map(Known) else {
     return;
   };
-  let keeps_nothing = known.0.line.saver.keeps_nothing.load(Ordering::Relaxed);
-  if !known.0.remembered.is_read.get_untracked() || keeps_nothing {
+  let saver = &known.0.line.saver;
+  if saver.keeps_nothing.load(Ordering::Relaxed) {
     return;
   }
-  let kept = Kept::of(&known);
+  let kept = match known.0.remembered.is_read.get_untracked() {
+    true => Kept::of(&known),
+    // Of a computer that has not been there in this window yet.
+    false => {
+      let Some(before) = lock(&saver.beside).clone() else {
+        return;
+      };
+      let owed = for_all::owed(&known);
+      Kept { owed, ..before }
+    }
+  };
   if *saved == kept {
     return;
   }

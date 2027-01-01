@@ -24,7 +24,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
-use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, lock, remembered};
+use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, remembered};
 use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -524,6 +524,7 @@ fn is_there(known: &Known, kept: Option<Kept>) {
     inner.line.last_there.send_replace(number);
   }
   accounts::ask_what_was_lost(known);
+  for_all::tell(known);
   remembered::changed(known);
 }
 

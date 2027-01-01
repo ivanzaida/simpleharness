@@ -1,8 +1,9 @@
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::way::Computer;
+use simpleharness_link::approval::Mode;
 use simpleharness_link::install::{Install, Installed, Program};
 use simpleharness_link::messages::{Ask, News, Reply};
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, General, Notify, Theme};
 use simpleharness_link::sign_in::SignInTo;
 use simpleharness_link::turn::FailureKind;
 use url::Url;
@@ -12,7 +13,7 @@ use crate::agents::{fails, not_installed, signed_out};
 use crate::support::keeper::MINI;
 use crate::support::scene::{self, CLAUDE, CODEX, FERRY_TIMES};
 use crate::support::screen::Screen;
-use crate::support::stage::Stage;
+use crate::support::stage::{Reach, Stage};
 use crate::support::usage::{asked, quotas};
 
 /// Both with accounts of the same ids, as they have them if they were set up alike.
@@ -359,4 +360,78 @@ fn computers_get_a_key_that_is_typed_here_once() {
   assert_eq!(mini.asked(keys), [KEY]);
   let here = stage.asked(|ask| Some(serde_json::to_string(ask).unwrap()));
   assert!(!here.iter().any(|ask| ask.contains(KEY)), "not even to be kept");
+}
+
+fn general(stage: &Stage) -> General {
+  stage.world(|world| world.settings.general.clone())
+}
+
+fn changes(stage: &Stage) -> Vec<String> {
+  stage.asked(|ask| match ask {
+    Ask::Change(change) => Some(format!("{change:?}")),
+    _ => None,
+  })
+}
+
+#[test]
+fn computers_take_over_what_holds_for_all_and_nothing_else() {
+  let (stage, mini) = two();
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::Agents);
+  screen.click("delegation");
+  screen.until("it is off there", |_| !general(&mini).delegation);
+  goes_to(&mut screen, Page::General);
+  screen.click("mode-read");
+  screen.click("suggest-next");
+  screen.scroll("settings-page", 400.0);
+  screen.settle();
+  screen.click("programs");
+  screen.until("it is on here", |_| general(&stage).programs);
+  for (menu, line) in [("notify", "notify-never"), ("theme", "theme-light")] {
+    screen.click(menu);
+    screen.settle();
+    screen.click(line);
+    screen.settle();
+  }
+  screen.until("the last one is there", |_| {
+    let there = general(&mini);
+    there.theme == Theme::Light && there.notify == Notify::Never && !there.suggest_next
+  });
+  assert_eq!(general(&mini).mode, Mode::Read);
+  assert!(!general(&mini).programs);
+  assert_eq!(changes(&mini).len(), 5);
+}
+
+#[test]
+fn computers_that_are_offline_take_over_the_last_choice_once_they_are_back() {
+  let (stage, mini) = two();
+  offline(&mini);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::General);
+  screen.click("mode-read");
+  screen.until("it is kept", |_| general(&stage).mode == Mode::Read);
+  screen.settle();
+  screen.click("mode-write");
+  screen.until("it is kept", |_| general(&stage).mode == Mode::Write);
+  screen.settle();
+  // The window is closed before the computer was there even once.
+  stage.block_on(computers.leave());
+  drop((screen, computers));
+  assert!(changes(&mini).is_empty());
+
+  mini.reach(Reach::Works);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.until("it has it", |_| general(&mini).mode == Mode::Write);
+  assert_eq!(changes(&mini).len(), 1);
+  screen.settle();
+  stage.block_on(computers.leave());
+  drop((screen, computers));
+
+  // Chosen there since, and not undone by the next window here.
+  mini.change(|world| world.settings.general.mode = Mode::Autopilot);
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  goes_to(&mut screen, Page::Servers);
+  screen.awaits_id("server-postgres-on-1");
+  screen.settle();
+  assert_eq!(general(&mini).mode, Mode::Autopilot);
 }

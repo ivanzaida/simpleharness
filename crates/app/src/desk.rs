@@ -6,6 +6,7 @@ use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::runner::Runner;
+use simpleharness_link::settings::Settings;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::window::Around;
@@ -46,6 +47,8 @@ pub struct Inner {
   pub outside: Arc<dyn Outside>,
   pub pages: Pages,
   pub window: WindowHandle,
+  /// Of the projects in its settings, and the same while anything else in there changes.
+  pub folders: Memo<Arc<[String]>>,
   wanted: Signal<Option<ChatId>>,
   runtime: Handle,
   all: All,
@@ -205,6 +208,13 @@ impl Desk {
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
     let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
+    let folders = {
+      let settings = known.settings().clone();
+      Memo::new(move || {
+        let of = |settings: &Settings| settings.projects.iter().map(|own| own.folder.clone()).collect();
+        settings.with(|settings| of(settings))
+      })
+    };
     let proposed = asking::follows_what_is_proposed(known.clone(), side.clone(), pages.clone());
     Self(Arc::new(Inner {
       all,
@@ -222,6 +232,7 @@ impl Desk {
       outside,
       pages,
       window,
+      folders,
       wanted,
       runtime,
       _ticking: ticking,

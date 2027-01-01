@@ -4,6 +4,7 @@ mod changing;
 mod chats;
 mod coming_back;
 pub(crate) mod connection;
+mod for_all;
 mod installs;
 mod looks;
 mod remembered;
@@ -14,6 +15,7 @@ mod worktrees;
 pub use accounts::{Last, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
+pub use for_all::ForAll;
 pub use installs::{Ended, Installing};
 pub use simpleharness_link::sign_in::SignInTo;
 pub use usage::{Room, allowances};
@@ -99,6 +101,7 @@ struct Inner {
   installs: Signal<Arc<[Installing]>>,
   receptions: coming_back::Receptions,
   remembered: Remembered,
+  owed: for_all::Owed,
   kept_with: KeptWith,
   line: connection::Line,
   open: chats::Open,
@@ -210,6 +213,7 @@ impl Known {
         installs: Signal::new(Arc::default()),
         receptions: coming_back::Receptions::default(),
         remembered: Remembered::default(),
+        owed: for_all::Owed::default(),
         kept_with,
         name_here: Mutex::default(),
         line: connection::Line::default(),
@@ -385,6 +389,11 @@ impl Known {
       origin: origins.get(&own.folder).cloned().or_else(|| before(&own.folder)),
     });
     projects.collect()
+  }
+
+  /// As soon as its runner is there, and also if that is long after this window.
+  pub(crate) fn takes_over(&self, setting: ForAll) {
+    for_all::takes_over(self, setting);
   }
 
   /// Nothing of it is kept here any more.

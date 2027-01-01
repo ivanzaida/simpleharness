@@ -27,6 +27,7 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::project::name_of;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::scroll;
 use simpleharness_ui::dialog::says;
@@ -123,15 +124,15 @@ fn opens_project(computers: &Computers, id: &str) {
 }
 
 fn listed(words: &Words, desk: &Desk) -> Vec<Project> {
-  let settings = desk.known.settings().get();
-  let apart = Apart::of(&settings.projects);
-  let listed = settings.projects.iter().map(|project| {
-    let differs_in = apart.differs_in(&project.folder);
+  let folders = desk.folders.get();
+  let apart = Apart::among(folders.iter().map(String::as_str));
+  let listed = folders.iter().map(|folder| {
+    let differs_in = apart.differs_in(folder);
     let differs_in = differs_in.map(|folder| written_out(folder).into_owned());
     Project {
-      id: id_of(desk, &project.folder),
-      folder: project.folder.as_str().into(),
-      name: written_out(project.name()).into_owned(),
+      id: id_of(desk, folder),
+      folder: folder.as_str().into(),
+      name: written_out(name_of(folder)).into_owned(),
       differs_in: match desk.computer {
         Computer::THIS => differs_in,
         _ => {

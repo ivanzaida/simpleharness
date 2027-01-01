@@ -1386,7 +1386,7 @@ A task list pane (the plan is shown in the chat).
 
 A search in what was said in your chats: it finds them by their name and project only.
 
-Of several computers: settings for each and a runner of another version, and cloning from Git there. See "On another computer".
+Of several computers: a runner of another version, and cloning from Git there. See "On another computer".
 
 Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
@@ -1681,8 +1681,12 @@ that they belong to. The two meet over the relay.
   of each and what is not committed. With the computer come its accounts, MCP servers and tools. A chat never moves to another one.
 - **Files are never kept in step** between the two: that is what Git is for.
 - **"Add project"** asks from which computer as soon as there are two. One that is offline is dimmed there.
-- **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. General holds for all of them. What
-  belongs to one PC alone, such as where the app data lies, is that of the PC at which you sit.
+- **Settings:** Agents, Usage and MCP servers have a part for each computer, one below the other. What General says of
+  the mode for new chats, the suggested next message, the notices and the theme holds for all of them, as does "Delegation" on the page
+  Agents. The rest is that of the PC at which you sit: with which account a chat begins and the web is searched, its programs, secrets and
+  commands, its updates and crash reports, and where the app data lies.
+  - A change goes to the others as it is made. One that is offline takes over the last one as soon as it is back. Nothing is brought in
+    line without a change: each computer keeps what it had before.
   - "Add account" and "Add server" stand beside the name of the computer that gets it. "Refresh" asks all of them, and below each part
     stands how old its numbers are. The built-in tools are the same everywhere and stand once.
   - Of a computer that is offline stays what was known, dimmed, with "Offline since 14:20" beside its name. If it was away since the window
@@ -1695,7 +1699,10 @@ that they belong to. The two meet over the relay.
     sent. Its runner keeps them for its window alone, those about the chats of other computers as well.
   - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window. To come at another PC it
     needs the window open there; else it comes at the one where the agent works.
-- **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you say so.
+- **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you have seen it and say so.
+  The runner there knows these few commands itself, so nothing else can be run this way. If one fails, its output is shown.
+- **Signing in there** opens the page in the browser of the PC at which you sit, and its answer goes on to the computer that waits for it.
+  If that can't be, the app says what to do. A key that is typed here goes there once, encrypted, and never comes back.
 - **Choosing a folder** there is a dialog of our own, for the one of Windows sees only this PC: its drives and folders, a path that
   can be typed, a new folder, and later a clone from Git. A click chooses a folder, a double click opens it, and the button names what it
   takes. The same dialog chooses a trusted folder.
