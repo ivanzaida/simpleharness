@@ -22,6 +22,7 @@
     "failed": "failed",
     "makes_worktree": "making its worktree",
     "read_as": "{{helper}}, {{agent}}, {{state}}",
+    "read_as_in_worktree": "{{helper}}, {{agent}}, {{worktree}}, {{state}}",
     "starts_later": "starts later",
     "stopped": "stopped",
     "stopped_by": "stopped by {{agent}}",

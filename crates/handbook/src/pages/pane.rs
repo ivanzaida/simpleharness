@@ -200,6 +200,7 @@ fn lists(now: u64) -> Shown {
     number,
     name: name.into(),
     agent: agent.into(),
+    worktree: None,
     lines: None,
     goes_on: match &stands {
       Stands::AtLimit { .. } | Stands::StoppedByYou | Stands::Failed => GoesOn::AsBefore,

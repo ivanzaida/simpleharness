@@ -542,10 +542,10 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
-    Drawn, not built: "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
-    above their names: the one it works in, those that its agents have made beside it, and those of its helpers with the name of the
-    helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
-    the name of the file is.
+    "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat, above their
+    names: those of helpers that still work, the one it works in, those that its agents have made beside it, and those of its other
+    helpers with the name of the helper. Three are named and then "Show more". Before a file stands its branch if there are
+    several, and a long branch is cut before the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
@@ -889,7 +889,7 @@ What the screens share:
   opens a menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat
   can still be read, and "Restore" makes it again from its branch. One that you have removed yourself says "removed", and has "Restore" in
   its menu.
-  - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
+  - Below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
     the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
     branch is always the one that the chat works on. In the card Helpers one in a worktree says so in place of its agent, which its icon
     shows: "winter · worktree", or the branch if that has another name than the helper, "tests · quoted-commas".

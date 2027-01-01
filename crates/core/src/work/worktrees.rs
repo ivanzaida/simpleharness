@@ -274,8 +274,13 @@ impl Work {
                made_by_chat,
                id,
              }| {
+        let name_of_helper = match helper {
+          Some(helper) => self.parts.chats.chat(chat).await?.name_of_helper(helper).await?,
+          None => None,
+        };
         Ok(WorktreeOfChat {
           helper,
+          name_of_helper,
           made_by_chat,
           look: self.look_at_worktree(id).await?,
         })

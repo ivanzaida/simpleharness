@@ -291,18 +291,40 @@ impl Chat {
     entry: u64,
     helper: Option<u32>,
   ) -> Result<Option<(Begun, Option<Terms>)>, ChatError> {
-    self.shared.all_saved().await;
-    let (chat, entry) = (self.shared.chat as i64, entry as i64);
     let wanted = match helper {
       Some(helper) => Kind::Helped(helper, kind::Helped::Begun),
       None => Kind::Begun,
     };
+    Ok(match self.last_begun(entry as i64, wanted).await? {
+      Some(What::Begun(by)) => Some((by, None)),
+      Some(What::Helped(Helped {
+        what: HelperNews::Begun { by, terms, .. },
+        ..
+      })) => Some((by, Some(*terms))),
+      _ => None,
+    })
+  }
+
+  pub(crate) async fn name_of_helper(&self, helper: u32) -> Result<Option<String>, ChatError> {
+    let wanted = Kind::Helped(helper, kind::Helped::Begun);
+    Ok(match self.last_begun(i64::MAX, wanted).await? {
+      Some(What::Helped(Helped {
+        what: HelperNews::Begun { name, .. },
+        ..
+      })) => Some(name),
+      _ => None,
+    })
+  }
+
+  async fn last_begun(&self, up_to: i64, wanted: Kind) -> Result<Option<What>, ChatError> {
+    self.shared.all_saved().await;
+    let chat = self.shared.chat as i64;
     let read = self.shared.store.read(move |look| {
       let mut begun = look.prepare(
         r#"SELECT entry FROM chat_entries WHERE chat = ? AND number <= ? AND entry LIKE '%"what":{"begun":%'
            ORDER BY number DESC"#,
       )?;
-      let mut rows = begun.query([chat, entry])?;
+      let mut rows = begun.query([chat, up_to])?;
       while let Some(row) = rows.next()? {
         let entry = row.get_ref(0)?.as_str()?;
         if Kind::of(entry) == wanted {
@@ -311,14 +333,7 @@ impl Chat {
       }
       Ok(None)
     });
-    Ok(match read.await?.map(|entry| entry.what) {
-      Some(What::Begun(by)) => Some((by, None)),
-      Some(What::Helped(Helped {
-        what: HelperNews::Begun { by, terms, .. },
-        ..
-      })) => Some((by, Some(*terms))),
-      _ => None,
-    })
+    Ok(read.await?.map(|entry| entry.what))
   }
 
   pub(crate) fn mail_of_helpers(&self) -> MailOfHelpers {

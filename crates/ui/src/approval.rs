@@ -35,6 +35,7 @@ use crate::sight::Sight;
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
+use crate::worktree::LostFiles;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: f32 = 14.0;
@@ -82,6 +83,12 @@ pub enum About {
   },
   Link(String),
   Words(String),
+  Worktree {
+    branch: String,
+    unseen: Option<String>,
+    lost: Vec<LostFiles>,
+    stays: Option<String>,
+  },
   Program {
     name: String,
     by: Option<String>,
@@ -646,6 +653,10 @@ impl Asking {
           .measure_text("0", &look.typography_style(Type::Code));
         (list(&look, words, letter.width, tool, sent).into(), Type::Code)
       }
+      About::Worktree { branch, .. } => {
+        let branch = Pieces::from_the_left(words).of(branch);
+        (spelled(&look, &branch, Type::Code, Shade::Text).into(), Type::Code)
+      }
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
         (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
@@ -739,6 +750,27 @@ impl Asking {
         about
           .child(Row::new().width(ALL).child(text))
           .with_children(warns.map(|warns| Row::new().width(ALL).child(warns)))
+      }
+      About::Worktree {
+        unseen, lost, stays, ..
+      } => {
+        let mut says = |text: &Option<String>, shade| {
+          let text = text.as_deref()?;
+          Some(texts.in_front(Type::Label, says(&look, words, text, shade)))
+        };
+        let (unseen, stays) = (says(unseen, Shade::Attention), says(stays, Shade::Soft));
+        let lost: Vec<_> = lost
+          .iter()
+          .map(|lost| texts.unpadded(Type::Label, lost.clone()).width(ALL))
+          .collect();
+        let below = unseen.into_iter().chain(lost).chain(stays);
+        let below = below.map(|below| Row::new().width(ALL).child(below).into());
+        // What was unfolded in the question before is folded in this one.
+        let below = Column::new()
+          .key(generation.to_string())
+          .width(ALL)
+          .with_children(below.collect::<Vec<Element>>());
+        about.child(below)
       }
       _ => about,
     };

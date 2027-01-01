@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::core::Signal;
-use simpleharness_link::chat::{Listed, Now};
+use simpleharness_link::chat::{ChatId, Listed, Now};
+use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::worktree::{Look, Obstacle, Stage, WorktreeId, Worktrees};
 use simpleharness_ui::signals::set;
@@ -21,7 +22,7 @@ const RESTS: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct OfRunner {
-  looks: Mutex<HashMap<WorktreeId, Own>>,
+  looks: Mutex<HashMap<LooksAt, Own>>,
   possible: Mutex<HashMap<String, OfProject>>,
 }
 
@@ -40,9 +41,16 @@ impl Default for CanHave {
   }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum LooksAt {
+  Worktree(WorktreeId),
+  AllOf(ChatId),
+}
+
 #[derive(Default)]
 struct Own {
   look: LookedAt,
+  all: AllOfChat,
   folder: Folder,
   is_asked: bool,
   again: Option<Again>,
@@ -53,6 +61,15 @@ struct Own {
 struct LookedAt(Signal<Option<Arc<Look>>>);
 
 impl Default for LookedAt {
+  fn default() -> Self {
+    Self(Signal::new(None))
+  }
+}
+
+#[derive(Clone)]
+struct AllOfChat(Signal<Option<Arc<[WorktreeOfChat]>>>);
+
+impl Default for AllOfChat {
   fn default() -> Self {
     Self(Signal::new(None))
   }
@@ -77,19 +94,55 @@ pub enum Again {
 impl Known {
   /// `None` until somebody has [looked](Self::looks_at_worktree) at it.
   pub fn worktree(&self, id: WorktreeId) -> Signal<Option<Arc<Look>>> {
-    lock(&self.0.worktrees.looks).entry(id).or_default().look.0.clone()
+    self.own(LooksAt::Worktree(id), |own| own.look.0.clone())
+  }
+
+  /// `None` until somebody has [looked](Self::looks_at_all_of) at them.
+  pub fn all_worktrees_of(&self, chat: ChatId) -> Signal<Option<Arc<[WorktreeOfChat]>>> {
+    self.own(LooksAt::AllOf(chat), |own| own.all.0.clone())
   }
 
   /// `None` until then as well, and until it is made.
   pub fn folder_of_worktree(&self, id: WorktreeId) -> Signal<Option<String>> {
-    lock(&self.0.worktrees.looks).entry(id).or_default().folder.0.clone()
+    self.own(LooksAt::Worktree(id), |own| own.folder.0.clone())
+  }
+
+  fn own<T>(&self, of: LooksAt, work: impl FnOnce(&mut Own) -> T) -> T {
+    work(lock(&self.0.worktrees.looks).entry(of).or_default())
   }
 
   /// One look at a time. What it says stays until the next one is there. Somebody who waits for it does not wait for the rest.
   pub fn looks_at_worktree(&self, id: WorktreeId, again: Again) {
+    self.looks(LooksAt::Worktree(id), again);
+  }
+
+  pub fn looks_at_all_of(&self, chat: ChatId, again: Again) {
+    self.looks(LooksAt::AllOf(chat), again);
+  }
+
+  fn hears(&self, of: LooksAt, answer: Reply) {
+    let is_looked_at = |look: Look| {
+      let id = look.worktree.id;
+      let folder = Some(look.worktree.folder.clone()).filter(|folder| !folder.is_empty());
+      set(&self.folder_of_worktree(id), folder);
+      set(&self.worktree(id), Some(Arc::new(look)));
+    };
+    match (of, answer) {
+      (LooksAt::Worktree(_), Reply::Worktree(look)) => is_looked_at(*look),
+      (LooksAt::AllOf(chat), Reply::WorktreesOfChat(all)) => {
+        for own in all.iter().filter(|own| own.made_by_chat) {
+          is_looked_at(own.look.clone());
+        }
+        set(&self.all_worktrees_of(chat), Some(all.into()));
+      }
+      _ => {}
+    }
+  }
+
+  fn looks(&self, of: LooksAt, again: Again) {
     {
       let mut looks = lock(&self.0.worktrees.looks);
-      let own = looks.entry(id).or_default();
+      let own = looks.entry(of).or_default();
       if own.is_asked {
         own.again = own.again.max(Some(again));
         if again == Again::AtOnce {
@@ -99,30 +152,30 @@ impl Known {
       }
       own.is_asked = true;
     }
-    let (window, asked) = (Arc::downgrade(&self.0), asking(self, Ask::LookAtWorktree(id)));
+    let ask = match of {
+      LooksAt::Worktree(id) => Ask::LookAtWorktree(id),
+      LooksAt::AllOf(chat) => Ask::WorktreesOfChat(chat),
+    };
+    let (window, asked) = (Arc::downgrade(&self.0), asking(self, ask));
     // A window that is closed waits for none of these.
     self.0.runtime.spawn(async move {
       let answer = asked.await;
       let Some(known) = window.upgrade().map(Self) else {
         return;
       };
-      if let Ok(Reply::Worktree(look)) = answer {
-        let folder = Some(look.worktree.folder.clone()).filter(|folder| !folder.is_empty());
-        set(&known.folder_of_worktree(id), folder);
-        set(&known.worktree(id), Some(Arc::from(look)));
+      if let Ok(answer) = answer {
+        known.hears(of, answer);
       }
-      let (clock, hurries) = (known.0.clock.clone(), known.hurries_with(id));
+      let (clock, hurries) = (known.0.clock.clone(), known.own(of, |own| own.hurries.clone()));
       let mut hurries = pin!(hurries.notified());
       // From here on, or what comes before it is waited for would be missed.
       hurries.as_mut().enable();
-      let again = {
-        let mut looks = lock(&known.0.worktrees.looks);
-        let own = looks.entry(id).or_default();
+      let again = known.own(of, |own| {
         if own.again.is_none() {
           own.is_asked = false;
         }
         own.again.take()
-      };
+      });
       let Some(again) = again else { return };
       drop(known);
       if again == Again::AfterARest {
@@ -132,18 +185,10 @@ impl Known {
         }
       }
       if let Some(known) = window.upgrade().map(Self) {
-        {
-          let mut looks = lock(&known.0.worktrees.looks);
-          let own = looks.entry(id).or_default();
-          (own.is_asked, own.again) = (false, None);
-        }
-        known.looks_at_worktree(id, Again::AtOnce);
+        known.own(of, |own| (own.is_asked, own.again) = (false, None));
+        known.looks(of, Again::AtOnce);
       }
     });
-  }
-
-  fn hurries_with(&self, id: WorktreeId) -> Arc<Notify> {
-    lock(&self.0.worktrees.looks).entry(id).or_default().hurries.clone()
   }
 
   /// `None` until the runner has said it for the first time.
