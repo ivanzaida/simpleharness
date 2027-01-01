@@ -12,12 +12,15 @@ use simpleharness::place::Place;
 use simpleharness_link::chat::{Begun, Entry, Message, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, First, Times, When};
+use simpleharness_link::mail::Mail;
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::woken::{Held, Untold};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::screen::PATIENCE;
 
+use crate::mail::{of_docs, of_the_parser};
 use crate::message_box::{both, looks_up_slowly, reads_slowly};
 use crate::sidebar::mark;
 use crate::support::conversation::Conversation;
@@ -2041,6 +2044,29 @@ fn comes_untold(chat: &mut Conversation) -> String {
   "woken-70-untold-0-line".to_owned()
 }
 
+/// Mail that nothing holds stands above the message box until it is told.
+fn held_mail() -> Untold {
+  Untold {
+    number: 70,
+    of: of_the_parser(FILES).into(),
+    by: claude(),
+    held: Some(Held::UntilAWord),
+  }
+}
+
+fn comes_as_mail(chat: &mut Conversation, mail: Mail) -> String {
+  chat.untold.clear();
+  format!("woken-{}-0", chat.add(What::WokenMeanwhile(vec![mail.into()])))
+}
+
+fn comes_from_another_chat(chat: &mut Conversation) -> String {
+  comes_as_mail(chat, of_the_parser(FILES))
+}
+
+fn comes_from_a_helper(chat: &mut Conversation) -> String {
+  comes_as_mail(chat, of_docs(FILES))
+}
+
 #[test]
 fn later_message_in_a_turn_stands_as_close_to_what_is_above_as_two_steps() {
   let (chat, [third, meanwhile]) = said_by_an_agent();
@@ -2065,19 +2091,30 @@ fn later_message_in_a_turn_stands_as_close_to_what_is_above_as_two_steps() {
   chat.text("One test fails.");
   let own = comes_from_the_person(&mut chat);
   chat.text("They are there.");
+  let of_a_chat = comes_from_another_chat(&mut chat);
+  chat.text("I tell the other chat.");
+  let of_a_helper = comes_from_a_helper(&mut chat);
+  chat.text("The helper is right.");
   chat.ends(Ended::Done);
   let number = chat.add(What::Woken(vec![tests_failed().into()]));
   let begins = format!("woken-{number}-0-line");
   chat.begins(&claude());
   chat.text("It fails again.");
   chat.ends(Ended::Done);
+  let number = chat.add(What::Woken(vec![of_the_parser(FILES).into()]));
+  let begins_with_mail = format!("woken-{number}-0");
+  chat.begins(&claude());
+  chat.text("They are still there.");
+  chat.ends(Ended::Done);
   chat.ends_at(scene::now());
   let stage = Stage::with(scene::world_with(chat));
   let mut screen = opened(&stage);
   screen.leave();
   screen.picture("in-a-turn");
-  let rooms = [task, own, begins].map(|line| room_above(&mut screen, &line));
-  assert_eq!(rooms, [BETWEEN_PARTS, BETWEEN_PARTS, BETWEEN_BLOCKS]);
+  let in_the_turn = [task, own, of_a_chat, of_a_helper].map(|line| room_above(&mut screen, &line));
+  assert_eq!(in_the_turn, [BETWEEN_PARTS; 4]);
+  let at_its_begin = [begins, begins_with_mail].map(|line| room_above(&mut screen, &line));
+  assert_eq!(at_its_begin, [BETWEEN_BLOCKS; 2]);
 }
 
 #[test]
@@ -2086,11 +2123,14 @@ fn later_messages_in_a_turn_keep_their_space_to_each_other() {
   chat.said("Look at all of them.");
   chat.begins(&claude());
   chat.text("I look at the files.");
-  let kinds: [Joins; 5] = [
+  let kinds: [Joins; 8] = [
     comes_from_a_task,
     comes_from_a_task,
     comes_from_the_person,
     comes_from_the_person,
+    comes_from_a_task,
+    comes_from_another_chat,
+    comes_from_a_helper,
     comes_from_a_task,
   ];
   let lines = kinds.map(|comes| comes(&mut chat));
@@ -2105,7 +2145,8 @@ fn later_messages_in_a_turn_keep_their_space_to_each_other() {
     .windows(2)
     .map(|two| two[1].y - two[0].y - two[0].height)
     .collect();
-  assert_eq!(rooms, [8.0, BETWEEN_BLOCKS, BETWEEN_BLOCKS, BETWEEN_BLOCKS]);
+  assert_eq!(rooms[0], 8.0);
+  assert_eq!(rooms[1..], [BETWEEN_BLOCKS; 6]);
 }
 
 #[test]
@@ -2113,13 +2154,17 @@ fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_o
   let looks: fn(&mut Conversation) = |chat| chat.uses("look", "run_command", json!({"command": "ls"}), "import.csv");
   let says: fn(&mut Conversation) = |chat| chat.text("I look at the files.");
   let (step, text) = (("a step", looks), ("a text", says));
-  let cases: [(&str, _, &[Joins]); 6] = [
+  let cases: [(&str, _, &[Joins]); 10] = [
     ("a planned message", step, &[comes_planned]),
     ("a planned message", text, &[comes_planned]),
     ("a message of the person", step, &[comes_from_the_person]),
     ("a message of the person", text, &[comes_from_the_person]),
     ("a task", step, &[comes_from_a_task]),
     ("a task", text, &[comes_untold, comes_from_a_task]),
+    ("a message of a chat", step, &[comes_from_another_chat]),
+    ("a message of a chat", text, &[comes_from_another_chat]),
+    ("a message of a helper", step, &[comes_from_a_helper]),
+    ("a message of a helper", text, &[comes_from_a_helper]),
   ];
   for (what, (above, does), comes) in cases {
     let mut chat = with_turns(10);
@@ -2189,27 +2234,56 @@ fn later_what_waits_to_be_told_leaves_no_jump_when_it_is_told_and_when_the_turn_
     chat.begins(&claude());
     chat.ends_at(scene::now());
   };
+  let mail_is_told: fn(&mut Conversation) = |chat| {
+    comes_from_another_chat(chat);
+  };
+  let ends_and_begins_with_mail: fn(&mut Conversation) = |chat| {
+    chat.ends(Ended::Done);
+    chat.untold.clear();
+    chat.add(What::Woken(vec![of_the_parser(FILES).into()]));
+    chat.begins(&claude());
+    chat.ends_at(scene::now());
+  };
+  let task = || untold(70, tests_failed(), None);
   let (near, apart) = (BETWEEN_PARTS, BETWEEN_BLOCKS);
-  for (what, of, then, before, after) in [
-    ("told in the turn", claude(), is_told, near, near),
-    ("its agent is told next", claude(), ends_and_begins, near, apart),
-    ("nobody is told", claude(), ends, near, apart),
-    ("of another agent", codex(), ends, apart, apart),
+  for (what, waits, of, then, before, after) in [
+    ("told in the turn", task(), claude(), is_told, near, near),
+    ("its agent is told next", task(), claude(), ends_and_begins, near, apart),
+    ("nobody is told", task(), claude(), ends, near, apart),
+    ("of another agent", task(), codex(), ends, apart, apart),
+    (
+      "mail, told in the turn",
+      held_mail(),
+      claude(),
+      mail_is_told,
+      near,
+      near,
+    ),
+    (
+      "mail, its agent is told next",
+      held_mail(),
+      claude(),
+      ends_and_begins_with_mail,
+      near,
+      apart,
+    ),
+    ("mail, nobody is told", held_mail(), claude(), ends, near, apart),
+    ("mail, of another agent", held_mail(), codex(), ends, apart, apart),
   ] {
     let mut chat = scene::csv(Far::Fixed);
     chat.said("Look at all of them.");
     chat.begins(&claude());
     chat.text("I look at the files.");
-    let mut waits = untold(70, tests_failed(), None);
-    waits.by = of;
-    chat.untold = vec![waits];
+    chat.untold = vec![Untold { by: of, ..waits }];
     chat.ends_at(scene::now());
     let stage = Stage::with(scene::world_with(chat));
     let mut screen = opened(&stage);
     screen.hold_still();
     let line = |screen: &Screen<'_>| {
       let mut ids = screen.ids("woken-").into_iter();
-      ids.rfind(|id| id.ends_with("-line")).expect("its line is there")
+      ids
+        .rfind(|id| id.ends_with("-line") || id.ends_with("-0"))
+        .expect("its line is there")
     };
     let own = line(&screen);
     let stood = screen.bounds(&own).y;
@@ -2249,14 +2323,25 @@ fn later_what_waits_to_be_told_moves_nothing_below_it() {
   let thinks: fn(&mut Conversation) = |chat| {
     chat.step(Step::Thought("A clue says that a row is lost.\n".repeat(3)));
   };
-  let cases = [
-    ("a plan", "plan-", plans, claude(), true),
-    ("a plan", "plan-", plans, codex(), false),
+  let task = || untold(70, tests_failed(), None);
+  let cases: [(&str, &str, _, _, _, Option<Joins>); 5] = [
+    ("a plan", "plan-", plans, task(), claude(), Some(comes_from_a_task)),
+    ("a plan", "plan-", plans, task(), codex(), None),
     // They are over once something is told.
-    ("open thoughts", "-words-0", thinks, claude(), false),
+    ("open thoughts", "-words-0", thinks, task(), claude(), None),
+    (
+      "a plan below mail",
+      "plan-",
+      plans,
+      held_mail(),
+      claude(),
+      Some(comes_from_another_chat),
+    ),
+    ("a plan below mail", "plan-", plans, held_mail(), codex(), None),
   ];
-  for (what, part, does, of, is_told) in cases {
+  for (what, part, does, waits, of, is_told) in cases {
     let what = format!("{what}, of {}", of.agent);
+    let is_held = waits.held.is_some();
     let mut chat = with_turns(10);
     chat.said("Look at all of them.");
     chat.begins(&claude());
@@ -2284,21 +2369,25 @@ fn later_what_waits_to_be_told_moves_nothing_below_it() {
       }
     };
     changes(&mut screen, &|chat| {
-      let mut waits = untold(70, tests_failed(), None);
-      waits.by = of.clone();
-      chat.untold = vec![waits];
+      chat.untold = vec![Untold {
+        by: of.clone(),
+        ..waits.clone()
+      }];
     });
-    let line = "woken-70-untold-0-line";
+    let line = match is_held {
+      true => "woken-70-untold-0",
+      false => "woken-70-untold-0-line",
+    };
     let at = screen.bounds(line).y;
     assert!(at < stood[0], "{what}");
-    if is_told {
+    if let Some(is_told) = is_told {
       let told = Mutex::new(String::new());
-      changes(&mut screen, &|chat| *told.lock().unwrap() = comes_from_a_task(chat));
-      assert_eq!(
-        screen.bounds(&told.into_inner().unwrap()).y,
-        at,
-        "{what}, once it is told"
-      );
+      changes(&mut screen, &|chat| *told.lock().unwrap() = is_told(chat));
+      let told = told.into_inner().unwrap();
+      if !is_held {
+        assert_eq!(screen.bounds(&told).y, at, "{what}, once it is told");
+      }
+      assert_eq!(room_above(&mut screen, &told), BETWEEN_PARTS, "{what}");
     }
   }
 }
