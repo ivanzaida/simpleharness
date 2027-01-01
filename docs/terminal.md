@@ -83,8 +83,8 @@ not name them, `end` does not touch them, and they live on after the tab, the ch
   holds up no other chat.
 - After an error nobody says that it is closed: the person is told what does not end, the terminal stays and can be closed again, and
   a task is not over and tries again each second. Whoever has asked to stop that task or to delete its chat gets the same error, and the
-  chat stays. The log has the programs, by name and number and without what was given to them. The
-  runner remembers number and beginning of each, and its next start takes away what is still there.
+  chat stays. The log has the programs, by name and number and without what was given to them. The runner remembers number and beginning
+  of each, and its next start takes away what is still there.
 
 What `running` gives is made into `Runs` in the shared part, alike for every system:
 - An error is `Runs::Unknown`, and it is asked again. That counts as if something ran: the cross on the tab asks, `ToBackground` moves it,
@@ -108,8 +108,9 @@ the programs in it notice nothing.
 - Its code is that of the program that was shown last. If the system does not say it, it is 0.
 - Once it is brought back, its output is closed, and whoever waits for more of it is told that it is over.
 - "Take over" belongs to the console: after the way to the background and back still no agent types there.
-- Its output begins with all the lines that the terminal still had. Hidden letters, such as a password, are blanks in it. What a program has drawn on the second screen, as `vim` does, is not
-  in it. If a line above the cursor is written anew after it was told, it comes a second time, as it was in the end.
+- Its output begins with all the lines that the terminal still had. Hidden letters, such as a password, are blanks in it. What a
+  program has drawn on the second screen, as `vim` does, is not in it. If a line above the cursor is written anew after it was told, it
+  comes a second time, as it was in the end.
 - If something runs in the terminal when a task comes back, the two change places. Else the terminal ends and the task takes its place.
 - Agents find it in `list_tasks` and can read it, and neither type into it nor stop it. It wakes nobody, holds up no goal, and
   is not named in the memory of a chat that is summed up.
