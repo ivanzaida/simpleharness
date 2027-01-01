@@ -28,6 +28,7 @@
     "not_sent": "this cannot be sent to {{name}}: {{why}}",
     "unanswered": "{{name}} has no answer to this: {{why}}",
     "no_answer": "a fault in simpleharness kept it from answering",
+    "unknown_ask": "it is another build of simpleharness and doesn’t know this request. Install the same one for both",
     "kept_from_it": "A fault in simpleharness kept this from being done. Try again; if it stays, start simpleharness again.",
     "window_gone": "the window is gone"
   },
@@ -807,6 +808,7 @@
     "not_there": "It is no longer one of your devices.",
     "not_kept": "What is kept of the relay here can’t be saved: {{why}}",
     "older": "{{name}} still has simpleharness {{version}}, and this window is {{own}}.",
+    "breaks_off": "{{name}} can be reached, but the connection breaks off each time. That happens if it has another build of simpleharness than this computer: install the same one on both. This window tries again every minute.",
     "nothing_newer": "There is no newer version for this computer now.",
     "newer": "{{name}} already has simpleharness {{version}}, and this window is {{own}}. Update this computer, and its chats open again."
   },

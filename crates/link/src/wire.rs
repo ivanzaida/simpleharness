@@ -81,6 +81,16 @@ pub(crate) async fn send_while_taken(
 
 /// After an error, or when this is dropped halfway, nothing more can be read from there.
 pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Unpin)) -> Result<(M, usize), WireError> {
+  let message = take(from).await?;
+  Ok((unpack(&message)?, HEAD + message.len()))
+}
+
+pub(crate) fn unpack<M: DeserializeOwned>(message: &[u8]) -> Result<M, WireError> {
+  serde_json::from_slice(message).map_err(|error| WireError::NotUnderstood { place: error.column() })
+}
+
+/// As with [`receive`], nothing more can be read after an error.
+pub(crate) async fn take(from: &mut (impl AsyncRead + Unpin)) -> Result<Vec<u8>, WireError> {
   let mut length = [0; HEAD];
   from.read_exact(&mut length).await.map_err(|error| match error.kind() {
     io::ErrorKind::UnexpectedEof => WireError::Closed,
@@ -96,8 +106,7 @@ pub(crate) async fn receive<M: DeserializeOwned>(from: &mut (impl AsyncRead + Un
   if message.len() < size {
     return Err(WireError::Closed);
   }
-  let message = serde_json::from_slice(&message).map_err(|error| WireError::NotUnderstood { place: error.column() })?;
-  Ok((message, HEAD + size))
+  Ok(message)
 }
 
 /// This, [`Wish`] and [`Fate`] stay as they are for ever: they are all that two versions understand of each other.
