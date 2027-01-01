@@ -3,6 +3,7 @@ mod controls;
 mod dialogs;
 mod icon;
 mod menus;
+pub(crate) mod terminal;
 pub(crate) mod text;
 
 use std::sync::Arc;
@@ -540,6 +541,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("square-terminal", '\u{e20a}'),
   ("sticky-note", '\u{e303}'),
   ("target", '\u{e180}'),
+  ("terminal", '\u{e181}'),
   ("trash-2", '\u{e18e}'),
   ("triangle-alert", '\u{e193}'),
   ("user", '\u{e19f}'),
@@ -641,6 +643,7 @@ fn palette(theme: Theme) -> ThemePalette {
   for shade in Shade::ALL {
     palette.set(shade, shade.value(theme));
   }
+  terminal::look(&mut palette, theme);
   palette.set(pointed_in_pane(), Shade::Raised.value(theme).with_opacity(0.5));
   let same = [
     (PaletteColor::CardForeground, Shade::Text),

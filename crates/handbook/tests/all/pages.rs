@@ -60,7 +60,7 @@ of_each_page! {
   dialogs folders settings accounts servers imports name_value
   code
   replies chat questions proposed_plan pictures message_box send_later waiting woken mail goal file_menu command_menu under_box approval
-  details pane worktree browser helper_task marks
+  details pane worktree browser terminal helper_task marks
   title_bar sidebar settings_sidebar search update
 }
 
