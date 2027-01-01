@@ -73,7 +73,6 @@ pub trait Line {
   fn why(self, says: &str) -> Self;
   /// Where it leads to a page of the same menu, it needs `.keeps_open(true)` too.
   fn opens(self) -> Self;
-  /// Over its symbol.
   fn dotted(self, dot: Option<Dot>) -> Self;
 }
 
