@@ -853,6 +853,7 @@ fn runner_begins_a_worktree_with_a_skill_that_was_picked_in_the_project() {
         name: name.clone(),
         file: file.clone(),
       }),
+      device: None,
     };
     set
       .one
@@ -930,6 +931,7 @@ fn runner_begins_a_worktree_with_a_command_in_javascript_and_runs_it_there() {
         text: "/tidy".into(),
         images: Vec::new(),
         command: Some(command(&set.one, &set.project, "tidy").await),
+        device: None,
       },
       with: with(&set.account),
       place: None,
@@ -956,6 +958,7 @@ fn runner_stops_the_making_of_a_worktree_for_a_command_in_javascript() {
         text: "/quiet".into(),
         images: Vec::new(),
         command: Some(command(&set.one, &set.project, "quiet").await),
+        device: None,
       },
       with: with(&set.account),
       place: None,

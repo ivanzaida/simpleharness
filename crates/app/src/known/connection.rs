@@ -538,7 +538,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Storage(new) => storage = Some(new),
       News::Crash(new) => crash = Some(new),
       News::Chats(all) => list.push(OfList::All(all)),
-      News::Chat(chat) => list.push(OfList::One(chat)),
+      News::Chat(chat) => list.push(OfList::One(Box::new(chat))),
       News::Gone(chat) => list.push(OfList::Gone(chat)),
       News::Next { chat, look, next } => of_look(chat, look, OfLook::Next(next)),
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),

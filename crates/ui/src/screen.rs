@@ -693,12 +693,46 @@ impl Screen {
     self.tap_at(x, y);
   }
 
+  /// For a field in a sheet, whose bounds are not where it stands.
+  #[track_caller]
+  pub fn begins_to_write_in(&mut self, id: &str) {
+    match self.tree.get_element_by_id_mut(id) {
+      Some(mut element) => element.focus(),
+      None => self.lacks(id),
+    }
+    self.turn();
+    self.key("End");
+  }
+
+  #[track_caller]
+  pub fn hold_with_finger(&mut self, id: &str) {
+    let (x, y) = self.bounds(id).center();
+    self.tree.touch_long_press(x, y);
+    self.turn();
+  }
+
   pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
     for phase in [TouchPhase::Start, TouchPhase::End] {
       self.tree.finger(1, phase, x, y, None);
     }
+    self.turn();
+  }
+
+  pub fn swipe(&mut self, from: (f32, f32), to: (f32, f32)) {
+    self.pressed += Duration::from_secs(2);
+    self.tree.set_press_clock(Some(self.pressed));
+    self.tree.finger(1, TouchPhase::Start, from.0, from.1, None);
+    for part in 1..=10 {
+      let part = part as f32 / 10.0;
+      let at = (from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part);
+      self.pressed += Duration::from_millis(20);
+      self.tree.set_press_clock(Some(self.pressed));
+      self.tree.finger(1, TouchPhase::Move, at.0, at.1, None);
+      self.turn();
+    }
+    self.tree.finger(1, TouchPhase::End, to.0, to.1, None);
     self.turn();
   }
 

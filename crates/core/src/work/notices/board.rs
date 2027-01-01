@@ -355,6 +355,7 @@ mod tests {
         planned_by: None,
         was_planned: false,
         command: None,
+        device: None,
       };
       self.happens(Happened::Entry(Arc::new(entry)))
     }
@@ -780,6 +781,7 @@ mod tests {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     let ended = Happened::Entry(Arc::new(ended));
     for happened in [ended, Happened::Now(Now::Idle)] {

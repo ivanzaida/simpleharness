@@ -225,6 +225,7 @@ impl PastOfHelper {
         planned_by: None,
         was_planned: false,
         command: None,
+        device: None,
       });
     };
     for Entry { number, at, what, .. } in own.into_iter().skip(from) {

@@ -86,16 +86,24 @@ pub struct Code {
   pub text: String,
 }
 
+/// What a text has besides itself.
+#[derive(Clone, Copy)]
+pub struct Shows<'a> {
+  pub unnamed_picture: &'a str,
+  /// A sign behind each address, which opens it beside the talk.
+  pub pages_beside: bool,
+}
+
 pub(crate) fn written(
   source: &str,
   meant_text: &str,
   defined: &AddressesByName,
   codes_before: usize,
-  unnamed_picture: &str,
+  shows: Shows<'_>,
 ) -> Written {
   let mut text = meant_text.to_owned();
   for _ in 0..ROUNDS {
-    let mut round = Round::of(&text, defined, unnamed_picture);
+    let mut round = Round::of(&text, defined, shows);
     round.read();
     let next = round.names() + &round.edits.made(&text);
     // Whatever was changed can have made something else of the text around it.
@@ -124,7 +132,7 @@ pub(crate) fn written(
 struct Round<'a> {
   source: &'a str,
   defined: &'a AddressesByName,
-  unnamed_picture: &'a str,
+  shows: Shows<'a>,
   edits: Edits,
   /// Once no round changes anything any more, or each would do it again.
   last: Edits,
@@ -141,11 +149,11 @@ struct Words {
 }
 
 impl<'a> Round<'a> {
-  fn of(source: &'a str, defined: &'a AddressesByName, unnamed_picture: &'a str) -> Self {
+  fn of(source: &'a str, defined: &'a AddressesByName, shows: Shows<'a>) -> Self {
     Self {
       source,
       defined,
-      unnamed_picture,
+      shows,
       edits: Edits::default(),
       last: Edits::default(),
       lacks: Vec::new(),
@@ -181,7 +189,7 @@ impl<'a> Round<'a> {
         if words.ends_with(&event) {
           self
             .edits
-            .put(words.range.clone(), words.shown_or(self.unnamed_picture));
+            .put(words.range.clone(), words.shown_or(self.shows.unnamed_picture));
           picture = None;
         }
         continue;
@@ -223,7 +231,9 @@ impl<'a> Round<'a> {
               if !is_address(link) {
                 self.dollars(words_end..range.end);
               }
-              if let Some(sign) = sign_behind(&address) {
+              if self.shows.pages_beside
+                && let Some(sign) = sign_behind(&address)
+              {
                 self.last.put(range.end..range.end, sign);
               }
             }
@@ -486,14 +496,14 @@ pub(super) enum Section {
   Pictures(Vec<Illustration>),
 }
 
-pub(super) fn illustrated(source: &str, defined: &AddressesByName, codes: usize, unnamed: &str) -> Vec<Section> {
+pub(super) fn illustrated(source: &str, defined: &AddressesByName, codes: usize, shows: Shows<'_>) -> Vec<Section> {
   let resolve = |link: BrokenLink<'_>| Some((defined.0.get(&key(&link.reference))?.clone().into(), "".into()));
   let parser = Parser::new_with_broken_link_callback(source, options(), Some(resolve));
   let mut sections = Sections {
     source,
     defined,
     codes,
-    unnamed,
+    shows,
     begins: 0,
     edits: Edits::default(),
     made: Vec::new(),
@@ -507,7 +517,7 @@ pub(super) fn illustrated(source: &str, defined: &AddressesByName, codes: usize,
         && let Some((words, address)) = current.take()
       {
         let name = match words.text.trim() {
-          "" => unnamed.to_owned(),
+          "" => shows.unnamed_picture.to_owned(),
           name => name.replace('\n', " "),
         };
         block.pictures.push(Found {
@@ -578,7 +588,7 @@ struct Sections<'a> {
   source: &'a str,
   defined: &'a AddressesByName,
   codes: usize,
-  unnamed: &'a str,
+  shows: Shows<'a>,
   begins: usize,
   edits: Edits,
   made: Vec<Section>,
@@ -634,7 +644,7 @@ impl Sections<'_> {
     if text.trim().is_empty() {
       return;
     }
-    let safe = written(text, text, self.defined, self.codes, self.unnamed);
+    let safe = written(text, text, self.defined, self.codes, self.shows);
     if read(&safe.source).next().is_some() {
       self.codes += safe.codes.len();
       self.made.push(Section::Text(safe));

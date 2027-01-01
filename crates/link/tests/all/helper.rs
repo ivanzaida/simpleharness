@@ -152,6 +152,7 @@ fn entry(what: What) -> Entry {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   }
 }
 

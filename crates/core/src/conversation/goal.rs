@@ -571,6 +571,7 @@ mod tests {
           text: text.into(),
           images: Vec::new(),
           command,
+          device: None,
         };
         chat.say(message, by()).await.unwrap();
         is_done(&chat).await;

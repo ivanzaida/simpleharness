@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use simpleharness_devices::{Doors, hex, way};
 use simpleharness_link::devices::door_to;
 use simpleharness_link::local::Pipe;
 use simpleharness_link::runner::Way;
@@ -8,18 +11,15 @@ use simpleharness_sealed::wire::Id;
 use tokio::sync::mpsc;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::kept::hex;
-use super::way;
-
 /// One for each other computer: at which a window here comes in says with whose runner it wants to work.
-pub struct Doors {
+pub struct Pipes {
   folder: PathBuf,
   open: HashMap<Id, AbortOnDropHandle<()>>,
   sender: mpsc::Sender<(Id, Way)>,
   came: mpsc::Receiver<(Id, Way)>,
 }
 
-impl Doors {
+impl Pipes {
   pub fn new(folder: PathBuf) -> Self {
     let (sender, came) = mpsc::channel(4);
     Self {
@@ -29,8 +29,10 @@ impl Doors {
       came,
     }
   }
+}
 
-  pub fn are_for(&mut self, devices: &[Id]) {
+impl Doors for Pipes {
+  fn are_for(&mut self, devices: &[Id]) {
     self.open.retain(|id, _| devices.contains(id));
     for id in devices {
       if !self.open.contains_key(id) {
@@ -40,12 +42,14 @@ impl Doors {
     }
   }
 
-  /// Can be dropped and called again.
-  pub async fn next(&mut self) -> (Id, Way) {
-    match self.came.recv().await {
-      Some(came) => came,
-      None => std::future::pending().await,
+  fn next(&mut self) -> BoxFuture<'_, (Id, Way)> {
+    async {
+      match self.came.recv().await {
+        Some(came) => came,
+        None => std::future::pending().await,
+      }
     }
+    .boxed()
   }
 }
 

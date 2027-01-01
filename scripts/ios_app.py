@@ -3,7 +3,7 @@
   python3 scripts/ios_app.py                    builds target/ios/simpleharness.app for the simulator
   python3 scripts/ios_app.py run                does the same, installs it in the simulator that is on, and opens it
 
-It is a debug build and signed by nobody, so it runs in no iPhone. What in it only looks as if it worked is in docs/ios-stubs.md.
+It is a debug build and signed by nobody, so it runs in no iPhone.
 """
 
 import os
@@ -56,6 +56,10 @@ def about():
         "CFBundleVersion": version,
         "LSRequiresIPhoneOS": True,
         "MinimumOSVersion": OLDEST,
+        # Without one of them iOS ends the app as soon as it asks.
+        "NSCameraUsageDescription": "To scan the code of a computer, and to take a picture for an agent.",
+        "NSFaceIDUsageDescription": "To know that it is you who allows an agent something.",
+        "NSPhotoLibraryUsageDescription": "To send pictures to an agent.",
         "UIApplicationSceneManifest": {
             "UIApplicationSupportsMultipleScenes": False,
             "UISceneConfigurations": {

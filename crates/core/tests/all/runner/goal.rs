@@ -26,6 +26,7 @@ pub fn sets_goal(chat: ChatId, account: &str, text: &str) -> Ask {
       text: text.into(),
       images: Vec::new(),
       command: Some(Command::Goal),
+      device: None,
     },
     with: with(account),
     place: None,

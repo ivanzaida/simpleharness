@@ -146,7 +146,11 @@ fn is_done(ask: &Ask, stands: &Stands) -> bool {
     Ask::Disconnect => stands.relay.is_none(),
     Ask::Remove(id) => stands.devices.iter().all(|device| device.id != *id),
     Ask::LetsUse(lets_use) => stands.lets_use == *lets_use,
-    Ask::Follow | Ask::Offer | Ask::TakeBack => true,
+    Ask::Rename { device, name } => {
+      let mut renamed = stands.devices.iter().filter(|there| there.id == *device);
+      renamed.all(|there| there.name == *name)
+    }
+    Ask::Follow | Ask::Offer | Ask::TakeBack | Ask::TryAgain => true,
   }
 }
 

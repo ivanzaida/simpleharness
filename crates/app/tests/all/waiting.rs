@@ -609,6 +609,7 @@ fn up_key_passes_over_what_was_planned_also_once_it_was_sent_or_taken_back() {
         text: text.to_owned(),
         images: Vec::new(),
         command: None,
+        device: None,
       },
       with: with_the_same(),
       times: None,
@@ -1971,6 +1972,7 @@ fn waiting_messages_are_at_most_fifty_and_a_long_one_stays_one_row() {
       text: "One more.".to_owned(),
       images: Vec::new(),
       command: None,
+      device: None,
     };
     let taken = TakenOut {
       message,

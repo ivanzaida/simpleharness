@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sealed", "crates/link", "crates/core", "crates/relay", "crates/ui", "crates/handbook", "crates/app", "crates/ios"]
+members = ["crates/sealed", "crates/link", "crates/devices", "crates/core", "crates/relay", "crates/ui", "crates/handbook", "crates/app", "crates/ios"]
 exclude = ["trial"]
 
 [workspace.package]
@@ -12,6 +12,7 @@ publish = false
 # Every dependency is named here once, with all its features: the crates then agree on them, and it is built once.
 [workspace.dependencies]
 simpleharness-core = { path = "crates/core" }
+simpleharness-devices = { path = "crates/devices" }
 simpleharness-link = { path = "crates/link" }
 simpleharness-sealed = { path = "crates/sealed" }
 simpleharness-ui = { path = "crates/ui" }
