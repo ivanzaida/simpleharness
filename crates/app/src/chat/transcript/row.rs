@@ -263,6 +263,7 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     | Item::Under { .. }
     | Item::Bottom(_)
     | Item::RoomBehindTheBox { .. }
+    | Item::RoomForTheName(_)
     | Item::RoomAbove(_) => false,
   }
 }
@@ -306,7 +307,7 @@ impl Component for LineRow {
     let element = ElementRef::new();
     let is_a_row = !matches!(
       item,
-      Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_)
+      Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomForTheName(_) | Item::RoomAbove(_)
     );
     let placed = is_a_row.then(|| (item.name(), reading.row_comes(item.name(), &element)));
     let desk = Desk::of(ctx);
@@ -494,7 +495,9 @@ impl Component for LineRow {
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Bottom(height) | Item::RoomAbove(height) => return Column::new().width(ALL).height(*height),
+      Item::Bottom(height) | Item::RoomForTheName(height) | Item::RoomAbove(height) => {
+        return Column::new().width(ALL).height(*height);
+      }
       Item::RoomBehindTheBox { more } => {
         return Column::new()
           .width(ALL)

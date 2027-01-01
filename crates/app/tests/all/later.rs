@@ -13,7 +13,7 @@ use simpleharness_link::chat::{Begun, Entry, Message, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, First, Times, When};
 use simpleharness_link::messages::{Ask, TakenOut, With};
-use simpleharness_link::turn::Ended;
+use simpleharness_link::turn::{Ended, Step};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::screen::PATIENCE;
@@ -2008,6 +2008,17 @@ fn room_above(screen: &mut Screen<'_>, line: &str) -> f32 {
   top - last.expect("something stands above it")
 }
 
+fn with_turns(turns: u32) -> Conversation {
+  let mut chat = scene::csv(Far::Fixed);
+  for turn in 1..=turns {
+    chat.said(&format!("Question {turn}"));
+    chat.begins(&claude());
+    chat.text(&format!("Answer {turn}"));
+    chat.ends(Ended::Done);
+  }
+  chat
+}
+
 type Joins = fn(&mut Conversation) -> String;
 
 fn comes_planned(chat: &mut Conversation) -> String {
@@ -2111,13 +2122,7 @@ fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_o
     ("a task", text, &[comes_untold, comes_from_a_task]),
   ];
   for (what, (above, does), comes) in cases {
-    let mut chat = scene::csv(Far::Fixed);
-    for turn in 1..=10 {
-      chat.said(&format!("Question {turn}"));
-      chat.begins(&claude());
-      chat.text(&format!("Answer {turn}"));
-      chat.ends(Ended::Done);
-    }
+    let mut chat = with_turns(10);
     chat.said("Look at all of them.");
     chat.begins(&claude());
     does(&mut chat);
@@ -2232,6 +2237,97 @@ fn later_what_waits_to_be_told_leaves_no_jump_when_it_is_told_and_when_the_turn_
     if before == after && before == near {
       assert_eq!(screen.bounds(&own).y, stood, "{what}");
     }
+  }
+}
+
+#[test]
+fn later_what_waits_to_be_told_moves_nothing_below_it() {
+  let plans: fn(&mut Conversation) = |chat| {
+    let steps = json!([{ "step": "Find the files", "status": "in_progress" }]);
+    chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+  };
+  let thinks: fn(&mut Conversation) = |chat| {
+    chat.step(Step::Thought("A clue says that a row is lost.\n".repeat(3)));
+  };
+  let cases = [
+    ("a plan", "plan-", plans, claude(), true),
+    ("a plan", "plan-", plans, codex(), false),
+    // They are over once something is told.
+    ("open thoughts", "-words-0", thinks, claude(), false),
+  ];
+  for (what, part, does, of, is_told) in cases {
+    let what = format!("{what}, of {}", of.agent);
+    let mut chat = with_turns(10);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    chat.text("I look at the files.");
+    does(&mut chat);
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let below = screen
+      .ids("")
+      .into_iter()
+      .find(|id| id.contains(part))
+      .expect("it stands below");
+    let stand = |screen: &mut Screen<'_>| [&*below, "at-work"].map(|id| screen.bounds(id).y);
+    let stood = stand(&mut screen);
+    let changes = |screen: &mut Screen<'_>, does: &dyn Fn(&mut Conversation)| {
+      stage.chat(CSV, does);
+      stage.backstage.settle();
+      screen.turn();
+      screen.after(Duration::ZERO);
+      for _ in 0..10 {
+        assert_eq!(stand(screen), stood, "{what}");
+        screen.after(MOMENT);
+      }
+    };
+    changes(&mut screen, &|chat| {
+      let mut waits = untold(70, tests_failed(), None);
+      waits.by = of.clone();
+      chat.untold = vec![waits];
+    });
+    let line = "woken-70-untold-0-line";
+    let at = screen.bounds(line).y;
+    assert!(at < stood[0], "{what}");
+    if is_told {
+      let told = Mutex::new(String::new());
+      changes(&mut screen, &|chat| *told.lock().unwrap() = comes_from_a_task(chat));
+      assert_eq!(
+        screen.bounds(&told.into_inner().unwrap()).y,
+        at,
+        "{what}, once it is told"
+      );
+    }
+  }
+}
+
+#[test]
+fn later_row_of_a_reply_opens_only_once_above_what_was_told_later() {
+  let mut chat = with_turns(30);
+  chat.untold = vec![untold(70, tests_failed(), None)];
+  chat.ends_at(scene::now());
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let told = Mutex::new(0);
+  stage.chat(CSV, |chat| {
+    chat.untold.clear();
+    *told.lock().unwrap() = chat.add(What::Woken(vec![tests_failed().into()]));
+    chat.begins(&claude());
+    chat.text("One test fails.");
+  });
+  screen.settle();
+  let line = format!("woken-{}-0-line", told.into_inner().unwrap());
+  assert_eq!(room_above(&mut screen, &line), BETWEEN_BLOCKS);
+  screen.scroll("lines", -3000.0);
+  screen.settle();
+  assert!(!screen.is_there(&line), "it is no longer built");
+  screen.hold_still();
+  screen.scroll("lines", 9000.0);
+  for _ in 0..10 {
+    assert_eq!(room_above(&mut screen, &line), BETWEEN_BLOCKS);
+    screen.after(MOMENT);
   }
 }
 

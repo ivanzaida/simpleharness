@@ -159,9 +159,11 @@ fn last_text(items: &[Item]) -> Option<Key> {
 }
 
 fn untold_below_its_reply(items: &[Item]) -> Option<BelowReply> {
-  items.iter().enumerate().skip(1).find_map(|(at, item)| match item {
-    Item::Line { line, above, .. } if matches!(line.key, Key::Untold(_)) => Some(BelowReply {
-      reply: items[at - 1].part()?.of,
+  items.windows(2).find_map(|two| match two {
+    // Its row is there already, and would open once more when it is scrolled into view.
+    [Item::Under { .. }, _] => None,
+    [before, Item::Line { line, above, .. }] if matches!(line.key, Key::Untold(_)) => Some(BelowReply {
+      reply: before.part()?.of,
       room: *above,
     }),
     _ => None,
@@ -188,7 +190,11 @@ fn is_foot(item: &Item) -> bool {
     Item::AtWork { .. } | Item::Under { .. } | Item::Unread(..) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => {
       true
     }
-    Item::Thought { .. } | Item::FoldsAboveTheWork { .. } | Item::LeavingPlan(_) | Item::RoomAbove(_) => false,
+    Item::Thought { .. }
+    | Item::FoldsAboveTheWork { .. }
+    | Item::LeavingPlan(_)
+    | Item::RoomForTheName(_)
+    | Item::RoomAbove(_) => false,
   }
 }
 
