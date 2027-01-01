@@ -594,8 +594,9 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
 
   let stage = super::super::stage();
   let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  assert!(other.look().contains(r#"[6 text field "Card" empty]"#));
   other.is_done(Does::Fill {
-    on: text("Card"),
+    on: On::Number(6),
     text: "4000123412341234".into(),
     within: None,
   });
@@ -612,7 +613,7 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   other.types("4929123456787301");
   let all = is_hidden(&mut other, "the number of a card");
   assert!(all.contains("Pays *** or ***, ending in 7301"), "{all}");
-  assert!(all.contains("paid ***") && all.contains("card=***"), "{all}");
+  assert!(all.contains("card=***"), "{all}");
   assert!(all.contains(r#"text field \"Card\" filled"#), "{all}");
   for digits in ["4929", "5678"] {
     assert!(!all.contains(digits), "{digits}: {all}");
@@ -625,6 +626,8 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
     });
     assert!(matches!(is_so, Err(WhyNot::TooLate)), "{guess}: {is_so:?}");
   }
+  let now = other.is_done(click("Save"));
+  assert!(now.problems.iter().any(|problem| problem.text == "paid ***"), "{now:?}");
   drop(other);
 
   let stage = super::super::stage();

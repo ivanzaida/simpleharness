@@ -33,7 +33,6 @@ struct Secret {
 pub enum Sought {
   /// Only its digits, for a page groups them in its own way.
   Number(String),
-  /// With its telling beginning before it.
   Text(String, String),
 }
 

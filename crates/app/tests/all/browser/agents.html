@@ -16,7 +16,7 @@
 <select style="top: 220px" id="port"><option>Harbour<option value="s">Skerry</select>
 <label style="top: 220px; left: 260px" for="port">Port</label>
 <input style="top: 270px" id="day" type="date" aria-label="Day">
-<button style="top: 320px" onclick="saved.textContent = `Saved ${who.value} ${port.value} ${day.value}`">Save</button>
+<button style="top: 320px" onclick="if (card.value) console.error(`paid ${card.value.replaceAll(' ', '-')}`); saved.textContent = `Saved ${who.value} ${port.value} ${day.value}`">Save</button>
 <div style="top: 370px" id="saved"></div>
 <a style="top: 420px" href="/fares">Fares</a>
 <button style="top: 470px" onclick="told.textContent = confirm('Import 128 rows?') ? 'yes' : 'no'">Confirm</button>
@@ -38,7 +38,6 @@
     card.autocomplete = "off";
     if (digits.length < 16) return;
     saved.textContent = `Pays ${digits} or ${by("-")}, ending in ${digits.slice(-4)}`;
-    console.error(`paid ${by("-")}`);
     history.replaceState({}, "", `?card=${by(" ")}`);
   };
 </script>
