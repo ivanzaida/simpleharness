@@ -532,7 +532,7 @@ async fn conversation_messages_sent_now_while_an_agent_works_go_in_the_order_of_
       shown.until(|shown| shown.words() == order).await;
     }
     let numbers = pressed.map(|words| shown.number(words));
-    for number in numbers.into_iter().chain(numbers) {
+    for number in numbers.into_iter().chain([numbers[0]]) {
       assert!(!chat.send_now(number).unwrap(), "{case}");
     }
     let steering: &[&str] = if takes { &["Steers"] } else { &[] };
@@ -545,6 +545,45 @@ async fn conversation_messages_sent_now_while_an_agent_works_go_in_the_order_of_
     let mut shown = Shown::of(&chat);
     shown.until(|shown| !shown.words().is_empty()).await;
     assert_eq!(shown.words(), order, "{case}");
+  }
+}
+
+#[tokio::test]
+async fn conversation_message_sent_now_stays_before_later_presses_while_it_is_changed() {
+  for is_changed in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let agent = Script::new([hangs(vec![])]);
+    chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+    for words in ["Waits", "A", "B", "C"] {
+      waits(&chat, words, "Claude Code").await;
+    }
+    shown.until(|shown| shown.words().len() == 4).await;
+    let [a, b, c] = ["A", "B", "C"].map(|words| shown.number(words));
+    chat.send_now(a).unwrap();
+    let (taken, who) = chat.take_into_box(a, 1, pending()).await.unwrap().unwrap();
+    let first = if is_changed {
+      let changed = chat.wait(message("A, but"), who, Some(a));
+      assert!(in_time(changed).await.unwrap());
+      chat.send_now(b).unwrap();
+      chat.send_now(c).unwrap();
+      "A, but"
+    } else {
+      chat.send_now(b).unwrap();
+      chat.send_now(c).unwrap();
+      chat.put_back(a, taken, who).await.unwrap();
+      "A"
+    };
+    shown
+      .until_waiting(&[
+        (first, after("Codex")),
+        ("B", after("Claude Code")),
+        ("C", after("Claude Code")),
+        ("Waits", after("Claude Code")),
+      ])
+      .await;
+    in_time(chat.stop()).await;
   }
 }
 

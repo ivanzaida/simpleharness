@@ -190,7 +190,7 @@ impl Slot {
   }
 
   fn is_pressed(&self) -> bool {
-    self.is_sent && self.is_sent_alone && !self.is_taken_out
+    self.is_sent && self.is_sent_alone && (!self.is_taken_out || self.in_box.is_some())
   }
 
   fn goes_alone(&self) -> bool {
@@ -557,6 +557,9 @@ impl Queue {
     if let Some(slot) = &previous {
       Arc::make_mut(&mut letter).instead_of = slot.letter.waited_as(slot.number).collect();
     }
+    let was_pressed = previous
+      .as_ref()
+      .is_some_and(|slot| slot.is_sent && slot.is_sent_alone && !slot.steers);
     let previous = previous.filter(|slot| slot.steers);
     // Another agent may have begun a turn while this message was in the box.
     let keeps_place = previous
@@ -574,7 +577,7 @@ impl Queue {
       is_taken_out: false,
       in_box: None,
       is_sent: true,
-      is_sent_alone: false,
+      is_sent_alone: was_pressed && !steers && works.is_some(),
       steers,
       is_given: false,
       why: None,
@@ -702,33 +705,35 @@ impl Queue {
     slot.steers &= works.is_some();
     let takes = works.filter(|_| takes_messages);
     let goes_into_the_turn = takes.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
+    let held = self.first_held();
     let at = if works.is_none() {
       // Those in line are about to begin, though it can take minutes until the first does.
-      if goes_already { from } else { self.end_of_line() }
+      let at = if goes_already { from } else { self.end_of_line() };
+      at.min(held)
     } else if goes_into_the_turn && slot.letter.planned.is_none() {
       slot.steers = true;
-      self.after_steering()
+      self.after_steering().min(held)
     } else if was_pressed {
       from
     } else if goes_into_the_turn {
-      self.after_those_into_the_turn(takes, Slot::is_pressed)
+      self.after_those_into_the_turn(takes, Slot::is_pressed).min(held)
     } else {
       let pressed = self.slots.iter().rposition(Slot::is_pressed).map_or(0, |at| at + 1);
-      self.after_those_into_the_turn(takes, |_| true).max(pressed)
+      let into_the_turn = self.after_those_into_the_turn(takes, |_| true);
+      // Also behind one pressed earlier that is in a box now, and so it waits for that.
+      into_the_turn.min(held).max(pressed)
     };
     // Also if it is to be read in the middle of the turn, for that can end before.
     slot.is_sent_alone = true;
-    self.insert(at.min(self.first_held()), slot);
+    self.insert(at, slot);
   }
 
-  /// `takes` is the agent at work, if it takes messages.
   fn after_those_into_the_turn(&self, takes: Option<&Begun>, counts: impl Fn(&Slot) -> bool) -> usize {
-    let steering = self.after_steering();
-    let goes_into_it = |slot: &&Slot| {
-      let is_taken = || takes.is_some_and(|by| slot.goes_after_step(by, false));
-      slot.is_sent && !slot.is_taken_out && is_taken() && counts(slot)
-    };
-    steering + self.slots[steering..].iter().take_while(goes_into_it).count()
+    let goes_into_it = |slot: &Slot| takes.is_some_and(|by| slot.goes_after_step(by, false)) && counts(slot);
+    let line = self.in_line().take_while(|slot| slot.steers || goes_into_it(slot));
+    let last = line.last().map(|slot| slot.number);
+    let at = self.slots.iter().position(|slot| Some(slot.number) == last);
+    at.map_or(0, |at| at + 1).max(self.after_steering())
   }
 
   /// `takes` is the agent at work, if it takes messages.
