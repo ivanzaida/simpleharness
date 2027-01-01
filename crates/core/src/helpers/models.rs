@@ -12,16 +12,16 @@ use crate::tools::log::hash;
 use crate::tools::path::shortened;
 
 impl Seat {
-  pub(super) async fn choose(&mut self, order: &Order, label: &str) -> Result<(), NotGiven> {
+  pub(super) async fn choose(&mut self, order: &Order, label: &str, names_account: bool) -> Result<(), NotGiven> {
     let model = order.model.as_deref();
     let same = model.is_none() || model == self.model.as_deref();
     let mut effort = order.effort.clone();
-    if (order.helper.is_some() || order.account.is_some()) && same && effort.is_none() {
+    if (order.helper.is_some() || names_account) && same && effort.is_none() {
       effort.clone_from(&self.effort);
     }
     let validate = model.is_some()
       || effort.is_some()
-      || order.account.is_some()
+      || names_account
       || (self.model.is_some() && order.helper.is_some());
     let mut from_list = None;
     if self.model.is_none() && model.is_none() {
@@ -83,12 +83,6 @@ impl Seat {
         Err(_) => None,
       };
     }
-  }
-
-  pub(super) fn surely_lacks_its_model(&self) -> bool {
-    let models = self.listing.as_ref().and_then(|list| list.models());
-    let is_listed = |id: &String| models.iter().flat_map(|all| all.iter()).any(|own| own.id == *id);
-    models.as_ref().is_some_and(|all| !all.is_empty()) && !self.model.as_ref().is_none_or(is_listed)
   }
 
   fn listed(&self) -> Option<Model> {

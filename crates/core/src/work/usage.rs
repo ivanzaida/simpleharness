@@ -747,6 +747,7 @@ mod tests {
     let soon = session(100, Some(SAID_AT + MINUTE));
     assert_eq!(count(&soon, SAID_AT + MINUTE), 0, "it has reset");
     assert_eq!(count(&session(99, Some(later)), SAID_AT), 0);
+    assert_eq!(count(&session(100, None), SAID_AT), 1, "nobody knows until when");
   }
 
   #[test]

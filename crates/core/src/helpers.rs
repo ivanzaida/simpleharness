@@ -56,7 +56,7 @@ const GIVEN_UP: &str = "The call was given up.";
 /// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
 const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
-const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(10);
+const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(30);
 
 /// Whoever stops the helper waits for the look as well, also if it was done before that.
 pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) {
@@ -1233,7 +1233,7 @@ impl Helpers {
       {
         return Err(why.into());
       }
-      seat.choose(order, label).await?;
+      seat.choose(order, label, order.account.is_some()).await?;
       if matches!(order.from, GivenBy::Agent)
         && let Some(limit) = self.longest_limit_of(&mut seat).await
         && limit.until.is_some()
@@ -1287,11 +1287,9 @@ impl Helpers {
     let Ok(mut seat) = self.staff.seat(&order.agent, Some(account), with).await else {
       return false;
     };
-    if order.model.is_some() {
-      seat.model.clone_from(&order.model);
-    }
-    let can_work = seat.agent.standing().await.is_ok() && self.longest_limit_of(&mut seat).await.is_none();
-    can_work && !seat.surely_lacks_its_model()
+    seat.agent.standing().await.is_ok()
+      && seat.choose(order, &order.agent, true).await.is_ok()
+      && self.longest_limit_of(&mut seat).await.is_none()
   }
 
   async fn ready(&self, order: &Order) -> Result<Ready, NotGiven> {

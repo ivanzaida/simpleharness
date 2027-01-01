@@ -410,6 +410,19 @@ async fn helper_is_kept_from_a_limited_account_only_if_an_agent_asks_and_the_end
   until(|| given_to(&office, CODEX).len() == 1).await;
   in_time(room.stop_helper(1)).await;
 
+  let shown = Office::new(&[]).await;
+  let mut without_end = used_up(None);
+  without_end.limits[0].resets = None;
+  shown.shows_usage(CODEX, without_end).await;
+  let (other_room, mut other_screen, _goes_on) = begins(&shown, Mode::Autopilot).await;
+  shown.cast.plays(CODEX, says("h", "Done."));
+  shown
+    .cast
+    .plays(CLAUDE, hands_out(vec![gives("Codex", "docs", json!({}))]));
+  say(&other_room, "Go.", CLAUDE).await;
+  other_screen.done().await;
+  assert_eq!(given_to(&shown, CODEX).len(), 1);
+
   // The one of a model is noted beside the one of the account.
   office.cast.lists(CODEX, vec![model("astra", "Astra", &[])]);
   let later = SystemTime::now() + Duration::from_secs(3600);
@@ -538,6 +551,43 @@ async fn helper_is_kept_from_an_account_that_only_its_usage_shows_at_its_limit()
   room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   until(|| given_to(&office, CODEX).len() == 2).await;
   in_time(room.stop_helper(1)).await;
+}
+
+#[tokio::test]
+async fn helper_kept_from_an_account_is_taken_as_ordered_by_those_that_are_named_as_free() {
+  let office = Office::new(&[]).await;
+  let b = model("b", "B", &[]);
+  let wanted = |efforts| vec![b.clone(), model("astra", "Astra", efforts)];
+  office.cast.lists(CODEX, wanted(&["high"]));
+  let without_model = another_codex(&office, "Work").await;
+  office.cast.lists(&without_model, vec![b.clone()]);
+  let without_effort = another_codex(&office, "Team").await;
+  office.cast.lists(&without_effort, wanted(&["low"]));
+  let fitting = another_codex(&office, "Spare").await;
+  office.cast.lists(&fitting, wanted(&["high"]));
+  office.shows_usage(CODEX, used_up(None)).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(&fitting, says("h", "Done."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let mut order = gives("Codex", "docs", json!({"model": "astra", "effort": "high"}));
+      refused(stage.uses("delegate", order.clone()).await, "Free: `Spare`.");
+      for (account, reason) in [("Work", "has no model"), ("Team", "has no effort")] {
+        order["account"] = json!(account);
+        refused(stage.uses("delegate", order.clone()).await, reason);
+      }
+      order["account"] = json!("Spare");
+      succeeds(stage.uses("delegate", order).await);
+    }),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  let given = given_to(&office, &fitting).pop().unwrap();
+  assert_eq!(
+    (given.model.as_deref(), given.effort.as_deref()),
+    (Some("astra"), Some("high"))
+  );
 }
 
 #[tokio::test]
