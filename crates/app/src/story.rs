@@ -562,6 +562,8 @@ pub enum CompactsEnd {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Woken {
   pub by: Arc<[WokenBy]>,
+  /// `None` also where whichever agent works is told, as of a file.
+  pub waits_for: Option<Arc<str>>,
   pub untold: Option<Untold>,
 }
 

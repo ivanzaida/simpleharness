@@ -11,7 +11,11 @@ use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, 
 
 pub fn told(all: &[Became]) -> Option<Woken> {
   let by: Arc<[WokenBy]> = all.iter().filter_map(by).collect();
-  (!by.is_empty()).then_some(Woken { by, untold: None })
+  (!by.is_empty()).then_some(Woken {
+    by,
+    waits_for: None,
+    untold: None,
+  })
 }
 
 impl Woken {
@@ -26,6 +30,7 @@ impl Woken {
     });
     Self {
       by: by.collect(),
+      waits_for: self.waits_for.clone(),
       untold: self.untold.clone(),
     }
   }
@@ -135,8 +140,10 @@ pub fn lines(untold: &[link::Untold], of_call: impl Fn(&OfTask) -> Option<Explai
   let groups = untold.chunk_by(|one, next| is_together(one, next));
   let line = |group: &[&link::Untold]| {
     let last = group.last()?;
+    let is_for_any = group.iter().all(|untold| matches!(untold.of, Became::File(_)));
     let woken = Woken {
       by: group.iter().filter_map(|untold| by(&untold.of)).collect(),
+      waits_for: (!is_for_any).then(|| last.by.agent.as_str().into()),
       untold: last.held.clone().map(|held| Untold {
         number: last.number,
         by: last.by.clone(),

@@ -42,7 +42,7 @@ fn of_task(task: u32, command: &str, code: i32, seconds: u64, printed: &str) -> 
   }
 }
 
-fn tests_failed() -> OfTask {
+pub fn tests_failed() -> OfTask {
   of_task(1, TESTS, 101, 252, FAILS)
 }
 
@@ -62,7 +62,7 @@ fn as_a_task(of: &OfTask) -> Task {
   }
 }
 
-fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
+pub fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
   Untold {
     number,
     of: of.into(),
