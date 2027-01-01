@@ -1199,7 +1199,7 @@ they can do is one API for all scripts of the app, also for pipelines and extens
   one of your own when it wants more.
 - One that you start stands in the chat as your message, drawn as `Commands You Ran`, though it is no turn and no agent is told of it.
   Below it is one folded line, "Ran /name 14 s", with its steps, and below that line what it shows: texts, pictures of the project, texts
-  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands there in its own words.
+  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands below the last of these, in its own words.
 - While it runs, the empty message box says "/name is running".
 
 **Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.

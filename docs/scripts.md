@@ -243,7 +243,8 @@ One you start can wait for an agent, which can call a second command while the f
   it. Once it has its line in the chat, that says what became of it, also that you have not allowed it.
 - **In the chat.** A command you start stands there as your message, with all that you wrote, also while it waits for its first question.
   It is no turn. Below it is one line, folded: "Running /name 10 s", then "Ran /name 14 s". Opened, it shows whose command it is and each of
-  its steps, and of a fault the file and the line. The reason of a fault stands under the line, in the words of the command.
+  its steps, and of a fault the file and the line. The reason of a fault stands below all that it has shown, in the words of the command.
+  One that was stopped before it began says "Run /name" with "not started".
   No agent is told of any of it: else a command could give it orders without having asked for that. What it says with `chat.send` the
   agent gets with a line that names the command and says that you have not written it yourself.
 - **What it shows** stands below that line, one after the other.
