@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Project;
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::menu::Handle;
@@ -98,6 +99,7 @@ impl Component for TitleBar {
           false => State::AtRest,
         };
         let bar = bar.button(Button::Details, details).button(Button::Panes, panes());
+        let bar = bar.dot(dot(desk, &chat));
         let (Some(id), Some(listed)) = (chat.number.get(), chat.listed.get()) else {
           return whole.child(bar);
         };
@@ -124,6 +126,16 @@ impl Component for TitleBar {
       }
     };
     whole.child(bar)
+  }
+}
+
+fn dot(desk: &Desk, chat: &OpenChat) -> Option<Dot> {
+  let (is_open, has_an_unseen_change) =
+    (desk.side.opened()).with(|opened| (opened.is_open, opened.has_an_unseen_change));
+  match has_an_unseen_change {
+    _ if is_open => None,
+    true => Some(Dot::Needs),
+    false => desk.pages.has_a_new_one_in(chat).then_some(Dot::New),
   }
 }
 

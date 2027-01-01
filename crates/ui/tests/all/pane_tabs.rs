@@ -38,6 +38,7 @@ fn tab(at: usize) -> Tab {
     name: NAMES[at].into(),
     whole: None,
     keeps_ctrl_enter: false,
+    dot: None,
   }
 }
 

@@ -73,6 +73,7 @@ impl Frame {
         name: title.title.into(),
         whole: None,
         keeps_ctrl_enter: false,
+        dot: None,
       }]
       .into(),
       adds: can_be_opened(title.id),

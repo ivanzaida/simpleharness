@@ -10,6 +10,7 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::pane::{
   Choice, Choices, File, GoesOn, Helper, Item, List, PaneTabs, Stands, Sum, Tab, Task, framed, halves, nothing, pane,
 };
@@ -120,6 +121,7 @@ fn tab(id: &str, (symbol, name): (&'static str, &str)) -> Tab {
     name: name.into(),
     whole: (symbol == "file-code").then(|| format!("src/import/{name}").into()),
     keeps_ctrl_enter: false,
+    dot: None,
   }
 }
 
@@ -162,6 +164,17 @@ fn strips() -> Shown {
     front: tabs.tabs.first().map(|tab| tab.key.clone()),
     ..tabs
   };
+  let with_dots = |tabs: PaneTabs, dots: &[(usize, Dot)]| PaneTabs {
+    tabs: (tabs.tabs.iter().enumerate())
+      .map(|(at, tab)| Tab {
+        dot: dots.iter().find(|(of, _)| *of == at).map(|(_, dot)| *dot),
+        ..tab.clone()
+      })
+      .collect(),
+    ..tabs
+  };
+  let behind = with_dots(first(tabs("dots", &PAGES)), &[(1, Dot::Needs), (2, Dot::New)]);
+  let (needs, new) = ([(5, Dot::New), (6, Dot::Needs)], [(5, Dot::New)]);
   component("pane::PaneTabs")
     .on(Shade::Panel)
     .within(PANE, "One", tabs("one", &EACH[..1]))
@@ -184,6 +197,17 @@ fn strips() -> Shown {
         is_large: true,
         ..tabs("large", &EACH[..2])
       },
+    )
+    .within(PANE, "A change waits behind, and a page is new", behind)
+    .within(
+      PANE,
+      "Something waits among those that have no room",
+      with_dots(first(tabs("dot-needs", &EACH)), &needs),
+    )
+    .within(
+      PANE,
+      "Something is new among those that have no room",
+      with_dots(first(tabs("dot-new", &EACH)), &new),
     )
     .within(NARROW, "With little room", tabs("little", &EACH[..6]))
     .within(PANE, "None", tabs("none", &[]))

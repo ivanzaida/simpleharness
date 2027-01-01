@@ -16,6 +16,7 @@ pub mod details;
 pub mod dialog;
 pub mod dialogs;
 pub mod diff;
+pub mod dot;
 pub mod explained;
 pub mod file_menu;
 pub mod goal;
