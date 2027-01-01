@@ -426,7 +426,7 @@ impl Hands {
     });
   }
 
-  pub fn may_go_to(&self, address: &str) -> bool {
+  pub fn may_go_to(&self, address: &str, is_led_by_the_person: bool) -> bool {
     let Some(site) = site_of(address) else { return true };
     let is_kept = self.truth.look(|kept| match &kept.shared {
       Shared::OnlyAt(own) => *own != site,
@@ -440,7 +440,11 @@ impl Hands {
       // Before it is there: nothing of that site is for an agent.
       self.shares(Shared::Not);
     }
-    self.trace().goes_to(address);
+    // Who only scrolls has not led it there. Of a page that is theirs altogether nothing is told.
+    let is_theirs = self
+      .truth
+      .look(|kept| kept.is_taken_over || kept.asks.is_some() || kept.shared == Shared::Not);
+    self.trace().goes_to(address, is_led_by_the_person || is_theirs);
     true
   }
 
