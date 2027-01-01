@@ -65,10 +65,13 @@ const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button styl
   <button style='margin-top:200px'>Far from it</button>";
 const LISTS: &str = "<title>Lists</title><style>body{margin:0;height:3000px}body>*{position:absolute;left:0;height:40px}</style>\
   <label for=port style='top:0'>Port</label><button style='top:50px'>Fetch</button>\
+  <label for=name style='top:150px'>Name</label><button id=ask style='top:200px'>Ask</button>\
+  <label style='top:300px'>Ferry <input></label>\
   <label for=berth style='top:2000px'>Berth</label>\
   <select id=berth style='top:2050px'><option>North<option>South</select><script>\
   document.querySelector('button').onclick=()=>setTimeout(()=>document.body.insertAdjacentHTML('beforeend',\
   '<select id=port style=\"top:100px\"><option>Harbour<option>Skerry</select>'),1500);\
+  ask.onclick=()=>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<input id=name style=\"top:250px\">'),1500);\
   addEventListener('scroll',()=>berth.disabled=true)</script>";
 /// The query says where the window goes, and whether it comes back to where this page can write in it.
 const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div><script>\
