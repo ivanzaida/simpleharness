@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
@@ -34,7 +36,7 @@ use super::{NoPicture, PRINT, Shot, Stands, Tiles, WHITE, put_together};
 use crate::hands::look::tree::{common, from};
 use crate::hands::look::whose::{drawn_scale, is_all_on_the_screen, is_on_the_usual_desktop};
 use crate::hands::patience::{Free, within};
-use crate::hands::window::{place_in_sight, place_with_edges};
+use crate::hands::window::{exists, place_in_sight, place_with_edges};
 use crate::hands::{Area, Handle, Point, Stop, Trouble};
 
 const FRAME: Duration = Duration::from_secs(1);
@@ -52,6 +54,8 @@ pub struct Source {
   gpu: Option<Rc<Gpu>>,
   has_asked: bool,
   rests_until: Option<Instant>,
+  /// The [sign](Shot::sign) of the last one, for a window that is at rest need not be printed again.
+  printed: HashMap<Handle, u64>,
 }
 
 pub struct Watching {
@@ -78,6 +82,12 @@ impl Shot {
       width: self.width as i32,
       height: self.height as i32,
     }
+  }
+
+  fn sign(&self) -> u64 {
+    let mut sign = DefaultHasher::new();
+    (self.width, self.height, &self.pixels).hash(&mut sign);
+    sign.finish()
   }
 
   fn rows(&self, area: Area) -> impl Iterator<Item = &[u32]> {
@@ -160,17 +170,26 @@ impl Source {
       return Err(NoPicture::Kept);
     }
     let inner = inner(window);
+    self.printed.retain(|window, _| exists(*window));
+    let last = self.printed.get(&window).copied();
+    let mut sign = last;
     let mut frame = || self.frame(window, stop);
-    let mut print = || match stands {
-      Stands::Alone => print_whole(window, stop),
-      Stands::InARow => print(window, stop),
+    let mut print = || {
+      let shot = match stands {
+        Stands::Alone => print_whole(window, last, stop),
+        Stands::InARow => print(window, stop),
+      }?;
+      sign = Some(shot.sign());
+      Some(shot)
     };
     // Windows lets nothing be drawn beyond the edge of the screen, unless it asks for it as `PrintWindow` does.
     let ways: [&mut dyn FnMut() -> Option<Shot>; 2] = match is_all_on_the_screen(window) {
       true => [&mut frame, &mut print],
       false => [&mut print, &mut frame],
     };
-    first_with_something(ways, inner).ok_or(NoPicture::Failed)
+    let shot = first_with_something(ways, inner).ok_or(NoPicture::Failed);
+    self.printed.extend(sign.map(|sign| (window, sign)));
+    shot
   }
 
   fn frame(&mut self, window: Handle, stop: &Stop) -> Option<Shot> {
@@ -397,22 +416,26 @@ fn inner(window: Handle) -> Area {
 
 /// `PrintWindow` has the app draw its window anew, and now and then gives what is there before that is done. What was shown or
 /// made larger a moment ago comes as black. It tells neither, so one picture alone can show a window that is not drawn to its end.
-fn print_whole(window: Handle, stop: &Stop) -> Option<Shot> {
+fn print_whole(window: Handle, last: Option<u64>, stop: &Stop) -> Option<Shot> {
   let ends = Instant::now() + PRINT;
-  let first = print(window, stop)?;
-  same_twice(first, || Instant::now() < ends, || print(window, stop))
+  same_twice(last, || Instant::now() < ends, || print(window, stop))
 }
 
-fn same_twice(mut last: Shot, has_time: impl Fn() -> bool, mut again: impl FnMut() -> Option<Shot>) -> Option<Shot> {
+fn same_twice(
+  mut last: Option<u64>,
+  has_time: impl Fn() -> bool,
+  mut take: impl FnMut() -> Option<Shot>,
+) -> Option<Shot> {
+  let mut shot = take()?;
   for _ in 0..MOST_AGAIN {
-    let next = again()?;
-    let is_same = next == last;
-    last = next;
-    if is_same || !has_time() {
+    let sign = Some(shot.sign());
+    if sign == last || !has_time() {
       break;
     }
+    last = sign;
+    shot = take()?;
   }
-  Some(last)
+  Some(shot)
 }
 
 /// The app itself is asked to draw, so it can take as long as the app wants.
@@ -729,21 +752,23 @@ mod tests {
   }
 
   #[test]
-  fn look_waits_until_a_window_is_drawn_to_its_end() {
+  fn look_believes_a_picture_that_is_the_same_twice() {
     let whole = plain(RED, 8, 8);
     let mut half = whole.clone();
     half.pixels[32..].fill(BLACK);
-    let taken = |shots: &[&Shot], has_time: bool| {
+    let taken = |last: Option<&Shot>, has_time: bool, shots: &[&Shot]| {
       let mut left = shots.iter().map(|shot| (*shot).clone());
-      let last = same_twice(left.next().unwrap(), || has_time, || left.next());
-      (last, left.count())
+      let shot = same_twice(last.map(Shot::sign), || has_time, || left.next());
+      (shot, left.count())
     };
-    assert_eq!(taken(&[&whole, &whole, &half], true), (Some(whole.clone()), 1));
-    assert_eq!(taken(&[&half, &whole, &whole, &half], true), (Some(whole.clone()), 1));
-    assert_eq!(taken(&[&half, &whole, &half], false), (Some(whole.clone()), 1));
-    assert_eq!(taken(&[&whole], true), (None, 0));
-    let moves = [&half, &whole, &half, &whole, &half];
-    assert_eq!(taken(&moves, true), (Some(whole.clone()), 1));
+    let is_whole = |left| (Some(whole.clone()), left);
+    assert_eq!(taken(Some(&whole), true, &[&whole, &half]), is_whole(1));
+    assert_eq!(taken(None, true, &[&whole, &whole, &half]), is_whole(1));
+    assert_eq!(taken(Some(&whole), true, &[&half, &whole, &whole, &half]), is_whole(1));
+    assert_eq!(taken(None, false, &[&whole, &half]), is_whole(1));
+    assert_eq!(taken(None, true, &[&whole]), (None, 0));
+    // It moves by itself.
+    assert_eq!(taken(None, true, &[&half, &whole, &half, &whole, &half]), is_whole(1));
   }
 
   #[test]
