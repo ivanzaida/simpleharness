@@ -48,6 +48,10 @@ pub fn meant(call: ToolCall) -> Result<ToolCall, String> {
   })
 }
 
+pub(crate) fn targets(call: &ToolCall, name: &str) -> bool {
+  call.tool == name || (call.tool == CALL && meant(call.clone()).is_ok_and(|inner| inner.tool == name))
+}
+
 pub fn shown(step: Step) -> Step {
   match step {
     Step::ToolCall(call) if call.tool == CALL => Step::ToolCall(meant(call.clone()).unwrap_or(call)),

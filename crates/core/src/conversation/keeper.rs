@@ -685,6 +685,7 @@ impl Keeper {
       Some(End::Failed(AgentError::SessionLost { .. })) if goes_on && !heard => {
         // The turn that waits still has it, and says itself if it is gone.
         if !compacts.in_turn {
+          compacts.by.tools.context_changed();
           let lost = compacts.session(compacts.begun);
           self.shared.change(|state| state.remember(lost));
         }
@@ -858,6 +859,7 @@ impl Keeper {
       Some(Event::Took(waiting)) => self.shared.change(|state| state.enter_meanwhile(waiting)),
       Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if turn.goes_on && !turn.heard => {
         if let Some(turn) = self.turn.take() {
+          turn.given.by.tools.context_changed();
           let lost = turn.given.session(None);
           self.shared.change(|state| {
             state.remember(lost);

@@ -709,7 +709,7 @@ async fn chat_sums_up_older_computer_screenshots_when_they_fill_the_context() {
   let (steps, end) = finish(kept.api(&small.url).with_sight(true), turn(WISH, desk.clone(), None)).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
-  assert_eq!(*desk.context_changes.lock().unwrap(), 1);
+  assert_eq!(desk.context_changes.lock().unwrap().len(), 1);
   let asked = small.asked();
   assert_eq!(asked[1].text().matches("data:image").count(), 6);
   assert!(asked[2].is_question());
@@ -961,7 +961,7 @@ async fn chat_leaves_out_only_the_picture_of_a_tool_that_is_too_large_for_the_se
   let (steps, end) = finish(api(), turn("Look at the map.", desk.clone(), Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(sums_up(&steps), []);
-  assert_eq!(*desk.context_changes.lock().unwrap(), 1);
+  assert_eq!(desk.context_changes.lock().unwrap().len(), 1);
   finish(api(), turn("Go on.", Desk::with([]), Some(&id))).await;
 
   let asked = small.asked();

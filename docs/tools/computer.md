@@ -38,10 +38,12 @@ does goes through the same check as a call of any other tool.
 - **Actions.** Brackets on a numbered control show the actions the app offers. Use `set` on an editable cell without
   clicking first. A control can offer more than one action. Some apps do not report everything they support.
 - **Scrolling.** A table, list, tree or pane with a unique ID that only offers scrolling can keep its number as the
-  scroll position and visible rows change. Its surroundings still count. Check the row again before acting on a cell.
+  scroll position and visible rows change. Its surroundings still count. Use a container marked `[scroll]` only for
+  scrolling. To select a row or edit a cell, check the row again and use the current number of that row or cell.
 - **Dates on Windows.** A native date picker showing `YYYY-MM-DD` without a checkbox can appear as `date` with its value.
-  Use `win.set(number, "2030-08-21")`. It checks the date before typing, then reads back each part. If the app rejects a
-  part, it stops. Look at the value before continuing because earlier parts may already have changed.
+  Use `win.set(number, "2030-08-21")`. Windows can show the day before the month. If both dates are ambiguous and the
+  requested month and day differ, the tool refuses the change. A day above 12 that fits the displayed month can establish
+  the order. The tool checks each part after entering it. If a check fails, look again because a field may have changed.
 - **What comes back.** A script can read what changed and use it to decide the next step in the same call. Repeated looks at the
   same window with identical controls and no action between them show the text once, keeping the requested pictures.
   After the first look at a window, the answer can show just the changes and the controls near them. The script still gets

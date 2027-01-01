@@ -345,7 +345,11 @@ fn cards_do_not_let_a_scroll_number_select_a_different_row_by_the_same_name() {
 #[test]
 fn cards_keep_the_scroll_area_as_its_nested_rows_cross_forty_lines() {
   for (container, row, cell) in [
-    (UIA_DataGridControlTypeId, UIA_DataItemControlTypeId, UIA_CustomControlTypeId),
+    (
+      UIA_DataGridControlTypeId,
+      UIA_DataItemControlTypeId,
+      UIA_CustomControlTypeId,
+    ),
     (UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_EditControlTypeId),
     (UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_EditControlTypeId),
   ] {

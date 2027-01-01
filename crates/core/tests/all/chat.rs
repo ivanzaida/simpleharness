@@ -45,7 +45,7 @@ struct Desk {
   answers: Mutex<VecDeque<ToolAnswer>>,
   calls: Mutex<Vec<(String, ToolCall)>>,
   busy: Mutex<bool>,
-  context_changes: Mutex<usize>,
+  context_changes: Mutex<Vec<usize>>,
 }
 
 impl Desk {
@@ -63,7 +63,11 @@ impl Desk {
 
 impl Toolbox for Desk {
   fn context_changed(&self) {
-    *self.context_changes.lock().unwrap() += 1;
+    self
+      .context_changes
+      .lock()
+      .unwrap()
+      .push(self.calls.lock().unwrap().len());
   }
 
   fn definitions(&self) -> Vec<ToolDefinition> {
@@ -2077,6 +2081,37 @@ async fn chat_shows_pictures_only_to_a_model_that_can_see() {
 }
 
 #[tokio::test]
+async fn chat_counts_no_point_in_a_picture_from_the_same_batch() {
+  let call = |index, name: &str, args: Value| {
+    json!({
+      "index": index, "id": format!("call_{index}"),
+      "function": {"name": name, "arguments": args.to_string()}
+    })
+  };
+  let look = json!({"code":"show(win.look({picture:[200,100,100,100]}))"});
+  let calls = json!({"tool_calls": [
+    call(0, "computer", look.clone()),
+    call(1, "call_tool", json!({"name":"read_file", "arguments":{"path":"a"}})),
+    call(2, "call_tool", json!({"name":"computer", "arguments":look})),
+    call(3, "computer", json!({"code":"win.click([10,10])"}))
+  ]});
+  let detail = || ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok("Detail")
+  };
+  let desk = Desk::with([
+    detail(),
+    ToolAnswer::ok("File"),
+    detail(),
+    ToolAnswer::failed("Look again."),
+  ]);
+  let (_, end, _) = play([answer(&chunk(calls, Some("tool_calls"))), Say::text("Done.")], &desk).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(desk.calls().len(), 4);
+  assert_eq!(*desk.context_changes.lock().unwrap(), [2, 3]);
+}
+
+#[tokio::test]
 async fn chat_keeps_the_computer_screenshots_in_the_same_prefix_even_after_resuming() {
   let kept = Kept::new();
   let computer = || Say::call("computer", json!({}));
@@ -2095,7 +2130,7 @@ async fn chat_keeps_the_computer_screenshots_in_the_same_prefix_even_after_resum
   let api = || kept.api_of_next_runner(&model.url).with_sight(true);
   let (steps, end) = finish(api(), turn("Look.", desk.clone(), None)).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(*desk.context_changes.lock().unwrap(), 0);
+  assert!(desk.context_changes.lock().unwrap().is_empty());
   let again = turn("Again.", Desk::with([]), Some(&session(&steps)));
   let (_, end) = finish(api(), again).await;
   assert!(matches!(end, End::Done), "{end:?}");

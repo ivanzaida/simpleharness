@@ -186,7 +186,9 @@ impl Taker {
       return Err(super::refused("The date must be a valid YYYY-MM-DD."));
     };
     let Some(before) = window::displayed_date(window) else {
-      return Err(super::refused("This date picker does not show a supported YYYY-MM-DD date."));
+      return Err(super::refused(
+        "This date picker does not show a supported YYYY-MM-DD date.",
+      ));
     };
     // With yyyy-dd-MM even an exact match could be a different date. Only a value above 12 proves the order.
     let check_day = if before.day() <= 12 && wanted.month() != wanted.day() {
@@ -227,9 +229,8 @@ impl Taker {
       self.send(WM_KEYDOWN, VK_RIGHT.0.into(), about)?;
       self.send(WM_KEYUP, VK_RIGHT.0.into(), about | 0xC000_0000)
     };
-    let unconfirmed = || {
-      super::refused("The date control did not confirm the requested date. It may have changed in part.")
-    };
+    let unconfirmed =
+      || super::refused("The date control did not confirm the requested date. It may have changed in part.");
     let enter = |part: &str| {
       for digit in part.chars() {
         self.sign(digit)?;
