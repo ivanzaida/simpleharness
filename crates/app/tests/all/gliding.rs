@@ -170,6 +170,8 @@ fn gliding_begins_one_view_before_an_end_that_was_never_seen() {
       let begins = bottom(&mut screen);
       assert!(screen.is_there(END), "{what}, {by}");
       screen.after(TO_THE_END / 5);
+      // Rows that this frame has the list build have no places of their own before the next one.
+      screen.after(Duration::ZERO);
       let on_its_way = bottom(&mut screen);
       screen.after(TO_THE_END);
       screen.after(Duration::ZERO);
@@ -366,11 +368,12 @@ fn gliding_in_twenty_thousand_entries_costs_no_more_in_any_frame_than_to_scroll(
     let scrolls: Vec<_> = (0..FRAMES)
       .map(|_| screen.cost(|screen| screen.scroll(LINES, -100.0)))
       .collect();
-    let far = screen.cost(|screen| screen.scroll(LINES, -5_000.0));
+    // What one of them costs depends on the rows that its edges meet.
+    let far = [-5_000.0, 4_900.0, -5_000.0].map(|by| screen.cost(|screen| screen.scroll(LINES, by)));
     screen.rest();
     let begins = screen.cost(|screen| screen.press_without_a_pointer(END));
     let glides: Vec<_> = (0..FRAMES).map(|_| screen.cost(|screen| screen.after(FRAME))).collect();
-    [most(&scrolls), most(&[far]), most(&[begins]), most(&glides)]
+    [most(&scrolls), most(&far), most(&[begins]), most(&glides)]
   });
   let [few, many] = costs;
   assert_eq!(few, many);
