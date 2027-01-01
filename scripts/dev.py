@@ -6,7 +6,7 @@
   python scripts/dev.py test --agent claude|codex  run only that program's ignored tests with a local model
   python scripts/dev.py test --release [filter]  build the release, and give its programs to the tests that start them
   python scripts/dev.py release         build the programs as a person gets them into target/release, and look whether they are that
-  python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
+  python scripts/dev.py picture <filter>  the same, with those that hold nothing but a picture; what they show of the window goes into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
@@ -81,6 +81,7 @@ NEED_CAPTURE = {
     ],
 }
 NEEDS_DRIVING = "on_screen::whole::"
+ONLY_PICTURES = {"crates/handbook/tests/all/main.rs": "handbook_pages_have_their_pictures::"}
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -538,6 +539,12 @@ def without_driving(programs):
             program.filters = [*program.filters, "--skip", NEEDS_DRIVING]
 
 
+def without_pictures(programs):
+    for program in programs:
+        if program.name in ONLY_PICTURES:
+            program.filters = [*program.filters, "--skip", ONLY_PICTURES[program.name]]
+
+
 def test(*filters, variables=None):
     agent = None
     if filters[:1] == ("--agent",):
@@ -567,6 +574,8 @@ def test(*filters, variables=None):
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
         programs = [each for one in made for each in tests_of(one, filters, env, agent, ci) if each.may_have_one()]
+        if "SIMPLEHARNESS_PICTURES" not in env:
+            without_pictures(programs)
         if of_release:
             put_release_beside_the_tests()
             without_driving(programs)
