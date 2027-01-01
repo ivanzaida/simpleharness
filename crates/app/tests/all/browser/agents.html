@@ -40,6 +40,8 @@
     if (digits.length < 16) return;
     saved.textContent = `Pays ${digits} or ${by("-")}, ending in ${digits.slice(-4)}`;
     history.replaceState({}, "", `?card=${by("\u2011")}`);
-    parts.innerHTML = `<span>By card ${by("</span><span>")}</span><span>, last ${digits.slice(-4)}</span>`;
+    const [first, ...others] = by(" ").split(" ");
+    const hidden = `<span style="display: none">${others.join(" ")}</span>`;
+    parts.innerHTML = `<span>By card ${first}</span>${hidden}<span>${others.join("</span><span>")}</span><span>, last ${digits.slice(-4)}</span>`;
   };
 </script>

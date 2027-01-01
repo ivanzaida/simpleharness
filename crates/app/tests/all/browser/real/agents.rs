@@ -658,6 +658,10 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   other.types("246813-579024");
   let all = is_hidden(&mut other, "a password that differs by a dash from that of the agent");
   assert!(all.contains("You typed ***") && !all.contains("579024"), "{all}");
+  drop(other);
+
+  let stage = super::super::stage();
+  let mut other = Real::shows(&stage, &folder, &site.page("/import"));
   other.presses(300.0, 186.0);
   other.types("737");
   let all = is_hidden(&mut other, "the security code of a card");

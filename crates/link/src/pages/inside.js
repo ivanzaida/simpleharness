@@ -384,7 +384,7 @@
     }
   };
 
-  const look = (root) => {
+  const look = (root, isOnlyRead = false) => {
     const began = performance.now();
     const out = [];
     const controls = [];
@@ -576,6 +576,7 @@
     };
 
     if (root) walk(root, { cell: false, pre: false, hidden: false, pressed: false, row: null }, 0);
+    if (isOnlyRead) return { out, controls, isCut };
     rename(controls);
     for (const one of controls) one.number = number(one.element, one.kind, one.name);
     return { out, controls, isCut };
@@ -999,7 +1000,7 @@
   const added = besideTheChat?.adds({
     about, allIn, bodyOf, childrenOf, data, describe, documentIn, DROPPED, edits, elementOf, fault, faultOfDisabledList, fieldOf, flat, isBoxless, isClosedFrame,
     isField, isRendered, isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, textContent,
-    upFrom, whatHasFocus,
+    upFrom, whatHasFocus, wordsOf,
   });
   return {
     ...added,
