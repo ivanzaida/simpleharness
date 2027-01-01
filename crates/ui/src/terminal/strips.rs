@@ -47,6 +47,8 @@ pub(super) struct TerminalStrip;
 struct Says {
   sign: &'static str,
   name: Arc<str>,
+  /// Of somebody, and so of any length.
+  is_a_name: bool,
   detail: Option<Arc<str>>,
   button: Arc<str>,
 }
@@ -72,6 +74,7 @@ impl Component for TerminalStrip {
         let says = Says {
           sign: "terminal",
           name: words.t("terminal.strips.ended"),
+          is_a_name: false,
           detail: code.map(|code| words.t_args("terminal.strips.with_code", [("code", code.to_string())])),
           button: words.t("terminal.strips.start_again"),
         };
@@ -81,6 +84,7 @@ impl Component for TerminalStrip {
         let says = Says {
           sign: "folder",
           name: words.t("terminal.strips.folder_gone"),
+          is_a_name: false,
           detail: Some(folder),
           button: words.t("common.try_again"),
         };
@@ -90,6 +94,7 @@ impl Component for TerminalStrip {
         let says = Says {
           sign: "terminal",
           name: words.t("terminal.strips.not_started"),
+          is_a_name: false,
           detail: Some(words.told(&told)),
           button: words.t("common.try_again"),
         };
@@ -99,6 +104,7 @@ impl Component for TerminalStrip {
         let says = Says {
           sign: agent_symbol(&who.agent),
           name: words.asked_by(&who).unwrap_or_else(|| who.agent.as_str().into()),
+          is_a_name: true,
           detail: Some(words.t("terminal.strips.types")),
           button: words.t("terminal.strips.take_over"),
         };
@@ -108,6 +114,7 @@ impl Component for TerminalStrip {
         let says = Says {
           sign: "users",
           name: words.t("terminal.strips.agents"),
+          is_a_name: false,
           detail: Some(words.t("terminal.strips.cannot_type")),
           button: words.t("terminal.strips.give_back"),
         };
@@ -126,15 +133,25 @@ fn drawn(ctx: &mut Ctx, id: &'static str, says: Says, does: impl Fn() + Send + S
   let button_id = format!("{id}-button");
   let presses = Keys::of(ctx).presses().once(&button_id, does);
   let button = quiet(&says.button).size(ButtonSize::Sm).id(button_id).on_click(presses);
-  let detail = says
-    .detail
-    .map(|detail| cut(&written_out(&detail), Type::Label).detail());
+  let name = cut(&written_out(&says.name), Type::Name);
+  let name: Element = match says.is_a_name {
+    true => name.name().into(),
+    false => Row::new().flex_shrink(0.0).child(name).into(),
+  };
+  let detail = says.detail.map(|detail| {
+    let detail = cut(&written_out(&detail), Type::Label).detail();
+    if says.sign == "folder" {
+      detail.keeps_its_end()
+    } else {
+      detail
+    }
+  });
   let text = Row::new()
     .flex(1.0)
     .min_width(0.0)
     .spacing(Space::Xs)
     .align_items(Alignment::Center)
-    .child(cut(&written_out(&says.name), Type::Name).name())
+    .child(name)
     .with_children(detail);
   strip()
     .id(id)
@@ -178,6 +195,7 @@ impl Component for TaskStrip {
     let says = Says {
       sign: "terminal",
       name: words.t("terminal.strips.you"),
+      is_a_name: false,
       detail: Some(words.t("terminal.strips.cannot_type")),
       button: words.t("terminal.strips.open"),
     };

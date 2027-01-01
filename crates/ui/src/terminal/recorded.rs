@@ -7,7 +7,7 @@ use simpleharness_link::terminal::{Colour, Cursor, Ink, Letters, Look, Modes, Pi
 
 use super::Screen;
 
-/// What was printed once, for the handbook and the tests, which have no runner. It knows lines and the codes for colours.
+/// Of all codes it knows only those for colours.
 pub struct Recorded {
   lines: Vec<Vec<(char, Ink)>>,
   cursor: Option<Cursor>,
@@ -17,7 +17,7 @@ pub struct Recorded {
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 
 impl Recorded {
-  /// The cursor is in a row of the screen.
+  /// The row of the cursor is counted from the first line, and not in the view.
   pub fn new(printed: &str, cursor: Option<Cursor>, modes: Modes) -> Self {
     let mut ink = Ink::default();
     let lines = printed.split('\n').map(|line| letters(line, &mut ink)).collect();
@@ -33,10 +33,10 @@ impl Recorded {
     let rows: Vec<Row> = self.lines.iter().flat_map(|line| wrapped(line, size.columns)).collect();
     let screen = rows.len().saturating_sub(size.rows.into()) as u64;
     let top = look.top.unwrap_or(screen).min(screen);
-    let is_in_view = |cursor: &Cursor| u64::from(cursor.row) + screen < top + u64::from(size.rows);
-    let cursor = self.cursor.filter(is_in_view).map(|cursor| Cursor {
-      row: cursor.row + u16::try_from(screen - top).unwrap_or_default(),
-      ..cursor
+    let cursor = self.cursor.and_then(|cursor| {
+      let row = u64::from(cursor.row).checked_sub(top)?;
+      let row = u16::try_from(row).ok().filter(|row| *row < size.rows)?;
+      Some(Cursor { row, ..cursor })
     });
     View {
       number: NUMBER.fetch_add(1, Ordering::Relaxed),

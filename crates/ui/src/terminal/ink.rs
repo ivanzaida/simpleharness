@@ -8,6 +8,8 @@ const ENOUGH: f32 = 4.5;
 const DIMMED: f32 = 0.35;
 const STEPS: u8 = 20;
 
+type IsOfTheTheme = bool;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Paint {
   pub letters: Color,
@@ -61,8 +63,7 @@ impl Paints {
     self.ground
   }
 
-  /// And whether it is one of the theme, which a program cannot know.
-  fn colour(&self, colour: Colour) -> (Color, bool) {
+  fn colour(&self, colour: Colour) -> (Color, IsOfTheTheme) {
     match colour {
       Colour::Own(red, green, blue) => (Color::new(red, green, blue, 255), false),
       Colour::Number(number) => match self.first.get(usize::from(number)) {

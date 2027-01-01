@@ -1,4 +1,8 @@
-pub(super) const FOR_NO_PERSON: &[&str] = &["app/src/web/agent/words.rs", "app/src/web/system/inside.rs"];
+pub(super) const FOR_NO_PERSON: &[&str] = &[
+  "app/src/web/agent/words.rs",
+  "app/src/web/system/inside.rs",
+  "ui/src/terminal/typed.rs",
+];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
@@ -164,6 +168,8 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "ui/src/sent/fold.rs",
     &["[Cut here", "[This is the first ", "[This is part "],
   ),
+  ("ui/src/terminal.rs", &["terminal {}", "Ctrl+Enter"]),
+  ("ui/src/terminal/hands.rs", &["Ctrl+C", "Ctrl+V"]),
   ("ui/src/theme.rs", &["Inter Variable", "JetBrains Mono"]),
   ("ui/src/usage.rs", &["CNY"]),
 ];

@@ -108,7 +108,7 @@ impl Component for TerminalArea {
     let (down, up, leaves, pastes, presses, drags, lets_go, moves, wheels) =
       (does(), does(), does(), does(), does(), does(), does(), does(), does());
     let (goes_on, stands) = (self.goes_on.clone(), self.goes_on.clone());
-    Column::new()
+    let area = Column::new()
       .id("terminal-screen")
       .ref_element(element.clone())
       .focusable(true)
@@ -138,7 +138,12 @@ impl Component for TerminalArea {
       .on_mouse_move(move |event: MouseEvent| moves.moves(&event))
       .on_wheel(move |event: ScrollEvent| wheels.wheels(&event))
       .with_children(rows)
-      .child(Element::component_keyed::<TerminalCursor>("cursor", cursor))
+      .child(Element::component_keyed::<TerminalCursor>("cursor", cursor));
+    match is_asked {
+      // The question lies over it, and lurq would still tell it of the pointer.
+      true => area.pointer_events_none(),
+      false => area,
+    }
   }
 }
 

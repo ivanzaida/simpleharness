@@ -463,12 +463,13 @@ fn a_task_of_the_terminal_can_come_back() {
 #[test]
 fn a_long_history_draws_no_more_than_a_short_one() {
   let rows = |many: usize| {
-    let mut stage = Stage::new(recorded(&lines(many)));
+    let without_cursor = |printed: &str| Recorded::new(printed, None, Modes::default());
+    let mut stage = Stage::new(without_cursor(&lines(many)));
     let kept = stage.kept.clone();
     let size = stage.size.get_untracked();
     let renders = stage.screen.renders(|screen| {
       let changed = lines(many).replace(&format!("line {}", many - 1), "another");
-      recorded(&changed).play(&kept, 1, size);
+      without_cursor(&changed).play(&kept, 1, size);
       screen.settle();
     });
     let of_rows = renders.into_iter().filter(|(name, _)| name.contains("Terminal"));

@@ -1,10 +1,12 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::question::Who;
 use simpleharness_link::terminal::{Cursor, Modes, Mouse, Running, Runs, Shape, Shell, Size, Types};
 use simpleharness_ui::keys::IS_A_MAC;
@@ -17,6 +19,7 @@ use crate::show::{Shown, all, component};
 
 pub const PAGE: Page = Page::of("terminal", "The terminal in the side pane", draw);
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const PANE: f32 = 400.0 + 2.0 * Space::Sm.px();
 const HIGH: f32 = 300.0;
 const FOLDER: &str = r"E:\code\ferry-times";
@@ -61,8 +64,6 @@ const EDITOR: &str = "\x1b[38;5;99muse\x1b[0m std::path::Path;
   Row::of(cells)
 }
 \x1b[94m~
-~
-~
 ~
 ~
 ~
@@ -213,6 +214,8 @@ fn screens() -> Shown {
 
 struct Played {
   screen: Screen,
+  /// The question takes the focus as it comes, and nobody has asked for it here.
+  is_made: Signal<bool>,
   on_press: Arc<dyn Fn(Does) + Send + Sync>,
 }
 
@@ -243,8 +246,12 @@ impl Component for Played {
         }
       }
     };
+    let is_made = ctx.signal(false);
+    let makes = is_made.clone();
+    ctx.create_timeout(Duration::ZERO, move || set(&makes, true)).start();
     Self {
       screen,
+      is_made,
       on_press: Arc::new(on_press),
     }
   }
@@ -261,7 +268,7 @@ impl Component for Played {
       Shell::Works(runs) => runs.clone(),
       _ => Runs::Nothing,
     };
-    Terminal {
+    let terminal = Terminal {
       folder: folder.into(),
       shell,
       types,
@@ -273,7 +280,8 @@ impl Component for Played {
       }),
       is_a_mac: IS_A_MAC,
       on_press: self.on_press.clone(),
-    }
+    };
+    Column::new().size(ALL, ALL).inert(!self.is_made.get()).child(terminal)
   }
 }
 

@@ -84,7 +84,6 @@ impl Component for TerminalQuestion {
   }
 }
 
-/// The name of a program as one says it, of the command that started it.
 fn program(command: &str) -> &str {
   let command = command.trim_start();
   let path = match command.strip_prefix('"') {

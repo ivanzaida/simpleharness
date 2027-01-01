@@ -103,7 +103,7 @@ impl Selection {
   }
 }
 
-/// Where the pointer is, in cells. `across` is from 0 to 1 within the cell.
+/// `across` is from 0 to 1 within the cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct At {
   pub column: u16,
@@ -398,12 +398,15 @@ impl Kept {
             break;
           };
           let word = word_around(row, width(row).saturating_sub(1), columns);
-          if !self.goes_on(above) {
+          if !self.goes_on_with_its_word(above) {
             break;
           }
           start = (above, word.start);
         }
-        while is_word && self.line(end.0).is_some_and(|row| row.wraps && end.1 >= width(row)) && self.goes_on(end.0) {
+        while is_word
+          && self.line(end.0).is_some_and(|row| row.wraps && end.1 >= width(row))
+          && self.goes_on_with_its_word(end.0)
+        {
           let Some(row) = self.line(end.0 + 1) else { break };
           end = (end.0 + 1, word_around(row, 0, columns).end);
         }
@@ -425,8 +428,7 @@ impl Kept {
     })
   }
 
-  /// Whether the last letter of this line and the first one of the next are of one word.
-  fn goes_on(&self, line: u64) -> bool {
+  fn goes_on_with_its_word(&self, line: u64) -> bool {
     let (Some(row), Some(next)) = (self.line(line), self.line(line + 1)) else {
       return false;
     };

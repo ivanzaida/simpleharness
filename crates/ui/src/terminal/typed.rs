@@ -149,11 +149,8 @@ pub(super) struct Held {
 pub(super) enum Pointer {
   Down(u8),
   Up(u8),
-  /// With the button that is held, if one is.
   Moves(Option<u8>),
-  Wheel {
-    is_up: bool,
-  },
+  Wheel { is_up: bool },
 }
 
 /// `None` if the program has not asked for this.
