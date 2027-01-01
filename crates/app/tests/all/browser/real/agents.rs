@@ -626,7 +626,14 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
       "{words}: {part:?}"
     );
   }
-  for guess in ["4929123456787301", "Pays 4929", "4929-1234", "4929", "By card 4", "\"5678\""] {
+  for guess in [
+    "4929123456787301",
+    "Pays 4929",
+    "4929-1234",
+    "4929",
+    "By card 4",
+    "\"5678\"",
+  ] {
     let is_so = other.does(Does::WaitForText {
       text: guess.into(),
       is_there: true,
