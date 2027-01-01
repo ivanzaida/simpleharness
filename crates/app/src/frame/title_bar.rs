@@ -18,11 +18,13 @@ use simpleharness_ui::window::HasLights;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
 use crate::closing;
+use crate::computers::Computers;
 use crate::desk::Desk;
 use crate::frame::room::{Layout, Part, View};
 use crate::frame::shortcuts::step;
 use crate::known::OpenChat;
 use crate::place::{Dialog, NamedAt, Renaming};
+use crate::way::Computer;
 
 const ID: &str = "title-bar";
 
@@ -40,11 +42,11 @@ impl Component for TitleBar {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, layout) = (Desk::of(ctx), Layout::of(ctx));
     let on_press = {
-      let (desk, layout) = (desk.clone(), layout.clone());
+      let (computers, layout) = (Computers::of_window(ctx), layout.clone());
       Arc::new(move |press: Press| match press.button {
         Button::Sidebar => layout.press(Part::Sidebar, &press),
-        Button::Back => drop(step(&desk, NavigationCommand::Back)),
-        Button::Forward => drop(step(&desk, NavigationCommand::Forward)),
+        Button::Back => drop(step(&computers, NavigationCommand::Back)),
+        Button::Forward => drop(step(&computers, NavigationCommand::Forward)),
         Button::Details => layout.press(Part::Details, &press),
         Button::Panes => layout.press(Part::Panes, &press),
       })
@@ -63,7 +65,11 @@ impl Component for TitleBar {
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
     let is_away = desk.known.is_away();
     let leads = desk.places.leads().get();
-    let can_lead = |is_there: bool| match is_there && view != View::NothingYet && !is_away {
+    let can_go = match desk.computer {
+      Computer::THIS => view != View::NothingYet && !is_away,
+      _ => true,
+    };
+    let can_lead = |is_there: bool| match is_there && can_go {
       true => State::AtRest,
       false => State::Dimmed,
     };

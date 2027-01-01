@@ -121,7 +121,7 @@ impl Window {
       counted.handle(),
       runtime,
     );
-    screen.show::<Frame>(desk.clone());
+    screen.show::<Frame>(desk.clone().into());
     let mut own = Self {
       desk,
       outside,

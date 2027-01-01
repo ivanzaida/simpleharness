@@ -114,8 +114,8 @@ impl Asked {
 }
 
 impl Focus {
-  pub fn new(ctx: &Ctx, desk: &Desk, fit: &Signal<Fit>) -> Self {
-    let (handle, owed) = (ctx.focus_handle(), Arc::<Mutex<Option<Owed>>>::default());
+  pub fn new(handle: &FocusHandle, desk: &Desk, fit: &Signal<Fit>) -> Self {
+    let (handle, owed) = (handle.clone(), Arc::<Mutex<Option<Owed>>>::default());
     let pays = {
       let (dialogs, message_box) = (desk.dialogs.all().clone(), desk.places.message_box().clone());
       let (handle, owed) = (handle.clone(), owed.clone());

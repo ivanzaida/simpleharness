@@ -49,6 +49,7 @@ pub enum PipeError {
 /// What a runner that was asked with [`CHECKS`] ends with if the data are not of the app.
 pub const NOT_OURS: u32 = 3;
 
+#[derive(Clone)]
 pub struct Local {
   program: PathBuf,
   arguments: Vec<OsString>,

@@ -1,0 +1,247 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use lurq::core::Signal;
+use simpleharness_ui::signals::{Truth, set};
+
+use crate::place::{Leads, Place};
+
+const TRAIL: usize = 100;
+
+/// One of the computers whose chats a window shows. The number holds only within this window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Computer(pub u32);
+
+impl Computer {
+  pub const THIS: Self = Self(0);
+}
+
+/// Where a window is and where it was, over all its computers. Each of them keeps its own place while another one is in front.
+#[derive(Clone)]
+pub struct Way(Arc<Inner>);
+
+struct Inner {
+  front: Signal<Computer>,
+  now: Signal<Place>,
+  leads: Signal<Leads>,
+  trail: Truth<Trail, Stands>,
+  is_window_in_front: Signal<bool>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Stop {
+  at: Computer,
+  place: Place,
+}
+
+struct Trail {
+  front: Computer,
+  own: BTreeMap<Computer, (Signal<Place>, Place)>,
+  back: Vec<Stop>,
+  forward: Vec<Stop>,
+}
+
+struct Stands {
+  front: Computer,
+  now: Place,
+  leads: Leads,
+  own: Vec<(Signal<Place>, Place)>,
+}
+
+fn nowhere() -> Place {
+  Place::NewChat { project: None }
+}
+
+impl Way {
+  pub fn new(at: Place) -> Self {
+    let (front, now) = (Signal::new(Computer::THIS), Signal::new(at.clone()));
+    let leads = Signal::new(Leads::default());
+    let trail = Trail {
+      front: Computer::THIS,
+      own: [(Computer::THIS, (Signal::new(at.clone()), at))].into(),
+      back: Vec::new(),
+      forward: Vec::new(),
+    };
+    let show = {
+      let (front, now, leads) = (front.clone(), now.clone(), leads.clone());
+      move |stands: Stands| {
+        for (signal, place) in stands.own {
+          set(&signal, place);
+        }
+        set(&now, stands.now);
+        set(&leads, stands.leads);
+        set(&front, stands.front);
+      }
+    };
+    Self(Arc::new(Inner {
+      front,
+      now,
+      leads,
+      trail: Truth::new(trail, Trail::stands, show),
+      is_window_in_front: Signal::new(true),
+    }))
+  }
+
+  pub fn front(&self) -> &Signal<Computer> {
+    &self.0.front
+  }
+
+  /// That of the computer in front.
+  pub fn now(&self) -> &Signal<Place> {
+    &self.0.now
+  }
+
+  pub fn leads(&self) -> &Signal<Leads> {
+    &self.0.leads
+  }
+
+  pub fn is_window_in_front(&self) -> &Signal<bool> {
+    &self.0.is_window_in_front
+  }
+
+  pub(crate) fn place_of(&self, computer: Computer) -> Signal<Place> {
+    self.0.trail.change(|trail| {
+      let begins = || (Signal::new(nowhere()), nowhere());
+      trail.own.entry(computer).or_insert_with(begins).0.clone()
+    })
+  }
+
+  pub(crate) fn goes_without(&self, computer: Computer) {
+    self.0.trail.change(|trail| {
+      trail.forget(computer, |_| true);
+      if trail.front == computer {
+        trail.front = Computer::THIS;
+      }
+      trail.own.remove(&computer);
+    });
+  }
+
+  pub(crate) fn go(&self, computer: Computer, to: Place) {
+    self.0.trail.change(|trail| {
+      trail.go(Stop {
+        at: computer,
+        place: to,
+      })
+    });
+  }
+
+  pub(crate) fn back(&self) {
+    self.0.trail.change(|trail| {
+      if let Some(next) = trail.back.pop() {
+        let now = trail.turns_to(next);
+        trail.forward.push(now);
+      }
+    });
+  }
+
+  pub(crate) fn forward(&self) {
+    self.0.trail.change(|trail| {
+      if let Some(next) = trail.forward.pop() {
+        let now = trail.turns_to(next);
+        trail.back.push(now);
+      }
+    });
+  }
+
+  /// Whether the window had to go elsewhere.
+  pub(crate) fn forget(&self, computer: Computer, gone: impl Fn(&Place) -> bool) -> bool {
+    self.0.trail.change(|trail| trail.forget(computer, gone))
+  }
+
+  pub(crate) fn becomes(&self, computer: Computer, from: &Place, to: &Place) {
+    self.0.trail.change(|trail| trail.becomes(computer, from, to));
+  }
+}
+
+impl Trail {
+  fn stands(&self) -> Stands {
+    Stands {
+      front: self.front,
+      now: self.now().place,
+      leads: Leads {
+        back: !self.back.is_empty(),
+        forward: !self.forward.is_empty(),
+      },
+      own: self.own.values().cloned().collect(),
+    }
+  }
+
+  fn place(&self, computer: Computer) -> Option<&Place> {
+    self.own.get(&computer).map(|(_, place)| place)
+  }
+
+  fn now(&self) -> Stop {
+    Stop {
+      at: self.front,
+      place: self.place(self.front).cloned().unwrap_or_else(nowhere),
+    }
+  }
+
+  fn turns_to(&mut self, next: Stop) -> Stop {
+    let before = self.now();
+    self.front = next.at;
+    self.stands_at(next);
+    before
+  }
+
+  fn stands_at(&mut self, stop: Stop) {
+    if let Some((_, place)) = self.own.get_mut(&stop.at) {
+      *place = stop.place;
+    }
+  }
+
+  fn go(&mut self, to: Stop) {
+    if self.now() == to || !self.own.contains_key(&to.at) {
+      return;
+    }
+    self.forward.clear();
+    let before = self.turns_to(to);
+    self.back.push(before);
+    let many = self.back.len();
+    self.back.drain(..many.saturating_sub(TRAIL));
+  }
+
+  fn forget(&mut self, of: Computer, gone: impl Fn(&Place) -> bool) -> bool {
+    let is_gone = |stop: &Stop| stop.at == of && gone(&stop.place);
+    for side in [&mut self.back, &mut self.forward] {
+      side.retain(|stop| !is_gone(stop));
+      side.dedup();
+    }
+    let has_to_leave = is_gone(&self.now());
+    if self.place(of).is_some_and(&gone) {
+      self.stands_at(Stop {
+        at: of,
+        place: nowhere(),
+      });
+    }
+    if has_to_leave && let Some(before) = self.back.pop() {
+      self.turns_to(before);
+    }
+    // What stood on both sides of a place that is gone is one page now.
+    let now = self.now();
+    for side in [&mut self.back, &mut self.forward] {
+      while side.last() == Some(&now) {
+        side.pop();
+      }
+    }
+    has_to_leave
+  }
+
+  fn becomes(&mut self, of: Computer, from: &Place, to: &Place) {
+    let is_it = |stop: &Stop| stop.at == of && stop.place == *from;
+    let is_shown = is_it(&self.now());
+    let many = match from {
+      Place::Chat(_) => usize::MAX,
+      _ => usize::from(!is_shown),
+    };
+    let stops = self.back.iter_mut().rev().chain(self.forward.iter_mut().rev());
+    for stop in stops.filter(|stop| is_it(stop)).take(many) {
+      stop.place = to.clone();
+    }
+    if let Some((_, place)) = self.own.get_mut(&of)
+      && place == from
+    {
+      *place = to.clone();
+    }
+  }
+}

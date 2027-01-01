@@ -11,7 +11,7 @@ use lurq::app::{App, Tree, Window};
 use simpleharness_link::data_folder::{BROWSER, Home};
 use simpleharness_link::devices::door_to;
 use simpleharness_link::fault;
-use simpleharness_link::local::Through;
+use simpleharness_link::local::{Local, Through};
 use simpleharness_link::runner::Runner;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{self, Texts, Words};
@@ -25,6 +25,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::address::mac;
 use crate::address::{Started, listens, started};
 use crate::closing;
+use crate::computers::{Computers, Reaches};
 use crate::data::{Data, OnThisComputer, has_a_relay, keeper, keeps_in};
 use crate::desk::Desk;
 use crate::devices::{Another, Devices};
@@ -35,6 +36,7 @@ use crate::icon;
 use crate::outside::{Outside, System};
 #[cfg(windows)]
 use crate::registered;
+use crate::web::Web;
 use crate::web::profiles::THIS_COMPUTER;
 use crate::web::system::Browser;
 
@@ -91,18 +93,24 @@ pub fn window() -> ExitCode {
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 
   // Beside the runner's own, and of this program alone: no other browser of the person has its profiles there.
-  let web = Browser::new(
-    {
+  let browser = {
+    let (data, words, runtime) = (data.clone(), Words::of_app(&app), runtime.handle().clone());
+    move |computer: &str| {
       let data = data.clone();
-      move || Some(data.folder().ok()?.join(BROWSER))
-    },
-    another.as_ref().map_or(THIS_COMPUTER, |another| &another.id),
-    Clock::real(),
-    Words::of_app(&app),
-    runtime.handle().clone(),
-  );
+      let folder = move || Some(data.folder().ok()?.join(BROWSER));
+      Arc::new(Browser::new(
+        folder,
+        computer,
+        Clock::real(),
+        words.clone(),
+        runtime.clone(),
+      ))
+    }
+  };
+  let web = browser(another.as_ref().map_or(THIS_COMPUTER, |another| &another.id));
   let runner = runner(is_driven);
   let keeper = keeper(&runner, &data, is_driven);
+  let has_a_relay = has_a_relay(&data);
   let (runner, devices): (Arc<dyn Runner>, _) = match &another {
     Some(Another { id, name }) => {
       let through = Through::new(keeper, door_to(&keeps_in(&data), id), name.clone());
@@ -110,7 +118,7 @@ pub fn window() -> ExitCode {
     }
     None => {
       let keeper = Arc::new(keeper);
-      if has_a_relay(&data) {
+      if has_a_relay {
         runtime.spawn(keeps_connected(keeper.clone()));
       }
       let here = OnThisComputer::new(runner, data.clone());
@@ -122,7 +130,7 @@ pub fn window() -> ExitCode {
     devices,
     Clock::real(),
     outside(is_driven, data.home()),
-    Arc::new(web),
+    web,
     tree.window().handle(),
     runtime.handle().clone(),
   );
@@ -131,7 +139,19 @@ pub fn window() -> ExitCode {
     ended::report_in(&folder);
     desk.faults.look_in(&folder);
   }
-  tree.mount_root::<Frame>(&mut app, desk.clone());
+  let computers = match another.is_none() {
+    true => Computers::with_others(
+      desk.clone(),
+      has_a_relay,
+      OverTheRelay {
+        keeper: self::keeper(&self::runner(is_driven), &data, is_driven),
+        keeps_in: keeps_in(&data),
+        browser,
+      },
+    ),
+    false => desk.clone().into(),
+  };
+  tree.mount_root::<Frame>(&mut app, computers.clone());
   closing::watch(&desk);
   #[cfg(target_os = "macos")]
   if another.is_none() {
@@ -165,12 +185,28 @@ pub fn window() -> ExitCode {
     .run();
   // Whoever comes now finds another window, or becomes one.
   drop(listening);
-  let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
-  desk.pages.end();
-  desk.pages.end_the_browser();
-  drop(desk);
+  let _ = runtime.block_on(async { timeout(FAREWELL, computers.leave()).await });
+  for desk in computers.all() {
+    desk.pages.end();
+    desk.pages.end_the_browser();
+  }
+  drop((desk, computers));
   runtime.shutdown_background();
   ExitCode::SUCCESS
+}
+
+struct OverTheRelay<B> {
+  keeper: Local,
+  keeps_in: PathBuf,
+  browser: B,
+}
+
+impl<B: Fn(&str) -> Arc<Browser> + Send + Sync> Reaches for OverTheRelay<B> {
+  fn reach(&self, another: &Another) -> (Arc<dyn Runner>, Arc<dyn Web>) {
+    let door = door_to(&self.keeps_in, &another.id);
+    let through = Through::new(self.keeper.clone(), door, another.name.clone());
+    (Arc::new(through), (self.browser)(&another.id))
+  }
 }
 
 fn reports_faults_in(data: Data) {

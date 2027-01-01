@@ -7,6 +7,7 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
 use lurq::node::Element;
+use simpleharness::computers::Computers;
 use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
@@ -37,7 +38,7 @@ pub struct Screen<'s> {
 impl<'s> Screen<'s> {
   pub fn on(stage: &'s Stage) -> Self {
     let mut own = Self::new(stage, SIZE);
-    own.screen.show::<Frame>(own.desk.clone());
+    own.screen.show::<Frame>(own.desk.clone().into());
     own.begin();
     own
   }
@@ -46,7 +47,7 @@ impl<'s> Screen<'s> {
   pub fn with(stage: &'s Stage, window: WindowHandle) -> Self {
     let mut own = Self::new(stage, SIZE);
     own.desk = stage.desk_of(window);
-    own.screen.show::<Frame>(own.desk.clone());
+    own.screen.show::<Frame>(own.desk.clone().into());
     own.begin();
     own
   }
@@ -55,7 +56,7 @@ impl<'s> Screen<'s> {
   pub fn browsing(stage: &'s Stage, web: Arc<dyn Web>) -> Self {
     let mut own = Self::new(stage, SIZE);
     own.desk = stage.desk_with(own.screen.window(), web);
-    own.screen.show::<Frame>(own.desk.clone());
+    own.screen.show::<Frame>(own.desk.clone().into());
     own.begin();
     own.screen.has_a_window();
     own
@@ -64,7 +65,11 @@ impl<'s> Screen<'s> {
   pub fn of(stage: &'s Stage, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
     let mut own = Self::new(stage, size);
     let desk = own.desk.clone();
-    let provides = move |ctx: &mut Ctx| ctx.provide(desk.clone());
+    let computers = Computers::from(desk.clone());
+    let provides = move |ctx: &mut Ctx| {
+      ctx.provide(desk.clone());
+      ctx.provide(computers.clone());
+    };
     own.screen.show_part(own.desk.around(), provides, draws);
     own.begin();
     own

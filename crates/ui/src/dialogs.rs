@@ -45,6 +45,14 @@ pub struct Opened<D> {
   dialog: D,
   open: Signal<bool>,
   entered: Entered,
+  within: Option<Within>,
+}
+
+/// What a dialog finds around it, if that is something else than what the page has.
+#[derive(Clone)]
+struct Within {
+  number: u64,
+  provides: Arc<dyn Fn(&mut Ctx) + Send + Sync>,
 }
 
 #[derive(Clone)]
@@ -115,7 +123,10 @@ impl<D> PartialEq for Opened<D> {
 }
 
 #[derive(Clone)]
-pub struct Dialogs<D>(Arc<Inner<D>>);
+pub struct Dialogs<D> {
+  shared: Arc<Inner<D>>,
+  within: Option<Within>,
+}
 
 type Open<D> = Arc<[Opened<D>]>;
 
@@ -134,13 +145,16 @@ impl<D: Dialog> Default for Dialogs<D> {
       let all = all.clone();
       move |open| set(&all, open)
     };
-    Self(Arc::new(Inner {
-      all,
-      drawn: Mutex::default(),
-      open: Truth::new(Vec::new(), |open: &Vec<Opened<D>>| open.as_slice().into(), show),
-      next: AtomicU64::new(1),
-      veils: Veils::default(),
-    }))
+    Self {
+      shared: Arc::new(Inner {
+        all,
+        drawn: Mutex::default(),
+        open: Truth::new(Vec::new(), |open: &Vec<Opened<D>>| open.as_slice().into(), show),
+        next: AtomicU64::new(1),
+        veils: Veils::default(),
+      }),
+      within: None,
+    }
   }
 }
 
@@ -151,16 +165,28 @@ impl<D: Dialog> Dialogs<D> {
       .expect("the outermost component provides what is around the page")
   }
 
+  /// The same ones, but what is opened with these finds around it what `provides` gives, and is no other's of the same kind.
+  /// `number` tells them apart.
+  pub fn within(&self, number: u64, provides: impl Fn(&mut Ctx) + Send + Sync + 'static) -> Self {
+    Self {
+      shared: self.shared.clone(),
+      within: Some(Within {
+        number,
+        provides: Arc::new(provides),
+      }),
+    }
+  }
+
   pub fn open(&self, dialog: D) {
     let opened = self.opened(dialog);
-    let gone = self.0.open.change(|open| mem::replace(open, vec![opened]));
+    let gone = self.shared.open.change(|open| mem::replace(open, vec![opened]));
     gone.iter().for_each(Opened::end);
   }
 
   pub fn open_over(&self, dialog: D) {
     let opened = self.opened(dialog);
-    self.0.open.change(|open| {
-      if open.last().is_none_or(|last| last.dialog != opened.dialog) {
+    self.shared.open.change(|open| {
+      if open.last().is_none_or(|last| !self.is_it(last, &opened.dialog)) {
         open.push(opened);
       }
     });
@@ -171,31 +197,37 @@ impl<D: Dialog> Dialogs<D> {
       dialog,
       open: Signal::new(true),
       entered: Entered {
-        number: self.0.next.fetch_add(1, Ordering::Relaxed),
+        number: self.shared.next.fetch_add(1, Ordering::Relaxed),
         enter: Arc::default(),
       },
+      within: self.within.clone(),
     }
   }
 
+  fn is_it(&self, opened: &Opened<D>, dialog: &D) -> bool {
+    let number = |within: &Option<Within>| within.as_ref().map(|within| within.number);
+    opened.dialog == *dialog && number(&opened.within) == number(&self.within)
+  }
+
   pub fn close(&self, opened: &Opened<D>) {
-    self.0.open.change(|open| open.retain(|open| open != opened));
+    self.shared.open.change(|open| open.retain(|open| open != opened));
     opened.end();
   }
 
   pub fn close_all(&self) {
-    let gone = self.0.open.change(mem::take);
+    let gone = self.shared.open.change(mem::take);
     gone.iter().for_each(Opened::end);
   }
 
   pub(crate) fn close_topmost(&self) {
-    if let Some(topmost) = self.0.all.with_untracked(|open| open.last().cloned()) {
+    if let Some(topmost) = self.shared.all.with_untracked(|open| open.last().cloned()) {
       self.close(&topmost);
     }
   }
 
   /// The topmost one last.
   pub fn all(&self) -> &Signal<Arc<[Opened<D>]>> {
-    &self.0.all
+    &self.shared.all
   }
 
   pub fn is_open(&self) -> bool {
@@ -203,38 +235,37 @@ impl<D: Dialog> Dialogs<D> {
   }
 
   pub fn has(&self, dialog: &D) -> bool {
-    self.0.all.with_untracked(|open| is_in(open, dialog))
+    self
+      .shared
+      .all
+      .with_untracked(|open| open.iter().any(|opened| self.is_it(opened, dialog)))
   }
 
   /// One that another thread closes can be drawn for some frames more, and the focus is in it until then.
   pub fn has_or_still_draws(&self, dialog: &D) -> bool {
-    self.has(dialog) || is_in(&self.drawn(), dialog)
+    self.has(dialog) || self.drawn().iter().any(|opened| self.is_it(opened, dialog))
   }
 
   pub(crate) fn veils(&self) -> &Veils {
-    &self.0.veils
+    &self.shared.veils
   }
 
   pub(crate) fn dims_and_moves(&self, ctx: &Ctx, open: &[Opened<D>]) -> bool {
     let dimming = open.iter().filter(|opened| opened.dialog.dims());
     let dimming: Vec<_> = dimming.map(Opened::number).collect();
-    self.0.veils.follow_and_move(ctx, &dimming)
+    self.shared.veils.follow_and_move(ctx, &dimming)
   }
 
   fn drawn(&self) -> MutexGuard<'_, Open<D>> {
-    self.0.drawn.lock().unwrap_or_else(PoisonError::into_inner)
+    self.shared.drawn.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
   pub(crate) fn topmost(&self) -> Option<Entered> {
     self
-      .0
+      .shared
       .all
       .with_untracked(|open| open.last().map(|opened| opened.entered.clone()))
   }
-}
-
-fn is_in<D: Dialog>(open: &[Opened<D>], dialog: &D) -> bool {
-  open.iter().any(|opened| opened.dialog == *dialog)
 }
 
 pub(crate) struct Host<D> {
@@ -268,7 +299,11 @@ impl<D: Dialog> Component for Place<D> {
   type Props = Opened<D>;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let number = ctx.props::<Opened<D>>().number();
+    let Opened { entered, within, .. } = ctx.props::<Opened<D>>().clone();
+    let number = entered.number;
+    if let Some(within) = within {
+      (within.provides)(ctx);
+    }
     let veils = Dialogs::<D>::of(ctx).veils().clone();
     ctx.provide(Behind { number, veils });
     Self(PhantomData)

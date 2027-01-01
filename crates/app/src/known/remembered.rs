@@ -19,7 +19,7 @@ use crate::known::changing::Changing;
 use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
-use crate::place::{KeptTabs, PANES, Page, Place, Tabs};
+use crate::place::{KeptTabs, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
 /// The runner takes no more than this.
@@ -247,10 +247,16 @@ pub fn begin(known: &Known, kept: Kept) {
   }
   // The page of the first project can have a draft of another one.
   chats::show_again(known);
-  set(inner.side.sidebar(), kept.sidebar.unwrap_or(true));
-  set(inner.side.details(), kept.details.unwrap_or(true));
-  let width = kept.width_of_panes.unwrap_or(PANES);
-  inner.side.widen(width, kept.details_give_way);
+  // Another computer has nothing to say of the window, and it can be in the same one as this.
+  if let Some(has_sidebar) = kept.sidebar {
+    set(inner.side.sidebar(), has_sidebar);
+  }
+  if let Some(has_details) = kept.details {
+    set(inner.side.details(), has_details);
+  }
+  if let Some(width) = kept.width_of_panes {
+    inner.side.widen(width, kept.details_give_way);
+  }
   let tabs = KeptTabs {
     of_chats: kept.tabs,
     of_new_chats: [(chats::new_chat(known).identity, kept.tabs_new)].into(),

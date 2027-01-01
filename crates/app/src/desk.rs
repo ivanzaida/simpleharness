@@ -1,5 +1,5 @@
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
@@ -20,6 +20,7 @@ use crate::known::{Connection, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
 use crate::settings::choice::Choices;
+use crate::way::Computer;
 use crate::web::Web;
 use crate::web::pages::Pages;
 use crate::web::rules::is_web;
@@ -28,6 +29,9 @@ use crate::web::rules::is_web;
 pub struct Desk(Arc<Inner>);
 
 pub struct Inner {
+  pub computer: Computer,
+  /// As the relay names it. `None` for this one.
+  pub device: Option<Arc<str>>,
   pub known: Known,
   /// `None` in a window that works with another computer: the devices are those of this one.
   pub devices: Option<Devices>,
@@ -43,8 +47,27 @@ pub struct Inner {
   pub window: WindowHandle,
   wanted: Signal<Option<ChatId>>,
   runtime: Handle,
-  _ticking: AbortOnDropHandle<()>,
+  _ticking: Option<AbortOnDropHandle<()>>,
   _rules: Vec<Effect>,
+}
+
+struct Parts {
+  computer: Computer,
+  device: Option<Arc<str>>,
+  runner: Arc<dyn Runner>,
+  web: Arc<dyn Web>,
+  devices: Option<Devices>,
+  places: Places,
+  side: Side,
+  dialogs: Dialogs,
+  keys: Keys,
+  choices: Choices,
+  faults: Faults,
+  clock: Clock,
+  outside: Arc<dyn Outside>,
+  window: WindowHandle,
+  runtime: Handle,
+  ticking: Option<AbortOnDropHandle<()>>,
 }
 
 impl Deref for Desk {
@@ -72,7 +95,84 @@ impl Desk {
     runtime: Handle,
   ) -> Self {
     let places = Places::new(Place::NewChat { project: None });
-    let (side, dialogs) = (Side::default(), Dialogs::default());
+    let dialogs = Dialogs::default();
+    let ticking = {
+      let clock = clock.clone();
+      runtime.spawn(async move { clock.tick().await })
+    };
+    Self::with(Parts {
+      computer: Computer::THIS,
+      device: None,
+      runner,
+      web,
+      devices,
+      keys: Keys::new(dialogs.clone(), places.way().is_window_in_front().clone()),
+      places,
+      side: Side::default(),
+      dialogs,
+      choices: Choices::default(),
+      faults: Faults::default(),
+      clock,
+      outside,
+      window,
+      runtime,
+      ticking: Some(AbortOnDropHandle::new(ticking)),
+    })
+  }
+
+  /// For another computer in the same window.
+  pub(crate) fn beside(&self, computer: Computer, device: &str, runner: Arc<dyn Runner>, web: Arc<dyn Web>) -> Self {
+    let own: Arc<OnceLock<Weak<Inner>>> = Arc::default();
+    let dialogs = {
+      let own = own.clone();
+      let provides = move |ctx: &mut Ctx| {
+        if let Some(desk) = own.get().and_then(Weak::upgrade) {
+          ctx.provide(Self(desk));
+        }
+      };
+      self.dialogs.within(computer.0.into(), provides)
+    };
+    let desk = Self::with(Parts {
+      computer,
+      device: Some(device.into()),
+      runner,
+      web,
+      devices: None,
+      places: Places::on(self.places.way(), computer),
+      side: self.side.beside(),
+      dialogs,
+      keys: self.keys.clone(),
+      choices: Choices::default(),
+      faults: Faults::default(),
+      clock: self.clock.clone(),
+      outside: self.outside.clone(),
+      window: self.window.clone(),
+      runtime: self.runtime.clone(),
+      ticking: None,
+    });
+    let _ = own.set(Arc::downgrade(&desk.0));
+    desk
+  }
+
+  fn with(parts: Parts) -> Self {
+    let Parts {
+      computer,
+      device,
+      runner,
+      web,
+      devices,
+      places,
+      side,
+      dialogs,
+      keys,
+      choices,
+      faults,
+      clock,
+      outside,
+      window,
+      runtime,
+      ticking,
+    } = parts;
     let known = Known::new(
       runner,
       clock.clone(),
@@ -81,31 +181,29 @@ impl Desk {
       side.clone(),
       runtime.clone(),
     );
-    let ticking = {
-      let clock = clock.clone();
-      runtime.spawn(async move { clock.tick().await })
-    };
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
     let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
     let proposed = asking::follows_what_is_proposed(known.clone(), side.clone(), pages.clone());
     Self(Arc::new(Inner {
+      computer,
+      device,
       known,
       devices,
-      keys: Keys::new(dialogs.clone(), places.in_front().clone()),
+      keys,
       places,
       side,
       dialogs,
-      choices: Choices::default(),
-      faults: Faults::default(),
+      choices,
+      faults,
       clock,
       outside,
       pages,
       window,
       wanted,
       runtime,
-      _ticking: AbortOnDropHandle::new(ticking),
+      _ticking: ticking,
       _rules: vec![proposed, opened],
     }))
   }
