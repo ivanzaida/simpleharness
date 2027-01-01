@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::events::ClipboardContent;
+use lurq::core::ElementRef;
 use serde_json::json;
 use simpleharness::closing;
 use simpleharness::known::OpenChat;
@@ -1815,33 +1816,110 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
 #[test]
 fn browser_agent_page_comes_to_the_front_after_the_question_about_closing() {
   const FARES: &str = "http://localhost:3000/";
-  for presses in ["browser-keep-open", "browser-close-anyway", "the other tab"] {
+  const WAY_BACK: &str = "the way back";
+  type Does = fn(&mut Beside<'_>);
+  // Not every tab fits, so some are chosen without a press on them.
+  let the_empty_page: Does = |window| {
+    let chat = window.chat();
+    let pages = window.screen.desk.pages.of(&chat).tabs().get_untracked();
+    let empty = pages.iter().find(|tab| tab.page.is_none()).unwrap().number;
+    window.screen.desk.pages.bring_to_front(&chat, empty);
+  };
+  let puts_away_and_brings_back: Does = |window| {
+    puts_the_pane_away(&mut window.screen);
+    window.screen.wait(REST * 2);
+    window.ends_the_turn();
+    window.screen.desk.side.bring_back();
+  };
+  let goes_to_another_chat_and_back: Does = |window| {
+    window.screen.desk.places.go(Place::Chat(HEIC));
+    window.screen.settle();
+    window.screen.wait(REST * 2);
+    window.screen.open(CSV);
+  };
+  let the_change_to_be_allowed: Does = |window| {
+    let question = wants_to_edit(window, "e2");
+    window.screen.desk.side.goes_to(Pane::Proposed { question });
+    window.screen.settle();
+    allows(window, question);
+  };
+  let a_file_in_the_chat: Does = |window| {
+    window.screen.desk.side.open(Pane::File {
+      path: "src/a.rs".to_owned(),
+    });
+  };
+  let goes_the_way_back: Does = |window| {
+    let side = window.screen.desk.side.clone();
+    side.leaves(&side.led().get_untracked().unwrap());
+  };
+  let ways: [(&str, Does, bool); 10] = [
+    ("keep open", |window| window.screen.click("browser-keep-open"), false),
+    (
+      "close anyway",
+      |window| window.screen.click("browser-close-anyway"),
+      false,
+    ),
+    ("the turn ends", |window| window.ends_the_turn(), false),
+    ("put away", puts_away_and_brings_back, false),
+    ("another chat", goes_to_another_chat_and_back, false),
+    ("another page", the_empty_page, true),
+    ("Changes", |window| window.screen.click("tab-changes"), true),
+    ("a file", a_file_in_the_chat, true),
+    ("the change", the_change_to_be_allowed, true),
+    (WAY_BACK, goes_the_way_back, true),
+  ];
+  for (way, does, turns_away) in ways {
     let stage = codex_works_with(IMPORT);
-    let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    let mut window = Beside::on(&stage);
+    window.screen.desk.side.widen(700.0, true);
+    window.screen.desk.side.open(Pane::Changes { file: None });
+    window.screen.settle();
+    // A change comes to the front by itself only once in a turn.
+    let question = wants_to_edit(&mut window, "e1");
+    allows(&mut window, question);
+    window.screen.desk.side.close(&Pane::Proposed { question });
+    let (_, used) = window.shows(IMPORT, &who("Codex"));
     adds_a_page(&mut window.screen);
-    let empty = window.screen.ids("tab-page-").pop().unwrap();
-    let empty = empty.trim_start_matches("tab-page-").parse().unwrap();
     let asked = window.screen.ids("tab-page-").remove(0);
     window.screen.click(&asked);
     window.screen.settle();
+    if way == WAY_BACK {
+      window.screen.click("tab-changes");
+      let side = window.screen.desk.side.clone();
+      side.lead_into(Pane::Browser, &ElementRef::new());
+      window.screen.settle();
+    }
     presses_the_cross_of_the_page(&mut window.screen);
     window.shows(FARES, &who("Codex"));
-    assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+    assert_eq!(window.screen.value("browser-address"), "localhost:8080/import", "{way}");
     window.screen.wait(REST * 2);
-    let turns_away = presses == "the other tab";
-    match turns_away {
-      // Its tab is among those that do not fit.
-      true => {
-        let desk = &window.screen.desk;
-        desk.pages.bring_to_front(&desk.known.shown().get_untracked(), empty);
-      }
-      false => window.screen.click(presses),
-    }
+    does(&mut window);
     window.screen.settle();
+    let chosen = window.screen.desk.side.opened().get_untracked().shown().cloned();
     window.screen.wait(Duration::from_millis(200));
     window.screen.settle();
-    let address = window.screen.value("browser-address");
-    assert_eq!(address == "localhost:3000", !turns_away, "{presses}: {address}");
+    if !turns_away {
+      assert_eq!(window.screen.value("browser-address"), "localhost:3000", "{way}");
+      continue;
+    }
+    let stays = |window: &mut Beside<'_>, when: &str| {
+      let shown = window.screen.desk.side.opened().get_untracked().shown().cloned();
+      assert_eq!(shown, chosen, "{way}, {when}");
+      if chosen == Some(Pane::Browser) {
+        assert_eq!(window.screen.value("browser-address"), "", "{way}, {when}");
+      }
+      let chat = window.chat();
+      assert!(window.screen.desk.pages.has_a_new_one_in(&chat), "{way}, {when}");
+    };
+    stays(&mut window, "at once");
+    window.does((used, IMPORT), click(3)).unwrap();
+    window.screen.wait(REST * 2);
+    window.screen.settle();
+    stays(&mut window, "after the next act");
+    window.ends_the_turn();
+    window.screen.wait(REST * 2);
+    window.screen.settle();
+    stays(&mut window, "after the turn");
   }
 }
 

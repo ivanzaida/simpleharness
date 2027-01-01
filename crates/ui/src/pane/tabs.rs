@@ -18,7 +18,7 @@ use crate::controls::{Tipped, focus, icon_button, plain, symbol, tip};
 use crate::dot::Dot;
 use crate::i18n::Words;
 use crate::keys::{Keys, Stroke};
-use crate::menu::{Handle, item, menu};
+use crate::menu::{Handle, Line, item, menu};
 use crate::rows::{Tip, cut};
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -26,7 +26,6 @@ use crate::theme::{Radius, Shade, Space, Type, height};
 const WIDEST: f32 = 160.0;
 const SYMBOL: f32 = 14.0;
 const ABOVE_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
-const IN_MENU: f32 = 16.0;
 const CROSS: f32 = 14.0;
 const AROUND_THE_NAME: f32 = 4.0 * Space::Sm.px() + SYMBOL + CROSS;
 const BUTTON: f32 = height::ROW;
@@ -219,10 +218,10 @@ impl Component for Drawn {
     };
     let lines = hidden.iter().map(|at| {
       let (tab, on_press) = (&tabs[*at], on_press.clone());
-      let dot = tab.dot.map(|dot| dot.over_symbol((0.0, 0.0), IN_MENU));
       let key = tab.key.clone();
       item(&names[*at])
-        .leading(Row::new().child(symbol(tab.symbol)).with_children(dot))
+        .leading(symbol(tab.symbol))
+        .dotted(tab.dot)
         .id(format!("hidden-{key}"))
         .on_select(move || on_press(Press::Front(key.clone())))
     });
