@@ -155,14 +155,23 @@ impl Work {
   }
 
   pub(super) async fn look_at_worktree(&self, id: WorktreeId) -> Result<Look, Refusal> {
-    let worktrees = &self.parts.worktrees;
-    let row = worktrees.row(id).await?;
-    let stand = worktrees.stand(&row).await?;
+    let row = self.parts.worktrees.row(id).await?;
+    let stand = self.parts.worktrees.stand(&row).await?;
+    self.look_with(&row, stand).await
+  }
+
+  pub(super) async fn look_at_worktree_for_a_while(&self, id: WorktreeId) -> Result<Look, Refusal> {
+    let row = self.parts.worktrees.row(id).await?;
+    let stand = self.parts.worktrees.stand_within(&row, PATIENCE).await?;
+    self.look_with(&row, stand).await
+  }
+
+  async fn look_with(&self, row: &Row, stand: Stand) -> Result<Look, Refusal> {
     Ok(Look {
-      busy: self.busy(&row).await?,
+      busy: self.busy(row).await?,
       worktree: row.shown(),
       stand,
-      chats: worktrees.chats(id).await?,
+      chats: self.parts.worktrees.chats(row.id).await?,
     })
   }
 
@@ -259,6 +268,11 @@ impl Work {
     self.with_nobody_in(id, remove).await
   }
 
+  pub(super) async fn forget_worktree(&self, id: WorktreeId) -> Result<(), Refusal> {
+    let forget = async |_: &CancellationToken| Ok(self.parts.worktrees.forget_gone(id).await?);
+    self.with_nobody_in(id, forget).await
+  }
+
   pub(super) async fn restore_worktree(&self, id: WorktreeId) -> Result<(), Refusal> {
     let worktrees = &self.parts.worktrees;
     kit::is_there(&worktrees.row(id).await?.project)?;
@@ -338,7 +352,6 @@ impl Work {
     )
   }
 
-  /// Those of all projects, if this is one of them.
   fn folders_with(&self, project: &str) -> Result<Vec<String>, Refusal> {
     let settings = self.parts.settings.now();
     if settings.project(project).is_none() {

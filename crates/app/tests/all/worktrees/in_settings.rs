@@ -152,6 +152,56 @@ fn worktrees_in_the_settings_are_six_of_each_project_until_more_are_wanted() {
 }
 
 #[test]
+fn worktrees_in_the_settings_show_what_nobody_tells_of_while_one_looks() {
+  let stage = Stage::with(drawn());
+  let mut screen = opened(&stage);
+  screen.awaits("3 files not committed");
+  let does = |world: &mut World, commits| {
+    world.has_made_with_git(FERRY_TIMES, &format!("by-hand-{commits}"), 0);
+    world.holds(HEIC_DATES, contents("heic-dates", commits, commits, &[]));
+  };
+  stage.change(|world| does(world, 7));
+  screen.settle();
+  assert!(!screen.shows("7 commits"), "nobody has told of it");
+  screen.wait(SECOND * 11);
+  screen.awaits("7 commits");
+  screen.awaits("by-hand-7");
+
+  screen.desk.places.in_front().set(false);
+  screen.settle();
+  stage.change(|world| does(world, 8));
+  screen.wait(SECOND * 11);
+  screen.settle();
+  assert!(!screen.shows("8 commits"), "less often behind another window");
+  screen.wait(SECOND * 60);
+  screen.awaits("8 commits");
+  screen.awaits("by-hand-8");
+}
+
+#[test]
+fn worktrees_in_the_settings_lead_to_the_copy_once_the_chat_that_made_them_is_deleted() {
+  let mut world = drawn();
+  let copy = world.chat(ROUTES).unwrap().listed.title.clone();
+  world.trees.retain(|tree| tree.worktree.id == OWN_READER);
+  world.chat_mut(ROUTES).unwrap().listed.worktree = None;
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  let own = line(OWN_READER);
+  screen.until("it is of the first chat", |screen| {
+    says(screen, &own).contains("Last CSV row missing")
+  });
+  stage.change(|world| {
+    world.tree(OWN_READER).made_by = Some(ROUTES);
+    world.chats.retain(|chat| chat.listed.id != CSV);
+  });
+  screen.until("it is of the copy", |screen| says(screen, &own).contains(&copy));
+  opens_menu(&mut screen, &own);
+  screen.click(&format!("{own}-chat"));
+  screen.settle();
+  assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(ROUTES));
+}
+
+#[test]
 fn worktrees_in_the_settings_say_so_if_there_is_none() {
   let stage = Stage::drawn();
   let held = stage.holds_replies(|ask| matches!(ask, Ask::WorktreesInProject(project) if project == NOTES_SITE));
@@ -176,6 +226,7 @@ fn worktrees_in_the_settings_are_there_before_git_has_answered_and_say_why_it_do
   own.why_not = Some(Obstacle::DoesNotAnswer);
   let none = world.beside_git.entry(NOTES_SITE.to_owned()).or_default();
   none.why_not = Some(Obstacle::NoRepository);
+  world.tree(CSV_CRATE).stand = Stand::Unknown(Obstacle::DoesNotAnswer);
   let stage = Stage::with(world);
   let held = stage.holds_replies(|ask| matches!(ask, Ask::WorktreesInProject(project) if project == FERRY_TIMES));
   let mut screen = opened(&stage);
@@ -189,6 +240,9 @@ fn worktrees_in_the_settings_are_there_before_git_has_answered_and_say_why_it_do
   held.go();
   screen.awaits("Git does not answer.");
   screen.awaits("1 commit, 2 files not committed");
+  let menu = opens_menu(&mut screen, &line(CSV_CRATE));
+  assert!(menu.starts_with("Git does not answer."), "{menu}");
+  assert!(says(&screen, &line(CSV_CRATE)).ends_with("can’t be looked into"));
   assert!(
     !screen.is_there(&format!("worktrees-in-{NOTES_SITE}")),
     "it can have none"
@@ -309,7 +363,9 @@ fn worktrees_in_the_settings_whose_folder_is_gone_are_restored_or_only_leave_the
   screen.click("worktree-4-remove");
   screen.until("its line is gone", |screen| !lines(screen).contains(&CSV_CRATE));
   assert!(!screen.is_there("remove-worktree"), "nothing is lost with it");
-  assert_eq!(removed(&stage), [(CSV_CRATE, String::new())]);
+  assert_eq!(removed(&stage), [], "that could take its branch as well");
+  let forgotten = stage.asked(|ask| matches!(ask, Ask::ForgetWorktree(CSV_CRATE)).then_some(()));
+  assert_eq!(forgotten.len(), 1);
 }
 
 #[test]

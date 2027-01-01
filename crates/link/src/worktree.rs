@@ -96,7 +96,6 @@ pub struct Look {
   pub busy: Option<Busy>,
 }
 
-/// One that the app has made, and that is there or being made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kept {
   pub project: String,
@@ -109,7 +108,6 @@ pub struct Kept {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InProject {
-  /// The newest first.
   pub all: Vec<Found>,
   /// Then those that were made with git are missing in `all`.
   pub why_not_all: Option<Obstacle>,
@@ -129,7 +127,6 @@ pub enum Found {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MadeWithGit {
   pub folder: String,
-  /// `None` if it is at none.
   pub branch: Option<String>,
   pub commit: String,
 }

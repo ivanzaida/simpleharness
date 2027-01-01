@@ -535,7 +535,7 @@ impl Work {
         return Ok(Reply::Begun(chat));
       }
       Ask::LookAtWorktree(worktree) => {
-        let look = while_there(window, self.look_at_worktree(worktree));
+        let look = while_there(window, self.look_at_worktree_for_a_while(worktree));
         return look.await.map(|look| Reply::Worktree(Box::new(look)));
       }
       Ask::WorktreesOfChat(chat) => {
@@ -555,6 +555,7 @@ impl Work {
         let branches = self.remove_worktree(worktree, &seen).await?;
         return Ok(Reply::WorktreeRemoved(branches));
       }
+      Ask::ForgetWorktree(worktree) => self.forget_worktree(worktree).await?,
       Ask::RestoreWorktree(worktree) => self.restore_worktree(worktree).await?,
 
       Ask::Open { chat, after, look } => {

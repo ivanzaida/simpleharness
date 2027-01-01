@@ -610,6 +610,7 @@ impl World {
       Ask::LookAtMadeWithGit { project, folder } => return self.look_at_made_with_git(project, folder),
       Ask::WorktreesOfChat(chat) => return self.worktrees_of_chat(*chat).map(Reply::WorktreesOfChat),
       Ask::RemoveWorktree { worktree, seen } => return self.removes(*worktree, seen),
+      Ask::ForgetWorktree(id) => return self.forgets(*id),
       Ask::RestoreWorktree(id) => return self.restores(*id),
       Ask::DeleteWithWorktrees { chat, seen } => return self.deletes(*chat, seen),
       Ask::GoOnHelper { chat, helper, with } => return self.lets_helper_go_on(*chat, *helper, with.as_ref()),

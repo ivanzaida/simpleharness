@@ -3,10 +3,13 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use simpleharness_core::worktrees::WorktreeError;
 use simpleharness_core::worktrees::of_projects::Owner;
+use simpleharness_core::worktrees::table::Stage;
 use simpleharness_link::worktree::{Found, InProject, MadeWithGit, Obstacle, Stand};
 use tokio_util::sync::CancellationToken;
 
+use crate::support::files::junction;
 use crate::support::repository::{Desk, commit, fails, git, stand_in, top, waits_for_ever, write};
 
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -63,6 +66,67 @@ async fn worktrees_of_a_project_are_those_of_the_app_and_those_made_with_git() {
   let all = look().await.all;
   assert!(all.contains(&kept(first.id, true)) && all.contains(&at_none), "{all:?}");
   assert_eq!(all.len(), 2, "{all:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_has_no_age_if_what_tells_it_has_become_a_link() {
+  let desk = Desk::new().await;
+  let older = desk.project.with_file_name("older");
+  fs::create_dir(&older).unwrap();
+  let row = desk.make("first").await;
+  by_hand(&desk, "winter");
+  let look = async || found(&desk, &[], PATIENCE).await.all;
+  let before = look().await;
+  assert!(before.len() == 2 && before[1] == kept(row.id, false), "{before:?}");
+  let named = desk.project.join(".git/worktrees/first/commondir");
+  fs::remove_file(&named).unwrap();
+  junction(&named, &older);
+  let after = look().await;
+  assert!(
+    after.contains(&kept(row.id, false)) && after != before,
+    "the age of the other folder would leave it behind: {after:?}"
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_whose_folder_is_gone_is_forgotten_and_its_branch_stays() {
+  let desk = Desk::new().await;
+  let (gone, replaced) = (desk.make("gone").await, desk.make("replaced").await);
+  for row in [&gone, &replaced] {
+    let refused = desk.worktrees.forget_gone(row.id).await;
+    assert!(matches!(refused, Err(WorktreeError::ChangedSince)), "{refused:?}");
+    fs::remove_dir_all(top(row)).unwrap();
+  }
+  write(top(&replaced), &[("theirs.txt", "1")]);
+  for row in [&gone, &replaced] {
+    desk.worktrees.forget_gone(row.id).await.unwrap();
+    assert_eq!(desk.row(row.id).await.stage, Stage::Removed);
+  }
+  assert_eq!(
+    desk.branches(),
+    ["gone", "main", "replaced"],
+    "also though all of them are merged"
+  );
+  assert!(top(&replaced).join("theirs.txt").exists());
+  assert_eq!(found(&desk, &[], PATIENCE).await.all, []);
+  desk.restore(gone.id).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_is_not_looked_at_for_ever_if_git_hangs_there() {
+  let mut desk = Desk::new().await;
+  let row = desk.make("first").await;
+  let (reached, then) = waits_for_ever(desk.folder.path());
+  let git = stand_in(desk.folder.path(), "status", &then, false);
+  desk.again(Some(git)).await;
+  let listed = found(&desk, &[], PATIENCE).await;
+  assert_eq!((listed.all, listed.why_not_all), (vec![kept(row.id, false)], None));
+  let row = desk.row(row.id).await;
+  let stand = desk.worktrees.stand_within(&row, Duration::from_secs(5)).await;
+  assert!(reached.exists());
+  assert_eq!(stand.unwrap(), Stand::Unknown(Obstacle::DoesNotAnswer));
+  let next = desk.worktrees.stand_within(&row, PATIENCE).await.unwrap();
+  assert!(matches!(next, Stand::There(_)), "{next:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

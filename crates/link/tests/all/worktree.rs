@@ -78,6 +78,7 @@ fn worktree_is_asked_for_in_whole() {
       worktree: 5,
       seen: "a1b2".into(),
     },
+    Ask::ForgetWorktree(5),
     Ask::RestoreWorktree(5),
     Ask::AllWorktrees,
     Ask::WorktreesInProject(FERRY_TIMES.into()),

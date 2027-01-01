@@ -564,7 +564,8 @@ What the screens share:
     in the chat, and is grey while somebody works in it. The newest stand first, but those whose folder is gone before them, with
     "Restore" and with "Remove worktree", which then only takes the line away; one that you have removed is not in the list. One that
     was made with git says so, and has only its folder and its path. What the app knows stands there at once, and what git has to say
-    comes for each project by itself. Where git says nothing, the reason stands below the project.
+    comes for each project by itself. Where git says nothing, the reason stands below the project. While one looks at the page, it
+    looks again every few seconds.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and

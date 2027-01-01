@@ -823,6 +823,28 @@ impl Worktrees {
     }
   }
 
+  /// Nobody was asked about its branch, so that stays, also if another one has all of it.
+  pub async fn forget_gone(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+    let (row, _alone) = self.alone(id).await?;
+    match row.stage {
+      Stage::Made => {}
+      Stage::Wanted | Stage::Making => return Err(WorktreeError::ChangedSince),
+      Stage::Removing | Stage::Removed | Stage::Left => return Ok(()),
+    }
+    let Some(Found::Gone | Found::Replaced) = self.other_than_ours(&row).await? else {
+      return Err(WorktreeError::ChangedSince);
+    };
+    if let Ok(repository) = Repository::around(&self.git, row.project.as_ref()).await {
+      let _door = self.door(&repository).await;
+      self.forget_own_part(&repository, &row).await?;
+    }
+    let removed = Row {
+      stage: Stage::Removed,
+      ..row
+    };
+    self.save(&removed).await
+  }
+
   /// All of it lies in the project or in its repository. If those are gone, there is nothing to be taken back.
   async fn give_up_making(&self, row: Row) -> Result<(), WorktreeError> {
     let project = PathBuf::from(&row.project);
@@ -1257,12 +1279,14 @@ fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
   let Some(own) = own_of(top)? else {
     return Ok(Some(Found::Forgotten));
   };
-  // The mark can have become a link as well.
-  let there = Workspace::open(&own, &[], None)?.find(MARK).ok();
-  let is_ours = there
-    .and_then(|there| git_line(&there))
-    .is_some_and(|there| there == mark);
+  let is_ours = mark_in(&own)?.is_some_and(|there| there == mark);
   Ok((!is_ours).then_some(Found::Replaced))
+}
+
+/// The mark can have become a link as well.
+fn mark_in(own: &Path) -> Result<Option<String>, GitError> {
+  let there = Workspace::open(own, &[], None)?.find(MARK).ok();
+  Ok(there.and_then(|there| git_line(&there)))
 }
 
 /// It blocks. No server is asked: git's part of a worktree on a share is never found.

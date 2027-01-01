@@ -17,7 +17,7 @@ use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup,
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
-use self::cut::Whole;
+use self::cut::{LEAST_OF_A_TITLE, Whole};
 pub use self::cut::{Cut, cut};
 pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP, Tip};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
@@ -145,6 +145,7 @@ pub struct Entry {
   is_quiet: bool,
   is_soft: bool,
   has_the_name_cut_last: bool,
+  shares_with_its_detail: bool,
   has_one_gap_before_its_note: bool,
   note_stands_still: bool,
   is_heading: bool,
@@ -307,6 +308,11 @@ impl Entry {
 
   pub(crate) fn cuts_the_name_last(mut self) -> Self {
     self.has_the_name_cut_last = true;
+    self
+  }
+
+  pub(crate) fn shares_with_its_detail(mut self) -> Self {
+    self.shares_with_its_detail = true;
     self
   }
 
@@ -571,6 +577,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
   let name = cut(&entry.name, of);
   let name = match entry.has_the_name_cut_last || gives_way.is_some() {
     true => name.last(),
+    false if entry.shares_with_its_detail => name.shares(),
     false => name.name(),
   };
   let name = name.tip(tip);
@@ -581,7 +588,15 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     false => ShrinkLimit::MinSize,
   };
   let detail = entry.detail.as_ref();
-  let detail = detail.map(|detail| behind(detail, !entry.is_a_value, tip).shrink_limit(least));
+  let detail = detail.map(|detail| {
+    let detail = behind(detail, !entry.is_a_value, tip);
+    match entry.shares_with_its_detail {
+      true => detail
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_TITLE))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      false => detail.shrink_limit(least),
+    }
+  });
   let gap = match (&gives_way, entry.is_quiet) {
     (Some(_), _) => 0.0,
     (None, true) => Space::Sm.px(),

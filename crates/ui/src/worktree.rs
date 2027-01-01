@@ -463,7 +463,7 @@ impl Component for ListedLine {
       .id(listed.id.clone())
       .symbol("git-branch")
       .tall()
-      .cuts_the_name_last()
+      .shares_with_its_detail()
       .detail(from_the_left(whose.clone()))
       .read_as(words.t_args("worktree.read_as", [("branch", read_as.join(", "))]))
       .running(listed.is_running);

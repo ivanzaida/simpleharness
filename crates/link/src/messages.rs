@@ -236,6 +236,8 @@ pub enum Ask {
     /// [`Contents::seen`](crate::worktree::Contents::seen).
     seen: String,
   },
+  /// Its folder is gone or replaced, or it is refused. Nothing but the worktree is forgotten: its branch stays.
+  ForgetWorktree(WorktreeId),
   /// Makes it again from its branch, or from a new one if that is in use somewhere else. Nothing happens if it is there.
   RestoreWorktree(WorktreeId),
 

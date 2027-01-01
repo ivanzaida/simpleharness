@@ -7,7 +7,7 @@ use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
-use simpleharness_link::worktree::{Look, WorktreeId};
+use simpleharness_link::worktree::{Look, Stand, WorktreeId};
 use simpleharness_ui::controls::{main, quiet, spinner};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
@@ -109,13 +109,21 @@ impl Component for RemoveWorktree {
       .as_ref()
       .and_then(|losses| losses.seen.get(&worktree).cloned())
       .unwrap_or_default();
+    let is_gone = look
+      .as_ref()
+      .is_some_and(|look| matches!(look.stand, Stand::Gone | Stand::Replaced));
+    // There it only leaves the list, also if the folder was lost after this was opened.
+    let ask = match is_gone && self.is_in_settings {
+      true => Ask::ForgetWorktree(worktree),
+      false => Ask::RemoveWorktree { worktree, seen },
+    };
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_removing)
       .disabled(is_away || !self.asked.is_there() || !is_free || is_in_the_way)
       .on_click(presses.once(
         &format!("remove-{}", self.asked.number_of_answer()),
-        self.removes(chat, worktree, seen, opened.clone()),
+        self.removes(chat, worktree, ask, opened.clone()),
       ));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
@@ -153,7 +161,7 @@ impl RemoveWorktree {
     &self,
     chat: ChatId,
     worktree: WorktreeId,
-    seen: String,
+    ask: Ask,
     opened: Opened,
   ) -> impl Fn() + Send + Sync + use<> {
     let (desk, errand) = (self.desk.clone(), self.errand.clone());
@@ -163,8 +171,7 @@ impl RemoveWorktree {
         let (all, opened) = (desk.dialogs.all().clone(), opened.clone());
         move || all.with_untracked(|all| all.contains(&opened))
       };
-      let seen = seen.clone();
-      Elsewhere::of(&desk, chat).ask(&errand, Ask::RemoveWorktree { worktree, seen }, is_seen, move || {
+      Elsewhere::of(&desk, chat).ask(&errand, ask.clone(), is_seen, move || {
         known.has_removed_worktree(worktree);
         dialogs.close(&asks);
         known.looks_at_worktree(worktree, Again::AtOnce);

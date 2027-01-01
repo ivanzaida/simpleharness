@@ -8,7 +8,7 @@ use simpleharness_ui::menu::Handle;
 use simpleharness_ui::pane::Room;
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::worktree::{
-  Branch, Deleted, DeletedToo, LostFile, LostFiles, Pick, Picks, Stands, Why, branch_menu,
+  Branch, Deleted, DeletedToo, Listed, ListedPicks, LostFile, LostFiles, Pick, Picks, Stands, Why, branch_menu,
 };
 
 use crate::support::Screen;
@@ -486,6 +486,46 @@ fn worktree_cuts_a_long_branch_before_the_name_of_a_file() {
     screen.wait(REST);
     assert!(screen.shows(&format!("{long}: {path}")), "the tip has all of it");
   }
+}
+
+#[test]
+fn worktree_in_the_list_shows_enough_of_a_long_branch_and_of_a_long_title() {
+  const NOTE: &str = "12 commits, 148 files not committed";
+  let row = |name: &'static str, whose: &'static str| {
+    let kept: Mutex<Option<Handle>> = Mutex::default();
+    let on_pick: Arc<dyn Fn(_) + Send + Sync> = Arc::new(|_| {});
+    let mut screen = Screen::of((792, 100), move |ctx| {
+      let menu = kept.lock().unwrap().get_or_insert_with(|| Handle::new(ctx)).clone();
+      let listed = Listed {
+        id: "listed".into(),
+        name: name.into(),
+        whose: whose.into(),
+        stands: Stands::Commits(12),
+        files_not_committed: 148,
+        busy: None,
+        is_running: false,
+        is_restoring: false,
+        refused: None,
+        picks: ListedPicks::default(),
+        menu,
+        on_pick: on_pick.clone(),
+      };
+      Column::new().child(listed).into()
+    });
+    screen.settle();
+    screen.hold_still();
+    letters(&mut screen, "listed")
+  };
+  let branch = "skip-duplicate-imports-from-two-cameras-and-a-phone";
+  let both = row(branch, "Skip duplicate imports from two harbours that send the same file");
+  let alone = row(branch, "x");
+  let same = both
+    .iter()
+    .zip(&alone)
+    .take_while(|(one, other)| (*one - *other).abs() < 0.5);
+  let of_branch = same.count();
+  let of_title = both.len() - of_branch - NOTE.replace(' ', "").len();
+  assert!(of_branch > 18 && of_title > 18, "{of_branch} and {of_title}");
 }
 
 #[test]

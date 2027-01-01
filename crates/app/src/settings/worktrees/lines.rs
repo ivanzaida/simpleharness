@@ -11,7 +11,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::worktree::{Listed, ListedPicks, PickOfListed, Stands};
 
-use super::{looks_anew, stir, stirs_in};
+use super::{Beats, looks_anew, stir, stirs_in};
 use crate::chat::mail::title_or_new;
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -74,8 +74,8 @@ impl Component for KeptLine {
         chats.with(|chats| stir(chats, |shown| shown.chat.id == chat || in_it.contains(&shown.chat.id)))
       })
     };
-    let is_there = is_project_there.clone();
-    looks_anew(ctx, &desk, move || (is_there.get() == Some(true), stirs.get()), {
+    let (is_there, beats) = (is_project_there.clone(), Beats::of(ctx));
+    looks_anew(ctx, &desk, beats, move || (is_there.get() == Some(true), stirs.get()), {
       let is_there = is_project_there.clone();
       move |known, again| {
         if is_there.get() == Some(true) {
@@ -110,9 +110,7 @@ impl Component for KeptLine {
           });
           if is_gone {
             restoring.forget();
-            let seen = String::new();
-            let ask = Ask::RemoveWorktree { worktree: id, seen };
-            asks(&desk, &removing, &project, id, ask, move |known| {
+            asks(&desk, &removing, &project, id, Ask::ForgetWorktree(id), move |known| {
               known.has_removed_worktree(id)
             });
           } else {
@@ -233,8 +231,8 @@ impl Component for MadeLine {
     let MadeLineProps { project, made } = ctx.props::<MadeLineProps>().clone();
     let stand = desk.known.made_with_git(&project, &made.folder);
     let folder = made.folder;
-    let stirs = stirs_in(ctx, &desk, project.clone());
-    looks_anew(ctx, &desk, move || stirs.get(), {
+    let (stirs, beats) = (stirs_in(ctx, &desk, project.clone()), Beats::of(ctx));
+    looks_anew(ctx, &desk, beats, move || stirs.get(), {
       let folder = folder.clone();
       move |known, again| known.looks_at_made_with_git(&project, &folder, again)
     });

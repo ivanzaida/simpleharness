@@ -2,6 +2,7 @@ mod lines;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -19,6 +20,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, section};
 use simpleharness_ui::rows::{card, folding, row};
 use simpleharness_ui::theme::Space;
+use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::{KeptLine, KeptLineProps, MadeLine, MadeLineProps};
 use crate::apart::Apart;
@@ -30,6 +32,10 @@ use crate::side::worktree::why_not;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const FIRST: usize = 6;
+/// Nobody tells of what somebody does with git.
+const LOOKS_AGAIN: Duration = Duration::from_secs(10);
+/// A window behind another one can still be seen, but each look is work for git.
+const TIMES_LESS_OFTEN_BEHIND: u64 = 6;
 
 #[derive(Clone, PartialEq)]
 enum Line {
@@ -144,9 +150,39 @@ impl Sections {
   }
 }
 
+#[derive(Clone)]
+struct Beats(Signal<u64>);
+
+impl Beats {
+  fn provide(ctx: &mut Ctx, desk: &Desk) -> (Self, AbortOnDropHandle<()>) {
+    let beats = Self(ctx.signal(0));
+    ctx.provide(beats.clone());
+    let (own, clock, is_in_front) = (beats.clone(), desk.clock.clone(), desk.places.in_front().clone());
+    let beating = desk.runtime().spawn(async move {
+      let mut waited = 0;
+      loop {
+        clock.after(LOOKS_AGAIN).await;
+        waited += 1;
+        if is_in_front.get_untracked() || waited >= TIMES_LESS_OFTEN_BEHIND {
+          waited = 0;
+          own.0.update(|beats| *beats += 1);
+        }
+      }
+    });
+    (beats, AbortOnDropHandle::new(beating))
+  }
+
+  fn of(ctx: &mut Ctx) -> Self {
+    ctx
+      .use_context::<Self>()
+      .expect("the page with the worktrees provides them")
+  }
+}
+
 #[derive(Clone, PartialEq)]
 struct Reasons<T> {
   changed: u64,
+  beats: u64,
   is_in_front: bool,
   more: T,
 }
@@ -155,6 +191,7 @@ struct Reasons<T> {
 fn looks_anew<T: PartialEq + Send + Sync + 'static>(
   ctx: &mut Ctx,
   desk: &Desk,
+  beats: Beats,
   more: impl Fn() -> T + Send + Sync + 'static,
   looks: impl Fn(&Known, Again) + Send + Sync + 'static,
 ) {
@@ -162,6 +199,7 @@ fn looks_anew<T: PartialEq + Send + Sync + 'static>(
   ctx.on_effect(move || {
     let now = Reasons {
       changed: desk.known.worktrees_changed().get(),
+      beats: beats.0.get(),
       is_in_front: desk.places.in_front().get(),
       more: more(),
     };
@@ -185,7 +223,7 @@ fn again<T: PartialEq>(before: &Reasons<T>, now: &Reasons<T>) -> Option<Again> {
   if comes_to_front || now.changed != before.changed {
     return Some(Again::AtOnce);
   }
-  (now.more != before.more).then_some(Again::AfterARest)
+  (now.beats != before.beats || now.more != before.more).then_some(Again::AfterARest)
 }
 
 type Stir = Vec<(ChatId, Now, u32, Option<WorktreeId>)>;
@@ -210,6 +248,7 @@ pub struct WorktreesPage {
   lines: Lines,
   projects: Memo<Vec<Arc<str>>>,
   _leads_on: Effect,
+  _beating: AbortOnDropHandle<()>,
 }
 
 impl Component for WorktreesPage {
@@ -217,14 +256,16 @@ impl Component for WorktreesPage {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, lines) = (Desk::of(ctx), Lines::provide(ctx));
+    let (beats, beating) = Beats::provide(ctx, &desk);
     let whose = {
       let chats = desk.known.chats().clone();
       ctx.memo(move || {
-        let worktree = |shown: &Arc<Shown>| Some((shown.chat.id, shown.chat.worktree.as_ref()?.id));
-        chats.with(|chats| chats.iter().filter_map(worktree).collect::<Vec<_>>())
+        // Also those without one of their own: with a chat that is deleted, what it has made can go over to its copy.
+        let own = |shown: &Arc<Shown>| (shown.chat.id, shown.chat.worktree.as_ref().map(|worktree| worktree.id));
+        chats.with(|chats| chats.iter().map(own).collect::<Vec<_>>())
       })
     };
-    looks_anew(ctx, &desk, move || whose.get(), Known::looks_for_all_worktrees);
+    looks_anew(ctx, &desk, beats, move || whose.get(), Known::looks_for_all_worktrees);
     let leads_on = {
       let known = desk.known.clone();
       let ids = move || Sections::of(&known).ids();
@@ -243,6 +284,7 @@ impl Component for WorktreesPage {
       lines,
       projects,
       _leads_on: leads_on,
+      _beating: beating,
     }
   }
 
@@ -294,10 +336,11 @@ impl Component for LooksThrough {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let project = ctx.props::<LooksThroughProps>().project.clone();
-    let stirs = stirs_in(ctx, &desk, project.clone());
+    let (stirs, beats) = (stirs_in(ctx, &desk, project.clone()), Beats::of(ctx));
     looks_anew(
       ctx,
       &desk,
+      beats,
       move || stirs.get(),
       move |known, again| known.looks_through_project(&project, again),
     );

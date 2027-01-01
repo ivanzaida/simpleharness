@@ -325,6 +325,14 @@ impl World {
     Ok(Reply::WorktreeRemoved(Vec::new()))
   }
 
+  pub(super) fn forgets(&mut self, id: WorktreeId) -> Answer {
+    match self.look(id)?.stand {
+      Stand::Gone | Stand::Replaced => self.is_removed(id),
+      _ => return Err(keyed(told!("worktree.changed_since"))),
+    }
+    Ok(Reply::Done)
+  }
+
   fn is_removed(&mut self, id: WorktreeId) {
     let tree = self.tree(id);
     tree.worktree.stage = Stage::Removed;

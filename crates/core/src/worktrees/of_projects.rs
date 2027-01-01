@@ -8,10 +8,11 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::worktree::{Found as Listed, InProject, MadeWithGit, Obstacle, Stand, WorktreeId};
 use tokio::time::timeout;
 
+use super::folder::is_through_a_link;
 use super::git::GitError;
 use super::repository::{Repository, blocking};
 use super::table::{self, Row, Stage};
-use super::{Found, MARK, WorktreeError, Worktrees, is_same, look, other_than, own_of, own_that_names, small};
+use super::{Found, WorktreeError, Worktrees, is_same, look, mark_in, other_than, own_of, own_that_names, small};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owner {
@@ -114,7 +115,7 @@ impl Worktrees {
         .map(|made| {
           let own = own_that_names(&repository.common, made.folder.as_ref());
           Part {
-            mark: own.as_ref().and_then(|own| fs::read_to_string(own.join(MARK)).ok()),
+            mark: own.as_deref().and_then(|own| mark_in(own).ok().flatten()),
             since: own.as_deref().and_then(since),
             made,
           }
@@ -124,6 +125,11 @@ impl Worktrees {
       Ok(parts)
     })
     .await
+  }
+
+  pub async fn stand_within(&self, row: &Row, patience: Duration) -> Result<Stand, WorktreeError> {
+    let stand = timeout(patience, self.stand(row)).await;
+    stand.unwrap_or(Ok(Stand::Unknown(Obstacle::DoesNotAnswer)))
   }
 
   pub async fn stand_of_made_with_git(
@@ -206,9 +212,13 @@ async fn lost(rows: Vec<Row>) -> Result<Vec<(bool, Option<SystemTime>)>, GitErro
   .await
 }
 
-/// Git writes this file when it makes the worktree, and never again.
+/// Git writes this file when it makes the worktree, and never again. By now it can be a link to a share, which nobody may follow.
 fn since(own: &Path) -> Option<SystemTime> {
-  fs::metadata(own.join("commondir")).ok()?.modified().ok()
+  let file = own.join("commondir");
+  if is_through_a_link(&file) {
+    return None;
+  }
+  fs::symlink_metadata(file).ok()?.modified().ok()
 }
 
 fn owners(look: &Connection) -> rusqlite::Result<BTreeMap<WorktreeId, Owner>> {
