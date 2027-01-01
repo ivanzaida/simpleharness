@@ -488,6 +488,35 @@ fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
 }
 
 #[test]
+fn look_takes_no_picture_of_a_popup_that_is_not_drawn_yet() {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_takes_no_picture_of_a_popup_that_is_not_drawn_yet",
+  ) {
+    return;
+  }
+  let (window, _) = window_with(|_| ());
+  let mut looking = Looking::new(window);
+  let owner = looking.window.handle;
+  let popup = made::made(move || made::popup(owner, Point { x: 150, y: 360 }));
+  made::colour(popup, made::BLUE);
+  let alone = Window {
+    handle: popup,
+    ..looking.window.clone()
+  };
+  let take = |looking: &mut Looking| {
+    looking
+      .until_it_is_captured(|eyes, _| {
+        let taken = eyes.camera.take(&alone, &[], picture::Stands::Alone, &Stop::never());
+        taken.map(|scene| scene.tiles()).map_err(|_| missing_picture())
+      })
+      .unwrap()
+  };
+  let at_once = take(&mut looking);
+  thread::sleep(PAUSE);
+  assert!(at_once == take(&mut looking));
+}
+
+#[test]
 fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
   if !apart::on_a_desktop_of_its_own(
     "hands::look::windows_tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
@@ -504,7 +533,7 @@ fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
   let target = Target::Control(looking.number("Keep").unwrap());
   let [from, to] = ["Start", "End"].map(|name| Target::Control(looking.number(name).unwrap()));
   let Looking { mut eyes, window } = looking;
-  let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
+  let call = Call::new(Stop::never(), Rc::new(Granted));
   let desk = desk::MadeUpDesk::new(window.handle);
   desk.covers(button);
   desk.turns_the_animations_off();

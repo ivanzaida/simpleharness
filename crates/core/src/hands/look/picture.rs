@@ -69,6 +69,14 @@ pub enum Compared {
   Other,
 }
 
+#[derive(Clone, Copy)]
+pub enum Stands {
+  /// Whatever it shows is believed.
+  Alone,
+  /// The next one shows whether it was right.
+  InARow,
+}
+
 pub enum NoPicture {
   /// As password managers and players of films do it.
   Kept,
@@ -84,6 +92,7 @@ impl Camera {
     &mut self,
     window: &super::Window,
     popups_front_first: &[Handle],
+    stands: Stands,
     stop: &Stop,
   ) -> Result<Scene, NoPicture> {
     #[cfg(test)]
@@ -98,7 +107,7 @@ impl Camera {
       }
     }
     let at = place_in_sight(window.handle);
-    let own = self.source.shoot(window.handle, stop)?;
+    let own = self.source.shoot(window.handle, stands, stop)?;
     let mut shots = vec![(at, own)];
     let near = popups_front_first
       .iter()
@@ -109,7 +118,7 @@ impl Camera {
       if began.elapsed() >= PRINT || !super::whose::is_of(&window.app, *popup) {
         return Err(NoPicture::Failed);
       }
-      shots.push((place_in_sight(*popup), self.source.shoot(*popup, stop)?));
+      shots.push((place_in_sight(*popup), self.source.shoot(*popup, stands, stop)?));
     }
     Ok(put_together(at, &shots))
   }

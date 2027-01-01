@@ -16,7 +16,7 @@ use objc2_screen_capture_kit::{
   SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow,
 };
 
-use super::{NoPicture, Shot, Tiles};
+use super::{NoPicture, Shot, Stands, Tiles};
 use crate::hands::mac::server;
 use crate::hands::patience::Free;
 use crate::hands::{Area, Handle, Stop, Trouble};
@@ -45,7 +45,7 @@ impl Source {
   }
 
   /// In points, so that a place in it is one on the screen.
-  pub fn shoot(&mut self, window: Handle, stop: &Stop) -> Result<Shot, NoPicture> {
+  pub fn shoot(&mut self, window: Handle, _: Stands, stop: &Stop) -> Result<Shot, NoPicture> {
     let about = server::one(window).ok_or(NoPicture::Failed)?;
     if about.is_kept {
       return Err(NoPicture::Kept);

@@ -30,7 +30,7 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowDisplayAffinity, PW_RENDERFULLCONTENT};
 use windows::core::{Error, IInspectable, Interface, Result, factory};
 
-use super::{NoPicture, PRINT, Shot, Tiles, WHITE, put_together};
+use super::{NoPicture, PRINT, Shot, Stands, Tiles, WHITE, put_together};
 use crate::hands::look::tree::{common, from};
 use crate::hands::look::whose::{drawn_scale, is_all_on_the_screen, is_on_the_usual_desktop};
 use crate::hands::patience::{Free, within};
@@ -43,6 +43,9 @@ const CAPTURE: Duration = Duration::from_secs(3);
 
 /// Or each picture would wait as long for what does not come.
 const REST: Duration = Duration::from_secs(60);
+
+/// What moves by itself is never the same twice.
+const MOST_AGAIN: usize = 3;
 
 #[derive(Default)]
 pub struct Source {
@@ -152,13 +155,16 @@ impl Source {
     }))
   }
 
-  pub fn shoot(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Shot, NoPicture> {
+  pub fn shoot(&mut self, window: Handle, stands: Stands, stop: &Stop) -> std::result::Result<Shot, NoPicture> {
     if is_kept(window) {
       return Err(NoPicture::Kept);
     }
     let inner = inner(window);
     let mut frame = || self.frame(window, stop);
-    let mut print = || print(window, stop);
+    let mut print = || match stands {
+      Stands::Alone => print_whole(window, stop),
+      Stands::InARow => print(window, stop),
+    };
     // Windows lets nothing be drawn beyond the edge of the screen, unless it asks for it as `PrintWindow` does.
     let ways: [&mut dyn FnMut() -> Option<Shot>; 2] = match is_all_on_the_screen(window) {
       true => [&mut frame, &mut print],
@@ -387,6 +393,30 @@ fn inner(window: Handle) -> Area {
   };
   let corner = Point { x: outer.x, y: outer.y };
   from(common(inner, outer).filter(|_| is_known).unwrap_or(outer), corner)
+}
+
+/// `PrintWindow` has the app draw all of its window twice and waits for the first time only. Besides, what was shown or made
+/// larger a moment ago has no pixels yet and comes as black. So one alone can show a window that is not drawn to its end.
+fn print_whole(window: Handle, stop: &Stop) -> Option<Shot> {
+  let ends = Instant::now() + PRINT;
+  let first = print(window, stop)?;
+  same_twice(first, || Instant::now() < ends, || print(window, stop))
+}
+
+fn same_twice(
+  mut last: Shot,
+  has_time: impl Fn() -> bool,
+  mut again: impl FnMut() -> Option<Shot>,
+) -> Option<Shot> {
+  for _ in 0..MOST_AGAIN {
+    let next = again()?;
+    let is_same = next == last;
+    last = next;
+    if is_same || !has_time() {
+      break;
+    }
+  }
+  Some(last)
 }
 
 /// The app itself is asked to draw, so it can take as long as the app wants.
@@ -700,6 +730,24 @@ mod tests {
     // It may really be empty.
     assert!(first([Some(&only_the_title), None]) == Some(only_the_title));
     assert!(first([None, None]).is_none());
+  }
+
+  #[test]
+  fn look_waits_until_a_window_is_drawn_to_its_end() {
+    let whole = plain(RED, 8, 8);
+    let mut half = whole.clone();
+    half.pixels[32..].fill(BLACK);
+    let taken = |shots: &[&Shot], has_time: bool| {
+      let mut left = shots.iter().map(|shot| (*shot).clone());
+      let last = same_twice(left.next().unwrap(), || has_time, || left.next());
+      (last, left.count())
+    };
+    assert_eq!(taken(&[&whole, &whole, &half], true), (Some(whole.clone()), 1));
+    assert_eq!(taken(&[&half, &whole, &whole, &half], true), (Some(whole.clone()), 1));
+    assert_eq!(taken(&[&half, &whole, &half], false), (Some(whole.clone()), 1));
+    assert_eq!(taken(&[&whole], true), (None, 0));
+    let moves = [&half, &whole, &half, &whole, &half];
+    assert_eq!(taken(&moves, true), (Some(whole.clone()), 1));
   }
 
   #[test]
