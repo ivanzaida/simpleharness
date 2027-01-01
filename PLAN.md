@@ -928,6 +928,14 @@ What the screens share:
 - Terminal: a real one in the side pane, one for each chat, in the folder of the chat. The cross on its tab ends it, and asks first if
   something still runs. Agents of the chat can read it, which stands above it. Before they type they ask each time, but not in Autopilot. While one
   types a line says so, and after "Take over" none does until you give it back.
+  - Once something has run for two seconds, "Run in background" above it makes one background task of what runs, and the terminal begins anew in
+    the same folder and stays in front; the background tasks get a tab behind it with a blue dot. The question at the cross offers the same with
+    "Close and run in background", before "Keep open" and "Close and end it": then the terminal closes, and the new task is in front.
+  - The task is named by its command, with "You" in place of an agent, and what was printed before belongs to its output. You can read and stop
+    it, but not type into it. Agents can only read it. It wakes nobody when it ends.
+  - While it runs, "Open in terminal" above its output brings it back into the terminal, with its screen and the keyboard, and that tab comes to
+    the front, opened again if it was closed. If something runs there by then, the two change places; a terminal in which nothing runs is closed
+    for it.
 - Narrow window: the details go first, then the sidebar closes to its button in the title bar. Where 440 for the chat and 320 for the side
   pane do not fit beside each other, below 784 without the sidebar, the side pane lies over the chat, and a press beside it puts it away. The
   buttons in the title bar bring sidebar and details back for a moment: where one has no place it lies over the page at its side, until you
@@ -958,9 +966,9 @@ as something is known of the account, so not for an API that does not say it.
 | Changes | an edit, the changes card or line, or the plus | the files that still differ, who changed them if known, then the chosen file’s changes |
 | File | a file an agent read | the file, read-only |
 | Helpers | the helpers card, the plus, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
-| Background tasks | its card, the plus, or the step that started a task | the commands, Stop, then the chosen one's output |
+| Background tasks | its card, the plus, the step that started a task, or "Run in background" at the terminal | the commands, Stop, then the chosen one's output |
 | Page | an address, the row Browser, the plus, or the step of an agent | the page, below its address and who may work in it |
-| Terminal | the plus | the shell in the folder of the chat |
+| Terminal | the plus, or "Open in terminal" at a background task that came from it | the shell in the folder of the chat |
 
 Every tab with more than one thing in it works the same way: pick on top, see it below.
 
