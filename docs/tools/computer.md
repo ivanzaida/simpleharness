@@ -142,6 +142,10 @@ It is the same tool, with the same questions. What differs comes from the system
 - **Menus** stand at the upper edge of the screen and not in the window. The look at the main window of an app lists them all the same, and
   an agent presses a command in one without opening it.
 - **Shortcuts** are written with `cmd`.
+- **A window that is behind** changes its colours step by step once it is in front. A click by a point checks the place
+  again for up to a second and a half while the window still changes, and is refused if it looks different after that.
+- **Dates.** The date field of a Mac takes no text at once, so it shows no `[set]`. An agent clicks on it and types its parts.
+- **A picture** is taken with one pixel for each point of the screen, also on a Retina display, and then made smaller if it has to be.
 - **The frame, the cursor and the sign** are drawn by the same program, `simpleharness --on-screen`. A frame is there while its window is: not
   while that is minimized or on another desktop.
 

@@ -82,8 +82,10 @@ fn scrolling_rows(tree: &Tree, at: usize) -> Vec<Range<usize>> {
       && !node.offers.contains(&Offer::Scroll)
       && !node.lacks_some_inside
     {
-      // On macOS the scroll area owns the bars, while the table inside it owns the visible rows.
-      for row in tree.children(child).filter(|&i| is_row(&tree.nodes[i])) {
+      // On macOS the scroll area owns the bars, while the table inside it owns the visible rows. What a list there holds can
+      // be of any kind.
+      let is_one = |&i: &usize| node.kind == "list" || is_row(&tree.nodes[i]);
+      for row in tree.children(child).filter(is_one) {
         rows.push(row..tree.nodes[row].end);
       }
     }
@@ -390,19 +392,24 @@ impl Book {
       let has_all_of_it = first.end == near.end + omitted;
       let mut rows = rows.into_iter().peekable();
       let mut skipped = 0;
-      let (mut card_lines, controls): (Vec<_>, Vec<_>) = near
+      let (card_lines, controls): (Vec<_>, Vec<_>) = near
         .clone()
         .map(|i| {
           while let Some(row) = rows.next_if(|row| row.start == i + skipped) {
             skipped += row.len();
           }
           let index = i + skipped;
-          (lines[index], tree.nodes[index].control)
+          let beside = &tree.nodes[index];
+          // Panes of a Mac have no names, so the line of another one would say how far that is scrolled.
+          let line = match scrolls && scroll_only(beside.kind, &beside.offers) {
+            true => self
+              .lines
+              .id("  ".repeat(tree.above(index).count()) + &beside.scroll_card()),
+            false => lines[index],
+          };
+          (line, beside.control)
         })
         .unzip();
-      if scrolls {
-        card_lines[at - near.start] = self.lines.id(node.scroll_card());
-      }
       Known {
         window,
         control: node.control,

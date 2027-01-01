@@ -352,6 +352,8 @@ fn cards_keep_the_scroll_area_as_its_nested_rows_cross_forty_lines() {
     ),
     (UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_EditControlTypeId),
     (UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_EditControlTypeId),
+    // As the lists of a Mac.
+    (UIA_ListControlTypeId, UIA_GroupControlTypeId, UIA_EditControlTypeId),
   ] {
     let visible = |count| {
       let mut lines = vec![
@@ -395,6 +397,35 @@ fn cards_keep_the_scroll_area_as_its_nested_rows_cross_forty_lines() {
     scene.raws[2].id = scene.raws[1].id.clone();
     assert!(scene.act(pane).is_err());
   }
+}
+
+#[test]
+fn cards_keep_a_scroll_area_while_one_without_a_name_scrolls_beside_it() {
+  let mut scene = Scene::of(&[
+    ("", UIA_WindowControlTypeId, "Files"),
+    (" ", UIA_PaneControlTypeId, ""),
+    ("  ", UIA_ListControlTypeId, "Places"),
+    ("   ", UIA_ListItemControlTypeId, "Desktop"),
+    (" ", UIA_PaneControlTypeId, ""),
+    ("  ", UIA_ListControlTypeId, "Documents"),
+    ("   ", UIA_ListItemControlTypeId, "a.txt"),
+  ])
+  .all_in_sight();
+  for pane in [1, 4] {
+    scene.raws[pane].offers = vec![Offer::Scroll];
+    scene.raws[pane].scrolled = Some((None, Some(0.0)));
+  }
+  scene.look();
+  let tree = scene.numbered_for(AGENT);
+  let [places, documents, file] = [1, 4, 6].map(|at| tree.nodes[at].number);
+  scene.raws[4].scrolled = Some((None, Some(50.0)));
+  scene.act(places).unwrap();
+  scene.raws[4].is_enabled = false;
+  assert!(scene.act(places).is_err());
+  scene.raws[4].is_enabled = true;
+  scene.renames("a.txt", "b.txt");
+  scene.act(documents).unwrap();
+  assert!(scene.act(file).is_err());
 }
 
 const QUESTION: [(&str, UIA_CONTROLTYPE_ID, &str); 5] = [

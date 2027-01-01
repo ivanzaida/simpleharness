@@ -663,7 +663,10 @@ fn kind_of(role: &str, subrole: &str, around: &str) -> UIA_CONTROLTYPE_ID {
     ("AXImage", _) => UIA_ImageControlTypeId,
     ("AXTable", _) => UIA_DataGridControlTypeId,
     ("AXOutline", _) => UIA_TreeControlTypeId,
-    ("AXList" | "AXGrid", _) => UIA_ListControlTypeId,
+    // What SwiftUI draws as it is scrolled there.
+    ("AXList" | "AXGrid", _) | ("AXOpaqueProviderGroup", "AXOpaqueProviderGrid" | "AXOpaqueProviderList") => {
+      UIA_ListControlTypeId
+    }
     ("AXRow", _) => match around {
       "AXOutline" => UIA_TreeItemControlTypeId,
       "AXList" => UIA_ListItemControlTypeId,
@@ -803,6 +806,7 @@ fn read_the_value(element: &Element, role: &str, kind: UIA_CONTROLTYPE_ID, said:
   if !is_asked {
     return;
   }
+  let mut is_a_date = false;
   let length = said.number("AXNumberOfCharacters").unwrap_or_default() as usize;
   if length > LONGEST_VALUE && kind == UIA_EditControlTypeId {
     raw.value = element.text_in((0, LONGEST_VALUE));
@@ -817,6 +821,7 @@ fn read_the_value(element: &Element, role: &str, kind: UIA_CONTROLTYPE_ID, said:
       }
       Err(_) => None,
     };
+    is_a_date = value.as_ref().is_some_and(Value::is_a_date);
     take_the_value(value.as_ref(), is_ticked, kind, raw);
   }
   if let Some(value) = &mut raw.value {
@@ -828,7 +833,8 @@ fn read_the_value(element: &Element, role: &str, kind: UIA_CONTROLTYPE_ID, said:
     let is_a_menu = role == "AXPopUpButton";
     let can_be_set = is_a_menu || raw.is_enabled && element.can_set("AXValue");
     raw.is_read_only = !can_be_set;
-    if can_be_set {
+    // It says that it can be set, and then takes no text.
+    if can_be_set && !is_a_date {
       raw.offers.push(Offer::Set);
     }
     if [UIA_SliderControlTypeId, UIA_SpinnerControlTypeId].contains(&kind) {
@@ -886,6 +892,8 @@ mod tests {
     );
     assert_eq!(kind_of("AXRow", "AXOutlineRow", "AXOutline"), UIA_TreeItemControlTypeId);
     assert_eq!(kind_of("AXRow", "AXTableRow", "AXTable"), UIA_DataItemControlTypeId);
+    let collection = kind_of("AXOpaqueProviderGroup", "AXOpaqueProviderGrid", "AXScrollArea");
+    assert_eq!(collection, UIA_ListControlTypeId);
     assert_eq!(kind_of("AXNews", "", ""), UIA_CustomControlTypeId);
   }
 }

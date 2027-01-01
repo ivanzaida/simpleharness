@@ -111,7 +111,8 @@ impl Asked {
     let is_number = now
       .as_ref()
       .is_some_and(|now| now.text().is_none() && now.number().is_some());
-    if kind.is_on_or_off() || !can_be_set && !has_text(&kind.role) && !is_number {
+    let is_a_date = now.as_ref().is_some_and(Value::is_a_date);
+    if kind.is_on_or_off() || is_a_date || !can_be_set && !has_text(&kind.role) && !is_number {
       return Err(refused(NO_VALUE));
     }
     if !can_be_set {
