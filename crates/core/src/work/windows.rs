@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -8,6 +8,7 @@ use simpleharness_link::agent::AccountUsage;
 use simpleharness_link::chat::{ChatId, Listed, Next};
 use simpleharness_link::crash::Crash;
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
+use simpleharness_link::project::Origin;
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::storage::Storage;
 use simpleharness_link::told;
@@ -19,6 +20,7 @@ use tokio::time::sleep;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::notices::Notices;
+use super::origins::Origins;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
@@ -34,6 +36,7 @@ pub struct Windows {
   updates: watch::Receiver<Update>,
   storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
+  origins: Arc<Origins>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
 }
@@ -128,6 +131,7 @@ impl Windows {
     updates: watch::Receiver<Update>,
     storage: watch::Receiver<Option<Storage>>,
     crash: watch::Receiver<Option<Box<Crash>>>,
+    origins: Arc<Origins>,
   ) -> Arc<Self> {
     Arc::new(Self {
       parts,
@@ -136,6 +140,7 @@ impl Windows {
       updates,
       storage,
       crash,
+      origins,
       all: Mutex::default(),
       last: AtomicU64::new(0),
     })
@@ -151,6 +156,7 @@ impl Windows {
       updates: self.updates.clone(),
       storage: self.storage.clone(),
       crash: self.crash.clone(),
+      origins: self.origins.follow(),
       told: HashMap::new(),
     };
     self.parts.pages.comes(window);
@@ -255,6 +261,7 @@ struct Overview {
   updates: watch::Receiver<Update>,
   storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
+  origins: watch::Receiver<BTreeMap<String, Origin>>,
   told: HashMap<ChatId, u32>,
 }
 
@@ -282,6 +289,8 @@ impl Overview {
     self.tell_of_storage().await?;
     let now = self.crash.borrow_and_update().clone();
     self.say(News::Crash(now)).await?;
+    let now = self.origins.borrow_and_update().clone();
+    self.say(News::Origins(now)).await?;
     let mut worktrees = self.parts.worktrees.follow();
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
@@ -321,6 +330,10 @@ impl Overview {
         Ok(()) = self.crash.changed() => {
           let now = self.crash.borrow_and_update().clone();
           self.say(News::Crash(now)).await?;
+        }
+        Ok(()) = self.origins.changed() => {
+          let now = self.origins.borrow_and_update().clone();
+          self.say(News::Origins(now)).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {

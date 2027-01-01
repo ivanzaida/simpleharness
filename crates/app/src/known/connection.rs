@@ -532,6 +532,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Held(new) => held = Some(new),
       News::NotRead(new) => not_read = Some(new),
       News::WorktreesChanged => have_worktrees_changed = true,
+      News::Origins(_) => {}
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
