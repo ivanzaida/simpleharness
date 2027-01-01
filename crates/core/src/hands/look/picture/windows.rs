@@ -448,24 +448,24 @@ fn same_twice(last: Option<u64>, mut take: impl FnMut() -> Option<Shot>) -> Opti
   if Some(shot.sign()) == last {
     return Some(shot);
   }
-  let mut moves: Option<Vec<bool>> = None;
+  let mut before = None;
   for _ in 0..MOST_AGAIN {
     let Some(next) = take() else { break };
-    let is_same = next == shot;
-    if (next.width, next.height) == (shot.width, shot.height) {
-      let moves = moves.get_or_insert_with(|| vec![false; next.pixels.len()]);
-      for (moves, (one, other)) in moves.iter_mut().zip(shot.pixels.iter().zip(&next.pixels)) {
-        *moves |= one != other;
-      }
-    } else {
-      moves = None;
+    if next == shot {
+      return Some(next);
     }
-    shot = next;
-    if is_same {
-      return Some(shot);
-    }
+    before = Some(std::mem::replace(&mut shot, next));
   }
-  shot.unsure = moves.unwrap_or_else(|| vec![true; shot.pixels.len()]);
+  let before = before.filter(|before| (before.width, before.height) == (shot.width, shot.height));
+  shot.unsure = match before {
+    Some(before) => before
+      .pixels
+      .iter()
+      .zip(&shot.pixels)
+      .map(|(one, other)| one != other)
+      .collect(),
+    None => vec![true; shot.pixels.len()],
+  };
   Some(shot)
 }
 
@@ -816,10 +816,22 @@ mod tests {
     assert_eq!(taken(Some(&whole), &[&whole, &half]), (whole.clone(), 1));
     assert_eq!(taken(None, &[&whole, &whole, &half]), (whole.clone(), 1));
     assert_eq!(taken(Some(&whole), &[&half, &whole, &whole, &half]), (whole.clone(), 1));
-    let unsure = |shot: &Shot, from: usize| Shot {
-      unsure: (0..64).map(|at| at >= from).collect(),
+    let unsure_in = |shot: &Shot, part: std::ops::Range<usize>| Shot {
+      unsure: (0..64).map(|at| part.contains(&at)).collect(),
       ..shot.clone()
     };
+    let unsure = |shot: &Shot, from: usize| unsure_in(shot, from..64);
+    let moving = [0, 1, 2, 3].map(|at| {
+      let mut shot = whole.clone();
+      shot.pixels[..8].fill(if at == 0 { WHITE } else { RED });
+      shot.pixels[32 + at * 8..40 + at * 8].fill(BLACK);
+      shot
+    });
+    assert_eq!(
+      taken(None, &moving.each_ref()),
+      (unsure_in(&moving[3], 48..64), 0),
+      "what has come to rest is sure, whatever moves beside it"
+    );
     assert_eq!(
       taken(None, &[&whole, &half, &whole, &half, &half]),
       (unsure(&half, 32), 1)
