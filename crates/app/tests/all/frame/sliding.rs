@@ -575,12 +575,11 @@ fn sliding_moves_nothing_for_a_change_that_has_no_room_beside_the_chat() {
   let mut screen = held_with_a_narrow_window(&stage);
   let before = stands(&mut screen);
   let change = wants_to_edit(&stage);
-  let waits =
-    |screen: &mut Screen<'_>| screen.said("title-bar-panes", "a11y_description").as_deref() == Some("Needs you");
+  let waits = |screen: &mut Screen<'_>| screen.dot("title-bar-panes").as_deref() == Some("Needs you");
   screen.until("the change waits", waits);
   stays(&mut screen, before, "it waits");
   assert!(!screen.is_there("place-of-panes") && !screen.desk.side.is_open(&change));
-  screen.picture("sliding-change-waits");
+  screen.picture_of_a_moment("sliding-change-waits");
 }
 
 #[test]

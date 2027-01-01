@@ -165,7 +165,7 @@ fn pane_tabs_have_a_dot_for_what_waits_behind() {
   let (needs, new) = ((4, Dot::Needs), (5, Dot::New));
   assert_eq!(says(&[new], "more-pane"), (Some("New".to_owned()), true));
   assert_eq!(says(&[new, needs], "more-pane"), (Some("Needs you".to_owned()), true));
-  assert_eq!(says(&[], "more-pane"), (None, false));
+  assert_eq!(says(&[], "more-pane"), (Some("3 more tabs".to_owned()), false));
   assert_eq!(dots(&screen), []);
 }
 

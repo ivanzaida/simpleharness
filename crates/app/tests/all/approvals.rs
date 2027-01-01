@@ -1115,7 +1115,7 @@ fn approvals_let_a_change_wait_with_a_dot_where_the_pane_would_lie_over_the_chat
   let mut screen = opened(&stage);
   screen.resize(760, 900);
   screen.click("message-text");
-  let dot = |screen: &mut Screen<'_>, id: &str| screen.said(id, "a11y_description");
+  let dot = |screen: &mut Screen<'_>, id: &str| screen.dot(id);
   let needs = Some("Needs you".to_owned());
 
   let first = wants_to_edit(&mut screen, "e1", "src/1.rs");

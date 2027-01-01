@@ -310,7 +310,7 @@ pub struct Tabs {
   is_open: bool,
   /// By the person. Closed in another way, a page may open it again.
   #[serde(skip)]
-  is_put_away: bool,
+  has_pages_put_away: bool,
 }
 
 impl Tabs {
@@ -730,8 +730,9 @@ impl Side {
 
   /// `has_pages` is asked while nothing else can change the tabs, so that whoever comes last goes by what is there then.
   pub(crate) fn goes_with_the_pages(&self, chat: ChatHere, has_pages: impl FnOnce() -> bool) {
+    let has_room = self.0.has_room_beside.get_untracked();
     self.change(|stand| match has_pages() {
-      true => stand.has_a_page(chat),
+      true => stand.goes_on_with_pages(chat, has_room),
       false => stand.closes_in(chat, &Pane::Browser),
     });
   }
@@ -841,7 +842,7 @@ impl Stand {
   }
 
   fn looks_what_is_in_front(&mut self) {
-    self.own.is_put_away &= !self.own.is_open;
+    self.own.has_pages_put_away &= !self.own.is_open;
     let is_seen = self.own.is_open && self.has_the_change_in_front();
     if let Some(shown) = &mut self.change.shown {
       shown.was_in_front |= is_seen;
@@ -929,7 +930,7 @@ impl Stand {
   fn put_away(&mut self) {
     self.goes_from_the_change();
     self.own.is_open = false;
-    self.own.is_put_away = true;
+    self.own.has_pages_put_away = self.own.find(&Pane::Browser).is_some();
   }
 
   fn goes_from_the_change(&mut self) {
@@ -1005,8 +1006,17 @@ impl Stand {
   }
 
   fn lets_a_page_come(&self, has_room: bool) -> bool {
-    let has_pages = self.own.all.iter().any(|tab| tab.pane == Pane::Browser);
-    self.stands_beside(has_room) && !(self.own.is_put_away && has_pages)
+    let has_put_them_away = self.own.has_pages_put_away && self.own.all.iter().any(|tab| tab.pane == Pane::Browser);
+    self.stands_beside(has_room) && !has_put_them_away
+  }
+
+  /// A window can open at the moment in which the last page closes.
+  fn goes_on_with_pages(&mut self, chat: ChatHere, has_room: bool) {
+    let is_gone = chat.identity == self.identity() && self.own.find(&Pane::Browser).is_none();
+    match is_gone && self.lets_a_page_come(has_room) {
+      true => self.open(Pane::Browser),
+      false => self.has_a_page(chat),
+    }
   }
 
   fn has_a_page(&mut self, chat: ChatHere) {

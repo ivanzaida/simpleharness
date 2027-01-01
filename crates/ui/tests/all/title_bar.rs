@@ -197,7 +197,7 @@ fn title_bar_has_a_dot_at_the_button_of_the_side_pane() {
   for (now, says) in [
     (Some(Dot::Needs), Some("Needs you")),
     (Some(Dot::New), Some("New")),
-    (None, None),
+    (None, Some("Side pane")),
   ] {
     dot.set(now);
     screen.settle();

@@ -11,7 +11,7 @@ use simpleharness::place::{Pane, Place};
 use simpleharness::web::agent::hands::{REST, Shared};
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Act, Leaves, Missing, NotDone, Page, Spot};
-use simpleharness_link::approval::{Approval, Decision, FileChange, Part};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Part};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
 use simpleharness_link::pages::{
@@ -1494,7 +1494,11 @@ fn wants_to_edit(window: &mut Beside<'_>, call: &str) -> u64 {
       tool: "edit_file".to_owned(),
       arguments: json!({ "path": "src/a.rs" }),
     },
-    needs: Vec::new(),
+    needs: vec![Need::Change {
+      path: "src/a.rs".to_owned(),
+      outside: false,
+      special: None,
+    }],
     changes: vec![FileChange {
       path: "src/a.rs".to_owned(),
       before: text("a"),
@@ -1516,7 +1520,7 @@ fn allows(window: &mut Beside<'_>, question: u64) {
 }
 
 fn dot(window: &mut Beside<'_>, id: &str) -> Option<String> {
-  window.screen.said(id, "a11y_description")
+  window.screen.dot(id)
 }
 
 #[test]
