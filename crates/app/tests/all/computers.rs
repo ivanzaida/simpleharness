@@ -12,8 +12,8 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::devices::{self, Line, Stands, Updating};
 use simpleharness_link::folders::Subfolder;
-use simpleharness_link::messages::{Ask, News};
-use simpleharness_link::notice::Notice;
+use simpleharness_link::messages::{Ask, News, Reply};
+use simpleharness_link::notice::{Notice, ShownNotice};
 use simpleharness_link::project::Origin;
 use simpleharness_link::settings::{Change, Project};
 use simpleharness_link::told;
@@ -564,6 +564,7 @@ fn computers_show_the_notices_of_another_here_and_a_press_opens_its_chat() {
   mini.tells(&News::Notice {
     chat: TIDES,
     notice: Some(notice.clone()),
+    mark: 3,
   });
   let shows = |ask: &Ask| match ask {
     Ask::ShowNotice {
@@ -571,6 +572,7 @@ fn computers_show_the_notices_of_another_here_and_a_press_opens_its_chat() {
       name,
       chat: TIDES,
       notice,
+      ..
     } if computer == MINI && name == "Mini PC" => Some(notice.clone()),
     _ => None,
   };
@@ -598,6 +600,39 @@ fn computers_show_the_notices_of_another_here_and_a_press_opens_its_chat() {
   screen.until("it is back", |_| there.known.is_there());
   screen.settle();
   assert_eq!(stop(&computers), chat_on(1, TIDES), "by now something else is done");
+}
+
+#[test]
+fn computers_compare_their_notices_each_time_that_they_come_together() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let notice = |chat, mark| ShownNotice { chat, mark };
+  stage.answers(move |ask| match ask {
+    Ask::NoticesOf(computer) if computer == MINI => Some(Ok(Reply::Notices(vec![notice(TIDES, 3), notice(8, 4)]))),
+    _ => None,
+  });
+  mini.answers(move |ask| match ask {
+    Ask::NoticesOver(shown) if *shown == [notice(TIDES, 3), notice(8, 4)] => {
+      Some(Ok(Reply::Notices(vec![notice(TIDES, 3)])))
+    }
+    _ => None,
+  });
+  let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  let goes = |ask: &Ask| match ask {
+    Ask::ShowNotice {
+      computer,
+      chat,
+      notice: None,
+      mark,
+      ..
+    } if computer == MINI => Some((*chat, *mark)),
+    _ => None,
+  };
+  screen.until("they have compared", |_| stage.asked(goes) == [(TIDES, 3)]);
+  mini.cut();
+  screen.until("the other one is back", |_| stage.asked(goes) == [(TIDES, 3); 2]);
+  stage.crash();
+  screen.until("this one is back", |_| stage.asked(goes) == [(TIDES, 3); 3]);
 }
 
 #[test]

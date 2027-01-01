@@ -285,10 +285,8 @@ impl Work {
       clock,
       rooms: OnceLock::new(),
     });
-    let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
-    let broken_off = broken_off.map(|chat| chat.id).collect();
     hold_servers_at_work(&parts);
-    let notices = Notices::begin(parts.clone(), notifier, broken_off);
+    let notices = Notices::begin(parts.clone(), notifier, store.clone(), &all);
     terminals::ends_what_was_left(store.clone()).await;
     let terminals = Terminals::new(parts.clone(), store.clone(), shell);
     let shown_terminals = terminals.follow();
@@ -1015,12 +1013,15 @@ impl Work {
         name,
         chat,
         notice,
+        mark,
       } => {
         if let Some(at) = Address::on(&computer, chat) {
           let notice = notice.map(|notice| on_computer(notice, &name));
-          self.notices.of_another(at, notice);
+          self.notices.of_another(at, mark, notice);
         }
       }
+      Ask::NoticesOf(computer) => return Ok(Reply::Notices(self.notices.shown_of(computer).await)),
+      Ask::NoticesOver(shown) => return Ok(Reply::Notices(self.notices.over(window, shown).await)),
       Ask::Suggest { chat, reply } => {
         if settings.now().general.suggest_next && !self.still.lasts() {
           let rooms = self.rooms.clone();

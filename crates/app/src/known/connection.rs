@@ -25,7 +25,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
-use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, remembered};
+use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered};
 use crate::other_version;
 use crate::web::agent::{InPage, Wanted};
 
@@ -51,6 +51,7 @@ pub struct Line {
   again: Arc<Notify>,
   over: CancellationToken,
   carrying: Mutex<Option<AbortOnDropHandle<()>>>,
+  comparing: Mutex<Option<AbortOnDropHandle<()>>>,
   pub saver: Saver,
 }
 
@@ -550,6 +551,7 @@ fn is_there(known: &Known, kept: Option<Kept>) {
   if known.elsewhere().is_some() || inner.line.is_one_of_several.load(Ordering::Relaxed) {
     known.tells(Ask::FollowOrigins);
   }
+  *lock(&inner.line.comparing) = notices::compares(known);
   accounts::ask_what_was_lost(known);
   for_all::tell(known);
   remembered::changed(known);
@@ -645,7 +647,7 @@ fn hear(known: &Known, all: Vec<News>) {
         does,
       }))),
       News::LeavePage(call) => in_pages.push(Wanted::Leaves(call)),
-      News::Notice { chat, notice } => known.shows_notice(chat, notice),
+      News::Notice { chat, notice, mark } => known.shows_notice(chat, notice, mark),
       News::FromScript { chat, what, .. } => chats::from_script(known, chat, what),
     }
   }

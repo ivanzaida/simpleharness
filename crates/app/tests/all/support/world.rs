@@ -275,6 +275,7 @@ impl World {
       }
       Ask::ForgetOthers => self.remembered_with.clear(),
       Ask::IsUsed { .. } | Ask::FollowOrigins | Ask::ShowNotice { .. } => {}
+      Ask::NoticesOf(_) | Ask::NoticesOver(_) => return Ok(Reply::Notices(Vec::new())),
 
       Ask::Begin { project, mode, servers }
       | Ask::BeginInWorktree {
