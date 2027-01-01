@@ -28,6 +28,8 @@
   const textContent = read(Node, "textContent");
   const rootOf = does(Node, "getRootNode");
   const data = read(CharacterData, "data");
+  const dataOf = (node) => (added ? added.dataOf(node) : data(node));
+  const textOf = (node) => (added ? added.textOf(node) : textContent(node));
   const localName = read(Element, "localName");
   const id = read(Element, "id");
   const shadowRoot = read(Element, "shadowRoot");
@@ -211,7 +213,7 @@
     const walk = (node, isShown, depth) => {
       if (words.length > most || depth > DEEPEST) return;
       if (nodeType(node) === Node.TEXT_NODE) {
-        if (isShown) words += data(node).slice(0, most);
+        if (isShown) words += dataOf(node).slice(0, most);
         return;
       }
       if (!isElement(node)) return;
@@ -246,7 +248,7 @@
     const root = rootOf(element);
     const named = (attribute(element, "aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
     const labels = named.map((id) => root.querySelector?.(`#${CSS.escape(id)}`)).filter(Boolean);
-    const told = flat(labels.map((label) => wordsOf(label) || flat(textContent(label))).join(" "));
+    const told = flat(labels.map((label) => wordsOf(label) || flat(textOf(label))).join(" "));
     if (told) return told;
     const label = flat(attribute(element, "aria-label") ?? "");
     if (label) return label;
@@ -263,16 +265,19 @@
   };
 
   const secrets = new WeakSet();
+  const isForASecret = (autocomplete) => /password|one-time-code|cc-number|cc-csc/i.test(autocomplete);
   const isSecret = (element) => {
     if (localName(element) !== "input") return false;
-    const known = element.type === "password" || besideTheChat?.isSecret(element) || /password|one-time-code/i.test(attribute(element, "autocomplete") ?? "");
+    const known = element.type === "password" || besideTheChat?.isSecret(element) || isForASecret(attribute(element, "autocomplete") ?? "");
     if (known) secrets.add(element);
     return known || secrets.has(element);
   };
   // A page can turn a password field into an ordinary one at any moment, so that one sees what one types.
-  const changesOfType = new MutationObserver((changes) => {
-    for (const { target, oldValue } of changes) {
-      if (localName(target) === "input" && oldValue?.toLowerCase() === "password") secrets.add(target);
+  const changesOfKind = new MutationObserver((changes) => {
+    for (const { target, attributeName, oldValue } of changes) {
+      const was = oldValue ?? "";
+      const wasSecret = attributeName === "type" ? was.toLowerCase() === "password" : isForASecret(was);
+      if (localName(target) === "input" && wasSecret) secrets.add(target);
     }
   });
   const watched = new WeakSet();
@@ -281,7 +286,7 @@
       for (const field of allIn(root, "input")) isSecret(field);
       if (watched.has(root)) continue;
       watched.add(root);
-      changesOfType.observe(root, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
+      changesOfKind.observe(root, { subtree: true, attributeFilter: ["type", "autocomplete"], attributeOldValue: true });
     }
   };
   const whatHasFocus = () => {
@@ -379,7 +384,7 @@
     }
   };
 
-  const look = (root) => {
+  const look = (root, isOnlyRead = false) => {
     const began = performance.now();
     const out = [];
     const controls = [];
@@ -439,8 +444,8 @@
       nodes += 1;
       if (nodeType(node) === Node.TEXT_NODE) {
         if (around.hidden) return;
-        if (!around.pre) return text(data(node));
-        for (const [at, part] of data(node).split("\n").entries()) {
+        if (!around.pre) return text(dataOf(node));
+        for (const [at, part] of dataOf(node).split("\n").entries()) {
           if (at) line(around);
           if (part.trim()) put(part.trimEnd());
         }
@@ -571,6 +576,7 @@
     };
 
     if (root) walk(root, { cell: false, pre: false, hidden: false, pressed: false, row: null }, 0);
+    if (isOnlyRead) return { out, controls, isCut };
     rename(controls);
     for (const one of controls) one.number = number(one.element, one.kind, one.name);
     return { out, controls, isCut };
@@ -718,11 +724,11 @@
     const isDropped = (node) => isElement(node) && DROPPED.has(localName(node));
     const textIn = (element) => {
       const isButton = localName(element) === "input" && INPUTS[element.type] === "button";
-      return isButton ? nameOf(element, "button") : textContent(element);
+      return isButton ? nameOf(element, "button") : textOf(element);
     };
     const said = (node) => {
       if (isDropped(node)) return "";
-      if (!isElement(node) || !firstChild(node)) return isElement(node) ? textIn(node) : (textContent(node) ?? "");
+      if (!isElement(node) || !firstChild(node)) return isElement(node) ? textIn(node) : (textOf(node) ?? "");
       let all = "";
       for (let child = firstChild(node); child; child = nextSibling(child)) all += said(child);
       return all;
@@ -734,7 +740,7 @@
         // The innermost: all around it have these words too.
         let deeper = false;
         for (let child = firstChild(element); child && !deeper; child = nextSibling(child)) {
-          deeper = isElement(child) && !isDropped(child) && fits(textContent(child));
+          deeper = isElement(child) && !isDropped(child) && fits(textOf(child));
         }
         if (!deeper && fits(said(element))) found.push(element);
       }
@@ -998,8 +1004,9 @@
     return element && isInPage(element) ? element : null;
   };
   const added = besideTheChat?.adds({
-    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, faultOfDisabledList, fieldOf, flat, isBoxless, isClosedFrame,
-    isField, isRendered, isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
+    about, allIn, bodyOf, childrenOf, data, describe, documentIn, DROPPED, edits, elementOf, fault, faultOfDisabledList, fieldOf, flat, isBoxless, isClosedFrame,
+    isField, isRendered, isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, textContent,
+    upFrom, whatHasFocus, wordsOf,
   });
   return {
     ...added,

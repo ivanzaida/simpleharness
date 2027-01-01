@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,26 +20,25 @@ const LONG: Duration = Duration::from_secs(60);
 
 /// The program is killed, or the computer loses its power, at each call of git, before and after git has done it.
 #[tokio::test(flavor = "multi_thread")]
-async fn worktree_whose_making_a_crash_has_cut_off_leaves_nothing() {
+async fn worktree_whose_making_a_crash_has_cut_off_goes_if_nothing_is_in_it_and_else_stays() {
   for word in ["for-each-ref", "update-ref", "add", "reset"] {
     for is_after in [false, true] {
       let mut desk = Desk::new().await;
-      let (id, chat) = desk.wanted().await.unwrap();
-      let (reached, then) = waits_for_ever(desk.folder.path());
-      let git = stand_in(desk.folder.path(), word, &then, is_after);
-      desk.again(Some(git)).await;
-      let worktrees = desk.worktrees.clone();
-      let making = tokio::spawn(async move { worktrees.make(id, "One", chat, &CancellationToken::new()).await });
-      is_there(&reached).await;
-      making.abort();
-      assert!(making.await.unwrap_err().is_cancelled());
+      let (id, chat, folder) = is_cut_off(&mut desk, word, is_after).await;
+      let has_something = folder.join(".git").exists();
+      assert_eq!(has_something, word == "reset" || word == "add" && is_after);
 
       desk.again(None).await;
       desk.worktrees.finish().await;
-      desk.is_as_before();
-      assert_eq!(desk.row(id).await.stage, Stage::Wanted, "{word} {is_after}");
+      let about = format!("{word} {is_after}");
+      assert_eq!(desk.row(id).await.stage, Stage::Wanted, "{about}");
+      if has_something {
+        assert_eq!(git(&folder, &["branch", "--show-current"]), "one", "{about}");
+      } else {
+        desk.is_as_before();
+      }
       let row = desk.makes(id, "One", chat).await.unwrap();
-      assert_eq!(row.branch, "one", "{word} {is_after}");
+      assert_eq!(row.branch, if has_something { "one-2" } else { "one" }, "{about}");
       assert_eq!(git_status(&desk, &row), "");
     }
   }
@@ -219,9 +219,77 @@ async fn worktree_whose_removing_a_crash_has_cut_off_is_whole_or_gone() {
   }
 }
 
-/// Another program reads the new files at once, as scanners do, and what was not made cannot go yet.
+async fn is_cut_off(desk: &mut Desk, word: &str, is_after: bool) -> (u64, u64, PathBuf) {
+  let (id, chat) = desk.wanted().await.unwrap();
+  let (reached, then) = waits_for_ever(desk.folder.path());
+  let git = stand_in(desk.folder.path(), word, &then, is_after);
+  desk.again(Some(git)).await;
+  let worktrees = desk.worktrees.clone();
+  let making = tokio::spawn(async move { worktrees.make(id, "One", chat, &CancellationToken::new()).await });
+  is_there(&reached).await;
+  making.abort();
+  assert!(making.await.unwrap_err().is_cancelled());
+  (id, chat, PathBuf::from(desk.row(id).await.top))
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn worktree_that_cannot_be_taken_back_now_goes_with_the_next_start() {
+async fn worktree_that_somebody_has_made_in_place_of_a_half_made_one_stays() {
+  for arguments in [&["--no-checkout"][..], &[]] {
+    let mut desk = Desk::new().await;
+    let (_, _, folder) = is_cut_off(&mut desk, "reset", true).await;
+    let there = folder.to_str().unwrap();
+    git(&desk.project, &["worktree", "remove", "--force", there]);
+    let add = [&["worktree", "add", "--quiet"], arguments, &[there, "one"]].concat();
+    git(&desk.project, &add);
+    let has_only_git = fs::read_dir(&folder).unwrap().count() == 1;
+    assert_eq!(has_only_git, !arguments.is_empty());
+
+    desk.again(None).await;
+    desk.worktrees.finish().await;
+    assert_eq!(git(&folder, &["branch", "--show-current"]), "one", "{arguments:?}");
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_that_was_half_made_keeps_what_is_only_staged_in_it() {
+  let mut desk = Desk::new().await;
+  let (_, _, folder) = is_cut_off(&mut desk, "reset", true).await;
+  write(&folder, &[("new.txt", "theirs\n")]);
+  git(&folder, &["add", "new.txt"]);
+  fs::remove_file(folder.join("new.txt")).unwrap();
+  desk.again(None).await;
+  desk.worktrees.finish().await;
+  assert_eq!(git(&folder, &["show", ":new.txt"]), "theirs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_that_was_restored_by_half_keeps_what_somebody_did_there() {
+  let mut desk = Desk::new().await;
+  let row = desk.make("One").await;
+  commit(top(&row), &[("one.txt", "1\n")]);
+  desk.remove(row.id).await.unwrap();
+  let (reached, then) = waits_for_ever(desk.folder.path());
+  let program = stand_in(desk.folder.path(), "reset", &then, true);
+  desk.again(Some(program)).await;
+  let worktrees = desk.worktrees.clone();
+  let restoring = tokio::spawn(async move { worktrees.restore(row.id, &CancellationToken::new()).await });
+  is_there(&reached).await;
+  restoring.abort();
+  assert!(restoring.await.unwrap_err().is_cancelled());
+  let folder = PathBuf::from(desk.row(row.id).await.top);
+  write(&folder, &[("new.txt", "1\n")]);
+
+  desk.again(None).await;
+  desk.worktrees.finish().await;
+  assert_eq!(desk.row(row.id).await.stage, Stage::Removed);
+  let again = desk.restore(row.id).await.unwrap();
+  assert_ne!(top(&again), folder);
+  assert_eq!(git(&folder, &["status", "--porcelain"]), "?? new.txt");
+}
+
+/// Another program reads the new files at once, as scanners do, and what was not made cannot go.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_that_cannot_be_taken_back_now_keeps_what_is_left_in_it() {
   let mut desk = Desk::new().await;
   let (id, chat) = desk.wanted().await.unwrap();
   let go = desk.folder.path().join("go");
@@ -246,6 +314,5 @@ async fn worktree_that_cannot_be_taken_back_now_goes_with_the_next_start() {
   desk.worktrees.finish().await;
   assert!(top(&row).join("a.txt").exists());
   assert_eq!(desk.contents(id).await.uncommitted.count, 0);
-  let folders = fs::read_dir(desk.project.join(".simpleharness/worktrees")).unwrap();
-  assert_eq!(folders.count(), 1);
+  assert!(held.exists());
 }

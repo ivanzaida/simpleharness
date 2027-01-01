@@ -330,6 +330,14 @@ impl Inner {
           }
           return None;
         }
+        // Nobody is asked: the address alone is loaded, whoever has pressed.
+        Request::Resend { address, reply } => {
+          reply.refuse();
+          if let Some(page) = page.upgrade() {
+            page.led.loads_anew(&address);
+          }
+          return None;
+        }
         Request::SignIn { address, realm, reply } => {
           heard.asks_who_it_is();
           let heard = heard.clone();
@@ -395,12 +403,9 @@ impl Inner {
           folder,
           reply,
         } => {
-          let (own, is_asked) = (page.clone(), hands.keeps_agents_out(Because::HasSomethingOpen));
+          let is_asked = hands.keeps_agents_out(Because::HasSomethingOpen);
           let reply = Reply::new(move |given: Option<Vec<PathBuf>>| {
             drop(is_asked);
-            if let Some(page) = own.upgrade().filter(|_| given.is_some()) {
-              page.hands().is_touched();
-            }
             match given {
               Some(files) => reply.give(files),
               None => reply.refuse(),
@@ -673,14 +678,14 @@ struct Led {
 }
 
 impl Led {
-  fn goes_there(&self, address: &Url) {
+  fn goes_there(&self, address: &Url, loads_again: impl FnOnce(&Self)) {
     let is_at = self.page.address().with_untracked(|own| Url::parse(own));
     let is_there = self.heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
     // Without a place in the address the browser loads again by itself what is there already.
     match is_there && address.fragment().is_some() {
       true => {
         self.heard.is_sent(Way::To(address.to_string()));
-        self.loads_again();
+        loads_again(self);
       }
       false => self.goes_to(address.as_str()),
     }
@@ -699,11 +704,15 @@ impl Led {
   }
 
   fn loads_again(&self) {
-    let led = self.clone();
-    engine::no_form_is_sent_again(&self.page, move |instead| match instead {
-      Some(address) => led.loads_anew(address),
-      None => led.goes(Way::Again, WebPage::reload),
-    });
+    self.goes(Way::Again, WebPage::reload);
+  }
+
+  fn loads_again_for_an_agent(&self) {
+    let address = self.heard.address.get_untracked();
+    match engine::may_send_a_form_unasked(&address) {
+      true => self.loads_anew(&address),
+      false => self.loads_again(),
+    }
   }
 
   /// To a place in what is there already the browser only moves, and loads nothing.
@@ -826,7 +835,7 @@ impl Page for Shown {
 
   fn go(&self, address: &Url) {
     self.hands().leads_the_page_no_more();
-    self.led.goes_there(address);
+    self.led.goes_there(address, Led::loads_again);
   }
 
   // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
@@ -920,8 +929,7 @@ impl Page for Shown {
 
   fn does(&self, act: Act) -> Working<()> {
     match act {
-      // It goes only once the browser has said how it came here.
-      Act::Key { keys, .. } if loads_again(&keys) => self.is_led(Led::loads_again),
+      Act::Key { keys, .. } if loads_again(&keys) => self.is_led(Led::loads_again_for_an_agent),
       Act::Leave(Leaves::Back) if !self.can_go_back().get_untracked() => {
         Box::pin(async { Err(NotDone::Never(words::NOTHING_BEFORE.into())) })
       }
@@ -930,7 +938,9 @@ impl Page for Shown {
       }
       Act::Leave(Leaves::Back) => self.is_led(Led::back),
       Act::Leave(Leaves::Forward) => self.is_led(Led::forward),
-      Act::Leave(Leaves::To(address)) => self.is_led(move |led| led.goes_there(&address)),
+      Act::Leave(Leaves::To(address)) => {
+        self.is_led(move |led| led.goes_there(&address, Led::loads_again_for_an_agent))
+      }
       act => Box::pin(self.inside.clone().does(act)),
     }
   }

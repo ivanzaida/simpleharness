@@ -630,6 +630,83 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
 
   let stage = super::super::stage();
   let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  assert!(other.look().contains(r#"[6 text field "Card" empty]"#));
+  other.is_done(Does::Fill {
+    on: On::Number(6),
+    text: "4000123412341234".into(),
+    within: None,
+  });
+  let all = other.asks_for_all();
+  assert!(
+    all.contains("Pays 4000123412341234 or 4000-1234-1234-1234"),
+    "its own: {all}"
+  );
+  assert!(all.contains("Picture {"), "its own: {all}");
+
+  let card = (300.0, 136.0);
+  other.presses(card.0, card.1);
+  other.own.screen.key("Ctrl+A");
+  other.types("4929123456787301");
+  let all = is_hidden(&mut other, "the number of a card");
+  assert!(all.contains("Pays *** or ***, ending in 7301"), "{all}");
+  assert!(all.contains("card=***"), "{all}");
+  assert!(all.contains(r#"text field \"Card\" filled"#), "{all}");
+  for digits in ["4929", "5678"] {
+    assert!(!all.contains(digits), "{digits}: {all}");
+  }
+  for (words, shown) in [("By card", "By card ***"), (", last", ", last 7301")] {
+    let of = Some(text(words));
+    let part = other.does(Does::Look { of });
+    assert!(
+      matches!(&part, Ok(Said::Text { text, .. }) if text == shown),
+      "{words}: {part:?}"
+    );
+  }
+  for guess in [
+    "4929123456787301",
+    "Pays 4929",
+    "4929-1234",
+    "4929",
+    "By card 4",
+    "\"5678\"",
+  ] {
+    let is_so = other.does(Does::WaitForText {
+      text: guess.into(),
+      is_there: true,
+      within: 100,
+    });
+    assert!(matches!(is_so, Err(WhyNot::TooLate)), "{guess}: {is_so:?}");
+  }
+  let now = other.is_done(click("Save"));
+  assert!(now.problems.iter().any(|problem| problem.text == "paid ***"), "{now:?}");
+  drop(other);
+
+  let stage = super::super::stage();
+  let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  other.look();
+  other.is_done(Does::Fill {
+    on: On::Number(2),
+    text: "246813579024".into(),
+    within: None,
+  });
+  other.presses(60.0, 86.0);
+  other.own.screen.key("Ctrl+A");
+  other.types("246813-579024");
+  let all = is_hidden(&mut other, "a password that differs by a dash from that of the agent");
+  assert!(all.contains("You typed ***") && !all.contains("579024"), "{all}");
+  drop(other);
+
+  let stage = super::super::stage();
+  let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  other.presses(300.0, 186.0);
+  other.types("737");
+  let all = is_hidden(&mut other, "the security code of a card");
+  assert!(all.contains(r#"text field \"Security code\" filled"#), "{all}");
+  assert!(!all.contains("737"), "{all}");
+  drop(other);
+
+  let stage = super::super::stage();
+  let mut other = Real::shows(&stage, &folder, &site.page("/import"));
   other.presses(60.0, 136.0);
   other.types("993311");
   let all = other.asks_for_all();
@@ -1093,6 +1170,33 @@ fn browser_real_agent_goes_back_to_what_came_of_a_form_without_sending_it_again(
   real.is_done(goes_to("/stays"));
   assert_eq!(site.posts(), 1, "{:?}", site.asked());
   drop(real);
+}
+
+#[test]
+fn browser_real_agent_loads_a_forms_result_again_from_a_place_in_it_or_come_back_to_without_its_form() {
+  let _one = one_at_a_time();
+  let f5 = || Does::Press {
+    on: None,
+    keys: "F5".into(),
+    within: None,
+  };
+  for (query, comes_back, again) in [("?in", false, f5()), ("?in", false, goes_to("#in")), ("", true, f5())] {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/stays{query}")));
+    let mut now = real.is_done(click("Sign in"));
+    if comes_back {
+      real.is_done(goes_to("/fares"));
+      now = real.is_done(BACK);
+    }
+    assert_eq!(&*now.title, "Welcome, Kim");
+    assert_eq!(now.address.fragment(), query.strip_prefix('?'));
+    let before = site.asked().len();
+    let now = real.is_done(again);
+    let asked = site.asked();
+    assert_eq!((&*now.title, site.posts()), ("Still Kim", 1), "{asked:?}");
+    assert_eq!(asked[before..], ["GET /stays"], "{asked:?}");
+    drop(real);
+  }
 }
 
 #[test]

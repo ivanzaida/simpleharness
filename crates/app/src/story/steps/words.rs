@@ -59,6 +59,9 @@ texts! {
   CLOSE_INPUT: "steps.close_input.wants", "steps.close_input.does", "steps.close_input.did", "steps.close_input.helper";
   DELEGATE: "steps.delegate.wants", "steps.delegate.does", "steps.delegate.did", "steps.delegate.helper";
   DELETE_FILE: "steps.delete_file.wants", "steps.delete_file.does", "steps.delete_file.did", "steps.delete_file.helper";
+  DELETE_WORKTREE:
+    "steps.delete_worktree.wants", "steps.delete_worktree.does",
+    "steps.delete_worktree.did", "steps.delete_worktree.helper";
   DELETE_FILES:
     "steps.delete_files.wants", "steps.delete_files.does", "steps.delete_files.did", "steps.delete_files.helper";
   EDIT_FILE: "steps.edit_file.wants", "steps.edit_file.does", "steps.edit_file.did", "steps.edit_file.helper";
@@ -76,6 +79,9 @@ texts! {
     "steps.list_resources.wants", "steps.list_resources.does",
     "steps.list_resources.did", "steps.list_resources.helper";
   LIST_TASKS: "steps.list_tasks.wants", "steps.list_tasks.does", "steps.list_tasks.did", "steps.list_tasks.helper";
+  MAKE_WORKTREE:
+    "steps.make_worktree.wants", "steps.make_worktree.does",
+    "steps.make_worktree.did", "steps.make_worktree.helper";
   PLAN_MESSAGE:
     "steps.plan_message.wants", "steps.plan_message.does", "steps.plan_message.did", "steps.plan_message.helper";
   PLAN_MESSAGE_FOR:
@@ -343,6 +349,16 @@ fn says(call: &Call, is_done: bool) -> Says {
       Some("list") => LIST_PLANNED.with([]),
       Some("take_back") => TAKE_PLANNED_OUT.with([]),
       _ => USE.with([("tool", code("schedule"))]),
+    },
+    "worktree_add" | "worktree_delete" => match given("branch_name") {
+      Some(branch) => {
+        let texts = match call.is("worktree_add") {
+          true => MAKE_WORKTREE,
+          false => DELETE_WORKTREE,
+        };
+        texts.with([("branch", one_word(branch))])
+      }
+      None => used(call),
     },
     _ => used(call),
   }
