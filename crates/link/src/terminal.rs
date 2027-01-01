@@ -61,7 +61,7 @@ pub enum Wish {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
   pub terminal: TerminalId,
-  /// By [`View::number`]. With `None`, or if `top` is another one than that view was asked with, all rows come, and at once.
+  /// By [`View::number`]. With `None` all rows come, and at once. So it has to be `None` whenever `top` changes.
   pub seen: Option<u64>,
   /// The [line](View::screen) in the first row. `None` follows the screen, and a line that is no longer kept is the first one
   /// that is.
