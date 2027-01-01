@@ -169,12 +169,15 @@ impl From<UnderMessage> for Element {
         let right = if has_acts { Space::Xs.px() } else { 0.0 };
         let when = Row::new().padding_right(right).child(when);
         let row = row.child(when).with_children(acts);
-        Row::new()
-          .height(HIGH)
-          .spacing(Space::Xs)
-          .align_items(Alignment::Center)
-          .child(row)
-          .with_children(from)
+        match from {
+          None => row,
+          Some(from) => Row::new()
+            .height(HIGH)
+            .spacing(Space::Xs)
+            .align_items(Alignment::Center)
+            .child(row)
+            .child(from),
+        }
       }
       Under::Reply => {
         let left = if has_acts { Space::Xs.px() } else { LEFT_OF_WORDS };

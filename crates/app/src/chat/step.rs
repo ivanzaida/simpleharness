@@ -278,7 +278,7 @@ pub fn name(about: &[Word]) -> String {
   words.collect::<Vec<_>>().join(" ")
 }
 
-fn with_command(id: &str, ran: Option<&str>, printed: Element) -> Element {
+pub(super) fn with_command(id: &str, ran: Option<&str>, printed: Element) -> Element {
   let Some(ran) = ran else { return printed };
   let both = Column::new()
     .width(ALL)
@@ -348,7 +348,8 @@ pub fn below(
       Some(used.into())
     }
     Opens::Sent(of) => {
-      let sent = sent(&format!("{id}-sent"), of.clone());
+      let ran = step.did.explained().map(|explained| &*explained.command);
+      let sent = with_command(id, ran, sent(&format!("{id}-sent"), of.clone()));
       if step.pictures.is_empty() {
         return Some(sent);
       }

@@ -48,7 +48,7 @@ pub enum News {
   },
   Read {
     texts: Arc<[Arc<str>]>,
-    written_by: Vec<(String, u64)>,
+    mail: Vec<Mail>,
   },
   Stage(Stage),
   StoppedBy(Stopper),
@@ -168,16 +168,10 @@ impl From<Entry> for Event {
           },
           HelperNews::Step(step) => of_step(step, pictures),
           HelperNews::Woken(all) => woken(&all.into_iter().map(Became::from).collect::<Vec<_>>(), true),
-          HelperNews::Read(all) => {
-            let (texts, written_by): (Vec<Arc<str>>, _) = all
-              .into_iter()
-              .map(|mail| (mail.text.into(), (mail.written_by, mail.at)))
-              .unzip();
-            News::Read {
-              texts: texts.into(),
-              written_by,
-            }
-          }
+          HelperNews::Read(mail) => News::Read {
+            texts: mail.iter().map(|mail| mail.text.as_str().into()).collect(),
+            mail,
+          },
           HelperNews::Ended(how) => News::Ended(how),
           HelperNews::Stage(stage) => News::Stage(stage),
           HelperNews::StoppedBy(stopper) => News::StoppedBy(stopper),

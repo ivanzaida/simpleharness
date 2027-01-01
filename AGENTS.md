@@ -67,7 +67,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the five files; the next build puts ours back |
 | `python scripts/dev.py release` | builds the five programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development, a path of this computer or a need for a DLL of the C runtime |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
-| `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
+| `python scripts/dev.py picture <filter>` | the same as `test`, with those that hold nothing but a picture as well, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
@@ -118,8 +118,31 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - `test` runs the programs of all crates side by side. One that has not said a word for two minutes is stopped, and `test`
   prints which of its tests do not end and where their threads stand. For another program that stands still:
   `python scripts/stacks.py <process number>`.
+- Tests with real windows or a limit of real time are named in `ALONE` in `scripts/dev.py`. They run after all others of the same
+  `test`, sixteen at once, and never beside those of another worktree: the second call waits and says so. One without such a test
+  waits for nobody. What fails beside the others of its group is named in `ONE_AT_A_TIME` as well. `test --ci` runs all of them among
+  the other tests.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
+
+## Tests
+
+There are about 7,000, and those that draw a whole window cost a hundred times what one of a function does. So the aim is not more of
+them but that each rule is held once, where it costs least.
+
+- A test holds a rule of ours: what a person sees, or what a module decides. Before you write one, look for the test that holds this
+  rule and add a case to it. That goes for a finding of a review and for a mended fault as well.
+- What is shown is decided by a function and tested there without a screen, as `story_` is. A test with a screen is for what only a
+  window can do: a press, the focus, a movement.
+- A rule is tested at one level. `app` does not repeat what `ui` holds, and a `whole_` test goes a way once, from end to end.
+- lurq, Rust, serde, SQLite, git and Windows are not tested here. A fault of lurq is reported, and its test belongs there.
+- A value or an agent gets a test of its own only where our code goes another way for it.
+- Pixels stand in the one test that says how a component is drawn, and in no test of what it does. That a long chat renders no more is
+  shown by comparing it with a short one, not by a number.
+- No test fails because the computer is slow. One that needs real windows, or judges afterwards how long something took, however long
+  that may be, gets its name into `ALONE` in `scripts/dev.py`. A limit that only stands for "at once" is none: say by the order of
+  events what has to come first, or measure what the thread itself has worked, with `thread_time`. Whoever only waits so that a test
+  does not hang waits for a minute, and for something that does not come by itself in that time.
 
 ## The code
 

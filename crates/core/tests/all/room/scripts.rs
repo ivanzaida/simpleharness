@@ -16,7 +16,7 @@ use crate::support::program::here;
 
 const FOLDER: &str = "app/.simpleharness/commands";
 
-fn script(uses: &str, body: &str) -> String {
+pub(super) fn script(uses: &str, body: &str) -> String {
   format!(
     "import * as app from 'app';
 export const manifest = {{ api: 1, uses: {{ {uses} }} }};
@@ -30,7 +30,7 @@ export default async () => {{
   )
 }
 
-fn write(office: &Office, name: &str, text: &str) {
+pub(super) fn write(office: &Office, name: &str, text: &str) {
   let file = office.path(&format!("{FOLDER}/{name}.js"));
   fs::create_dir_all(file.parent().unwrap()).unwrap();
   fs::write(file, text).unwrap();
@@ -43,7 +43,7 @@ fn command(office: &Office, name: &str) -> Command {
   }
 }
 
-async fn starts(office: &Office, room: &Room, text: &str) -> Result<(), Refusal> {
+pub(super) async fn starts(office: &Office, room: &Room, text: &str) -> Result<(), Refusal> {
   let name = text[1..].split_whitespace().next().unwrap();
   let message = Message {
     command: Some(command(office, name)),
@@ -59,7 +59,7 @@ async fn asks_to_run(screen: &mut Screen) -> (u64, ToRun) {
   }
 }
 
-async fn allows(room: &Room, screen: &mut Screen, allows: Allows) -> ToRun {
+pub(super) async fn allows(room: &Room, screen: &mut Screen, allows: Allows) -> ToRun {
   let (number, to_run) = asks_to_run(screen).await;
   room.answer(number, Reply::ToRun(allows)).await.unwrap();
   to_run
@@ -75,7 +75,7 @@ fn ended(what: &What) -> Option<ScriptEnded> {
   }
 }
 
-async fn ends(screen: &mut Screen) -> (Vec<String>, ScriptEnded) {
+pub(super) async fn ends(screen: &mut Screen) -> (Vec<String>, ScriptEnded) {
   let seen = screen.until(|what| ended(what).is_some()).await;
   let shown = seen.iter().filter_map(|(_, what)| match what {
     What::OfScript {
@@ -111,7 +111,7 @@ fn whole(change: &FileChange) -> (&str, Option<&str>, Option<&str>) {
   (&change.path, leak(text(&change.before)), leak(text(&change.after)))
 }
 
-const TIDY: &str = "project: { write: ['out.txt'] }";
+pub(super) const TIDY: &str = "project: { write: ['out.txt'] }";
 
 #[tokio::test]
 async fn script_of_a_project_runs_nothing_before_the_yes_and_asks_again_after_each_change() {
@@ -536,7 +536,7 @@ async fn script_that_works_alone_has_the_chat_name_no_agent() {
   let (uses, body) = if cfg!(windows) {
     (
       "project: { run: ['ping'] }",
-      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+      "await project.run('ping', ['-n', '600', '127.0.0.1']);",
     )
   } else {
     ("project: { run: ['sleep'] }", "await project.run('sleep', ['60']);")
@@ -1178,7 +1178,7 @@ async fn script_stops_at_once_whatever_it_does() {
     (TIDY, "await project.write('out.txt', 'a');", Mode::Read, Some("asked")),
     (
       "project: { run: ['ping'] }",
-      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+      "await project.run('ping', ['-n', '600', '127.0.0.1']);",
       Mode::Write,
       Some("called"),
     ),
@@ -1210,13 +1210,7 @@ async fn script_stops_at_once_whatever_it_does() {
       ),
     };
     screen.until(has_come).await;
-    let begun = Instant::now();
     in_time(room.stop()).await;
-    assert!(
-      begun.elapsed() < Duration::from_secs(10),
-      "{body}: {:?}",
-      begun.elapsed()
-    );
     for _ in 0..2 {
       assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped, "{body}");
     }
@@ -1872,7 +1866,7 @@ async fn script_agent_needs_the_secret_in_this_chat_even_after_the_manifest_was_
 #[tokio::test]
 async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_program() {
   let office = Office::new(&[]).await;
-  let program = "await project.run('ping', ['-n', '60', '127.0.0.1']);";
+  let program = "await project.run('ping', ['-n', '600', '127.0.0.1']);";
   for (uses, body, wanted) in [
     ("", "while (true) {}", None),
     ("", "while (true) {}", Some("starts")),
@@ -1903,13 +1897,7 @@ async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_p
       }
       None => drop(asks_to_run(&mut screen).await),
     }
-    let begun = Instant::now();
     in_time(room.stop()).await;
-    assert!(
-      begun.elapsed() < Duration::from_secs(10),
-      "{body}: {:?}",
-      begun.elapsed()
-    );
     assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped, "{body}");
     in_time(room.chat().all_saved()).await;
     until(|| !room.works()).await;

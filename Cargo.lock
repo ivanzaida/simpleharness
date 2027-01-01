@@ -2515,9 +2515,9 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lurq"
-version = "0.90.2"
+version = "0.91.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "833002f73b0be811788869969eb5cade3c99479e29aefc18f509aa73e377a9d3"
+checksum = "3409f14d1f81c96c3c6bc7eb00aa3f7ff91edbba0acfd16969caf3b2f814e98f"
 dependencies = [
  "android-activity",
  "arboard",
@@ -2576,9 +2576,9 @@ dependencies = [
 
 [[package]]
 name = "lurq_browser"
-version = "0.90.2"
+version = "0.91.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5dfbc4dccb011ecb8e71adc0d76810af88420e803fe31cc773fa1c1a761b265f"
+checksum = "4fcc88be652bf4b36ed8dd006253c960ba929c275cfc6dafcf29a6cd0de441dd"
 dependencies = [
  "block2 0.6.2",
  "lurq",
@@ -2592,9 +2592,9 @@ dependencies = [
 
 [[package]]
 name = "lurq_browser_engine"
-version = "0.90.2"
+version = "0.91.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65145111a06266ab43367f282526f954b00d01fac5c7e845ca277ad57085ae9d"
+checksum = "c64bfd793703bcbb524b86323077a4d3d15ac5f416f384c61be8a0d0690a32c2"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",

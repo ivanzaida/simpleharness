@@ -7,8 +7,9 @@ use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_ui::code;
+use simpleharness_ui::controls::icon_button;
 use simpleharness_ui::pane::{
-  File, GoesOn, Heading, Helper, Item, List, NotApplied, Pane, Picked, Pin, Press, Stands, Task, halves, nothing, pane,
+  File, GoesOn, Helper, Item, List, NotApplied, Pane, Picked, Stands, Sum, Task, halves, nothing, pane,
 };
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::screen::now;
@@ -32,16 +33,10 @@ fn take<T>(taken: &Taken<T>) -> Vec<T> {
   std::mem::take(&mut taken.lock().unwrap())
 }
 
-fn heading(on_press: Arc<dyn Fn(Press) + Send + Sync>) -> Heading {
-  Heading {
-    id: "changes".into(),
-    title: "Changes".to_owned(),
-    note: Some("2 files".to_owned()),
+fn sum() -> Sum {
+  Sum {
+    note: Some("2 files".into()),
     lines: None,
-    adds: None,
-    pin: Pin::Off,
-    is_large: false,
-    on_press,
   }
 }
 
@@ -65,6 +60,7 @@ fn helper(number: u32, stands: Stands) -> Helper {
     number,
     name: format!("tests {number}").into(),
     agent: "DeepSeek".into(),
+    worktree: None,
     lines: None,
     stands,
     goes_on: GoesOn::No,
@@ -83,6 +79,11 @@ fn list<T: Item>(items: impl Into<Arc<[T]>>, chosen: Option<T::Key>) -> List<T> 
   }
 }
 
+fn goes_to_the_sum(screen: &mut Screen) {
+  screen.hover_at(200.0, 18.0);
+  screen.settle();
+}
+
 /// Without the symbols, which are letters of a font of their own.
 fn says(screen: &Screen, id: &str) -> String {
   let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
@@ -98,10 +99,11 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
 
 /// So that a press counts from the start.
 fn in_a_pane<T: Item>(height: u32, draws: impl Fn() -> List<T> + Send + Sync + 'static) -> Screen {
-  let mut screen = Screen::of((WIDE, height), move |_| {
-    pane(heading(Arc::new(|_| {})))
+  let mut screen = Screen::of((WIDE, height), move |ctx| {
+    let elsewhere = icon_button("x", "Elsewhere").id("elsewhere").mount(ctx);
+    pane(sum())
       .list(draws())
-      .below(Row::new().id("below").height(4000.0))
+      .below(Row::new().id("below").height(4000.0).child(elsewhere))
       .into()
   });
   screen.wait(TO_SEE_IT);
@@ -115,98 +117,41 @@ fn pane_has_the_measures_of_the_drawing() {
     let bounds = screen.bounds(id);
     (bounds.x, bounds.y, bounds.width, bounds.height)
   };
-  assert_eq!(of(&mut screen, "close-changes"), (484.0, 8.0, 28.0, 28.0));
-  assert_eq!(of(&mut screen, "enlarge-changes"), (454.0, 8.0, 28.0, 28.0));
-  assert_eq!(of(&mut screen, "pin-changes"), (424.0, 8.0, 28.0, 28.0));
-  assert_eq!(of(&mut screen, "row-src/file1.rs"), (8.0, 44.0, 504.0, 36.0));
-  assert_eq!(of(&mut screen, "row-src/file2.rs"), (8.0, 82.0, 504.0, 36.0));
+  assert_eq!(of(&mut screen, "row-src/file1.rs"), (8.0, 36.0, 504.0, 36.0));
+  assert_eq!(of(&mut screen, "row-src/file2.rs"), (8.0, 74.0, 504.0, 36.0));
   let more = screen.bounds("more-row");
-  assert_eq!(more.center().1, 44.0 + 6.0 * 38.0 + 18.0);
-  assert_eq!(of(&mut screen, "below").1, 44.0 + 6.0 * 38.0 + 36.0 + 8.0);
+  assert_eq!(more.center().1, 36.0 + 6.0 * 38.0 + 18.0);
+  assert_eq!(of(&mut screen, "below").1, 36.0 + 6.0 * 38.0 + 36.0 + 8.0);
 }
 
 #[test]
-fn pane_heading_says_what_was_pressed() {
-  let (taken, on_press) = keeps();
-  let mut screen = Screen::of((WIDE, 200), move |_| {
-    pane(heading(on_press.clone())).empty("No changes yet").into()
-  });
-  assert!(screen.shows("No changes yet"));
-  for (id, press) in [
-    ("pin-changes", Press::Pin),
-    ("enlarge-changes", Press::Enlarge),
-    ("close-changes", Press::Close),
-  ] {
-    screen.click(id);
-    screen.key("Enter");
-    screen.key("Space");
-    assert_eq!(screen.focus().as_deref(), Some(id));
-    assert_eq!(take(&taken), [press; 3], "{id}");
-    screen.key("Tab");
-  }
-}
-
-#[test]
-fn pane_heading_shows_how_the_pane_stands() {
-  let (taken, on_press) = keeps();
-  let pin = Signal::new((Pin::Off, false));
-  let mut screen = {
-    let pin = pin.clone();
-    Screen::of((WIDE, 200), move |_| {
-      let (pin, is_large) = pin.get();
-      Heading {
-        pin,
-        is_large,
-        ..heading(on_press.clone())
-      }
-      .into()
-    })
-  };
-  assert_eq!(screen.label("pin-changes"), "Keep open");
-  assert_eq!(screen.label("enlarge-changes"), "Make larger");
-  pin.set((Pin::On, true));
-  screen.settle();
-  assert_eq!(screen.label("pin-changes"), "No longer keep open");
-  assert_eq!(screen.label("enlarge-changes"), "Make smaller");
-  screen.hover("pin-changes");
-  screen.wait(REST);
-  assert!(screen.shows("No longer keep open"));
-  pin.set((Pin::NotNow, true));
-  screen.settle();
-  screen.click("pin-changes");
-  assert_eq!(take(&taken), []);
-  screen.click("enlarge-changes");
-  assert_eq!(take(&taken), [Press::Enlarge]);
-}
-
-#[test]
-fn pane_heading_cuts_its_names_and_no_button() {
-  let long = Heading {
-    title: "departures_and_arrivals_".repeat(11),
-    note: Some("src/import/operators/".repeat(12)),
+fn pane_sum_cuts_its_note_and_no_number() {
+  let long = Sum {
+    note: Some("src/import/operators/".repeat(12).into()),
     lines: Some(Lines {
       added: 12_412,
       removed: 9_096,
     }),
-    ..heading(Arc::new(|_| {}))
   };
-  for wide in [WIDE, 280] {
+  for wide in [WIDE, 320] {
     let long = long.clone();
     let mut screen = Screen::of((wide, 200), move |_| {
-      Column::new().id("heading").child(long.clone()).into()
+      let holds = pane(long.clone()).empty("No changes yet");
+      Column::new().id("pane").child(holds).into()
     });
-    let out = screen.sticks_out_of("heading");
+    let out = screen.sticks_out_of("pane");
     assert!(out.is_empty(), "{out:#?}");
-    for (id, from_the_right) in [
-      ("pin-changes", 96.0),
-      ("enlarge-changes", 66.0),
-      ("close-changes", 36.0),
-    ] {
-      let bounds = screen.bounds(id);
-      assert_eq!((bounds.width, bounds.height), (28.0, 28.0), "{id} in {wide}");
-      assert_eq!(bounds.x, wide as f32 - from_the_right, "{id} in {wide}");
-    }
+    assert!(screen.text("pane").contains("+12,412"));
   }
+}
+
+#[test]
+fn pane_without_a_sum_gives_its_room_to_the_rest() {
+  let mut screen = Screen::of((WIDE, 200), |_| {
+    let below = Column::new().id("below").size(520.0, 200.0);
+    pane(Sum::default()).below(below).into()
+  });
+  assert_eq!(screen.bounds("below").y, 0.0);
 }
 
 #[test]
@@ -326,7 +271,7 @@ fn pane_list_cuts_a_long_name_and_never_a_number() {
       )
     };
     let mut screen = Screen::of((width, 300), move |_| {
-      pane(heading(Arc::new(|_| {}))).list(list([shown.clone()], None)).into()
+      pane(sum()).list(list([shown.clone()], None)).into()
     });
     screen.settle();
     assert!(says(&screen, "row-1").contains("+12,345 −6,789 at its limit until 16:00"));
@@ -507,7 +452,7 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
   );
   shows(&mut screen, &[(3, works()), (1, over())]);
   assert_eq!(screen.ids("row-"), ["row-1", "row-3"]);
-  screen.hover("close-changes");
+  goes_to_the_sum(&mut screen);
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
   screen.hover("row-1");
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
@@ -671,7 +616,7 @@ fn pane_list_takes_no_press_for_a_row_that_a_shrinking_list_brought_back() {
         is_whole: true,
         ..list((1..=20).map(works).collect::<Vec<_>>(), None)
       };
-      pane(heading(Arc::new(|_| {})))
+      pane(sum())
         .list(helpers.stops(true, refused.get()))
         .below(Row::new().id("below").height(4000.0))
         .into()
@@ -894,18 +839,16 @@ fn pane_list_comes_to_what_is_chosen_again() {
 
 #[test]
 fn pane_list_leaves_room_for_what_is_below() {
-  let mut screen = in_a_pane(444, || list(files(100), Some("src/file50.rs".into())));
+  let mut screen = in_a_pane(436, || list(files(100), Some("src/file50.rs".into())));
   let below = screen.bounds("below").y;
-  assert_eq!(below, 44.0 + 220.0, "a little more than half");
+  assert_eq!(below, 36.0 + 220.0, "a little more than half");
   assert!(screen.in_view("row-src/file50.rs"));
   screen.scroll("row-src/file50.rs", 10_000.0);
   screen.settle();
   assert!(screen.in_view("more-row"));
   assert_eq!(screen.bounds("below").y, below);
 
-  let mut alone = Screen::of((WIDE, 444), |_| {
-    pane(heading(Arc::new(|_| {}))).list(list(files(100), None)).into()
-  });
+  let mut alone = Screen::of((WIDE, 444), |_| pane(sum()).list(list(files(100), None)).into());
   alone.click("more-row");
   alone.key("Shift+Tab");
   assert_eq!(alone.focus().as_deref(), Some("row-src/file100.rs"));
@@ -923,11 +866,11 @@ fn pane_gives_what_is_below_all_the_rest() {
   };
   let mut screen = Screen::of((WIDE, 600), move |_| {
     let shows = Column::new().size(520.0, 600.0);
-    let pane = pane(heading(Arc::new(|_| {}))).below(text("text"));
+    let pane = pane(sum()).below(text("text"));
     shows.child(pane).into()
   });
   let file = screen.bounds("text");
-  assert_eq!((file.y, file.width, file.height), (44.0, 520.0, 556.0));
+  assert_eq!((file.y, file.width, file.height), (36.0, 520.0, 564.0));
 }
 
 #[test]
@@ -1051,7 +994,7 @@ fn stays_under_the_pointer(screen: &mut Screen, row: &str, whole: &str) {
   screen.leave();
   screen.wait(REST);
   // It fades out, and nothing but what the pointer comes to asks for a frame here.
-  screen.hover("close-changes");
+  screen.hover("elsewhere");
   assert!(!screen.shows(whole), "{row}");
 }
 
@@ -1068,7 +1011,7 @@ fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next() {
         on_press: on_press.clone(),
         ..list(files.clone(), None)
       };
-      let pane = pane(heading(Arc::new(|_| {}))).list(list);
+      let pane = pane(sum()).list(list);
       let pane = Column::new().size(WIDE as f32, 600.0).child(pane);
       Row::new()
         .child(Row::new().width(PLACE).flex_shrink(0.0))
@@ -1122,7 +1065,7 @@ fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next_in_a_pane_that_fills_
         on_press: on_press.clone(),
         ..list(tasks.to_vec(), None)
       };
-      let pane = pane(heading(Arc::new(|_| {}))).list(list);
+      let pane = pane(sum()).list(list);
       let pane = Column::new().size(900.0, HIGH as f32 - from_top).child(pane);
       Column::new()
         .child(Row::new().height(from_top).flex_shrink(0.0))
@@ -1133,7 +1076,7 @@ fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next_in_a_pane_that_fills_
     for (from, to) in (2..=4).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
       screen.leave();
       screen.wait(REST);
-      screen.hover("close-changes");
+      goes_to_the_sum(&mut screen);
       screen.wait(REST);
       screen.hover(&format!("row-{from}"));
       screen.wait(REST);
@@ -1237,7 +1180,7 @@ fn pane_list_says_what_the_agent_says_of_a_command_over_all_of_it() {
   );
   screen.picture("pane-explained");
   screen.leave();
-  screen.hover("close-changes");
+  goes_to_the_sum(&mut screen);
   screen.wait(REST);
   while screen.focus().as_deref() != Some("row-1") {
     screen.key("Tab");
@@ -1396,13 +1339,12 @@ fn pane_list_renders_only_what_changed() {
     let done = |number| helper(number, Stands::Done { after: Some(1000) });
     let items: Arc<[Helper]> = [runs(1)].into_iter().chain((2..=100).map(done)).collect();
     let on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync> = Arc::new(|_| {});
-    let heading = heading(Arc::new(|_| {}));
     Screen::of((WIDE, 600), move |_| {
       let list = List {
         on_press: on_press.clone(),
         ..list(items.clone(), Some(chosen.get()))
       };
-      pane(heading.clone()).list(list).into()
+      pane(sum()).list(list).into()
     })
   };
   screen.click("more-row");
@@ -1468,15 +1410,15 @@ fn pane_looks_the_same_if_a_component_brings_its_list() {
     }));
     painted
   }
-  let top = || pane(heading(Arc::new(|_| {})));
-  let ids = ["close-changes", "row-src/file1.rs", "more-row", "below"];
+  let top = || pane(sum());
+  let ids = ["row-src/file1.rs", "more-row", "below"];
   assert_eq!(
     looks(move |list, below| top().holds(halves(list, Some(below.into()))), &ids),
     looks(move |list, below| top().list(list).below(below), &ids)
   );
   assert_eq!(
-    looks(move |list, _| top().holds(halves(list, None)), &ids[..3]),
-    looks(move |list, _| top().list(list), &ids[..3])
+    looks(move |list, _| top().holds(halves(list, None)), &ids[..2]),
+    looks(move |list, _| top().list(list), &ids[..2])
   );
 }
 
@@ -1485,9 +1427,7 @@ fn pane_says_what_is_there_in_place_of_a_file() {
   let name = "departures_and_arrivals_".repeat(10);
   let mut screen = Screen::of((300, 400), move |_| {
     let says = nothing(&format!("{name}.sqlite is as it was again"));
-    pane(heading(Arc::new(|_| {})))
-      .below(Column::new().id("says").child(says))
-      .into()
+    pane(sum()).below(Column::new().id("says").child(says)).into()
   });
   assert!(screen.shows("as it was again"));
   let out = screen.sticks_out_of("says");

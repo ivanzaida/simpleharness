@@ -2,7 +2,6 @@ use std::slice;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use futures_util::future::BoxFuture;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
@@ -10,6 +9,7 @@ use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use simpleharness::web::agent::hands::Hands;
+use simpleharness::web::profiles::{Profiles, THIS_COMPUTER};
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{
   Act, Aim, Asked, Missing, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, What, Working,
@@ -37,6 +37,9 @@ fn next_number() -> u64 {
 pub struct Played {
   clock: Clock,
   runtime: Handle,
+  profiles: Profiles,
+  deleted: Mutex<Vec<String>>,
+  projects_before: Mutex<Vec<String>>,
   pages: Mutex<Vec<Weak<PlayedPage>>>,
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
@@ -63,7 +66,6 @@ pub struct PlayedPage {
   opens: Signal<Option<Opened>>,
   saves: Signal<Option<Saved>>,
   has_the_keyboard: AtomicBool,
-  is_written_in: AtomicBool,
   stop: Arc<AtomicUsize>,
   asked: Arc<Mutex<Vec<String>>>,
   hands: Arc<Hands>,
@@ -91,6 +93,9 @@ impl Played {
     Self {
       clock,
       runtime,
+      profiles: Profiles::new(|| None, THIS_COMPUTER),
+      deleted: Mutex::default(),
+      projects_before: Mutex::default(),
       pages: Mutex::default(),
       cannot_start: AtomicBool::new(false),
       is_not_installed: AtomicBool::new(false),
@@ -134,6 +139,14 @@ impl Played {
     self.keeps_agents_out.store(true, Ordering::Relaxed);
   }
 
+  pub fn deleted(&self) -> Vec<String> {
+    lock(&self.deleted).clone()
+  }
+
+  pub fn projects_before(&self) -> Vec<String> {
+    lock(&self.projects_before).clone()
+  }
+
   pub fn theme(&self) -> Option<Theme> {
     *lock(&self.theme)
   }
@@ -168,7 +181,6 @@ impl Played {
       opens: Signal::new(None),
       saves: Signal::new(None),
       has_the_keyboard: AtomicBool::new(false),
-      is_written_in: AtomicBool::new(false),
       stop: Arc::default(),
       asked: Arc::default(),
       hands: Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins()),
@@ -210,7 +222,13 @@ impl PlayedPage {
   }
 
   pub fn goes_by_itself_to(&self, address: &str) {
-    if self.hands.may_go_to(address) {
+    if self.hands.may_go_to(address, false) {
+      set(&self.address, address.to_owned());
+    }
+  }
+
+  pub fn is_led_by_the_person_to(&self, address: &str) {
+    if self.hands.may_go_to(address, true) {
       set(&self.address, address.to_owned());
     }
   }
@@ -310,10 +328,6 @@ impl PlayedPage {
     set(&self.stands, if is_stuck { Stands::Stuck } else { Stands::Shown });
   }
 
-  pub fn is_written_in(&self, is_written_in: bool) {
-    self.is_written_in.store(is_written_in, Ordering::Relaxed);
-  }
-
   pub fn is_with_the_keyboard(&self) -> bool {
     self.has_the_keyboard.load(Ordering::Relaxed)
   }
@@ -354,6 +368,19 @@ impl Web for Played {
       return None;
     }
     Some(self.page(address.as_str(), whose, on_window))
+  }
+
+  fn profiles(&self) -> &Profiles {
+    &self.profiles
+  }
+
+  fn deletes(&self, profile: &str) {
+    lock(&self.deleted).push(profile.to_owned());
+    self.profiles.is_deleted(profile);
+  }
+
+  fn deletes_those_of_projects(&self, folders: Vec<String>) {
+    lock(&self.projects_before).extend(folders);
   }
 
   fn tells_the_theme(&self, theme: Theme) {
@@ -441,18 +468,9 @@ impl Page for PlayedPage {
     self.has_the_keyboard.store(has, Ordering::Relaxed);
   }
 
-  fn hears_typing(&self) {
-    self.is_written_in(true);
-  }
-
-  fn is_written_in(&self) -> BoxFuture<'static, bool> {
-    let is_written_in = self.is_written_in.load(Ordering::Relaxed);
-    Box::pin(async move { is_written_in })
-  }
-
   fn go(&self, address: &Url) {
     self.is_sent(format!("go {address}"));
-    self.goes_by_itself_to(address.as_str());
+    self.is_led_by_the_person_to(address.as_str());
   }
 
   fn back(&self) {
@@ -487,8 +505,10 @@ impl Page for PlayedPage {
   fn view(&self) -> Element {
     let says = format!("The page {}", self.address.get_untracked());
     let asked = self.asked.clone();
+    let turns = self.hands.clone();
     Column::new()
       .id("played-page")
+      .on_wheel(move |_| turns.is_touched())
       .size(ALL, ALL)
       .padding(16.0)
       .background(Color::new(252, 252, 250, 255))
@@ -544,6 +564,9 @@ impl Page for PlayedPage {
       let _ = pauses.wait_for(|pauses| !*pauses).await;
       if !hands.is_acting() {
         return Err(NotDone::ByPerson);
+      }
+      if matches!(act, Act::Leave(_)) {
+        hands.leads_the_page();
       }
       lock(&done).push(act);
       Ok(())

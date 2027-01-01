@@ -282,6 +282,7 @@ impl Overview {
     self.tell_of_storage().await?;
     let now = self.crash.borrow_and_update().clone();
     self.say(News::Crash(now)).await?;
+    let mut worktrees = self.parts.worktrees.follow();
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -311,6 +312,7 @@ impl Overview {
           let now = not_read.borrow_and_update().clone();
           self.say(News::NotRead(now)).await?;
         }
+        Ok(()) = worktrees.changed() => self.say(News::WorktreesChanged).await?,
         Ok(()) = self.updates.changed() => {
           let now = self.updates.borrow_and_update().clone();
           self.say(News::Update(now)).await?;

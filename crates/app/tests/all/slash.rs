@@ -1106,14 +1106,14 @@ fn slash_opens_what_is_under_the_box_and_beside_the_chat() {
 fn slash_browser_opens_over_a_new_chat_that_has_no_room_beside_it() {
   let stage = Stage::drawn();
   let mut screen = new_chat(&stage);
-  screen.resize(1000, 760);
+  screen.resize(760, 760);
   screen.settle();
   picks(&mut screen, "browser");
   assert!(screen.desk.side.shows(&Pane::Browser));
   assert!(screen.is_there("place-of-panes"), "{}", screen.outline());
   assert!(screen.is_there("browser-new"), "{}", screen.outline());
   let pane = screen.bounds("place-of-panes");
-  assert!(pane.width > 400.0 && pane.height > 600.0, "{pane:?}");
+  assert!(pane.width == 400.0 && pane.height > 600.0, "{pane:?}");
   assert!(screen.in_view("browser-new"), "{}", screen.outline());
   assert!(screen.in_view("browser-address"), "{}", screen.outline());
   assert_eq!(screen.focus().as_deref(), Some("browser-address"));
@@ -1121,10 +1121,7 @@ fn slash_browser_opens_over_a_new_chat_that_has_no_room_beside_it() {
   assert!(field.x < pane.x, "{field:?} is under the pane");
   screen.click_at(field.x + 8.0, field.center().1, MouseButton::Left, 1);
   screen.settle();
-  assert!(
-    screen.is_there("place-of-panes") && screen.is_there("browser-new"),
-    "the pane stays"
-  );
+  assert!(!screen.is_there("place-of-panes"), "a press beside it");
 }
 
 #[test]
@@ -1557,6 +1554,76 @@ fn slash_compact_has_the_chosen_agent_say_what_works() {
     other => panic!("{other:?}"),
   });
   assert_eq!(kept, "the numbers");
+}
+
+#[test]
+fn slash_and_message_leave_in_the_box_what_is_typed_before_the_runner_answers() {
+  let cases: [(&str, &[&str], &str); 6] = [
+    ("/compact slow", &[], "/compact slowone"),
+    ("/compact slow", &["Ctrl+Home"], "one/compact slow"),
+    ("/review the import", &["Left", "Left"], "/review the impoonert"),
+    ("/release v2", &["Ctrl+A"], "one"),
+    ("/tidy v2", &[], "/tidy v2one"),
+    ("Fix the importer", &["Ctrl+Home", "Right"], "Foneix the importer"),
+  ];
+  for (sent, goes_to, both) in cases {
+    for is_refused in [false, true] {
+      let stage = Stage::drawn();
+      let mut script = skill("tidy", "", Whose::Project);
+      script.is_script = true;
+      stage.change(|world| world.offered.push(script));
+      let is_say = |ask: &Ask| matches!(ask, Ask::Say { .. });
+      if is_refused {
+        stage.refuses(is_say, "The disk is full.");
+      }
+      let held = stage.holds(is_say);
+      let mut screen = opened(&stage);
+      writes(&mut screen, sent);
+      screen.key("Enter");
+      screen.settle();
+      assert!(shown(&screen).sending.get_untracked(), "{sent}");
+      goes_to.iter().for_each(|key| screen.key(key));
+      writes(&mut screen, "one");
+      screen.key("Left");
+      screen.key("Enter");
+      screen.settle();
+      assert_eq!(screen.value(TEXT), both);
+      held.go();
+      screen.until("the runner has answered", |s| !shown(s).sending.get_untracked());
+      screen.settle();
+      let left = if is_refused { both } else { "one" };
+      assert_eq!(screen.value(TEXT), left, "{sent}, refused: {is_refused}");
+      screen.write("+");
+      assert_eq!(screen.value(TEXT), left.replacen("one", "on+e", 1), "{sent}");
+      let said = said(&stage);
+      assert_eq!((said.len(), &*said[0].text), (1, sent));
+    }
+  }
+}
+
+#[test]
+fn slash_name_written_while_a_picked_one_is_on_its_way_is_ours() {
+  for is_refused in [false, true] {
+    let stage = Stage::drawn();
+    let is_say = |ask: &Ask| matches!(ask, Ask::Say { .. });
+    if is_refused {
+      stage.refuses(is_say, "The disk is full.");
+    }
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage);
+    let own = picks_own_plan(&stage, &mut screen);
+    writes(&mut screen, "a bridge");
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Ctrl+A");
+    writes(&mut screen, "/plan next");
+    held.go();
+    screen.until("the runner has answered", |s| !shown(s).sending.get_untracked());
+    screen.settle();
+    assert_eq!(screen.value(TEXT), "/plan next");
+    assert!(screen.shows("Plan first"), "refused: {is_refused}");
+    assert_eq!(said(&stage), [message("/plan a bridge", Some(own))]);
+  }
 }
 
 #[test]

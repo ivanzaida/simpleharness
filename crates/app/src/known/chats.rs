@@ -71,6 +71,7 @@ pub struct Keeping {
 struct OnItsWay {
   stop: CancellationToken,
   begins_no_turn: bool,
+  is_taken: bool,
 }
 
 pub fn next_identity() -> u64 {
@@ -83,8 +84,10 @@ fn list(known: &Known) -> &Truth<List, Listing> {
   open.list.get_or_init(|| {
     let first = lock(&open.first).take();
     let first = first.unwrap_or_else(|| known.0.shown.get_untracked());
-    let chats = known.0.chats.clone();
-    Truth::new(List::new(first), List::says, move |listing| listing.show(&chats))
+    let (chats, there) = (known.0.chats.clone(), known.0.there.clone());
+    Truth::new(List::new(first), List::says, move |listing| {
+      listing.show(&chats, &there)
+    })
   })
 }
 
@@ -129,10 +132,7 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
     Place::Chat(id) => list(known).change(|list| list.chat(*id, known)),
   };
   let number = chat.number.get_untracked();
-  known
-    .0
-    .side
-    .turn(before.here(), chat.here(), chat.project.get_untracked());
+  known.0.side.turn(before.here(), chat.here());
   if chat != before {
     let left = before.number.get_untracked();
     list(known).change(|list| list.turn(left, number));
@@ -181,6 +181,12 @@ pub fn chat(known: &Known, id: ChatId) -> OpenChat {
 
 pub fn new_chat(known: &Known) -> OpenChat {
   list(known).change(|list| list.new_chat())
+}
+
+pub fn numbers_by_identity(known: &Known) -> Vec<(u64, ChatId)> {
+  let open = list(known).change(|list| list.all_open());
+  let number = |chat: &OpenChat| Some((chat.identity, chat.number.get_untracked()?));
+  open.iter().filter_map(number).collect()
 }
 
 pub fn marked(settings: &Settings, switches: Switches) -> Marked {

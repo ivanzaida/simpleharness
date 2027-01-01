@@ -1,5 +1,5 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -20,7 +20,7 @@ use crate::desk::Desk;
 use crate::frame::room::focus::lock;
 use crate::frame::room::{Layout, Stands};
 use crate::known::OpenChat;
-use crate::place::{OpenPane, Pane, Side};
+use crate::place::{Pane, Side};
 
 #[derive(Clone, PartialEq)]
 pub struct ChangesLineProps {
@@ -134,16 +134,15 @@ struct Stand {
 
 impl Stand {
   fn of(side: &Side, layout: &Layout) -> Self {
-    let (is_wanted, fit, panes): (_, _, Arc<[OpenPane]>) =
-      (side.details().get(), layout.fit().get(), side.panes().get());
+    let (is_wanted, fit, opened) = (side.details().get(), layout.fit().get(), side.opened().get());
     // A proposed change stands in the same pane.
-    let is_open = |open: &OpenPane| matches!(open.pane, Pane::Changes { .. } | Pane::Proposed { .. });
+    let is_one = |shown: &Pane| matches!(shown, Pane::Changes { .. } | Pane::Proposed { .. });
     let has_details = is_wanted && fit.details;
     Self {
-      says_it: panes.is_empty() && has_details || panes.iter().any(is_open),
+      says_it: has_details || opened.shown().is_some_and(is_one),
       has_details,
       panes: fit.panes,
-      is_reckoned: fit.panes.is_some() != panes.is_empty(),
+      is_reckoned: fit.panes.is_some() == opened.is_open,
     }
   }
 
@@ -152,8 +151,7 @@ impl Stand {
     match (before.panes, self.panes) {
       (None, now) if lies_over(now) => Some(OPENS),
       (before, None) if lies_over(before) => Some(GOES),
-      (None, None) if before.has_details == self.has_details => None,
-      (Some(_), Some(_)) => None,
+      (None, None) | (Some(_), Some(_)) if before.has_details == self.has_details => None,
       _ => Some(TAKES_A_PLACE),
     }
   }

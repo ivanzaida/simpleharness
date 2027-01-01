@@ -15,6 +15,7 @@ mod start_with;
 mod storage;
 mod updates;
 pub mod usage;
+pub mod worktrees;
 
 use std::sync::Arc;
 
@@ -43,6 +44,7 @@ use crate::settings::general::GeneralPage;
 use crate::settings::project::{ProjectPage, ProjectPageProps};
 use crate::settings::servers::ServersPage;
 use crate::settings::usage::UsagePage;
+use crate::settings::worktrees::WorktreesPage;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 800.0;
@@ -114,6 +116,7 @@ fn opened(page: &settings_sidebar::Page) -> Page {
     settings_sidebar::Page::Agents => Page::Agents,
     settings_sidebar::Page::Usage => Page::Usage,
     settings_sidebar::Page::Servers => Page::Servers,
+    settings_sidebar::Page::Worktrees => Page::Worktrees,
     settings_sidebar::Page::Devices => Page::Devices,
     settings_sidebar::Page::Project(folder) => Page::Project(folder.to_string()),
   }
@@ -125,6 +128,7 @@ fn shown(page: Page) -> settings_sidebar::Page {
     Page::Agents => settings_sidebar::Page::Agents,
     Page::Usage => settings_sidebar::Page::Usage,
     Page::Servers => settings_sidebar::Page::Servers,
+    Page::Worktrees => settings_sidebar::Page::Worktrees,
     Page::Devices => settings_sidebar::Page::Devices,
     Page::Project(folder) => settings_sidebar::Page::Project(folder.into()),
   }
@@ -175,6 +179,7 @@ impl Component for Settings {
       Page::Agents => ("agents", ctx.mount_keyed::<AgentsPage>("agents", ())),
       Page::Usage => ("usage", ctx.mount_keyed::<UsagePage>("usage", ())),
       Page::Servers => ("servers", ctx.mount_keyed::<ServersPage>("servers", ())),
+      Page::Worktrees => ("worktrees", ctx.mount_keyed::<WorktreesPage>("worktrees", ())),
       Page::Devices => ("devices", ctx.mount_keyed::<DevicesPage>("devices", ())),
       Page::Project(folder) => {
         let props = ProjectPageProps { folder: folder.clone() };

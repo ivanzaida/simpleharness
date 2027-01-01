@@ -11,6 +11,7 @@ use simpleharness::desk::Desk;
 use simpleharness::frame::Frame;
 use simpleharness::start::TEXTS;
 use simpleharness::web::Web;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n;
@@ -67,6 +68,7 @@ impl Window {
       let folder = folder.to_owned();
       Arc::new(Browser::new(
         move || Some(folder.clone()),
+        THIS_COMPUTER,
         clock,
         words().clone(),
         runtime,
@@ -229,6 +231,14 @@ impl Window {
   }
 
   #[track_caller]
+  pub fn closes_the_file(&mut self) {
+    let crosses = self.ids("close-file-");
+    // What is drawn in it is named after it.
+    let cross = crosses.into_iter().min_by_key(String::len).expect("a file has a tab");
+    self.press(&cross);
+  }
+
+  #[track_caller]
   pub fn picks(&mut self, menu: &str, line: &str) {
     self.press(menu);
     self.picks_in_it(line);
@@ -301,10 +311,6 @@ impl Window {
   #[track_caller]
   pub fn types(&mut self, id: &str, text: &str) {
     self.awaits_id(id);
-    // A message can be in the chat before the box is unlocked, and what is typed until then is lost.
-    self.until(&format!("`{id}` can be written in"), |own| {
-      own.said(id, "a11y_readonly").as_deref() != Some("true")
-    });
     match self.hands {
       Hands::Mouse => self.click(id),
       Hands::Keys => self.goes_to(id),

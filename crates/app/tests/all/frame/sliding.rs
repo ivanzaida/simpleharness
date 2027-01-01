@@ -21,12 +21,16 @@ use crate::support::stage::Stage;
 const SIDEBAR: &str = "title-bar-sidebar";
 const DETAILS: &str = "title-bar-details";
 const FRAME: Duration = Duration::from_millis(16);
+/// Wide enough for the cards or for a pane, but not for both.
+const EITHER: u32 = 1340;
 const LONG_ENOUGH: Duration = Duration::from_millis(48);
 
 fn held(stage: &Stage, width: u32) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.resize(width, SIZE.1);
   screen.open(CSV);
+  screen.desk.side.open(CHANGES);
+  screen.desk.side.put_away();
   screen.settle();
   screen.hold_still();
   screen
@@ -115,34 +119,34 @@ fn sliding_takes_the_sidebar_out_to_the_left_and_in_again() {
 #[test]
 fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, EITHER);
   let cards = screen.bounds("place-of-details");
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   let begins = screen.bounds("place-of-panes");
-  assert_eq!((begins.x, begins.width), (SIZE.0 as f32, 520.0));
+  assert_eq!((begins.x, begins.width), (EITHER as f32, 400.0));
   let mut before = page(&mut screen).1;
   for _ in 0..4 {
     screen.after(FRAME);
     let (pane, ends) = (screen.bounds("place-of-panes"), page(&mut screen).1);
-    assert_eq!((pane.width, pane.x), (520.0, ends + 8.0));
+    assert_eq!((pane.width, pane.x), (400.0, ends + 8.0));
     assert!(ends <= before, "{ends} after {before}");
     before = ends;
   }
-  assert!(is_between(before, 1000.0, 1528.0), "{before}");
+  assert!(is_between(before, 924.0, 1332.0), "{before}");
   if before > cards.x + 20.0 {
     assert!(letters_between(&screen, (cards.x, before)) > 0, "the cards stay there");
   }
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
-  assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((932.0, 1332.0)));
 
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   assert!(!screen.is_there("place-of-panes"));
-  assert_eq!(page(&mut screen).1, 1000.0);
+  assert_eq!(page(&mut screen).1, 924.0);
   screen.after(LONG_ENOUGH);
   let ends = page(&mut screen).1;
-  assert!(is_between(ends, 1000.0, 1528.0), "{ends}");
-  let seen = letters_between(&screen, (ends + 8.0, SIZE.0 as f32));
+  assert!(is_between(ends, 924.0, 1332.0), "{ends}");
+  let seen = letters_between(&screen, (ends + 8.0, EITHER as f32));
   assert!(seen > 10, "it is still seen: {seen}");
   let coming = screen.bounds("place-of-details");
   assert!(
@@ -151,20 +155,39 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   );
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
-  assert_eq!(page(&mut screen).1, 1528.0);
+  assert_eq!(page(&mut screen).1, 1332.0);
   assert_eq!(screen.bounds("place-of-details"), cards);
 
-  let mut screen = held(&stage, SIZE.0);
-  presses(&mut screen, "title-bar-changes");
+  let mut screen = held(&stage, EITHER);
+  presses(&mut screen, "title-bar-panes");
   screen.after(LONG_ENOUGH);
   screen.picture_of_a_moment("sliding-pane");
+}
+
+#[test]
+fn sliding_takes_the_cards_along_where_a_pane_has_room_beside_them() {
+  let stage = Stage::drawn();
+  let mut screen = held(&stage, SIZE.0);
+  for (from, to) in [(1528.0, 1120.0), (1120.0, 1528.0)] {
+    presses(&mut screen, "title-bar-panes");
+    for passed in [Duration::ZERO, LONG_ENOUGH] {
+      screen.after(passed);
+      let ends = page(&mut screen).1;
+      assert_eq!(at(&mut screen, "place-of-details"), Some((ends - 300.0, ends)));
+      assert!(passed.is_zero() || is_between(ends, from, to), "{ends}");
+    }
+    screen.after(TAKES_A_PLACE);
+    screen.after(Duration::ZERO);
+    assert_eq!(page(&mut screen).1, to);
+    assert_eq!(at(&mut screen, "place-of-details"), Some((to - 300.0, to)));
+  }
 }
 
 #[test]
 fn sliding_turns_round_from_where_it_is() {
   let stage = Stage::drawn();
   let mut screen = held(&stage, SIZE.0);
-  for (button, at_rest) in [(SIDEBAR, page(&mut screen)), ("title-bar-changes", page(&mut screen))] {
+  for (button, at_rest) in [(SIDEBAR, page(&mut screen)), ("title-bar-panes", page(&mut screen))] {
     presses(&mut screen, button);
     screen.after(LONG_ENOUGH);
     let before = page(&mut screen);
@@ -186,29 +209,29 @@ fn sliding_moves_both_sides_at_once() {
   presses(&mut screen, SIDEBAR);
   screen.after(FRAME * 2);
   let left = page(&mut screen).0;
-  presses(&mut screen, "title-bar-changes");
+  presses(&mut screen, "title-bar-panes");
   screen.after(FRAME * 2);
   let now = page(&mut screen);
   assert!(
-    now.0 < left && now.0 > 8.0 && is_between(now.1, 1000.0, 1528.0),
+    now.0 < left && now.0 > 8.0 && is_between(now.1, 1120.0, 1528.0),
     "{now:?}"
   );
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
-  assert_eq!(page(&mut screen), (8.0, 1000.0));
+  assert_eq!(page(&mut screen), (8.0, 1120.0));
 
   // Without room for the sidebar the pane takes its place, in one go.
-  let mut screen = held(&stage, 1180);
-  presses(&mut screen, "title-bar-changes");
+  let mut screen = held(&stage, 1000);
+  presses(&mut screen, "title-bar-panes");
   screen.after(LONG_ENOUGH);
   let now = page(&mut screen);
   assert!(
-    is_between(now.0, 8.0, 268.0) && is_between(now.1, 684.0, 1172.0),
+    is_between(now.0, 8.0, 268.0) && is_between(now.1, 584.0, 992.0),
     "{now:?}"
   );
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
-  assert_eq!(page(&mut screen), (8.0, 684.0));
+  assert_eq!(page(&mut screen), (8.0, 584.0));
 }
 
 #[test]
@@ -217,7 +240,7 @@ fn sliding_ends_and_draws_no_frame_more() {
   let stage = Stage::drawn();
   let mut screen = held(&stage, SIZE.0);
   screen.draws_in(SECOND);
-  for button in [SIDEBAR, DETAILS, "title-bar-changes", "title-bar-changes"] {
+  for button in [SIDEBAR, DETAILS, "title-bar-panes", "title-bar-panes"] {
     screen.click(button);
     let frames = screen.draws_in(SECOND);
     assert!(frames > 8, "{button}: {frames}");
@@ -247,9 +270,9 @@ fn sliding_is_nothing_from_one_pane_to_another() {
 fn sliding_over_the_page_moves_nothing_in_it() {
   let stage = Stage::drawn();
   for (width, button, over) in [
-    (800, SIDEBAR, "sidebar-over"),
-    (800, DETAILS, "details-over"),
-    (800, "title-bar-changes", "place-of-panes"),
+    (700, SIDEBAR, "sidebar-over"),
+    (700, DETAILS, "details-over"),
+    (700, "title-bar-panes", "place-of-panes"),
   ] {
     let mut screen = held(&stage, width);
     let before = (page(&mut screen), screen.bounds("message-text"));
@@ -323,7 +346,7 @@ fn sliding_is_none_where_all_is_there_at_once() {
     screen.after(FRAME * 2);
     assert_ne!(middle_of_box(&mut screen), middle, "{button}: it slides again");
   }
-  screen.resize(1400, 760);
+  screen.resize(1340, 760);
   screen.after(Duration::ZERO);
   assert_eq!(page(&mut screen).0, 8.0, "a window that changes while it slides");
 }
@@ -335,16 +358,16 @@ fn sliding_is_none_with_less_motion() {
   screen.reduce_motion();
   for (button, then) in [
     (SIDEBAR, (8.0, 1528.0)),
-    ("title-bar-changes", (8.0, 1000.0)),
-    (SIDEBAR, (268.0, 1000.0)),
-    ("title-bar-changes", (268.0, 1528.0)),
+    ("title-bar-panes", (8.0, 1120.0)),
+    (SIDEBAR, (268.0, 1120.0)),
+    ("title-bar-panes", (268.0, 1528.0)),
   ] {
     screen.click(button);
     assert_eq!(page(&mut screen), then, "{button}");
   }
   presses(&mut screen, SIDEBAR);
   assert_eq!(letters_between(&screen, (0.0, 8.0)), 0);
-  screen.resize(800, 760);
+  screen.resize(700, 760);
   screen.rest();
   screen.click(SIDEBAR);
   let at_once = faded(&screen);
@@ -413,7 +436,7 @@ fn sliding_wraps_the_text_once_and_keeps_the_line_one_reads() {
     screen.hold_still();
     let before = rows(&mut screen);
     assert!(!before.is_empty());
-    presses(&mut screen, "title-bar-changes");
+    presses(&mut screen, "title-bar-panes");
     let first = rows(&mut screen);
     let ends = end_of_lines(&mut screen);
     for _ in 0..16 {
@@ -462,7 +485,7 @@ fn paper_of_page(screen: &Screen<'_>) -> Option<Paper> {
     false => (0.0, f32::INFINITY),
   };
   let seen_from = page.x.max(from).max(0.0);
-  let seen_to = (page.x + page.width).min(to).min(SIZE.0 as f32);
+  let seen_to = (page.x + page.width).min(to).min(EITHER as f32);
   (seen_to > seen_from).then_some(Paper {
     begins: page.x,
     width: page.width,
@@ -507,7 +530,7 @@ fn stays(screen: &mut Screen<'_>, before: Stands, what: &str) {
   assert_eq!(stands(screen), before, "{what}");
 }
 
-fn wants_to_edit(stage: &Stage) -> Pane {
+pub fn wants_to_edit(stage: &Stage) -> Pane {
   let call = ToolCall {
     id: "e1".to_owned(),
     tool: "edit_file".to_owned(),
@@ -528,88 +551,104 @@ fn wants_to_edit(stage: &Stage) -> Pane {
   Pane::Proposed { question }
 }
 
-fn held_at_900(stage: &Stage, has_sidebar: bool) -> Screen<'_> {
+fn held_with_a_narrow_window(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
-  screen.resize(900, 760);
+  screen.resize(760, 760);
   screen.open(CSV);
-  screen.desk.side.sidebar().set(has_sidebar);
   screen.settle();
   screen.hold_still();
   screen
 }
 
-#[test]
-fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
-  for (has_sidebar, has_details) in [(true, false), (false, true)] {
-    let stage = Stage::drawn();
-    let mut screen = held_at_900(&stage, has_sidebar);
-    let before = stands(&mut screen);
-    assert_eq!(before.1.map(|side| side.is_some()), [has_sidebar, has_details]);
+fn has_a_change_from_a_wider_window(screen: &mut Screen<'_>) -> Pane {
+  screen.resize(1200, 760);
+  let change = wants_to_edit(screen.stage);
+  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
+  screen.resize(760, 760);
+  screen.rest();
+  change
+}
 
-    let change = wants_to_edit(&stage);
-    screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-    stays(&mut screen, before, "it opens");
-    assert!(screen.is_there("place-of-panes"));
-    let beside = if has_sidebar { "sidebar" } else { "details" };
-    screen.picture_of_a_moment(&format!("sliding-change-beside-{beside}"));
-    if has_details {
-      presses(&mut screen, DETAILS);
-      assert!(screen.is_there("details-over"), "one would not see them below the pane");
-      assert_eq!(page(&mut screen), before.0);
-      screen.rest();
-      presses(&mut screen, DETAILS);
-      screen.rest();
-    }
-    screen.desk.side.close(&change);
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "it closes");
-    assert!(!screen.is_there("place-of-panes"));
-  }
+#[test]
+fn sliding_moves_nothing_for_a_change_that_has_no_room_beside_the_chat() {
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  let before = stands(&mut screen);
+  let change = wants_to_edit(&stage);
+  let waits = |screen: &mut Screen<'_>| screen.dot("title-bar-panes").as_deref() == Some("Needs you");
+  screen.until("the change waits", waits);
+  stays(&mut screen, before, "it waits");
+  assert!(!screen.is_there("place-of-panes") && !screen.desk.side.is_open(&change));
+  screen.picture_of_a_moment("sliding-change-waits");
+}
+
+#[test]
+fn sliding_moves_nothing_for_a_change_that_opened_by_itself_in_a_wider_window() {
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  let before = stands(&mut screen);
+  assert_eq!(before.1.map(|side| side.is_some()), [false, true]);
+
+  let change = has_a_change_from_a_wider_window(&mut screen);
+  stays(&mut screen, before, "it is there");
+  assert!(screen.is_there("place-of-panes"));
+  screen.picture_of_a_moment("sliding-change-beside-details");
+  presses(&mut screen, DETAILS);
+  assert!(screen.is_there("details-over"), "one would not see them below the pane");
+  assert_eq!(page(&mut screen), before.0);
+  screen.rest();
+  presses(&mut screen, DETAILS);
+  screen.rest();
+  screen.desk.side.close(&change);
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "it closes");
+  assert!(!screen.is_there("place-of-panes"));
 }
 
 #[test]
 fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_chat() {
   let helpers = Pane::Helpers { helper: None };
-  for has_sidebar in [true, false] {
-    let stage = Stage::drawn();
-    let mut screen = held_at_900(&stage, has_sidebar);
-    let before = stands(&mut screen);
-    let change = wants_to_edit(&stage);
-    screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-    screen.rest();
-    presses(&mut screen, DETAILS);
-    screen.rest();
-    presses(&mut screen, "helpers");
-    assert!(screen.desk.side.is_open(&helpers) && !screen.desk.side.is_open(&change));
-    stays(&mut screen, before, "chosen in the details");
-    screen.desk.side.open(CHANGES);
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "one more");
-    screen.desk.side.close(&CHANGES);
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "the last one closes");
-    assert!(!screen.is_there("place-of-panes"));
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  let before = stands(&mut screen);
+  let change = has_a_change_from_a_wider_window(&mut screen);
+  presses(&mut screen, DETAILS);
+  screen.rest();
+  presses(&mut screen, "helpers");
+  assert!(screen.desk.side.is_open(&helpers) && !screen.desk.side.is_open(&change));
+  stays(&mut screen, before, "chosen in the details");
+  screen.desk.side.open(CHANGES);
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "one more");
+  screen.desk.side.close(&CHANGES);
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "the one from before");
+  screen.desk.side.put_away();
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "all is put away");
+  assert!(!screen.is_there("place-of-panes"));
 
-    let stage = Stage::drawn();
-    let mut screen = held_at_900(&stage, has_sidebar);
-    screen.desk.side.open(CHANGES);
-    screen.rest();
-    let opened = stands(&mut screen);
-    assert_eq!(opened.1, [None, None], "the person has opened it");
-    let change = wants_to_edit(&stage);
-    screen.until("the next is there", |screen| screen.desk.side.is_open(&change));
-    stays(&mut screen, opened, "a change takes its place");
-    screen.desk.side.close(&CHANGES);
-    screen.after(Duration::ZERO);
-    assert!(screen.desk.side.is_open(&change));
-    stays(&mut screen, opened, "what was there before is closed");
-  }
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  screen.desk.side.open(CHANGES);
+  screen.rest();
+  let opened = stands(&mut screen);
+  assert_eq!(opened.1, [None, None], "the person has opened it");
+  let change = wants_to_edit(&stage);
+  screen.until("the next is there", |screen| screen.is_there("tab-proposed"));
+  assert!(screen.desk.side.is_open(&CHANGES));
+  stays(&mut screen, opened, "a change waits behind");
+  screen.desk.side.close(&CHANGES);
+  screen.after(Duration::ZERO);
+  assert!(screen.desk.side.is_open(&change));
+  stays(&mut screen, opened, "what was there before is closed");
 }
 
 #[test]
 fn sliding_takes_a_page_of_the_browser_along() {
   let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, EITHER);
+  screen.desk.side.close(&CHANGES);
   let times = Url::parse("http://localhost:8080/").unwrap();
   screen.desk.show_beside(&times);
   screen.after(Duration::ZERO);
@@ -623,12 +662,12 @@ fn sliding_takes_a_page_of_the_browser_along() {
   }
   screen.rest();
   let there = paper_of_page(&screen).expect("the page is drawn");
-  assert!(there.begins + wide <= SIZE.0 as f32, "all of it is in the window");
+  assert!(there.begins + wide <= EITHER as f32, "all of it is in the window");
   screen.click("title-bar-details");
   screen.rest();
   screen.key("Esc");
   screen.rest();
-  screen.click("close-browser");
+  screen.click("close-panes");
   let mut before = None;
   for _ in 0..8 {
     screen.after(FRAME);
@@ -638,6 +677,24 @@ fn sliding_takes_a_page_of_the_browser_along() {
   screen.rest();
   assert!(paper_of_page(&screen).is_none(), "it has gone");
   assert_eq!(stage.web().pages().len(), 1, "the page goes on");
+}
+
+#[test]
+fn sliding_is_none_from_a_page_to_another_tab_and_back() {
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  let mut screen = held(&stage, EITHER);
+  screen.desk.show_beside(&Url::parse("http://localhost:8080/").unwrap());
+  screen.rest();
+  let there = screen.bounds("played-page");
+  for _ in 0..2 {
+    screen.desk.side.goes_to(CHANGES);
+    screen.after(Duration::ZERO);
+    assert!(paper_of_page(&screen).is_none(), "nothing of it shows through");
+    screen.desk.side.goes_to(Pane::Browser);
+    screen.after(Duration::ZERO);
+    assert!(paper_of_page(&screen).is_some());
+    assert_eq!(screen.bounds("played-page"), there, "it is there at once");
+  }
 }
 
 const LINE: &str = "changes-line";
@@ -674,17 +731,17 @@ fn has_line_at_once(screen: &mut Screen<'_>, high: f32, what: &str) {
 #[test]
 fn sliding_takes_the_line_of_the_changes_along() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, EITHER);
   let message = screen.bounds("message-text").y;
   for (is_open, from, to) in [(true, 0.0, HIGH), (false, HIGH, 0.0)] {
     let begins = page(&mut screen).1;
     does(&mut screen, |side| match is_open {
       true => side.open(a_file()),
-      false => side.close(&a_file()),
+      false => side.put_away(),
     });
     assert_eq!(room_of_line(&mut screen), from, "it only begins");
     assert_eq!(screen.is_there(LINE), is_open, "what leaves takes no press");
-    let ends = if is_open { 1000.0 } else { 1528.0 };
+    let ends = if is_open { 924.0 } else { 1332.0 };
     for _ in 0..4 {
       screen.after(TAKES_A_PLACE / 8);
       let of_line = (room_of_line(&mut screen) - from) / (to - from);
@@ -709,14 +766,14 @@ fn sliding_takes_the_line_of_the_changes_along() {
 fn sliding_ends_with_the_line_of_the_changes_and_draws_no_frame_more() {
   const SECOND: Duration = Duration::from_secs(1);
   let stage = Stage::drawn();
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, 1080);
   // In the sidebar the ring of a chat turns in which an agent works.
   presses(&mut screen, SIDEBAR);
   screen.draws_in(SECOND);
   for (is_open, high) in [(true, HIGH), (false, 0.0)] {
     does(&mut screen, |side| match is_open {
       true => side.open(a_file()),
-      false => side.close(&a_file()),
+      false => side.put_away(),
     });
     let frames = screen.draws_in(SECOND);
     assert!(frames > 8, "open: {is_open}: {frames}");
@@ -728,12 +785,12 @@ fn sliding_ends_with_the_line_of_the_changes_and_draws_no_frame_more() {
 #[test]
 fn sliding_turns_the_line_of_the_changes_round_where_it_is() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, EITHER);
   does(&mut screen, |side| side.open(a_file()));
   screen.after(LONG_ENOUGH);
   let before = room_of_line(&mut screen);
   assert!(is_between(before, 0.0, HIGH), "{before}");
-  does(&mut screen, |side| side.close(&a_file()));
+  does(&mut screen, |side| side.put_away());
   assert_eq!(room_of_line(&mut screen), before);
   screen.after(FRAME);
   let folding = room_of_line(&mut screen);
@@ -747,10 +804,10 @@ fn sliding_turns_the_line_of_the_changes_round_where_it_is() {
 #[test]
 fn sliding_takes_no_press_on_the_line_of_the_changes_as_it_leaves() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, EITHER);
   does(&mut screen, |side| side.open(a_file()));
   screen.rest();
-  does(&mut screen, |side| side.close(&a_file()));
+  does(&mut screen, |side| side.put_away());
   screen.after(FRAME);
   let (lines, high) = (screen.bounds("lines-in-sight"), room_of_line(&mut screen));
   assert!(high > 4.0, "{high}");
@@ -763,11 +820,11 @@ fn sliding_takes_no_press_on_the_line_of_the_changes_as_it_leaves() {
 #[test]
 fn sliding_moves_the_line_of_the_changes_only_where_it_comes_or_goes() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, SIZE.0);
+  let mut screen = held(&stage, EITHER);
   for is_open in [true, false] {
     does(&mut screen, |side| match is_open {
       true => side.open(CHANGES),
-      false => side.close(&CHANGES),
+      false => side.put_away(),
     });
     for _ in 0..16 {
       assert_eq!(
@@ -793,12 +850,12 @@ fn sliding_moves_the_line_of_the_changes_only_where_it_comes_or_goes() {
 #[test]
 fn sliding_takes_the_line_of_the_changes_along_with_a_pane_over_the_chat() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, 800);
+  let mut screen = held(&stage, 700);
   assert_eq!(room_of_line(&mut screen), HIGH);
   for (is_open, lasts, to) in [(true, OPENS, 0.0), (false, GOES, HIGH)] {
     does(&mut screen, |side| match is_open {
       true => side.open(CHANGES),
-      false => side.close(&CHANGES),
+      false => side.put_away(),
     });
     assert_eq!(room_of_line(&mut screen), HIGH - to);
     screen.after(lasts / 4);
@@ -827,7 +884,7 @@ fn words_of_line(screen: &mut Screen<'_>) -> f32 {
 #[test]
 fn sliding_fades_the_line_of_the_changes_that_its_chat_came_with() {
   let stage = Stage::drawn();
-  for width in [800, 1100] {
+  for width in [700, 1000] {
     let mut screen = Screen::on(&stage);
     screen.resize(width, SIZE.1);
     screen.settle();
@@ -835,7 +892,7 @@ fn sliding_fades_the_line_of_the_changes_that_its_chat_came_with() {
     screen.open(CSV);
     screen.rest();
     assert_eq!((room_of_line(&mut screen), words_of_line(&mut screen)), (HIGH, 1.0));
-    presses(&mut screen, "title-bar-changes");
+    does(&mut screen, |side| side.open(CHANGES));
     let mut before = 1.0;
     for _ in 0..2 {
       screen.after(FRAME);
@@ -851,7 +908,7 @@ fn sliding_fades_the_line_of_the_changes_that_its_chat_came_with() {
 #[test]
 fn sliding_brings_the_line_of_the_first_change_in_its_own_time() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, 800);
+  let mut screen = held(&stage, 740);
   let files = screen.desk.known.shown().get_untracked().files.clone();
   let changed = files.get_untracked();
   for (now, lasts, to) in [(Default::default(), FOLDS, 0.0), (changed, OPENS, HIGH)] {
@@ -871,7 +928,7 @@ fn sliding_brings_the_line_of_the_first_change_in_its_own_time() {
 fn sliding_leaves_the_lines_that_one_reads_as_the_line_of_the_changes_comes() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
-  screen.resize(SIZE.0, 500);
+  screen.resize(EITHER, 500);
   screen.open(CSV);
   screen.settle();
   screen.scroll("lines-in-sight", -300.0);
@@ -880,7 +937,7 @@ fn sliding_leaves_the_lines_that_one_reads_as_the_line_of_the_changes_comes() {
   for is_open in [true, false] {
     does(&mut screen, |side| match is_open {
       true => side.open(a_file()),
-      false => side.close(&a_file()),
+      false => side.put_away(),
     });
     let first = rows(&mut screen);
     assert!(!first.is_empty());
@@ -897,6 +954,7 @@ fn sliding_leaves_the_lines_that_one_reads_as_the_line_of_the_changes_comes() {
 fn sliding_has_the_line_of_the_changes_at_once_with_its_chat_and_window() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
+  screen.resize(EITHER, SIZE.1);
   screen.hold_still();
   screen.desk.side.details().set(false);
   screen.rest();
@@ -915,13 +973,13 @@ fn sliding_has_the_line_of_the_changes_at_once_with_its_chat_and_window() {
   screen.resize(900, SIZE.1);
   screen.after(Duration::ZERO);
   has_line_at_once(&mut screen, HIGH, "a window without room for the cards");
-  screen.resize(SIZE.0, SIZE.1);
+  screen.resize(EITHER, SIZE.1);
   screen.after(Duration::ZERO);
   has_line_at_once(&mut screen, 0.0, "a window with room for them");
 
   screen.reduce_motion();
   does(&mut screen, |side| side.open(a_file()));
   has_line_at_once(&mut screen, HIGH, "less motion");
-  does(&mut screen, |side| side.close(&a_file()));
+  does(&mut screen, |side| side.put_away());
   has_line_at_once(&mut screen, 0.0, "less motion, closed");
 }

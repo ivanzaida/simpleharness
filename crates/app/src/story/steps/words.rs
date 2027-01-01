@@ -379,21 +379,16 @@ fn one_word(text: &str) -> Word {
 }
 
 pub fn command(call: &Call) -> Word {
-  let given = |name: &str| text(&call.arguments, name);
-  match (given("command"), given("description")) {
-    (Some(command), Some(says)) => Word::Command(Explained {
-      command: command.to_owned(),
-      agent: call.agent.clone(),
-      says: says.to_owned(),
-    }),
-    (Some(command), None) => Word::Code(in_lines(command)),
-    (None, _) => Word::Text {
+  match (said(call), text(&call.arguments, "command")) {
+    (Some(said), _) => Word::Said(said),
+    (None, Some(command)) => Word::Code(in_lines(command)),
+    (None, None) => Word::Text {
       key: "steps.what.command",
     },
   }
 }
 
-pub(super) fn said(call: &Call) -> Option<Explained> {
+pub fn said(call: &Call) -> Option<Explained> {
   let command = match &*call.tool {
     "run_command" => text(&call.arguments, "command")?.to_owned(),
     "computer" => script(call),
@@ -457,21 +452,29 @@ fn file(path: Option<&str>, is_link: bool) -> Word {
 }
 
 fn handed(call: &Call) -> Says {
-  let given = |name: &str| text(&call.arguments, name).map(one_line);
-  let (work, agent) = match &call.handed {
-    Some(handed) => (Some(handed.name.clone()), Some(handed.agent.clone())),
-    None => (given("name"), given("agent")),
+  let work = match &call.handed {
+    Some(handed) => Some(handed.name.clone()),
+    None => text(&call.arguments, "name").map(one_line),
   };
-  let or = |given: Option<String>, key| given.map_or(Word::Text { key }, Word::Plain);
-  let is_in_background = match &call.handed {
-    Some(handed) => handed.in_background,
-    None => call.arguments.get("background") == Some(&Value::Bool(true)),
+  let texts = match call.delegates_in_background() {
+    true => START_HELPER,
+    false => DELEGATE,
   };
-  let texts = if is_in_background { START_HELPER } else { DELEGATE };
-  texts.with([
-    ("work", or(work, "steps.what.task")),
-    ("agent", or(agent, "steps.what.helper")),
-  ])
+  let work = work.map_or(Word::Text { key: "steps.what.task" }, Word::Plain);
+  texts.with([("work", work), ("agent", agent_of_helper(call))])
+}
+
+pub(super) fn agent_of_helper(call: &Call) -> Word {
+  let agent = match &call.handed {
+    Some(handed) => Some(handed.agent.clone()),
+    None => text(&call.arguments, "agent").map(one_line),
+  };
+  agent.map_or(
+    Word::Text {
+      key: "steps.what.helper",
+    },
+    Word::Plain,
+  )
 }
 
 fn holds(call: &Call) -> Says {

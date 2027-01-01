@@ -70,6 +70,7 @@ impl Chat {
   }
 
   pub(crate) async fn hears_of(&self, by: Begun, of: Became) {
+    self.shared.knows_secrets().await;
     self.shared.change(|state| {
       let by = state.turn.as_ref().map(|turn| turn.by.clone()).unwrap_or(by);
       state.hears_of(by, of);

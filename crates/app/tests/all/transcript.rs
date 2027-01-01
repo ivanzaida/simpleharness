@@ -23,6 +23,7 @@ use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
 use simpleharness_ui::theme::Shade;
 
 use crate::support::conversation::{Conversation, who};
+use crate::support::helping::{self, Order, delegates};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -315,6 +316,68 @@ fn transcript_waits_quietly_for_a_chat_and_says_why_one_is_lost() {
   screen.desk.places.go(Place::Chat(ROUTES));
   screen.awaits("The chat can’t be read from chats.db.");
   assert!(!screen.is_there("lines"));
+}
+
+#[test]
+fn transcript_opens_a_helper_inside_the_line_that_it_has_folded_into() {
+  let names = [
+    "1280 px · 1",
+    "1280 px · 2",
+    "480 px · 1",
+    "544 px · 1",
+    "544 px · 2",
+    "544 px · 3",
+  ];
+  let order = |name| Order::of(name, scene::codex()).only_reads().waited_for();
+  let mut chat = begun("Measure it at every width.");
+  chat.uses("a", "read_file", json!({"path": "a.rs"}), "");
+  chat.uses("b", "read_file", json!({"path": "b.rs"}), "");
+  let calls: Vec<_> = (1..)
+    .zip(names)
+    .map(|(number, name)| {
+      let call = format!("d{number}-{}", chat.last());
+      delegates(&mut chat, number, &order(name));
+      (number, call)
+    })
+    .collect();
+  let is_done = |chat: &mut Conversation, at: usize| {
+    let (number, call) = &calls[at];
+    helping::ended(chat, *number, Ended::Done, None);
+    chat.gives(call, "It fits.");
+  };
+  chat.wait(21);
+  for at in [0, 1, 3, 4] {
+    is_done(&mut chat, at);
+  }
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("480 px · 1 to Codex");
+  screen.settle();
+  screen.picture("helpers-that-are-done");
+
+  let folded = all(&screen, "step-").into_iter();
+  let folded: Vec<_> = folded
+    .filter(|id| screen.text(id).contains("Delegated 2 tasks to Codex"))
+    .collect();
+  let [_, folded] = &*folded else {
+    panic!("{}", screen.texts());
+  };
+  assert!(!screen.shows("544 px · 2"));
+  screen.click(folded);
+  screen.awaits("544 px · 2 to Codex");
+  let one = step(&mut screen, "544 px · 2");
+  screen.click(&one);
+  screen.settle();
+  assert!(screen.desk.side.shows(&Pane::Helpers { helper: Some(5) }));
+  screen.desk.side.close(&Pane::Helpers { helper: None });
+
+  stage.chat(CSV, |chat| is_done(chat, 2));
+  let all_done = step(&mut screen, "Delegated 5 tasks to Codex");
+  assert_eq!(screen.said(&all_done, "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("544 px · 2 to Codex"), "what was opened stays open");
+  assert!(screen.shows("Delegating 544 px · 3"), "{}", screen.texts());
 }
 
 #[test]
@@ -914,10 +977,7 @@ fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
   let started = step(&mut screen, "Started npm run dev");
   screen.click(&started);
   screen.settle();
-  let is_open = |screen: &Screen<'_>| {
-    let panes = screen.desk.side.panes().get_untracked();
-    panes.iter().any(|open| open.pane == Pane::Tasks { task: Some(4) })
-  };
+  let is_open = |screen: &Screen<'_>| screen.desk.side.shows(&Pane::Tasks { task: Some(4) });
   assert!(is_open(&screen), "as long as the runner knows it");
 
   stage.chat(CSV, |chat| chat.tasks.clear());
@@ -1629,7 +1689,7 @@ fn transcript_does_nothing_but_scroll_when_the_wheel_is_pressed() {
     (last.x + last.width - 1.0, last.y + 10.0),
   );
   let focused = screen.focus();
-  for id in [&passed, "message-attach", "title-bar-changes", "sidebar-settings"] {
+  for id in [&passed, "message-attach", "title-bar-panes", "sidebar-settings"] {
     screen.press_wheel(id);
     screen.release_wheel();
     screen.settle();
@@ -1837,7 +1897,7 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
   assert!(
     screen.desk.side.shows(&pane),
     "{:?}",
-    screen.desk.side.panes().get_untracked()
+    screen.desk.side.opened().get_untracked()
   );
 }
 

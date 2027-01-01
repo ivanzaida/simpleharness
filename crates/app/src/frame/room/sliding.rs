@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::components::{Column, Row, Stack};
@@ -13,6 +13,7 @@ use simpleharness_ui::sidebar;
 use simpleharness_ui::title_bar::BeforeTitle;
 use simpleharness_ui::window::HasLights;
 
+use crate::frame::room::focus::lock;
 use crate::frame::room::{DETAILS, GAP, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -37,11 +38,41 @@ struct Rooms {
   before_title: BeforeTitle,
   chat: ElementRefMut,
   details: ElementRefMut,
-  /// The pane comes over the cards, and they stay where they are.
   before_details: ElementRefMut,
+  cards: Mutex<Cards>,
   beside_panes: ElementRefMut,
   panes: ElementRefMut,
   are_panes_beside: AtomicBool,
+}
+
+/// Where a pane takes the place of the cards, it comes over them, and they stay where they are. Where both have room, they go
+/// along with the end of the chat.
+#[derive(Clone, Copy, Default)]
+struct Cards {
+  are_there: bool,
+  go_along: bool,
+  panes_beside: f32,
+}
+
+impl Cards {
+  fn goes(&mut self, are_there: bool, panes: f32) {
+    if self.are_there != are_there {
+      self.go_along = false;
+    } else if are_there && panes != self.panes_beside {
+      self.go_along = true;
+    }
+    if are_there {
+      self.panes_beside = panes;
+    }
+    self.are_there = are_there;
+  }
+
+  fn before(self, details: f32, panes: f32) -> f32 {
+    match self.go_along {
+      true => 0.0,
+      false => (panes - self.panes_beside - (DETAILS - details)).max(0.0),
+    }
+  }
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +93,7 @@ impl Beside {
     if self.has_details { DETAILS } else { 0.0 }
   }
 
-  fn panes(self) -> f32 {
+  pub fn panes(self) -> f32 {
     match self.panes {
       Some(Stands::Beside(width)) => GAP + width + GAP,
       _ => GAP,
@@ -90,7 +121,7 @@ impl Rooms {
     let part = (sidebar - GAP) / (sidebar::WIDTH - GAP);
     self.before_title.goes_with(Some(part), has_lights.get());
     sets(&self.details, Some(details));
-    sets(&self.before_details, Some((panes - GAP - (DETAILS - details)).max(0.0)));
+    sets(&self.before_details, Some(lock(&self.cards).before(details, panes)));
     sets(&self.beside_panes, Some(panes));
     let are_beside = self.are_panes_beside.load(Ordering::Relaxed);
     sets(&self.panes, are_beside.then_some(panes));
@@ -151,6 +182,7 @@ impl Sliding {
       let are_beside = matches!(stands, Stands::Beside(_));
       self.rooms.are_panes_beside.store(are_beside, Ordering::Relaxed);
     }
+    lock(&self.rooms.cards).goes(beside.has_details, beside.panes());
     self
       .slides
       .go([beside.sidebar(), beside.details(), beside.panes()], moves);

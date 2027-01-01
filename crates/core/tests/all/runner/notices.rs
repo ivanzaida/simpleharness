@@ -269,7 +269,8 @@ fn notice_comes_again_once_the_window_with_the_chat_is_gone() {
     for turn in 2..=MOST {
       one.say(chat, &account, "go").await;
       one.until_ended(chat, turn).await;
-      if windows.of(chat).is_some() {
+      // The next turn takes it away again, and that can be before anybody looks here.
+      if windows.count() > 0 {
         return;
       }
     }

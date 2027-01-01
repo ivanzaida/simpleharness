@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 use lurq::core::Signal;
 
+use super::sent::typed_since;
 use crate::known::{OpenChat, lock};
 use crate::story::Key;
 
@@ -66,10 +67,10 @@ pub fn has_acts(chat: &OpenChat) -> bool {
     .with(|turns| !lock(&turns.acts).is_empty())
 }
 
-/// Also what these lead to: a key that was pressed before the next input is not to find what that one has done.
+/// None of them while an input method writes a word, for lurq puts that where it began. Also what these lead to: a key that was pressed before the next input is not to find what that one has done.
 pub fn acts(chat: &OpenChat) {
   let turns = chat.own::<InTurn>(Key::Entry(0));
-  while has_acts_now(&turns) {
+  while has_acts_now(&turns) && !typed_since(chat).is_composing() {
     let mut now = VecDeque::new();
     turns.update(|turns| now = turns.takes());
     now.into_iter().for_each(|act| act());

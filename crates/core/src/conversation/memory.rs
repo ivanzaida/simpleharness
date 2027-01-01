@@ -219,27 +219,33 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   })
 }
 
+fn cover_task(of: &mut OfTask, cover: &Cover) {
+  let hide = |text: &mut String| *text = cover(take(text));
+  hide(&mut of.command);
+  of.description.iter_mut().for_each(hide);
+  of.lines.iter_mut().for_each(hide);
+  hide(&mut of.printed);
+}
+
+pub(super) fn cover_news(of: &mut Became, cover: &Cover) {
+  let hide = |text: &mut String| *text = cover(take(text));
+  match of {
+    Became::Task(of) => cover_task(of, cover),
+    Became::Helper(of) => hide(&mut of.said),
+    Became::Mail(of) => hide(&mut of.text),
+    Became::File(_) => {}
+  }
+}
+
 /// The words for it leave out a part, and half a secret is not found.
 pub(super) fn cover_what_the_app_tells(what: &mut What, cover: &Cover) {
   let hide = |text: &mut String| *text = cover(take(text));
-  let hide_task = |of: &mut OfTask| {
-    hide(&mut of.command);
-    of.lines.iter_mut().for_each(hide);
-    hide(&mut of.printed);
-  };
   match what {
     What::Woken(all) | What::WokenMeanwhile(all) => {
-      for of in all {
-        match of {
-          Became::Task(of) => hide_task(of),
-          Became::Helper(of) => hide(&mut of.said),
-          Became::Mail(of) => hide(&mut of.text),
-          Became::File(_) => {}
-        }
-      }
+      all.iter_mut().for_each(|of| cover_news(of, cover));
     }
     What::Helped(Helped { what, .. }) => match what {
-      HelperNews::Woken(all) => all.iter_mut().for_each(hide_task),
+      HelperNews::Woken(all) => all.iter_mut().for_each(|of| cover_task(of, cover)),
       HelperNews::Read(all) => all.iter_mut().for_each(|of| hide(&mut of.text)),
       _ => {}
     },
@@ -482,7 +488,37 @@ pub(super) fn told(memory: &Memory) -> String {
 
 #[cfg(test)]
 mod tests {
+  use simpleharness_link::question::Who;
+
   use super::*;
+
+  #[test]
+  fn memory_hears_of_no_secret_in_a_command_or_its_words() {
+    let of = |command: &str, says: &str| {
+      let of = OfTask {
+        task: 1,
+        who: Who {
+          agent: "Codex".into(),
+          helper_of: None,
+          helper: None,
+          script: None,
+        },
+        call: "a".into(),
+        command: command.into(),
+        description: Some(says.into()),
+        begun: 0,
+        ended: None,
+        lines: Vec::new(),
+        more_lines: 0,
+        printed: String::new(),
+      };
+      What::Woken(vec![of.into()])
+    };
+    let cover: Cover = Arc::new(|text| text.replace("hunter2", "●●●"));
+    let mut told = of("login hunter2", "Signs in with hunter2");
+    cover_what_the_app_tells(&mut told, &cover);
+    assert_eq!(told, of("login ●●●", "Signs in with ●●●"));
+  }
 
   #[test]
   fn memory_is_read_from_what_an_agent_writes() {

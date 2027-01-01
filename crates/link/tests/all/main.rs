@@ -14,4 +14,6 @@ mod programs;
 mod runner;
 mod scripts;
 mod told;
+#[path = "../../../core/tests/all/support/work.rs"]
+mod work;
 mod worktree;

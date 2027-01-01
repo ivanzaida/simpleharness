@@ -124,8 +124,8 @@ class Pdb(unittest.TestCase):
                 (made / f"{name}.exe").write_bytes(with_pdb(f"{name}.pdb".encode()))
                 (made / f"{name}.pdb").write_bytes(pdb())
             symbols.gather(made, to, ROOT)
-            self.assertEqual((to / "ids.txt").read_text().split(), [ID] * 4)
-            self.assertEqual(len(list(to.glob("*.pdb"))), 4)
+            self.assertEqual((to / "ids.txt").read_text().split(), [ID] * len(release.PROGRAMS))
+            self.assertEqual(len(list(to.glob("*.pdb"))), len(release.PROGRAMS))
 
             (made / "simpleharness.pdb").write_bytes(pdb(str(ROOT).encode()))
             symbols.gather(made, to, ROOT)

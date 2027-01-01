@@ -148,7 +148,7 @@ impl Component for Connected {
       stands.with(|stands| stands.iter().flat_map(|stands| stands.devices.iter().map(id)).collect())
     };
     let leads_on = lines.leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
-      Dialog::RemoveDevice { device, .. } => Some(device),
+      Dialog::RemoveDevice { device, .. } => Some(device.clone()),
       _ => None,
     });
     Self {

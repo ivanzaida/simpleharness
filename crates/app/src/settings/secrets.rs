@@ -63,7 +63,7 @@ impl Component for Secrets {
       move || secrets.with(|all| all.iter().map(|secret| secret.id.clone()).collect())
     };
     let leads_on = lines.leads_on_after_removal(&desk, ids, |dialog| match dialog {
-      Dialog::RemoveSecret { secret } => Some(secret),
+      Dialog::RemoveSecret { secret } => Some(secret.clone()),
       _ => None,
     });
     Self {

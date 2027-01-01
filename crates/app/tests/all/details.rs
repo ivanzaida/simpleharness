@@ -46,10 +46,10 @@ fn page(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::of(stage, SIZE, |ctx| {
     let desk = Desk::of(ctx);
     let chat = desk.known.shown().get();
-    let has_panes = !desk.side.panes().get().is_empty();
+    let has_panes = desk.side.opened().get().is_open;
     let details = (!has_panes).then(|| {
       let key = format!("details-{}", chat.identity);
-      ctx.mount_keyed::<Details>(&key, DetailsProps { chat })
+      ctx.mount_keyed::<Details>(&key, DetailsProps { chat, lie_over: false })
     });
     Row::new()
       .id("details")
@@ -243,8 +243,8 @@ fn details_open_what_stands_in_them() {
   ] {
     screen.wait(TO_SEE_IT);
     screen.click(id);
-    let panes = screen.desk.side.panes().get_untracked();
-    assert!(panes.len() == 1 && panes[0].pane == pane, "{id}");
+    let opened = screen.desk.side.opened().get_untracked();
+    assert_eq!((&*opened.tabs, opened.is_open), (&[pane.clone()][..], true), "{id}");
     screen.desk.side.close(&pane);
     screen.settle();
   }
@@ -264,7 +264,7 @@ fn details_open_what_stands_in_them() {
   screen.click("branch");
   screen.settle();
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
-  assert!(screen.desk.side.panes().get_untracked().is_empty());
+  assert!(!screen.desk.side.opened().get_untracked().is_open);
 }
 
 #[test]
@@ -557,7 +557,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       on_press: Arc::new(|_| {}),
     };
     let key = format!("details-{}", chat.identity);
-    let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat });
+    let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat, lie_over: false });
     let left = Column::new().flex(1.0).padding(Space::Lg).child(Element::from(message));
     let right = Column::new().width(WIDE).height(500.0).child(details);
     Row::new()
@@ -776,6 +776,7 @@ fn details_are_as_they_were_after_a_pane() {
   let stage = Stage::with(world);
   stage.refuses(is_reconnect, "It is not there.");
   let mut screen = page(&stage);
+  screen.resize(1400, 900);
   screen.click("context");
   screen.click("more-helpers");
   screen.click("reconnect-Postgres");

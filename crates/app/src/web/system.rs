@@ -8,12 +8,12 @@ mod inside;
 mod installed;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+use std::{fs, io};
 
-use futures_util::future::BoxFuture;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
@@ -22,14 +22,14 @@ use lurq_browser::{
   What as Happens,
 };
 use serde_json::json;
-use simpleharness_link::pages::Refused;
+use simpleharness_link::pages::{Refused, loads_again};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Chosen, Given};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
-use tokio::time::timeout;
 use url::Url;
 
 use self::asks::Asking;
@@ -39,29 +39,29 @@ use self::inside::{Inside, follows_documents};
 use crate::known::lock;
 use crate::web::agent::hands::{Because, Hands};
 use crate::web::agent::words;
-use crate::web::rules::{Whose, may_go_to, may_open};
-use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working};
+use crate::web::profiles::{Folder, Profiles};
+use crate::web::rules::{OF_A_PROJECT, Whose, may_go_to, may_open, profile_of_project};
+use crate::web::{
+  Act, Aim, Asked, Leaves, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working,
+};
 
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
-/// A page that says nothing for so long can have something in it that nobody wants to lose.
-const PATIENCE: Duration = Duration::from_secs(1);
-
-const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
-const INITIAL_VALUES: &str = include_str!("system/scripts/initial_values.js");
-
-/// `None` as long as nobody knows where the data are.
-type Folder = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+/// WebView2 makes it in the folder that it is given, and in it `WV2Profile_` and the name for each profile. `lurq_browser` puts the
+/// `k-` before the name of one that is kept.
+const OF_WEBVIEW2: &str = "EBWebView";
+const KEPT: &str = "WV2Profile_k-";
 
 pub struct Browser(Arc<Inner>);
 
 struct Inner {
-  folder: Folder,
+  profiles: Profiles,
   clock: Clock,
   words: Words,
   runtime: Handle,
   running: Mutex<Running>,
+  folder: Arc<Folder>,
   /// By the profile. It ends with the window.
   allowed: Mutex<HashMap<String, Rules>>,
   theme: Signal<Theme>,
@@ -73,61 +73,28 @@ struct Running {
   pages: usize,
   opened: u64,
   is_over: bool,
-  of_agents: OfAgents,
+  of_chats: HashMap<String, InUse>,
 }
 
-/// With the last page of a profile the browser keeps an empty one for it until it ends itself. So a name is taken again once
-/// nothing is left of what was there.
 #[derive(Default)]
-struct OfAgents {
-  names: HashMap<Whose, Named>,
-  free: Vec<String>,
-}
-
-struct Named {
-  name: String,
+struct InUse {
   pages: usize,
-  /// Who a site of HTTP knows by it the browser keeps until it ends, whatever else is cleared.
-  has_signed_in_by_http: bool,
-}
-
-impl OfAgents {
-  fn opens(&mut self, whose: &Whose) -> String {
-    let free = &mut self.free;
-    let named = self.names.entry(whose.clone()).or_insert_with(|| Named {
-      name: free.pop().unwrap_or_else(|| whose.profile()),
-      pages: 0,
-      has_signed_in_by_http: false,
-    });
-    named.pages += 1;
-    named.name.clone()
-  }
-
-  fn signs_in_by_http(&mut self, whose: &Whose) {
-    if let Some(named) = self.names.get_mut(whose) {
-      named.has_signed_in_by_http = true;
-    }
-  }
-
-  fn closes_the_last(&mut self, whose: &Whose) -> Option<Named> {
-    let named = self.names.get_mut(whose)?;
-    named.pages -= 1;
-    match named.pages {
-      0 => self.names.remove(whose),
-      _ => None,
-    }
-  }
+  is_to_be_deleted: bool,
 }
 
 impl Browser {
   pub fn new(
     folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+    computer: &str,
     clock: Clock,
     words: Words,
     runtime: Handle,
   ) -> Self {
+    let folder: Arc<Folder> = Arc::new(Box::new(folder));
+    let of_profiles = folder.clone();
     Self(Arc::new(Inner {
-      folder: Box::new(folder),
+      profiles: Profiles::new(move || of_profiles(), computer),
+      folder,
       clock,
       words,
       runtime,
@@ -157,6 +124,24 @@ impl Web for Browser {
     Some(page)
   }
 
+  fn profiles(&self) -> &Profiles {
+    &self.0.profiles
+  }
+
+  fn deletes(&self, profile: &str) {
+    self.0.deletes(profile);
+  }
+
+  fn deletes_those_of_projects(&self, folders: Vec<String>) {
+    match IS_A_MAC {
+      true => {
+        let names = folders.iter().map(|folder| profile_of_project(folder));
+        self.0.profiles.deletes_those_of_projects(names);
+      }
+      false => self.0.removes_what_nobody_has(),
+    }
+  }
+
   fn tells_the_theme(&self, theme: Theme) {
     set(&self.0.theme, theme);
   }
@@ -165,13 +150,16 @@ impl Web for Browser {
     let engine = {
       let mut running = lock(&self.0.running);
       running.is_over = true;
+      running.of_chats.clear();
       running.engine.take()
     };
     drop(engine);
+    self.0.profiles.ends();
   }
 
   fn begins_again(&self) {
     lock(&self.0.running).is_over = false;
+    self.0.profiles.begins_again();
   }
 }
 
@@ -196,16 +184,10 @@ impl Inner {
     let heard = Arc::new(Heard::going_to(address, &hands));
     let asks = Arc::new(Asking::new(self.rules(whose)));
     let arrivals = Arc::new(Arrivals::new());
-    let mut start_scripts = arrivals.scripts();
-    start_scripts.push(INITIAL_VALUES.to_owned());
-    let profile = match whose.is_kept() {
-      true => Profile::kept(whose.profile()),
-      false => Profile::temporary(lock(&self.running).of_agents.opens(whose)),
-    };
     let options = PageOptions {
-      profile: profile.clone(),
+      profile: Profile::kept(whose.profile()),
       on_request: self.answers(own, (&heard, &asks, &arrivals), whose, on_window),
-      start_scripts,
+      start_scripts: arrivals.scripts(),
       journal: JournalOptions {
         keeps: 1,
         longest: LONGEST_ADDRESS,
@@ -213,10 +195,13 @@ impl Inner {
       },
       ..PageOptions::default()
     };
+    if let Whose::OfChat(name) = whose {
+      lock(&self.running).of_chats.entry(name.clone()).or_default().pages += 1;
+    }
     let page = engine.blank(options);
     let inside = Inside::new(&page, &hands, &arrivals, self.runtime.clone());
     let listening = page.journal().listen({
-      let (heard, asks) = (heard.clone(), asks.clone());
+      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
       move |entry| {
         let Happens::Crashed(crash) = &entry.what else {
           heard.has_failed(&entry.what);
@@ -225,6 +210,9 @@ impl Inner {
         // Of a page that it loads again by itself after a fall, lurq_browser says it nowhere else.
         if crash.of != Part::Frame {
           asks.is_over();
+          if let Some(page) = own.upgrade() {
+            page.inside.has_fallen();
+          }
         }
       }
     });
@@ -240,8 +228,6 @@ impl Inner {
           asks.is_another_page();
           // The browser can have fallen, and then the page is made anew and knows none of it.
           if let Some(page) = own.upgrade() {
-            page.is_typed_in.store(false, Ordering::Relaxed);
-            set(page.led.page.close_wanted(), false);
             engine::tell_the_theme(&page.led.page, page.theme.get_untracked());
             page.inside.has_another_document();
           }
@@ -257,39 +243,28 @@ impl Inner {
       }),
     };
     let hears_arrivals = arrivals.listen(&page, hears);
-    follows_documents(
-      &page,
-      {
-        let own = own.clone();
-        move || own.upgrade().map(|page| page.led.page.clone())
-      },
-      {
-        let own = own.clone();
-        move || {
-          if let Some(page) = own.upgrade() {
-            page.is_made_anew();
-          }
-        }
-      },
-    );
+    follows_documents(&page, {
+      let own = own.clone();
+      move || own.upgrade().map(|page| page.led.page.clone())
+    });
     let follows = [
       follows_loading(&page, &heard, &asks, &arrivals),
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
+      follows_touches(&page, &hands),
+      follows_what_is_made(&page, own),
     ];
     let complaints = complaints::are_heard(&page, &hands);
     Shown {
       inside,
       led: Led { page, heard, asks },
       theme: self.theme.clone(),
-      is_typed_in: AtomicBool::new(false),
       runtime: self.runtime.clone(),
       _listening: (listening, hears_arrivals, complaints),
       _follows: follows,
       _counted: Counted {
         inner: Arc::downgrade(self),
         whose: whose.clone(),
-        data: engine.data(&profile),
       },
     }
   }
@@ -338,27 +313,30 @@ impl Inner {
           }
           return None;
         }
-        Request::Navigate { address, reply } => {
-          if hands.may_go_to(&address) {
+        Request::Navigate {
+          address,
+          by_person,
+          reply,
+        } => {
+          if hands.may_go_to(&address, heard.is_led_by_the_person(by_person)) {
             heard.goes_to(&address);
             arrivals.goes_to(&address);
             asks.goes_somewhere();
             reply.allow();
+          } else {
+            // Where a step was to lead, it has not even begun, and nothing else says that it is over.
+            heard.stays_after_all();
+            asks.has_come_or_stays();
           }
           return None;
         }
         Request::SignIn { address, realm, reply } => {
           heard.asks_who_it_is();
-          let (heard, inner, whose) = (heard.clone(), inner.clone(), whose.clone());
+          let heard = heard.clone();
           let reply = Reply::new(move |given: Option<SignIn>| {
             heard.is_told_who_it_is();
             match given {
-              Some(given) => {
-                if let Some(inner) = inner.upgrade() {
-                  lock(&inner.running).of_agents.signs_in_by_http(&whose);
-                }
-                reply.give(given);
-              }
+              Some(given) => reply.give(given),
               None => reply.refuse(),
             }
           });
@@ -408,12 +386,6 @@ impl Inner {
               page.load_again();
             }
           });
-          let (that_write, own) = (commands::that_write(&items), page.clone());
-          let reply = once_given(reply, move |command| {
-            if let Some(page) = own.upgrade().filter(|_| that_write.contains(command)) {
-              page.hears_typing();
-            }
-          });
           asks.takes(Request::Menu { of, items, reply }, of_page)
         }
         Request::Files {
@@ -428,7 +400,6 @@ impl Inner {
             drop(is_asked);
             if let Some(page) = own.upgrade().filter(|_| given.is_some()) {
               page.hands().is_touched();
-              page.hears_typing();
             }
             match given {
               Some(files) => reply.give(files),
@@ -450,31 +421,104 @@ impl Inner {
     Arc::new(answer)
   }
 
-  /// Of an agent's page nothing is to be left, and its name is for another one only then.
-  fn ends_with_its_page(self: &Arc<Self>, whose: &Whose, data: &ProfileData) {
-    let last = lock(&self.running).of_agents.closes_the_last(whose);
-    let Some(Named {
-      name,
-      has_signed_in_by_http,
-      ..
-    }) = last
-    else {
-      return;
+  fn has_one_less_of(self: &Arc<Self>, name: &str) {
+    let is_to_be_deleted = {
+      let mut running = lock(&self.running);
+      // After the end of the browser it knows of none.
+      let Some(opened) = running.of_chats.get_mut(name) else {
+        return;
+      };
+      opened.pages = opened.pages.saturating_sub(1);
+      opened.pages == 0 && opened.is_to_be_deleted
     };
-    lock(&self.allowed).remove(&whose.profile());
+    if is_to_be_deleted {
+      self.deletes(name);
+    }
+  }
+
+  fn deletes(self: &Arc<Self>, name: &str) {
+    let engine = {
+      let mut running = lock(&self.running);
+      let opened = running.of_chats.get_mut(name);
+      if let Some(opened) = opened {
+        opened.is_to_be_deleted = true;
+        if opened.pages > 0 {
+          return;
+        }
+      }
+      let has_it = running.of_chats.contains_key(name);
+      running.engine.clone().filter(|_| has_it)
+    };
+    lock(&self.allowed).remove(name);
+    match engine {
+      // It has its files open until it ends. What is in them goes now, and the folder later.
+      Some(engine) => self.clears(&engine, name, |_| {}),
+      None if IS_A_MAC => self.clears_with_an_engine(name),
+      None => self.removes(vec![name.to_owned()]),
+    }
+  }
+
+  fn clears(self: &Arc<Self>, engine: &Engine, name: &str, then: impl FnOnce(&Arc<Self>) + Send + 'static) {
     let own = Arc::downgrade(self);
+    let data = engine.data(&Profile::kept(name));
+    let of_mac = name.to_owned();
     data.clear(&[Data::All], None).then(move |cleared| {
-      if cleared.is_ok()
-        && !has_signed_in_by_http
-        && let Some(own) = own.upgrade()
-      {
-        lock(&own.running).of_agents.free.push(name);
+      let Some(own) = own.upgrade() else { return };
+      match cleared {
+        // macOS has the stores itself, and an empty one is all that can be left.
+        Ok(()) if IS_A_MAC => own.profiles.is_deleted(&of_mac),
+        Ok(()) => {}
+        Err(error) => tracing::warn!("a profile of the browser was not cleared: {error}"),
+      }
+      then(&own);
+    });
+  }
+
+  fn clears_with_an_engine(self: &Arc<Self>, name: &str) {
+    if let Some(engine) = self.engine() {
+      self.clears(&engine, name, Self::has_one_page_less);
+    }
+  }
+
+  fn removes_what_nobody_has(self: &Arc<Self>) {
+    let own = self.clone();
+    self.runtime.spawn_blocking(move || {
+      let Some(folder) = (own.folder)() else { return };
+      // Nothing is there before the first page was shown.
+      let Ok(all) = fs::read_dir(folder.join(OF_WEBVIEW2)) else {
+        return;
+      };
+      let names = all.flatten().filter_map(|entry| entry.file_name().into_string().ok());
+      let names = names.filter_map(|name| name.strip_prefix(KEPT).map(str::to_owned));
+      let nobodys = names.filter(|name| name.starts_with(OF_A_PROJECT) || own.profiles.is_nobodys(name));
+      nobodys.for_each(|name| own.removes_folder(&folder, &name));
+    });
+  }
+
+  fn removes(self: &Arc<Self>, names: Vec<String>) {
+    let own = self.clone();
+    self.runtime.spawn_blocking(move || {
+      if let Some(folder) = (own.folder)() {
+        names.iter().for_each(|name| own.removes_folder(&folder, name));
       }
     });
   }
 
+  /// What is still held by a browser that has not quite ended goes the next time.
+  fn removes_folder(&self, folder: &Path, name: &str) {
+    match fs::remove_dir_all(folder.join(OF_WEBVIEW2).join(format!("{KEPT}{name}"))) {
+      Err(error) if error.kind() != io::ErrorKind::NotFound => {
+        tracing::info!("a profile of the browser is not removed yet: {error}");
+      }
+      _ => self.profiles.is_deleted(name),
+    }
+  }
+
   fn rules(&self, whose: &Whose) -> Rules {
-    lock(&self.allowed).entry(whose.profile()).or_default().clone()
+    lock(&self.allowed)
+      .entry(whose.profile().to_owned())
+      .or_default()
+      .clone()
   }
 
   fn has_one_page_less(self: &Arc<Self>) {
@@ -493,36 +537,34 @@ impl Inner {
       let Some(own) = own.upgrade() else { return };
       let engine = {
         let mut running = lock(&own.running);
-        let is_unused = running.pages == 0 && running.opened == opened;
-        if is_unused { running.engine.take() } else { None }
+        if running.pages > 0 || running.opened != opened {
+          return;
+        }
+        running.of_chats.clear();
+        running.engine.take()
       };
+      let to_delete = own.clone();
       // It waits for the thread of the browser.
-      own.runtime.spawn_blocking(move || drop(engine));
+      own.runtime.spawn_blocking(move || {
+        drop(engine);
+        if !IS_A_MAC {
+          to_delete.removes(to_delete.profiles.to_delete());
+        }
+      });
     });
   }
-}
-
-fn once_given<T: Send + 'static>(reply: Reply<T>, tells: impl FnOnce(&T) + Send + 'static) -> Reply<T> {
-  Reply::new(move |given: Option<T>| match given {
-    Some(given) => {
-      tells(&given);
-      reply.give(given);
-    }
-    None => reply.refuse(),
-  })
 }
 
 struct Counted {
   inner: Weak<Inner>,
   whose: Whose,
-  data: ProfileData,
 }
 
 impl Drop for Counted {
   fn drop(&mut self) {
     if let Some(inner) = self.inner.upgrade() {
-      if !self.whose.is_kept() {
-        inner.ends_with_its_page(&self.whose, &self.data);
+      if let Whose::OfChat(name) = &self.whose {
+        inner.has_one_less_of(name);
       }
       inner.has_one_page_less();
     }
@@ -600,6 +642,29 @@ fn follows_theme(page: &WebPage, theme: &Signal<Theme>) -> Effect {
   Effect::new(move || engine::tell_the_theme(&page, theme.get()))
 }
 
+fn follows_touches(page: &WebPage, hands: &Arc<Hands>) -> Effect {
+  let (touched, hands) = (page.touched().clone(), hands.clone());
+  let known = AtomicU64::new(0);
+  Effect::new(move || {
+    let touched = touched.get();
+    if known.swap(touched, Ordering::Relaxed) != touched {
+      hands.is_touched();
+    }
+  })
+}
+
+fn follows_what_is_made(page: &WebPage, own: &Weak<Shown>) -> Effect {
+  let (made, life, own) = (page.made().clone(), page.life().clone(), own.clone());
+  Effect::new(move || {
+    let made = made.get();
+    // What was asked of the first one waits for it, unless it could not be made at once.
+    let knows_nothing = made > 1 || (made == 1 && life.get_untracked() != Life::Awake);
+    if let Some(page) = own.upgrade().filter(|_| knows_nothing) {
+      page.is_made_anew();
+    }
+  })
+}
+
 #[derive(Clone)]
 struct Led {
   page: WebPage,
@@ -608,6 +673,27 @@ struct Led {
 }
 
 impl Led {
+  fn goes_there(&self, address: &Url) {
+    let is_at = self.page.address().with_untracked(|own| Url::parse(own));
+    let is_there = self.heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
+    // Without a place in the address the browser loads again by itself what is there already.
+    match is_there && address.fragment().is_some() {
+      true => {
+        self.heard.is_sent(Way::To(address.to_string()));
+        self.loads_again();
+      }
+      false => self.goes_to(address.as_str()),
+    }
+  }
+
+  fn back(&self) {
+    self.goes(Way::ThroughHistory, WebPage::back);
+  }
+
+  fn forward(&self) {
+    self.goes(Way::ThroughHistory, WebPage::forward);
+  }
+
   fn goes_to(&self, address: &str) {
     self.goes(Way::To(address.to_owned()), |page| page.go(address));
   }
@@ -627,6 +713,7 @@ impl Led {
 
   fn goes(&self, way: Way, goes: impl FnOnce(&WebPage)) {
     let is_a_step = way == Way::ThroughHistory;
+    // lurq_browser takes it back only once another document is there, and until then the tab could still be closed.
     set(self.page.close_wanted(), false);
     self.heard.is_sent(way);
     self.asks.is_left();
@@ -648,16 +735,28 @@ struct Shown {
   inside: Inside,
   led: Led,
   theme: Signal<Theme>,
-  is_typed_in: AtomicBool,
   runtime: Handle,
   _listening: (Listening, Listens, complaints::Listens),
-  _follows: [Effect; 3],
+  _follows: [Effect; 5],
   _counted: Counted,
 }
 
 impl Shown {
-  /// Not only after a fall of the whole browser: a page that does not come back in the view that it had gets another one, and
-  /// lurq_browser tells nobody.
+  fn is_led(&self, leads: impl FnOnce(&Led) + Send + 'static) -> Working<()> {
+    let (inside, led) = (self.inside.clone(), self.led.clone());
+    Box::pin(async move {
+      if !led.heard.hands().is_acting() {
+        return Err(NotDone::ByPerson);
+      }
+      inside.begins();
+      led.heard.hands().leads_the_page();
+      leads(&led);
+      // Answered only once the browser has heard of it, or it would be taken to rest already.
+      let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
+      Ok(())
+    })
+  }
+
   fn is_made_anew(&self) {
     self.inside.watches_from_the_start();
     if self.hands().is_shared() {
@@ -710,9 +809,7 @@ impl Page for Shown {
   }
 
   fn chooses(&self, number: u64, chosen: Option<Chosen>) {
-    if self.led.asks.chooses(number, chosen) {
-      self.hears_typing();
-    }
+    self.led.asks.chooses(number, chosen);
   }
 
   fn saves(&self) -> &Signal<Option<Saved>> {
@@ -727,47 +824,28 @@ impl Page for Shown {
     self.led.asks.has_the_keyboard(has);
   }
 
-  fn hears_typing(&self) {
-    self.is_typed_in.store(true, Ordering::Relaxed);
-  }
-
-  fn is_written_in(&self) -> BoxFuture<'static, bool> {
-    let is_typed_in = self.is_typed_in.load(Ordering::Relaxed);
-    let said = engine::is_so(&self.led.page, IS_WRITTEN_IN);
-    Box::pin(async move {
-      let said = timeout(PATIENCE, said).await;
-      is_typed_in || said.ok().flatten() != Some(false)
-    })
-  }
-
   fn go(&self, address: &Url) {
-    let Led { page, heard, .. } = &self.led;
-    let is_at = page.address().with_untracked(|own| Url::parse(own));
-    let is_there = heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
-    // Without a place in the address the browser loads again by itself what is there already.
-    match is_there && address.fragment().is_some() {
-      true => {
-        heard.is_sent(Way::To(address.to_string()));
-        self.led.loads_again();
-      }
-      false => self.led.goes_to(address.as_str()),
-    }
+    self.hands().leads_the_page_no_more();
+    self.led.goes_there(address);
   }
 
   // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
   fn back(&self) {
     if self.can_go_back().get_untracked() {
-      self.led.goes(Way::ThroughHistory, WebPage::back);
+      self.hands().leads_the_page_no_more();
+      self.led.back();
     }
   }
 
   fn forward(&self) {
     if self.can_go_forward().get_untracked() {
-      self.led.goes(Way::ThroughHistory, WebPage::forward);
+      self.hands().leads_the_page_no_more();
+      self.led.forward();
     }
   }
 
   fn load_again(&self) {
+    self.hands().leads_the_page_no_more();
     match self.led.heard.missing_address() {
       // Loaded again as it was, a form would be sent once more, and nobody knows whether it has come the first time.
       Some(address) if !address.is_empty() => self.led.goes_to(&address),
@@ -788,6 +866,7 @@ impl Page for Shown {
   }
 
   fn stop(&self) {
+    self.hands().leads_the_page_no_more();
     self.led.page.stop();
   }
 
@@ -800,6 +879,7 @@ impl Page for Shown {
   }
 
   fn sign_out(&self) {
+    self.hands().leads_the_page_no_more();
     let address = self.led.heard.address.get_untracked();
     let Ok(site) = Site::of(&address) else { return };
     let here = Sites::Site(site.clone());
@@ -840,19 +920,17 @@ impl Page for Shown {
 
   fn does(&self, act: Act) -> Working<()> {
     match act {
-      Act::Key { keys, .. } if loads_again(&keys) => {
-        let (inside, led) = (self.inside.clone(), self.led.clone());
-        Box::pin(async move {
-          if !led.heard.hands().is_acting() {
-            return Err(NotDone::ByPerson);
-          }
-          inside.begins();
-          led.loads_again();
-          // It goes only once the browser has said how it came here. This is answered after that.
-          let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
-          Ok(())
-        })
+      // It goes only once the browser has said how it came here.
+      Act::Key { keys, .. } if loads_again(&keys) => self.is_led(Led::loads_again),
+      Act::Leave(Leaves::Back) if !self.can_go_back().get_untracked() => {
+        Box::pin(async { Err(NotDone::Never(words::NOTHING_BEFORE.into())) })
       }
+      Act::Leave(Leaves::Forward) if !self.can_go_forward().get_untracked() => {
+        Box::pin(async { Err(NotDone::Never(words::NOTHING_AFTER.into())) })
+      }
+      Act::Leave(Leaves::Back) => self.is_led(Led::back),
+      Act::Leave(Leaves::Forward) => self.is_led(Led::forward),
+      Act::Leave(Leaves::To(address)) => self.is_led(move |led| led.goes_there(&address)),
       act => Box::pin(self.inside.clone().does(act)),
     }
   }
@@ -878,21 +956,6 @@ impl Page for Shown {
   }
 }
 
-/// The browser is told of keys only what a page may know, and would send a form once more.
-fn loads_again(keys: &str) -> bool {
-  matches!(
-    &*keys.to_ascii_lowercase(),
-    "f5"
-      | "control+f5"
-      | "shift+f5"
-      | "control+r"
-      | "controlormeta+r"
-      | "meta+r"
-      | "control+shift+r"
-      | "shift+control+r"
-  )
-}
-
 const ALL: lurq::node::dimension::Dimension = lurq::node::dimension::Dimension::Pct(100.0);
 
 /// Also those that are only for another part of the site, which the browser does not name when it is asked for an address.
@@ -907,25 +970,5 @@ fn is_sent_to(domain: &str, host: &str) -> bool {
   match domain.strip_prefix('.') {
     Some(domain) => host == domain || host.strip_suffix(domain).is_some_and(|under| under.ends_with('.')),
     None => host == domain,
-  }
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn browser_profile_of_an_agent_with_a_sign_in_of_http_is_for_nobody_else() {
-    let mut of_agents = OfAgents::default();
-    let (one, other) = (Whose::an_agents(), Whose::an_agents());
-    let name = of_agents.opens(&one);
-    assert_eq!(of_agents.opens(&one), name, "a tab that this page has opened");
-    of_agents.signs_in_by_http(&one);
-    // The tab in which they have signed in is closed first.
-    assert!(of_agents.closes_the_last(&one).is_none());
-    let last = of_agents.closes_the_last(&one).unwrap();
-    assert!(last.has_signed_in_by_http);
-    assert_ne!(of_agents.opens(&other), name);
-    assert!(!of_agents.closes_the_last(&other).unwrap().has_signed_in_by_http);
   }
 }

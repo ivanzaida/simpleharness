@@ -1,3 +1,4 @@
+mod edge;
 mod frame;
 mod texts;
 mod to_try;
@@ -9,10 +10,15 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::pane::{File, GoesOn, Heading, Helper, Item, List, Pin, Stands, Task, halves, nothing, pane};
+use simpleharness_ui::dot::Dot;
+use simpleharness_ui::pane::{
+  Choice, Choices, File, GoesOn, Helper, Item, List, PaneTabs, Stands, Sum, Tab, Task, framed, halves, nothing, pane,
+};
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
+use self::edge::EdgeToTry;
+use self::frame::TabsToTry;
 use self::texts::{changed_by_somebody_else, denied_files, fourteen, proposed_files, with_strange_names};
 use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
 use crate::pages::Page;
@@ -22,104 +28,203 @@ pub const PAGE: Page = Page::of("pane", "Panes", draw);
 
 const GROUND: f32 = Space::Sm.px();
 const PANE: f32 = 520.0 + 2.0 * GROUND;
-const NARROW: f32 = 300.0 + 2.0 * GROUND;
+const NARROW: f32 = 320.0 + 2.0 * GROUND;
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
 
 fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
-  all([panes(), headings(), lists(now), halved(), in_place_of_a_file()])
+  all([
+    whole(),
+    edges(),
+    strips(),
+    what_can_be_opened(),
+    panes(),
+    lists(now),
+    halved(),
+    in_place_of_a_file(),
+  ])
 }
 
 fn panes() -> Shown {
-  let empty = |id, title: &str, says| high(240.0, pane(heading(id, title)).empty(says));
+  let empty = |says| high(240.0, pane(Sum::default()).empty(says));
+  let sum = |note: &str, lines| {
+    let sum = Sum {
+      note: Some(note.into()),
+      lines,
+    };
+    high(120.0, pane(sum).holds(Column::new()))
+  };
+  let lines = Some(Lines {
+    added: 412,
+    removed: 96,
+  });
+  let long = "src/import/operators/scandinavia/north/harbours/of/the/islands/and/of/the/mainland";
   component("pane::pane")
+    .on(Shade::Panel)
+    .within(PANE, "With what is below its tab in short", sum("1 running", None))
+    .within(PANE, "With lines", sum("14 files", lines))
+    .within(NARROW, "With little room", sum(long, lines))
+    .within(PANE, "In a chat without changes", empty("No changes yet"))
+    .within(PANE, "In a chat without tasks", empty("Nothing runs in the background"))
+}
+
+fn edges() -> Shown {
+  component("pane::Edge").on(Shade::Frame).within(
+    2.0 * PANE,
+    "Between the chat and a pane, to be tried",
+    high(320.0, EdgeToTry::shown()),
+  )
+}
+
+fn whole() -> Shown {
+  let nothing_is_open = || {
+    let tabs = PaneTabs {
+      tabs: Arc::default(),
+      front: None,
+      ..tabs("nothing-is-open", &[])
+    };
+    high(320.0, framed(tabs, choices("in-an-empty-pane")))
+  };
+  component("pane::framed")
     .on(Shade::Frame)
     .wide("Changes, to be tried", ChangesPane::shown())
     .wide("Helpers, to be tried", HelpersPane::shown())
     .wide("Background tasks, to be tried", TasksPane::shown())
     .wide("What an agent asks to change", ProposedPane::shown())
     .wide("A file", FilePane::shown())
-    .within(
-      PANE,
-      "Pinned, in a chat without changes",
-      empty("no-changes", "Changes", "No changes yet"),
-    )
-    .within(
-      PANE,
-      "Pinned, in a chat without tasks",
-      empty("no-tasks", "Background tasks", "Nothing runs in the background"),
-    )
+    .within(PANE, "Nothing is open in it", nothing_is_open())
 }
 
-fn heading(id: &str, title: &str) -> Heading {
-  Heading {
+const EACH: [(&str, &str); 7] = [
+  ("file-diff", "Changes"),
+  ("globe", "Browser"),
+  ("bot", "Helpers"),
+  ("square-terminal", "Background tasks"),
+  ("file-code", "csv.rs"),
+  ("file-code", "departures_and_arrivals_of_all_harbours.rs"),
+  ("file-code", "קישורים שבורים.md"),
+];
+
+const PAGES: [(&str, &str); 4] = [
+  ("file-diff", "Changes"),
+  ("user", "New page"),
+  ("codex", "Harbour office"),
+  ("users", "Ferry times"),
+];
+
+fn tab(id: &str, (symbol, name): (&'static str, &str)) -> Tab {
+  Tab {
+    key: format!("{id}-{name}").into(),
+    symbol,
+    name: name.into(),
+    whole: (symbol == "file-code").then(|| format!("src/import/{name}").into()),
+    keeps_ctrl_enter: false,
+    dot: None,
+  }
+}
+
+fn tabs(id: &str, of: &[(&'static str, &str)]) -> PaneTabs {
+  let tabs: Arc<[Tab]> = of.iter().map(|one| tab(id, *one)).collect();
+  PaneTabs {
     id: id.into(),
-    title: title.to_owned(),
-    note: None,
-    lines: None,
-    adds: None,
-    pin: Pin::Off,
+    front: tabs.last().map(|tab| tab.key.clone()),
+    tabs,
+    adds: can_be_opened(id),
     is_large: false,
+    focus_goes_elsewhere: false,
     on_press: Arc::new(|_| {}),
   }
 }
 
-fn headings() -> Shown {
-  let changes = Heading {
-    note: Some("2 files".to_owned()),
-    ..heading("two", "Changes")
+fn can_be_opened(id: &str) -> Arc<[Choice]> {
+  let choice = |(symbol, name): (&'static str, &str), value: Option<&str>| Choice {
+    key: format!("{id}-{name}").into(),
+    symbol,
+    name: name.into(),
+    value: value.map(Into::into),
+    lines: None,
   };
-  let long = Heading {
-    note: Some("src/import/operators/scandinavia/north/harbours".to_owned()),
-    ..heading("long", "departures_and_arrivals_of_all_harbours.rs")
+  let changes = Choice {
+    lines: Some(Lines { added: 23, removed: 1 }),
+    ..choice(EACH[0], None)
   };
-  component("pane::Heading")
+  [
+    changes,
+    choice(EACH[1], None),
+    choice(EACH[2], Some("1")),
+    choice(EACH[3], Some("1 running")),
+  ]
+  .into()
+}
+
+fn strips() -> Shown {
+  let first = |tabs: PaneTabs| PaneTabs {
+    front: tabs.tabs.first().map(|tab| tab.key.clone()),
+    ..tabs
+  };
+  let with_dots = |tabs: PaneTabs, dots: &[(usize, Dot)]| PaneTabs {
+    tabs: (tabs.tabs.iter().enumerate())
+      .map(|(at, tab)| Tab {
+        dot: dots.iter().find(|(of, _)| *of == at).map(|(_, dot)| *dot),
+        ..tab.clone()
+      })
+      .collect(),
+    ..tabs
+  };
+  let behind = with_dots(first(tabs("dots", &PAGES)), &[(1, Dot::Needs), (2, Dot::New)]);
+  let (needs, new) = ([(5, Dot::New), (6, Dot::Needs)], [(5, Dot::New)]);
+  component("pane::PaneTabs")
     .on(Shade::Panel)
-    .within(PANE, "At rest", changes.clone())
+    .within(PANE, "One", tabs("one", &EACH[..1]))
+    .within(PANE, "Several, to be tried", TabsToTry::shown("several", 3))
+    .within(PANE, "Pages of the browser", tabs("pages", &PAGES))
     .within(
       PANE,
-      "Pinned and large, with lines",
-      Heading {
-        id: "large".into(),
-        note: Some("14 files".to_owned()),
-        lines: Some(Lines {
-          added: 412,
-          removed: 96,
-        }),
-        pin: Pin::On,
+      "More than have room, to be tried",
+      TabsToTry::shown("many", EACH.len()),
+    )
+    .within(
+      PANE,
+      "More than have room, and the first one in front",
+      first(tabs("first", &EACH)),
+    )
+    .within(
+      PANE,
+      "The pane is large",
+      PaneTabs {
         is_large: true,
-        ..changes.clone()
+        ..tabs("large", &EACH[..2])
       },
+    )
+    .within(PANE, "A change waits behind, and a page is new", behind)
+    .within(
+      PANE,
+      "Something waits among those that have no room",
+      with_dots(first(tabs("dot-needs", &EACH)), &needs),
     )
     .within(
       PANE,
-      "It goes with the turn, so it cannot be pinned",
-      Heading {
-        id: "proposed".into(),
-        note: Some("not applied yet".to_owned()),
-        pin: Pin::NotNow,
-        ..changes
-      },
+      "Something is new among those that have no room",
+      with_dots(first(tabs("dot-new", &EACH)), &new),
     )
-    .within(
-      PANE,
-      "With something to add",
-      Heading {
-        adds: Some("New page".into()),
-        ..heading("browser", "Browser")
-      },
-    )
-    .within(
-      PANE,
-      "Long names",
-      Heading {
-        id: "long-wide".into(),
-        ..long.clone()
-      },
-    )
-    .within(NARROW, "With little room", long)
+    .within(NARROW, "With little room", tabs("little", &EACH[..6]))
+    .within(PANE, "None", tabs("none", &[]))
+}
+
+fn choices(id: &str) -> Choices {
+  Choices {
+    choices: can_be_opened(id),
+    on_press: Arc::new(|_| {}),
+  }
+}
+
+fn what_can_be_opened() -> Shown {
+  component("pane::Choices")
+    .on(Shade::Panel)
+    .within(PANE, "At rest", high(240.0, choices("choices")))
+    .within(NARROW, "With little room", high(240.0, choices("choices-little")))
 }
 
 fn list<T: Item>(id: &str, label: &str, items: Vec<T>, chosen: usize) -> List<T> {
@@ -139,6 +244,7 @@ fn lists(now: u64) -> Shown {
     number,
     name: name.into(),
     agent: agent.into(),
+    worktree: None,
     lines: None,
     goes_on: match &stands {
       Stands::AtLimit { .. } | Stands::StoppedByYou | Stands::Failed => GoesOn::AsBefore,

@@ -754,6 +754,7 @@ fn short(note: &Note) -> String {
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),
     News::NotRead(_) => "not read".to_owned(),
+    News::WorktreesChanged => "worktrees".to_owned(),
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),

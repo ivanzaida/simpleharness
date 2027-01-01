@@ -3,14 +3,15 @@ mod keyboard;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::ClipboardContent;
 use serde_json::json;
 use simpleharness::closing;
 use simpleharness::known::OpenChat;
-use simpleharness::place::Place;
-use simpleharness::web::agent::hands::REST;
+use simpleharness::place::{Pane, Place};
+use simpleharness::web::agent::hands::{REST, Shared};
 use simpleharness::web::rules::Whose;
-use simpleharness::web::{Act, Missing, NotDone, Page, Spot};
-use simpleharness_link::approval::{Approval, Decision, FileChange, Part};
+use simpleharness::web::{Act, Leaves, Missing, NotDone, Page, Spot};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Part};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
 use simpleharness_link::pages::{
@@ -23,6 +24,7 @@ use simpleharness_ui::marks;
 use simpleharness_ui::presses::DOUBLE;
 use url::Url;
 
+use super::{adds_a_page, presses_the_cross_of_the_page, puts_the_pane_away};
 use crate::support::conversation::{helper, who};
 use crate::support::scene::{self, CSV, HEIC, csv_server_runs};
 use crate::support::screen::Screen;
@@ -83,6 +85,7 @@ pub struct Beside<'s> {
 impl<'s> Beside<'s> {
   fn on(stage: &'s Stage) -> Self {
     let mut screen = Screen::on(stage);
+    screen.desk.side.widen(520.0, true);
     screen.open(CSV);
     screen.settle();
     Self::of(screen)
@@ -272,7 +275,6 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   page.is_called("Ferry times");
-  assert!(matches!(page.whose, Whose::AnAgents(_)));
   window.does((number, IMPORT), click(30)).unwrap();
   assert_eq!(page.take_done(), [pressed(30)]);
   window.screen.wait(LONGER_THAN_A_GLIDE);
@@ -289,10 +291,28 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
 }
 
 #[test]
+fn browser_agent_pages_of_a_chat_share_their_sign_ins() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  assert!(matches!(page.whose, Whose::OfChat(_)));
+  let (another, _) = window.shows("http://localhost:3000/", &helper("DeepSeek", "Codex", 1));
+  assert_eq!(
+    another.whose, page.whose,
+    "a helper has the sign-ins of the chat as well"
+  );
+  super::beside(&mut window.screen, "http://localhost:5000/");
+  assert_eq!(
+    stage.web().last().whose,
+    page.whose,
+    "and so has a server that you open"
+  );
+}
+
+#[test]
 fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions_the_browser() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(740, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   let code = r#"show("browser.show(")"#;
@@ -590,7 +610,8 @@ fn browser_agent_asks_the_person_in_the_page() {
     let screen = &mut window.screen;
     assert!(screen.is_there("browser-asks") && !screen.is_there("browser-agent"));
     assert!(screen.shows(
-      "harbour-office.example. Codex sees this page once you are done. The sign-in is forgotten when you close the page."
+      "harbour-office.example. Codex sees this page once you are done. The sign-in is kept for \
+       all such pages of this chat, until you delete the chat."
     ));
     assert!(screen.shows("Waiting") && screen.shows("for you in the browser"));
     assert!(screen.shows("Codex waits for you in the browser"), "{}", screen.texts());
@@ -624,6 +645,51 @@ fn browser_agent_asks_the_person_in_the_page() {
     window.screen.settle();
     assert_eq!(window.screen.focus().as_deref(), Some("message-text"));
   }
+}
+
+#[test]
+fn browser_agent_lets_what_it_asks_be_copied() {
+  let stage = codex_works_with(OFFICE);
+  let (mut window, _, number) = Beside::with_a_page_of_codex(&stage, OFFICE);
+  window.asks_the_person((number, OFFICE), WORDS);
+  let screen = &mut window.screen;
+  let copies = |screen: &mut Screen<'_>, from: (f32, f32), to: (f32, f32)| {
+    screen.paste(ClipboardContent::text("nothing yet"));
+    screen.drag(from, to);
+    screen.key("Ctrl+C");
+    screen.copied().expect("the clipboard has a text")
+  };
+  let below = screen.ids("step-").into_iter().find(|id| id.ends_with("-asks"));
+  let below = below.expect("the words stand below the step");
+  for id in [&*below, "browser-asks-words"] {
+    let all = screen.bounds(id);
+    let (from, end) = (
+      (all.x + 1.0, all.y + 8.0),
+      (all.x + all.width - 1.0, all.y + all.height - 1.0),
+    );
+    assert_eq!(copies(screen, from, end), WORDS, "{id}");
+    let part = copies(screen, from, (all.x + 120.0, from.1));
+    assert!(
+      part.len() > 3 && part.len() < WORDS.len() && WORDS.starts_with(&part),
+      "{id}: {part:?}"
+    );
+  }
+
+  let reply = screen.ids("reply-").pop().expect("there is a reply above");
+  let (above, words) = (screen.bounds(&reply), screen.bounds(&below));
+  let end = (words.x + words.width - 1.0, words.y + words.height - 1.0);
+  let copied = copies(screen, (above.x + 1.0, above.y + 10.0), end);
+  assert!(
+    copied.starts_with("The server is running") && copied.ends_with(WORDS),
+    "{copied:?}"
+  );
+
+  screen.desk.side.put_away();
+  screen.settle();
+  assert!(!screen.is_there("browser-page"));
+  screen.click(below.trim_end_matches("-asks"));
+  screen.settle();
+  assert!(screen.is_there("browser-page"));
 }
 
 #[test]
@@ -691,15 +757,28 @@ fn browser_agent_does_nothing_at_another_site_than_the_allowed_one() {
   let now = done(window.does((number, other), click(3)));
   assert_eq!((&*now.title, &*now.by_way_of), ("Admin", &[][..]));
   window.screen.click("played-page");
+  page.is_led_by_the_person_to("https://far.example/");
+  page.is_led_by_the_person_to(IMPORT);
+  let is_at_the_import = |by_way_of: &[&str]| WhyNot::Elsewhere {
+    address: url(IMPORT),
+    by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
+  };
+  assert_eq!(
+    window.does((number, other), look()),
+    Err(is_at_the_import(&[])),
+    "a link that they have pressed"
+  );
+
+  page.goes_by_itself_to(other);
+  window.does((number, other), look()).unwrap();
+  window.screen.click("played-page");
   page.goes_by_itself_to("https://far.example/");
   page.goes_by_itself_to(IMPORT);
   assert_eq!(
     window.does((number, other), look()),
-    Err(WhyNot::Elsewhere {
-      address: url(IMPORT),
-      by_way_of: Vec::new(),
-      left: None,
-    })
+    Err(is_at_the_import(&["https://far.example"])),
+    "a press that leads nowhere"
   );
 
   let gone = window.asks(&who("Codex"), Some((number, IMPORT)), click(4));
@@ -1147,6 +1226,135 @@ fn browser_agent_is_not_told_of_a_page_that_is_only_yours() {
 }
 
 #[test]
+fn browser_agent_leaves_a_page_only_for_its_own_site_and_when_nobody_uses_it() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let goes_to = |address: &str| Does::GoTo {
+    address: address.into(),
+    within: None,
+  };
+  for (address, whole) in [
+    ("/fares?day=1", "http://localhost:8080/fares?day=1"),
+    ("#rows", "http://localhost:8080/import#rows"),
+    ("http://localhost:8080", "http://localhost:8080/"),
+  ] {
+    done(window.does((number, IMPORT), goes_to(address)));
+    assert_eq!(page.take_done(), [Act::Leave(Leaves::To(url(whole)))]);
+  }
+  for other in ["http://localhost:9000/", "https://localhost:8080/", "//far.example/"] {
+    let answer = window.does((number, IMPORT), goes_to(other));
+    assert!(
+      matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("`browser.show`")),
+      "{other}: {answer:?}"
+    );
+  }
+  assert_eq!(page.take_done(), []);
+
+  for (does, leaves) in [
+    (Does::GoBack { within: None }, Leaves::Back),
+    (Does::GoForward { within: None }, Leaves::Forward),
+  ] {
+    page.is_pressed_by_the_person();
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), does);
+    window.waits_for_the_person(call);
+    assert_eq!(page.take_done(), []);
+    window.screen.wait(REST);
+    done(window.answers(call));
+    assert_eq!(page.take_done(), [Act::Leave(leaves)]);
+  }
+
+  page.is_missing(Missing::NoAnswer);
+  done(window.does((number, IMPORT), Does::GoBack { within: None }));
+  assert_eq!(page.take_done(), [Act::Leave(Leaves::Back)]);
+  page.is_missing(Missing::NoBrowser);
+  let answer = window.does((number, IMPORT), Does::GoBack { within: None });
+  assert!(matches!(answer, Err(WhyNot::Failed(_))), "{answer:?}");
+  assert_eq!(page.take_done(), []);
+}
+
+#[test]
+fn browser_agent_waits_for_a_page_that_takes_long_to_come() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let goes = Does::GoTo {
+    address: "/fares".into(),
+    within: Some(Within::new(3_000)),
+  };
+  page.is_loading(true);
+  let began = stage.clock.passed();
+  let answer = window.does((number, IMPORT), goes.clone());
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  assert!(stage.clock.passed() - began >= Duration::from_secs(3));
+  assert_eq!(page.take_done().len(), 1, "it is not sent there a second time");
+
+  // Its time goes on also while the page has not come to rest once.
+  page.stirs(true);
+  let began = stage.clock.passed();
+  let answer = window.does((number, IMPORT), goes.clone());
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  let passed = stage.clock.passed() - began;
+  assert!(
+    (Duration::from_secs(3)..Duration::from_secs(5)).contains(&passed),
+    "{passed:?}"
+  );
+  page.stirs(false);
+  page.take_done();
+
+  let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
+  window.screen.until("it is sent there", |screen| {
+    screen.wait(Duration::from_millis(20));
+    page.take_done().len() == 1
+  });
+  window.has_no_answer(call);
+  page.goes_by_itself_to("http://localhost:8080/fares");
+  page.is_loading(false);
+  assert_eq!(done(window.answers(call)).address, url("http://localhost:8080/fares"));
+}
+
+#[test]
+fn browser_agent_leads_no_page_of_yours_away_by_what_comes_after_the_call() {
+  let own = "http://localhost:8080";
+  for ends in ["takes over", "keeps it", "is given up"] {
+    let stage = codex_works_with(IMPORT);
+    let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    page.hands().shares(Shared::OnlyAt(own.into()));
+    page.is_loading(true);
+    let goes = Does::GoTo {
+      address: "/sign-in".into(),
+      within: None,
+    };
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
+    window.screen.until("it is sent there", |screen| {
+      screen.wait(Duration::from_millis(20));
+      !page.take_done().is_empty()
+    });
+    match ends {
+      "takes over" => page.hands().takes_over(true),
+      "keeps it" => page.hands().shares(Shared::Not),
+      _ => {
+        stage.tells(&News::LeavePage(call));
+        window.screen.until("it is given up", |_| !page.hands().is_acting());
+      }
+    }
+    page.goes_by_itself_to("http://localhost:8080/sign-in/2");
+    page.goes_by_itself_to(OFFICE);
+    let at = page.address().get_untracked();
+    assert_eq!(at, "http://localhost:8080/sign-in/2", "{ends}");
+    assert_eq!(page.hands().is_shared(), ends != "keeps it", "{ends}");
+    // Now it is the person who goes there.
+    page.goes_by_itself_to(OFFICE);
+    assert_eq!(page.address().get_untracked(), OFFICE, "{ends}");
+    assert!(!page.hands().is_shared(), "{ends}");
+  }
+}
+
+#[test]
 fn browser_agent_is_put_out_by_the_switch_in_the_middle_of_an_act() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
@@ -1186,9 +1394,12 @@ fn browser_agent_opens_pages_without_taking_yours_from_you() {
   window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "harbour-office.example");
   assert_eq!(window.screen.focus(), focus);
-  assert_eq!(window.screen.ids("browser-tab-").len(), 2);
+  let tabs = window.screen.ids("tab-page-");
+  assert_eq!(tabs.len(), 2);
+  assert_eq!(tabs.iter().filter(|tab| dot(&mut window, tab).is_some()).count(), 1);
   window.screen.click("message-text");
   window.screen.wait(REST);
+  window.screen.desk.side.open(Pane::Changes { file: None });
   window.shows("http://localhost:3000/", &who("Codex"));
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
 }
@@ -1216,18 +1427,9 @@ fn browser_agent_that_asks_comes_to_the_front_once_nobody_is_busy_in_another_pag
 fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
-  window.screen.click("close-browser");
-  window.screen.settle();
-  assert!(window.screen.is_there("browser-in-use"));
-  window.screen.click("browser-keep-open");
-  window.ends_the_turn();
-  window.screen.click("close-browser");
-  window.screen.settle();
-  assert!(!window.screen.is_there("browser-page"));
-  stage.chat(CSV, |chat| {
-    chat.said("Go on.");
-    chat.begins(&scene::codex());
-  });
+  puts_the_pane_away(&mut window.screen);
+  assert!(!window.screen.is_there("browser-page"), "nothing is asked");
+  assert!(page.hands().shown().agent.get_untracked().is_some());
   window.does((number, IMPORT), click(3)).unwrap();
   assert_eq!(page.take_done().len(), 1);
 
@@ -1241,7 +1443,10 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
   );
   window.screen.open(CSV);
   window.screen.settle();
-  assert!(window.screen.is_there("browser-page"), "it is there when one comes");
+  assert!(!window.screen.is_there("browser-page"), "it stays put away");
+  assert_eq!(dot(&mut window, "title-bar-panes").as_deref(), Some("New"));
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
   drop(other);
 }
@@ -1250,10 +1455,18 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
 fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(740, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   assert!(!window.screen.is_there("browser-page"));
+  assert_eq!(dot(&mut window, "title-bar-panes").as_deref(), Some("New"));
+  window.screen.picture("browser-page-waits-behind");
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
+  assert_eq!(window.screen.ids("tab-page-").len(), 1, "its tab waits behind");
+  assert_eq!(dot(&mut window, "title-bar-panes"), None);
+  window.screen.desk.side.put_away();
+  window.screen.settle();
   assert!(
     window.screen.shows("localhost:8080/import"),
     "{}",
@@ -1273,18 +1486,19 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   window.screen.picture("browser-narrow-agent-waits");
 }
 
-#[test]
-fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_about() {
-  let stage = codex_works_with(IMPORT);
-  let mut window = Beside::on(&stage);
+fn wants_to_edit(window: &mut Beside<'_>, call: &str) -> u64 {
   let text = |text: &str| Some(Part::Whole(text.to_owned()));
   let approval = Approval {
     call: ToolCall {
-      id: "e1".to_owned(),
+      id: call.to_owned(),
       tool: "edit_file".to_owned(),
       arguments: json!({ "path": "src/a.rs" }),
     },
-    needs: Vec::new(),
+    needs: vec![Need::Change {
+      path: "src/a.rs".to_owned(),
+      outside: false,
+      special: None,
+    }],
     changes: vec![FileChange {
       path: "src/a.rs".to_owned(),
       before: text("a"),
@@ -1292,21 +1506,117 @@ fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_abou
     }],
     offers: Vec::new(),
   };
-  let question = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(approval)));
-  window.screen.awaits_id("close-proposed");
-  let allow = Reply::Decision(Decision::Allow { offer: None });
-  stage.chat(CSV, |chat| chat.answered(question, allow));
+  let asks = Question::Approval(approval);
+  let question = window.screen.stage.chat(CSV, |chat| chat.asks(who("Codex"), asks));
+  window.screen.awaits_id("approval");
   window.screen.settle();
+  question
+}
+
+fn allows(window: &mut Beside<'_>, question: u64) {
+  let allow = Reply::Decision(Decision::Allow { offer: None });
+  window.screen.stage.chat(CSV, |chat| chat.answered(question, allow));
+  window.screen.settle();
+}
+
+fn dot(window: &mut Beside<'_>, id: &str) -> Option<String> {
+  window.screen.dot(id)
+}
+
+#[test]
+fn browser_agent_page_comes_to_the_front_once_nobody_has_to_decide() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  let question = wants_to_edit(&mut window, "e1");
   assert!(window.screen.is_there("close-proposed"));
   window.shows(IMPORT, &who("Codex"));
-  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("close-proposed"));
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  let page = window.screen.ids("tab-page-").remove(0);
+  assert_eq!(dot(&mut window, &page).as_deref(), Some("New"));
+  allows(&mut window, question);
+  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("proposed-file-0"));
+  assert_eq!(dot(&mut window, &page), None);
+
+  let question = wants_to_edit(&mut window, "e2");
+  assert!(window.screen.is_there("browser-page"), "a change comes once in a turn");
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+  window.screen.click("approval-link-0");
+  window.screen.settle();
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  assert_eq!(dot(&mut window, "tab-proposed"), None);
+
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  let question = wants_to_edit(&mut window, "e1");
+  allows(&mut window, question);
+  assert!(window.screen.is_there("close-proposed"));
+  window.shows(IMPORT, &who("Codex"));
+  assert!(window.screen.is_there("browser-page"), "nobody has to decide about it");
+}
+
+#[test]
+fn browser_agent_lets_a_change_wait_behind_the_page_in_which_one_writes() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  window.screen.click("played-page");
+  window.screen.key("a");
+  let focus = window.screen.focus();
+  let question = wants_to_edit(&mut window, "e1");
+  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(window.screen.focus(), focus);
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+  window.screen.picture("browser-change-waits-behind");
+  window.screen.click("tab-proposed");
+  window.screen.settle();
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  assert_eq!(dot(&mut window, "tab-proposed"), None);
+}
+
+#[test]
+fn browser_agent_page_that_was_brought_back_stays_in_front_of_a_change() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(740, 900);
+  window.screen.settle();
+  window.shows(IMPORT, &who("Codex"));
+  assert!(!window.screen.is_there("browser-page"));
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
+  window.screen.click("played-page");
+  window.screen.key("a");
+  let focus = window.screen.focus();
+  wants_to_edit(&mut window, "e1");
+  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(window.screen.focus(), focus);
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+}
+
+#[test]
+fn browser_agent_page_of_another_chat_is_in_front_as_one_comes_there_if_it_has_room() {
+  for (width, has_room) in [(1536, true), (740, false)] {
+    let stage = codex_works_with(IMPORT);
+    let mut window = Beside::on(&stage);
+    window.screen.desk.side.open(Pane::Changes { file: None });
+    window.screen.desk.side.put_away();
+    window.screen.resize(width, 900);
+    window.screen.desk.places.go(Place::Chat(HEIC));
+    window.screen.settle();
+    window.shows(IMPORT, &who("Codex"));
+    assert!(!window.screen.is_there("browser-page"));
+    assert_eq!(dot(&mut window, "title-bar-panes"), None, "it is not of this chat");
+    window.screen.open(CSV);
+    window.screen.settle();
+    assert_eq!(window.screen.is_there("browser-page"), has_room);
+    let waits = dot(&mut window, "title-bar-panes");
+    assert_eq!(waits.as_deref(), (!has_room).then_some("New"));
+  }
 }
 
 #[test]
 fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(740, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   stage.chat(CSV, |chat| {
@@ -1333,7 +1643,7 @@ fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open(
   window.screen.click(&row);
   window.screen.settle();
   assert!(window.screen.is_there("browser-page"));
-  window.screen.desk.side.close(&simpleharness::place::Pane::Browser);
+  window.screen.desk.side.put_away();
   window.screen.settle();
 
   window.screen.click("at-work");
@@ -1418,8 +1728,7 @@ fn browser_agent_that_uses_a_page_is_asked_about_before_it_closes() {
   window.does((number, IMPORT), click(30)).unwrap();
   page.take_done();
   window.screen.wait(LONGER_THAN_A_GLIDE);
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   let screen = &mut window.screen;
   assert!(screen.shows("Codex is using this page."));
   assert_eq!(screen.focus().as_deref(), Some("browser-keep-open"));
@@ -1442,7 +1751,7 @@ fn browser_agent_that_uses_a_page_is_asked_about_before_it_closes() {
     Does::Ask("Is that right?".into()),
   );
   window.waits_for_the_person(call);
-  window.screen.click("close-browser");
+  presses_the_cross_of_the_page(&mut window.screen);
   window.screen.click("browser-close-anyway");
   assert_eq!(window.answers(call), Err(WhyNot::Closed));
   window.screen.settle();
@@ -1456,25 +1765,22 @@ fn browser_agent_that_uses_a_page_is_asked_about_before_it_closes() {
 fn browser_agent_box_goes_with_the_turn_and_closes_nothing_then() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   assert!(window.screen.is_there("browser-in-use"));
   // The turn ends as somebody is about to press the button.
   window.ends_the_turn();
   assert!(!window.screen.is_there("browser-in-use"));
   let chat = window.screen.desk.known.shown().get_untracked();
-  assert_eq!(window.screen.desk.pages.closes_anyway(&chat), None);
+  window.screen.desk.pages.closes_anyway(&chat);
   window.screen.settle();
   assert!(window.screen.is_there("browser-page"));
   assert_eq!(window.screen.focus().as_deref(), Some("message-text"));
   drop(page);
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   assert!(
-    !window.screen.is_there("browser-page"),
+    stage.web().pages().is_empty() && !window.screen.is_there("browser-page"),
     "nobody uses it, so nothing is asked"
   );
-  assert_eq!(stage.web().pages().len(), 1, "and it is only put away");
 }
 
 #[test]
@@ -1482,8 +1788,7 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
   const FARES: &str = "http://localhost:3000/";
   let stage = codex_works_with(IMPORT);
   let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   window.screen.click("message-text");
   let (_, other) = window.shows(FARES, &who("Codex"));
   let is_over_its_page = |window: &mut Beside<'_>| {
@@ -1508,10 +1813,43 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
 }
 
 #[test]
+fn browser_agent_page_comes_to_the_front_after_the_question_about_closing() {
+  const FARES: &str = "http://localhost:3000/";
+  for presses in ["browser-keep-open", "browser-close-anyway", "the other tab"] {
+    let stage = codex_works_with(IMPORT);
+    let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    adds_a_page(&mut window.screen);
+    let empty = window.screen.ids("tab-page-").pop().unwrap();
+    let empty = empty.trim_start_matches("tab-page-").parse().unwrap();
+    let asked = window.screen.ids("tab-page-").remove(0);
+    window.screen.click(&asked);
+    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
+    window.shows(FARES, &who("Codex"));
+    assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+    window.screen.wait(REST * 2);
+    let turns_away = presses == "the other tab";
+    match turns_away {
+      // Its tab is among those that do not fit.
+      true => {
+        let desk = &window.screen.desk;
+        desk.pages.bring_to_front(&desk.known.shown().get_untracked(), empty);
+      }
+      false => window.screen.click(presses),
+    }
+    window.screen.settle();
+    window.screen.wait(Duration::from_millis(200));
+    window.screen.settle();
+    let address = window.screen.value("browser-address");
+    assert_eq!(address == "localhost:3000", !turns_away, "{presses}: {address}");
+  }
+}
+
+#[test]
 fn browser_agent_box_goes_when_the_person_turns_to_another_page() {
   type Turns = fn(&mut Beside<'_>);
   let ways: [(Turns, &str); 2] = [
-    (|window| window.screen.click("add-browser"), "browser-address"),
+    (|window| adds_a_page(&mut window.screen), "browser-address"),
     (
       |window| super::beside(&mut window.screen, "http://localhost:3000/"),
       "message-text",
@@ -1520,24 +1858,22 @@ fn browser_agent_box_goes_when_the_person_turns_to_another_page() {
   for (turns, focus) in ways {
     let stage = codex_works_with(IMPORT);
     let (mut window, page, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
-    window.screen.click("close-browser");
-    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
     assert!(window.screen.is_there("browser-in-use"));
     turns(&mut window);
     window.screen.settle();
     assert!(!window.screen.is_there("browser-in-use"));
     assert_eq!(window.screen.focus().as_deref(), Some(focus));
     let chat = window.chat();
-    assert_eq!(window.screen.desk.pages.closes_anyway(&chat), None);
+    window.screen.desk.pages.closes_anyway(&chat);
     assert_eq!(window.tabs(), 2);
     assert!(page.hands().shown().agent.get_untracked().is_some(), "it is used still");
-    let tabs = window.screen.ids("browser-tab-");
+    let tabs = window.screen.ids("tab-page-");
     window.screen.click(&tabs[0]);
     window.screen.settle();
     assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
     assert!(!window.screen.is_there("browser-in-use"), "nobody asks once more");
-    window.screen.click("close-browser");
-    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
     assert!(window.screen.is_there("browser-in-use"));
     window.screen.click(&tabs[1]);
     window.screen.settle();
@@ -1549,8 +1885,7 @@ fn browser_agent_box_goes_when_the_person_turns_to_another_page() {
 fn browser_agent_box_takes_the_focus_from_nobody_as_it_goes() {
   let stage = codex_works_with(IMPORT);
   let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   window.screen.click("browser-address");
   window.screen.key("a");
   window.ends_the_turn();
@@ -1587,12 +1922,6 @@ fn browser_agent_lets_go_of_a_page_with_its_turn_also_if_the_next_one_follows_at
   begins_with_what_waits(&mut window);
   assert!(!window.screen.is_there("browser-agent"));
   assert!(!page.hands().is_taken_over());
-  window.screen.click("close-browser");
-  window.screen.settle();
-  assert!(
-    !window.screen.is_there("browser-page"),
-    "nobody uses it, so nothing is asked"
-  );
 
   window.does((number, IMPORT), click(3)).unwrap();
   page.hands().takes_over(true);
@@ -1608,45 +1937,49 @@ fn browser_agent_lets_go_of_a_page_with_its_turn_also_if_the_next_one_follows_at
 }
 
 #[test]
-fn browser_agent_box_is_one_for_all_pages_in_use() {
+fn browser_agent_box_is_about_the_page_of_the_cross_wherever_one_looks() {
   let stage = codex_works_with(IMPORT);
-  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let (mut window, _, one) = Beside::with_a_page_of_codex(&stage, IMPORT);
   window.shows("http://localhost:3000/", &who("Codex"));
-  window.screen.wait(REST);
-  let chat = window.screen.desk.known.shown().get_untracked();
-  window.screen.desk.pages.add(&chat);
+  let changes = Pane::Changes { file: None };
+  window.screen.desk.side.widen(700.0, true);
+  window.screen.desk.side.open(changes.clone());
   window.screen.settle();
-  super::types(&mut window.screen, "harbour-office.example");
-  assert_eq!(window.tabs(), 3);
-
-  window.screen.click("close-browser");
-  window.screen.settle();
-  assert!(window.screen.shows("Agents are using these pages."));
-  assert_eq!(
-    window.screen.value("browser-address"),
-    "localhost:8080/import",
-    "one that is in use comes to the front"
-  );
-  window.screen.click("browser-close-anyway");
-  window.screen.settle();
-  assert!(!window.screen.is_there("browser-page"));
-  let left: Vec<_> = stage.web().pages().iter().map(|page| page.whose.clone()).collect();
-  assert_eq!(left, [Whose::Yours], "the others stay on the card");
-
-  let (_, one) = window.shows(IMPORT, &who("Codex"));
-  window.shows("http://localhost:3000/", &who("Codex"));
-  let tabs = window.screen.ids("browser-close-");
-  let cross = tabs
-    .iter()
-    .rfind(|id| id.starts_with("browser-close-") && !id.ends_with("page"))
-    .unwrap()
-    .clone();
-  window.screen.click(&cross);
+  let tabs = window.screen.ids("tab-page-");
+  let crosses: Vec<_> = tabs.iter().map(|tab| tab.replacen("tab-", "close-", 1)).collect();
+  window.screen.click(&crosses[0]);
   window.screen.settle();
   assert!(window.screen.shows("Codex is using this page."));
+  assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+  assert_eq!(window.screen.focus().as_deref(), Some("browser-keep-open"));
+
+  window.screen.click("tab-changes");
+  window.screen.settle();
+  assert!(window.screen.desk.side.shows(&changes), "nobody is asked there");
+  window.screen.desk.side.open(Pane::Browser);
+  window.screen.settle();
+  assert!(!window.screen.is_there("browser-in-use"), "nor once more");
+
+  for puts_away in ["close-panes", "title-bar-panes"] {
+    window.screen.click(&crosses[0]);
+    window.screen.settle();
+    assert!(window.screen.is_there("browser-in-use"));
+    window.screen.click(puts_away);
+    window.screen.settle();
+    window.screen.wait(LONGER_THAN_A_GLIDE);
+    window.screen.click("title-bar-panes");
+    window.screen.settle();
+    assert!(window.screen.is_there("browser-page"));
+    assert!(!window.screen.is_there("browser-in-use"), "nor after {puts_away}");
+  }
+
+  window.screen.click(&crosses[1]);
+  window.screen.settle();
+  assert_eq!(window.screen.value("browser-address"), "localhost:3000");
   window.screen.click("browser-close-anyway");
   window.screen.settle();
-  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+  assert_eq!(window.screen.ids("tab-page-"), tabs[..1]);
   assert!(window.does((one, IMPORT), click(3)).is_ok());
 }
 
@@ -1658,8 +1991,7 @@ fn browser_agent_goes_with_the_window_after_one_question() {
   screen.open(CSV);
   let mut window = Beside::of(screen);
   let (page, number) = window.shows(IMPORT, &who("Codex"));
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   assert!(window.screen.is_there("browser-in-use"));
   closing::ask(&window.screen.desk);
   window.screen.settle();

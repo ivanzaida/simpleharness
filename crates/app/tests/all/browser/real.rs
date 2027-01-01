@@ -1,6 +1,7 @@
 mod agents;
 mod keyboard;
 mod moves;
+mod profiles;
 #[cfg(windows)]
 mod still;
 #[cfg_attr(windows, path = "real/windows.rs")]
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
 use simpleharness::web::pages::OfChat;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
 use simpleharness::web::{Page, Web};
 use simpleharness_ui::keys::IS_A_MAC;
@@ -25,6 +27,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use super::site::Site;
+use super::{adds_a_page, presses_the_cross_of_the_page};
 use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -78,6 +81,7 @@ fn browser_in(folder: &Path, stage: &Stage) -> Arc<Browser> {
   let folder = folder.to_owned();
   Arc::new(Browser::new(
     move || Some(folder.clone()),
+    THIS_COMPUTER,
     stage.clock.clone(),
     words().clone(),
     stage.runtime(),
@@ -436,7 +440,7 @@ fn browser_real_page_without_a_history_goes_nowhere() {
   window.screen.click("browser-address");
   window.screen.write(&format!("{address}/#today"));
   window.screen.key("Enter");
-  // Of an address with a place in it `lurq_browser` 0.90 does not say on a Mac that the page goes there, so nobody knows whose
+  // Of an address with a place in it `lurq_browser` 0.91 does not say on a Mac that the page goes there, so nobody knows whose
   // failure this is.
   let says = if IS_A_MAC {
     "could not be loaded"
@@ -466,16 +470,16 @@ fn browser_real_page_goes_on_until_its_tab_is_closed() {
   let mut window = Window::on(&stage, &browser);
   window.goes_to(&format!("{}/ticks", site.address()), "Ticks");
   let ticks = || site.asked().iter().filter(|asked| asked.contains("/tick?")).count();
-  window.screen.click("add-browser");
+  adds_a_page(&mut window.screen);
   window.screen.settle();
   window.goes_to(&format!("{}/fares", site.address()), "Fares");
-  window.screen.click("close-browser");
+  window.screen.click("close-panes");
   let before = ticks();
   window.until("it goes on, while nobody sees it", |_| ticks() > before + 1);
 
   window.screen.click("open-browser");
   window.screen.settle();
-  let first = window.screen.ids("browser-close-").remove(0);
+  let first = window.screen.ids("close-page-").remove(0);
   window.screen.click(&first);
   window.rests();
   let last = ticks();
@@ -585,7 +589,7 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("", false, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.90 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.91 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("?in", false, "#in"), ("", true, "#there")]);
@@ -768,7 +772,7 @@ fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 takes the Enter that ends an address for a press on the page"
+  ignore = "lurq_browser 0.91 takes the Enter that ends an address for a press on the page"
 )]
 #[test]
 fn browser_real_page_opens_no_window_by_itself() {
@@ -784,7 +788,7 @@ fn browser_real_page_opens_no_window_by_itself() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 has one press open any number of windows"
+  ignore = "lurq_browser 0.91 has one press open any number of windows"
 )]
 #[test]
 fn browser_real_press_opens_one_window() {
@@ -1032,10 +1036,7 @@ fn browser_real_ends_a_while_after_its_last_page() {
   window.screen.wait(WITHOUT_PAGES * 2);
   assert!(browser.is_running());
   let closes = |window: &mut Window<'_>| {
-    window.screen.click("browser-more");
-    window.screen.settle();
-    window.screen.click("browser-close-page");
-    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
   };
   closes(&mut window);
   window.screen.wait(WITHOUT_PAGES / 2);

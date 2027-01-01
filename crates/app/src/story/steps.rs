@@ -253,7 +253,8 @@ impl Call {
     let has_a_place_of_its_own = stands.form == Form::Wants
       || self.asks_in_page().is_some() && goes_on
       || self.is_question()
-      || matches!(&*self.tool, "delegate" | "helpers" | "send_message")
+      || matches!(&*self.tool, "helpers" | "send_message")
+      || (self.is("delegate") && !self.helper_is_done())
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let is_alone_once_done = matches!(
@@ -264,12 +265,28 @@ impl Call {
     let step = self.step(stands);
     match () {
       () if has_a_place_of_its_own => Shown::Alone(Says::Step(step)),
+      () if self.is("delegate") => Shown::Together(step),
       () if runs => Shown::Runs(step),
       () if is_alone_once_done => Shown::Alone(Says::Step(step)),
       () => Shown::Together(Step {
         is_joined: true,
         ..step
       }),
+    }
+  }
+
+  fn helper_is_done(&self) -> bool {
+    match (&self.handed, &self.back) {
+      (Some(handed), _) => matches!(handed.over, Some((_, Ended::Done))),
+      (None, Some((_, back))) => !back.answer.failed && !self.delegates_in_background(),
+      (None, None) => false,
+    }
+  }
+
+  fn delegates_in_background(&self) -> bool {
+    match &self.handed {
+      Some(handed) => handed.in_background,
+      None => self.arguments.get("background") == Some(&Value::Bool(true)),
     }
   }
 

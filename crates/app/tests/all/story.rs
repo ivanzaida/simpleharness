@@ -19,7 +19,7 @@ use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::memory::{Memory, Written};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
-use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
+use simpleharness_link::scripts::{Fault, FaultKind, ScriptEnded, ScriptNews};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::tools::{Became as ProgramBecame, Refusal};
@@ -137,6 +137,7 @@ fn says(line: &Line) -> String {
         Showed::Pictures(all) => format!("{} pictures", all.len()),
         Showed::Notice { title, text } => format!("notice {title}: {text}"),
         Showed::Sent(text) => format!("sent {text}"),
+        Showed::Reason(why) => format!("reason {}", why.sentence),
       };
       let name = if *is_named { script.name.as_str() } else { "" };
       format!("/{name}> {showed}")
@@ -220,6 +221,7 @@ fn woken_says(woken: &Woken) -> String {
 }
 
 fn task_says(of: &story::OfTask) -> String {
+  let named = of.said.as_ref().map_or(&*of.command, |said| &said.says);
   match &of.happened {
     Happened::Ended {
       result,
@@ -228,9 +230,9 @@ fn task_says(of: &story::OfTask) -> String {
     } => {
       let result = together(result, words()).unwrap_or_default();
       let failed = if *has_failed { "!" } else { "" };
-      format!("{} has ended, {failed}{result}, {after}", of.command)
+      format!("{named} has ended, {failed}{result}, {after}")
     }
-    Happened::Printed { line, more } => format!("{} has printed {line} and {more} more", of.command),
+    Happened::Printed { line, more } => format!("{named} has printed {line} and {more} more"),
   }
 }
 
@@ -1800,14 +1802,10 @@ fn story_a_helper_that_is_waited_for_says_what_it_waits_for() {
 fn story_a_helper_that_its_agent_waits_for_no_more_goes_on_in_the_background() {
   let mut chat = begun();
   let order = Order::of("winter", codex()).in_worktree(1).waited_for();
-  delegates(&mut chat, 1, &order);
+  let call = gives_on(&mut chat, 1, &order);
   chat.wait(30);
-  let call = chat.entries.iter().rev().find_map(|entry| match &entry.what {
-    What::Step(Step::ToolCall(call)) => Some(call.id.clone()),
-    _ => None,
-  });
   chat.gives(
-    &call.unwrap(),
+    &call,
     "Helper 1, `winter`, works on in the background. You were let go before it is done because the user has written to you: \
      read that first.",
   );
@@ -1817,6 +1815,223 @@ fn story_a_helper_that_its_agent_waits_for_no_more_goes_on_in_the_background() {
   chat.wait(60);
   ended(&mut chat, 1, Ended::Done, None);
   assert_eq!(after_the_byline(&chat)[0], expected[0]);
+}
+
+fn waited_for<'o>(name: &'o str, by: Begun) -> Order<'o> {
+  Order::of(name, by).waited_for()
+}
+
+fn gives_on(chat: &mut Conversation, number: u32, order: &Order<'_>) -> String {
+  delegates(chat, number, order);
+  let call = chat.entries.iter().rev().find_map(|entry| match &entry.what {
+    What::Step(Step::ToolCall(call)) => Some(call.id.clone()),
+    _ => None,
+  });
+  call.unwrap()
+}
+
+fn is_done(chat: &mut Conversation, number: u32, call: &str) {
+  ended(chat, number, Ended::Done, None);
+  chat.gives(call, "It is done.");
+}
+
+fn reads(chat: &mut Conversation, path: &str) {
+  chat.uses(path, "read_file", json!({"path": path}), "1\tx");
+}
+
+fn below_the_byline(chat: &Conversation) -> Vec<String> {
+  let now = told(chat);
+  assert_eq!(told_of(&chat.entries, 1, &chat.tasks), now);
+  read(&now.lines).split_off(2)
+}
+
+#[test]
+fn story_helpers_that_are_done_are_one_line_with_the_steps_around_them() {
+  let mut chat = begun();
+  chat.uses("e", "edit_file", json!({"path": "a.rs"}), "Done");
+  let calls = [(1, "one"), (2, "two"), (3, "three")].map(|(number, name)| {
+    let order = waited_for(name, codex()).only_reads();
+    (number, gives_on(&mut chat, number, &order))
+  });
+  for (number, call) in &calls {
+    chat.wait(10);
+    is_done(&mut chat, *number, call);
+  }
+  chat.wait(5);
+  reads(&mut chat, "b.rs");
+  reads(&mut chat, "c.rs");
+  chat.uses("i", "multica__get_issue", json!({}), "ok");
+  let works = told(&chat);
+  assert_eq!(below_the_byline(&chat), ["Delegated 3 tasks to Codex (30 s)"]);
+  let made = read(&works.work.unwrap().made.lines);
+  assert_eq!(
+    made,
+    ["Edited a.rs", "Explored 2 files", "Used `multica get_issue` (1 s)"]
+  );
+  chat.text("All three agree.");
+  assert_eq!(
+    below_the_byline(&chat),
+    [
+      "Delegated 3 tasks to Codex, edited 1 file, explored 2 files, used multica (35 s)",
+      "All three agree."
+    ],
+    "the time is no sum"
+  );
+  let all = inside(step_of(&told(&chat).lines[2]));
+  assert_eq!(
+    read(&all),
+    [
+      "Edited a.rs",
+      "Delegated one to Codex (only reads, 10 s)",
+      "Delegated two to Codex (only reads, 20 s)",
+      "Delegated three to Codex (only reads, 30 s)",
+      "Explored 2 files",
+      "Used `multica get_issue` (1 s)",
+    ]
+  );
+  assert_eq!(step_of(&all[2]).opens, Opens::Pane(Pane::Helpers { helper: Some(2) }));
+
+  for (number, by) in [(4, codex()), (5, claude())] {
+    let call = gives_on(&mut chat, number, &waited_for("more", by));
+    is_done(&mut chat, number, &call);
+  }
+  chat.text("So do these.");
+  assert_eq!(below_the_byline(&chat)[2], "Delegated 2 tasks");
+}
+
+#[test]
+fn story_a_single_helper_that_is_done_keeps_its_line() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Somebody should look.".into()));
+  let call = gives_on(&mut chat, 1, &waited_for("look", codex()));
+  chat.wait(3);
+  is_done(&mut chat, 1, &call);
+  let alone = ["Somebody should look.", "Delegated look to Codex (3 s)"];
+  assert_eq!(below_the_byline(&chat), alone, "also while its agent works");
+  assert_eq!(told(&chat).work.unwrap().made.steps, 0);
+  let mut later = chat.clone();
+  later.text("Good.");
+  assert_eq!(below_the_byline(&later)[..2], alone);
+
+  reads(&mut chat, "a.rs");
+  assert_eq!(below_the_byline(&chat), alone);
+  assert_eq!(told(&chat).work.unwrap().made.steps, 1);
+  let mut later = chat.clone();
+  later.text("Good.");
+  assert_eq!(below_the_byline(&later)[..3], [alone[0], alone[1], "Read [a.rs]"]);
+
+  let call = gives_on(&mut chat, 2, &waited_for("again", codex()));
+  is_done(&mut chat, 2, &call);
+  chat.text("Good.");
+  assert_eq!(
+    below_the_byline(&chat),
+    ["Delegated 2 tasks to Codex, explored 1 file (3 s)", "Good."]
+  );
+}
+
+#[test]
+fn story_thoughts_around_helpers_keep_their_lines_when_a_step_is_over() {
+  let mut chat = begun();
+  for (number, thought) in [(1, "One should look."), (2, "Another as well.")] {
+    chat.step(Step::Thought(thought.into()));
+    let call = gives_on(&mut chat, number, &waited_for("look", codex()));
+    is_done(&mut chat, number, &call);
+  }
+  let seen = ["One should look.", "Delegated 2 tasks to Codex", "Another as well."];
+  assert_eq!(below_the_byline(&chat), seen);
+  reads(&mut chat, "a.rs");
+  assert_eq!(below_the_byline(&chat), seen);
+  assert_eq!(read(&told(&chat).work.unwrap().made.lines), ["Read [a.rs]"]);
+  chat.step(Step::Thought("Now I know.".into()));
+  reads(&mut chat, "b.rs");
+  assert_eq!(below_the_byline(&chat).len(), seen.len(), "nothing below moves");
+}
+
+#[test]
+fn story_a_helper_that_is_not_done_keeps_its_line_and_divides_those_that_are() {
+  let mut chat = begun();
+  let names = ["a", "b", "c", "d", "e", "f"];
+  let calls: Vec<_> = (1..)
+    .zip(names)
+    .map(|(number, name)| gives_on(&mut chat, number, &waited_for(name, codex())))
+    .collect();
+  let done = |chat: &mut Conversation, number: u32| is_done(chat, number, &calls[number as usize - 1]);
+  let works = |name: &str| format!("running: Delegating {name} to Codex");
+  let two = "Delegated 2 tasks to Codex (4 s)".to_owned();
+  chat.wait(4);
+  for number in [2, 1, 4, 5] {
+    done(&mut chat, number);
+  }
+  assert_eq!(below_the_byline(&chat), [two.clone(), works("c"), two, works("f")]);
+
+  chat.wait(4);
+  done(&mut chat, 3);
+  let five = "Delegated 5 tasks to Codex (8 s)".to_owned();
+  assert_eq!(below_the_byline(&chat), [five.clone(), works("f")]);
+
+  for how in [Ended::Stopped, failed(FailureKind::Other)] {
+    let mut chat = chat.clone();
+    let (state, result) = match how {
+      Ended::Stopped => ("stopped", "stopped"),
+      _ => ("failed", "failed"),
+    };
+    ended(&mut chat, 6, how, None);
+    chat.fails(&calls[5], "It is not done.");
+    let seen = format!("{state}: Delegated f to Codex ({result}, 8 s)");
+    let mut later = chat.clone();
+    later.text("Go on.");
+    assert_eq!(below_the_byline(&later)[..2], [five.clone(), seen]);
+  }
+}
+
+#[test]
+fn story_a_helper_in_the_background_folds_once_it_is_done() {
+  let mut chat = begun();
+  reads(&mut chat, "a.rs");
+  delegates(&mut chat, 1, &Order::of("winter", codex()).in_worktree(1));
+  delegates(&mut chat, 2, &Order::of("docs", codex()));
+  reads(&mut chat, "b.rs");
+  chat.text("They work.");
+  chat.ends(Ended::Done);
+  let (winter, docs) = (
+    "Started winter with Codex (in a worktree)",
+    "Started docs with Codex (in the background)",
+  );
+  let read_one = |path: &str| format!("Read [{path}]");
+  let (a, b) = (read_one("a.rs"), read_one("b.rs"));
+  assert_eq!(below_the_byline(&chat)[..4], [&*a, winter, docs, &*b]);
+
+  chat.wait(60);
+  let mut broken = chat.clone();
+  ended(&mut broken, 1, failed(FailureKind::Other), None);
+  assert_eq!(below_the_byline(&broken)[..4], [&*a, winter, docs, &*b]);
+
+  ended(&mut chat, 1, Ended::Done, None);
+  assert_eq!(below_the_byline(&chat)[..4], [&*a, winter, docs, &*b]);
+  chat.wait(60);
+  ended(&mut chat, 2, Ended::Done, None);
+  let all = "Delegated 2 tasks to Codex, explored 2 files (2 min)";
+  assert_eq!(below_the_byline(&chat)[..2], [all, "They work."]);
+  let lines = inside(step_of(&told(&chat).lines[2]));
+  assert_eq!(read(&lines), [&*a, winter, docs, &*b]);
+}
+
+#[test]
+fn story_what_a_helper_has_given_on_folds_by_the_same_rule() {
+  let mut chat = begun();
+  delegates(&mut chat, 1, &waited_for("docs", codex()));
+  chat.as_helper(1, |chat| {
+    for id in ["x", "y"] {
+      let given = json!({"agent": "DeepSeek", "name": id, "task": "Do it"});
+      chat.uses(id, "delegate", given, "Done.");
+    }
+    chat.text("Both are done.");
+  });
+  let lines = read(&of_helper(&told(&chat)));
+  assert_eq!(
+    lines[lines.len() - 2..],
+    ["Delegated 2 tasks to DeepSeek", "Both are done."]
+  );
 }
 
 #[test]
@@ -2099,8 +2314,12 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   assert_eq!(explains(step_of(last(&started))), of("npm start", "Codex", "Starts it"));
   chat.calls("o", "task_output", json!({"task": 3}));
   let read = step_of(&running(&told(&chat))[0]).clone();
-  assert_eq!(step_says(&read), "running: Reading the output of `npm start`");
+  assert_eq!(step_says(&read), "running: Reading the output of Starts it");
   assert_eq!(explains(&read), of("npm start", "Codex", "Starts it"));
+  chat.gives("o", "Ready.");
+  assert_eq!(step_says(&last_step(&chat)), "Read the output of Starts it (1 s)");
+  chat.uses("o2", "stop_task", json!({"task": 3}), "It is stopped.");
+  assert_eq!(step_says(&last_step(&chat)), "Stopped Starts it");
 
   let hands_on = json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"});
   chat.calls("e", "delegate", hands_on);
@@ -4295,6 +4514,7 @@ fn of_task(task: u32, printed: &str) -> OfTask {
     who: who("Codex"),
     call: format!("b{task}"),
     command: format!("cargo test {task}"),
+    description: None,
     begun: 1000,
     ended: Some(TaskEnd {
       code: 101,
@@ -4406,6 +4626,83 @@ fn story_tells_a_helper_what_its_tasks_have_done_without_naming_it_again() {
       "It has failed.",
     ]
   );
+}
+
+#[test]
+fn story_names_what_has_woken_an_agent_by_the_words_of_its_command() {
+  let of = |call: &str, begun: u64, command: &str, description: Option<&str>| OfTask {
+    call: call.to_owned(),
+    command: command.to_owned(),
+    description: description.map(str::to_owned),
+    begun,
+    ended: Some(TaskEnd {
+      code: 101,
+      at: begun + 4000,
+      left_running: false,
+    }),
+    ..of_task(1, "")
+  };
+  let run =
+    |command: &str, says: Option<&str>| json!({"command": command, "description": says, "run_in_background": true});
+  let mut chat = begun();
+  let mut turns = Vec::new();
+  // Codex counts its calls anew in each turn.
+  for (command, says) in [
+    ("cargo test", Some("Runs the tests")),
+    ("cargo test", None),
+    ("cargo doc", Some("Writes the pages")),
+  ] {
+    turns.push(chat.at);
+    chat.uses(
+      "a",
+      "run_command",
+      run(command, says),
+      "It runs in the background, as task 1.",
+    );
+    chat.ends(Ended::Done);
+    chat.wait(10);
+    chat.said("Go on");
+    chat.begins(&codex());
+  }
+  let [first, second, third] = turns[..] else {
+    unreachable!()
+  };
+  chat.ends(Ended::Done);
+  for (task, says) in [
+    (of("a", first, "cargo test", None), "Runs the tests"),
+    (of("a", second, "cargo test", None), "cargo test"),
+    (of("a", third, "cargo doc", None), "Writes the pages"),
+    (of("a", third, "cargo fmt", None), "cargo fmt"),
+    (of("gone", first, "cargo test", None), "cargo test"),
+    (of("gone", first, "cargo test", Some("Tests it all")), "Tests it all"),
+    (of("gone", first, "cargo test", Some(" \n")), "cargo test"),
+  ] {
+    let says = format!("{says} has ended, !exit code 101, 4000");
+    let mut story = Story::default();
+    story.take(waiting(chat.entries.clone(), vec![untold(90, task.clone(), None)]));
+    assert_eq!(read(&story.told().lines).last(), Some(&says), "before it is told");
+    let mut woken = chat.clone();
+    woken.add(What::Woken(vec![task.into()]));
+    assert_eq!(lines(&woken).last(), Some(&says));
+  }
+
+  chat.begins(&codex());
+  chat.calls(
+    "d1",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  hands(&mut chat, 1, "d1", "docs");
+  chat.as_helper(1, |chat| {
+    chat.calls("a", "run_command", run("cargo test", Some("Its own tests")))
+  });
+  let its = OfTask {
+    who: helper("DeepSeek", "Codex", 1),
+    ..of("a", chat.at, "cargo test", None)
+  };
+  chat.helps(1, HelperNews::Woken(vec![its]));
+  let its = read(&told(&chat).helpers[0].lines);
+  assert_eq!(its.last().unwrap(), "Its own tests has ended, !exit code 101, 4000");
 }
 
 #[test]
@@ -4856,7 +5153,7 @@ fn story_steps_are_one_line_on_each_side_of_what_has_a_line_of_its_own() {
       "It runs in the background, as task 4.",
     ),
     ("ask_user", json!({}), "No answer"),
-    ("delegate", json!({"name":"review"}), "Done"),
+    ("delegate", json!({"name":"review","background":true}), "Started"),
     ("helpers", json!({"stop":1}), "Stopped"),
     ("helpers", json!({}), "Helpers"),
     ("present_plan", json!({"plan":"A plan"}), "Done"),
@@ -5391,6 +5688,58 @@ fn story_command_of_the_person_is_their_message_with_what_it_shows_below_its_lin
 }
 
 #[test]
+fn story_reason_of_a_failed_command_stands_below_all_that_it_has_shown() {
+  let fails = |words: &str| {
+    ScriptNews::Ended(ScriptEnded::Failed(Fault {
+      file: None,
+      line: None,
+      kind: FaultKind::Threw,
+      words: words.into(),
+    }))
+  };
+  let mut chat = begun();
+  chat.ends(Ended::Done);
+  let first = starts(&mut chat, "/poster");
+  of_script(&mut chat, first, ScriptNews::Starts);
+  shows_a_picture(&mut chat, first);
+  of_script(&mut chat, first, ScriptNews::Shows("One".into()));
+  let mut silent = chat.clone();
+  of_script(&mut silent, first, fails(" "));
+  assert_eq!(lines(&silent).last().unwrap(), "/> One");
+
+  let mut alone = chat.clone();
+  of_script(&mut alone, first, fails("No boat."));
+  assert_eq!(
+    lines(&alone)[2..],
+    [
+      "> /poster",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> One",
+      "/> reason No boat."
+    ]
+  );
+
+  let second = starts(&mut chat, "/tidy");
+  of_script(&mut chat, first, fails("No boat."));
+  let why = told::Told::said("It was removed.");
+  of_script(&mut chat, second, ScriptNews::Ended(ScriptEnded::Unusable(why)));
+  assert_eq!(
+    lines(&chat)[2..],
+    [
+      "> /poster",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> One",
+      "> /tidy",
+      "ran /tidy",
+      "/poster> reason No boat.",
+      "/tidy> reason It was removed.",
+    ]
+  );
+}
+
+#[test]
 fn story_agent_that_goes_on_after_a_command_of_the_person_is_named_again() {
   let mut chat = begun();
   chat.text("I look.");
@@ -5528,8 +5877,7 @@ fn story_the_steps_since_the_last_text_are_in_the_line_at_work() {
   assert_eq!((steps, since), (2, first), "its time begins with the first of them");
   assert_eq!(read(&told(&chat).lines), ["> Go", "@Codex"]);
 
-  chat.calls("bg", "delegate", json!({"name": "review", "task": "Look"}));
-  chat.gives("bg", "Done");
+  chat.uses("own", "helpers", json!({}), "None.");
   reads(&mut chat, "c");
   assert_eq!(made(&chat), (3, first, behind), "a line of its own begins nothing anew");
 

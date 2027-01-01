@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, Transaction};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, What};
 use simpleharness_link::commands::Whose;
@@ -80,36 +80,35 @@ impl State {
   }
 }
 
+pub(crate) enum Author {
+  Command(Wrote),
+  Another,
+  /// Somebody may have gone back in the chat since.
+  Unknown,
+}
+
 pub(crate) struct Wrote {
   pub command: String,
   pub reads: Vec<String>,
 }
 
 impl Chat {
-  pub(crate) async fn command_that_wrote(&self, entry: u64) -> Result<Option<Wrote>, ChatError> {
-    self.shared.all_saved().await;
-    let chat = self.shared.chat;
-    let read = self.shared.store.read(move |look| {
-      let mut find = look.prepare_cached("SELECT entry FROM chat_entries WHERE chat = ? AND number = ?")?;
-      let mut entry_of = |number: u64| {
-        let found = find.query_row([sql(chat), sql(number)], |row| {
-          Ok(serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok())
-        });
-        Ok::<_, rusqlite::Error>(found.optional()?.flatten().map(|entry| entry.what))
-      };
-      let Some(What::OfScript {
+  /// It waits for nothing to be saved: a window has an entry before that, also one that never can be.
+  pub(crate) async fn author(&self, entry: u64) -> Result<Author, ChatError> {
+    let (run, reads) = match self.shared.entry_containing(entry).await? {
+      Some(What::OfScript {
         run,
         what: ScriptNews::ShowsMarkdown { reads, .. },
-      }) = entry_of(entry)?
-      else {
-        return Ok(None);
-      };
-      Ok(match entry_of(run)? {
-        Some(What::Runs { name, .. }) => Some(Wrote { command: name, reads }),
-        _ => None,
-      })
-    });
-    Ok(read.await?)
+      }) => (run, reads),
+      Some(_) => return Ok(Author::Another),
+      // The plan that waits for an answer has the number of its question.
+      None if self.shared.state().has_open(entry) => return Ok(Author::Another),
+      None => return Ok(Author::Unknown),
+    };
+    Ok(match self.shared.entry_containing(run).await? {
+      Some(What::Runs { name, .. }) => Author::Command(Wrote { command: name, reads }),
+      _ => Author::Unknown,
+    })
   }
 
   pub fn begins_run(&self, name: String, whose: Whose, file: String, text: String) -> Result<Script, ChatError> {

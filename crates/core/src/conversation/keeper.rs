@@ -424,6 +424,7 @@ impl Keeper {
   /// What comes on another way than the steps was sent after them: the words before a question, or the call for a
   /// helper before what that one does.
   async fn catch_up(&mut self) {
+    self.shared.knows_secrets().await;
     self.hear_steps().await;
     while let Some(call) = self.tell_news() {
       // Its step was sent before the helper began, but maybe after the last look.
@@ -471,6 +472,10 @@ impl Keeper {
       News::Refused { note, forgotten } => {
         self.shared.forget(note).await;
         let _ = forgotten.send(());
+        return;
+      }
+      News::Called { call, entry } => {
+        let _ = entry.send(self.shared.state().messages_of_turn.get(&call).copied());
         return;
       }
       News::Made {
@@ -576,7 +581,10 @@ impl Keeper {
       .shared
       .change(|state| state.suggestion_hears_of_beginning(offers_history));
     self.spelled_out = spelled_out.or(self.spelled_out.take());
-    let turn = turn_of(&given.by, session.clone(), parts, in_words);
+    let turn = agent::Turn {
+      covers: self.shared.covers(),
+      ..turn_of(&given.by, session.clone(), parts, in_words)
+    };
     let mail = Mail::new(OfTurn {
       chat: Arc::downgrade(&self.shared),
       begun: given.begun,
@@ -806,6 +814,7 @@ impl Keeper {
       // All that the helper did was sent before the answer, its end as well.
       self.tell_news();
     }
+    self.shared.knows_secrets().await;
     let Some(turn) = &mut self.turn else { return };
     match event {
       Some(Event::Step(step)) => {
@@ -902,7 +911,8 @@ impl Keeper {
     }
   }
 
-  fn ask(&mut self, question: Question) {
+  fn ask(&mut self, mut question: Question) {
+    self.shared.state().masks.question(&mut question);
     match question {
       Question::Approval(asked) => {
         let shown = shown::Question::Approval(asked.what.shown());
@@ -1006,6 +1016,7 @@ fn turn_of(
     effort: by.effort,
     session,
     leaves_no_trace: false,
+    covers: None,
     in_words,
     parts,
   }

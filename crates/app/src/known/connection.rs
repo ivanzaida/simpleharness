@@ -520,7 +520,7 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
   let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
-  let mut not_read = None;
+  let (mut not_read, mut have_worktrees_changed) = (None, false);
   let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
   let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
@@ -531,6 +531,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Servers(new) => servers = Some(new),
       News::Held(new) => held = Some(new),
       News::NotRead(new) => not_read = Some(new),
+      News::WorktreesChanged => have_worktrees_changed = true,
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
@@ -594,6 +595,9 @@ fn hear(known: &Known, all: Vec<News>) {
   }
   if !list.is_empty() {
     chats::told(known, list);
+  }
+  if have_worktrees_changed {
+    known.hears_that_worktrees_changed();
   }
   for ((chat, look), news) in looks {
     chats::heard(known, chat, look, news);

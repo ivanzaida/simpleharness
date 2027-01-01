@@ -109,6 +109,8 @@ impl Room {
     let file = loaded.file;
     let by = begun(&self.kit.settings(), with)?;
     let text = message.text;
+    let are_hidden = self.kit.covers.are_given_in(&text).await;
+    are_hidden.map_err(|why| refused(Told::said(why)))?;
     let run = {
       // In one go, or a stop could miss it, and a window that goes away could leave a run that never ends.
       let mut all = self.scripts.all();

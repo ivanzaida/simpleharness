@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use lurq::app::events::{ClipboardContent, ClipboardImage};
+use lurq::app::events::{ClipboardContent, ClipboardImage, ImeEvent};
 use lurq::layout::quad::Quad;
 use lurq::node::color::Color;
 use serde_json::json;
@@ -11,12 +11,13 @@ use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::known::{Attached, OpenChat, Opening, Said};
 use simpleharness::place::{Dialog, Page, Pane, Place, Seen};
 use simpleharness_link::changes::Lines;
-use simpleharness_link::chat::{ChatId, Message, Question};
+use simpleharness_link::chat::{ChatId, Message, Now, Question};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::{Choice, ChoiceOption};
 use simpleharness_link::settings::{AgentKind, Theme};
 use simpleharness_link::turn::{Ended, Image};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::REDO;
 use simpleharness_ui::theme::Shade;
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -247,11 +248,9 @@ fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
   screen.key("Ctrl+Enter");
   screen.settle();
   assert!(screen.is_there(TAKE_BACK));
-  screen.write(" Now");
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.value(TEXT), "Fix that\nas well.");
-  assert_eq!(screen.said(TEXT, "a11y_readonly").as_deref(), Some("true"));
 
   held.go();
   screen.until("the agent works", |screen| {
@@ -267,6 +266,174 @@ fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
     (*chat, &*message.text, &*with.account),
     (CSV, "Fix that\nas well.", CODEX)
   );
+}
+
+#[test]
+fn message_box_keeps_what_is_typed_while_a_new_chat_begins() {
+  let stage = Stage::drawn();
+  let begins = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+  let says = stage.holds(is_say);
+  let mut screen = new_chat(&stage);
+  screen.write("Read the timetable");
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  screen.key("Ctrl+Home");
+  screen.write("on");
+  screen.settle();
+  begins.go();
+  screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
+  screen.settle();
+  screen.write("e");
+  says.go();
+  screen.awaits_id(STOP);
+  screen.settle();
+  screen.write("+");
+  assert_eq!(screen.value(TEXT), "one+");
+  assert_eq!(said(&stage)[0].1.text, "Read the timetable");
+}
+
+#[test]
+fn message_box_sends_what_stood_there_at_enter_although_it_still_waits() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.write("Look at this");
+  let read = looks_up_slowly(&screen, 0, Read::default());
+  screen.key("Enter");
+  screen.settle();
+  assert!(said(&stage).is_empty());
+  screen.write(" and that");
+  screen.key("Ctrl+A");
+  screen.key("Backspace");
+  screen.key("Ctrl+Z");
+  assert_eq!(screen.value(TEXT), "Look at this and that");
+  drop(read);
+  screen.awaits_id(STOP);
+  screen.settle();
+  assert_eq!(said(&stage)[0].1.text, "Look at this");
+  assert_eq!(screen.value(TEXT), " and that");
+}
+
+#[test]
+fn message_box_tells_what_was_typed_from_the_same_letters_that_were_sent() {
+  for (undoes, left) in [(false, "gone"), (true, "")] {
+    let stage = Stage::drawn();
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage, CSV);
+    screen.write("go");
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    screen.key("Ctrl+A");
+    ["g", "o", "n", "e"].iter().for_each(|letter| screen.write(letter));
+    if undoes {
+      screen.key("Ctrl+Z");
+      assert_eq!(screen.value(TEXT), "go");
+    }
+    held.go();
+    screen.awaits_id(STOP);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), left);
+  }
+}
+
+#[test]
+fn message_box_undoes_what_was_typed_since_and_never_brings_back_what_was_sent() {
+  type Types = fn(&mut Screen<'_>);
+  let cases: [(Types, &[&str]); 4] = [
+    (|screen| screen.write("typo"), &["typo", "", ""]),
+    (
+      |screen| {
+        screen.key("Ctrl+Home");
+        screen.write("one");
+        screen.key("Ctrl+End");
+        screen.write("two");
+      },
+      &["onetwo", "one", "", ""],
+    ),
+    (
+      |screen| {
+        screen.write("x");
+        screen.key("Backspace");
+      },
+      &["", "x", "", ""],
+    ),
+    (
+      |screen| {
+        screen.key("Ctrl+A");
+        screen.key("Backspace");
+      },
+      &["", "", ""],
+    ),
+  ];
+  for (types, texts) in cases {
+    let stage = Stage::drawn();
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage, CSV);
+    screen.write("next");
+    screen.key("Left");
+    screen.key("End");
+    screen.write(" again");
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    types(&mut screen);
+    held.go();
+    screen.until("it is out of the box", |s| !shown(s).sending.get_untracked());
+    screen.settle();
+    assert_eq!(screen.value(TEXT), texts[0]);
+    for text in &texts[1..] {
+      screen.key("Ctrl+Z");
+      assert_eq!(screen.value(TEXT), *text, "{texts:?}");
+    }
+    for _ in texts {
+      screen.key(REDO);
+    }
+    assert_eq!(screen.value(TEXT), texts[0], "{texts:?}");
+  }
+}
+
+#[test]
+fn message_box_lets_a_word_of_an_input_method_end_before_the_message_goes_out_of_it() {
+  for (ends, left) in [
+    (Some(ImeEvent::Commit("\u{65e5}".to_owned())), "\u{65e5}bcdef"),
+    (
+      Some(ImeEvent::Preedit {
+        text: String::new(),
+        cursor: None,
+      }),
+      "abcdef",
+    ),
+    (None, "abcdef"),
+  ] {
+    let stage = Stage::drawn();
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage, CSV);
+    screen.write("go");
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    screen.write("abcdef");
+    (0..5).for_each(|_| screen.key("Left"));
+    screen.key("Shift+Left");
+    screen.compose(ImeEvent::Preedit {
+      text: "\u{306b}".to_owned(),
+      cursor: None,
+    });
+    held.go();
+    let answers = |stage: &Stage| stage.world(|world| world.chat(CSV).unwrap().listed.now != Now::Idle);
+    screen.until("the runner has it", |_| answers(&stage));
+    screen.settle();
+    screen.awaits_id(STOP);
+    assert_eq!(shown(&screen).draft.text.get_untracked(), "goabcdef");
+    match ends {
+      Some(ends) => screen.compose(ends),
+      None => {
+        screen.click(STOP);
+        screen.until("its turn is stopped", |_| stops(&stage) == [CSV]);
+      }
+    }
+    screen.wait(Duration::from_millis(100));
+    screen.until("it is out of the box", |s| !shown(s).sending.get_untracked());
+    screen.settle();
+    assert_eq!(screen.value(TEXT), left);
+  }
 }
 
 #[test]
@@ -672,12 +839,11 @@ fn message_box_says_what_it_left_out_before_the_message_can_be_sent() {
 fn message_box_closes_what_lies_over_the_chat_with_esc_and_keeps_the_focus() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
-  screen.resize(900, 760);
-  screen.desk.side.open(Pane::Changes { file: None });
-  screen.settle();
-  assert!(screen.is_there("place-of-panes"));
+  screen.resize(760, 760);
   screen.click(TEXT);
   screen.write("Look at ");
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
   assert!(screen.is_there("place-of-panes"));
   for _ in 0..2 {
     screen.key("Esc");
@@ -1284,7 +1450,7 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   screen.resize(900, SIZE.1);
   screen.settle();
   assert!(screen.is_there(CHANGES), "there is no room for the details");
-  screen.resize(SIZE.0, SIZE.1);
+  screen.resize(1340, SIZE.1);
   let file = Pane::File {
     path: "src/import/csv.rs".to_owned(),
   };

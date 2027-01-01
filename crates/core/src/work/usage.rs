@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::{AccountUsage, Quota, Said, Unsaid, UsedLimit};
+use simpleharness_link::agent::{AccountUsage, Amount, Credits, ExtraUsage, Limit, Quota, Said, Unsaid, UsedLimit};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
 use simpleharness_link::turn::Failure;
@@ -39,6 +39,29 @@ fn lasts(source: Source) -> Duration {
     Source::Program => Duration::from_secs(5 * 60),
     Source::Server | Source::Nobody => Duration::from_secs(60),
   }
+}
+
+fn is_recent(said: &Said, source: Source, now: u64) -> bool {
+  // An answer can come from the future, if the clock was set back.
+  let age = now.checked_sub(said.at).map(Duration::from_millis);
+  age.is_some_and(|age| age < lasts(source))
+}
+
+fn used_up(said: &Said, source: Source, now: u64) -> impl Iterator<Item = &UsedLimit> {
+  let counts = is_recent(said, source, now) && !pays_beyond_the_plan(&said.quota);
+  let is_over = move |limit: &UsedLimit| limit.resets.is_some_and(|resets| resets <= now);
+  let limits = said.quota.limits.iter();
+  limits.filter(move |limit| counts && limit.percent == ALL && !is_over(limit))
+}
+
+fn pays_beyond_the_plan(quota: &Quota) -> bool {
+  let is_left = |extra: &ExtraUsage| extra.of.is_none_or(|of| of > extra.spent);
+  let has_credits = match quota.credits {
+    Some(Credits::Left(left)) => left > Amount(0),
+    Some(Credits::Unlimited) => true,
+    None => false,
+  };
+  has_credits || quota.extra.as_ref().is_some_and(is_left)
 }
 
 pub struct Usage {
@@ -104,6 +127,21 @@ impl Usage {
 
   pub fn ask(&self, account: &str, again: bool) {
     self.list.ask(account, if again { Need::New } else { Need::OldWillDo });
+  }
+
+  pub fn used_up(&self, account: &str, source: Source) -> Vec<Limit> {
+    let told = self.list.told.borrow();
+    let own = told.iter().find(|own| own.account == account);
+    let Some(said) = own.and_then(|own| own.said.as_ref()) else {
+      return Vec::new();
+    };
+    let limit = |limit: &UsedLimit| Limit {
+      account: account.into(),
+      model: limit.model.clone(),
+      ran_as: Vec::new(),
+      until: limit.resets,
+    };
+    used_up(said, source, now()).map(limit).collect()
   }
 
   pub async fn quiet(&self, account: &str) -> Quiet {
@@ -251,19 +289,14 @@ impl Place {
   }
 
   fn is_known(&self, source: Source, now: u64, instant: Instant) -> bool {
-    let is_recent = |age| age < lasts(source);
     match (&self.unsaid, &self.said) {
       (Some(Unsaid::Never), _) => self
         .answered
-        .is_some_and(|answered| is_recent(instant.saturating_duration_since(answered))),
+        .is_some_and(|answered| instant.saturating_duration_since(answered) < lasts(source)),
       (Some(Unsaid::Failed(_)), _) | (None, None) => false,
-      // An answer can come from the future, if the clock was set back.
-      (None, Some(Said { at, quota })) => {
-        let has_reset = |limit: &UsedLimit| limit.resets.is_some_and(|resets| resets > *at && resets <= now);
-        now
-          .checked_sub(*at)
-          .is_some_and(|age| is_recent(Duration::from_millis(age)))
-          && !quota.limits.iter().any(has_reset)
+      (None, Some(said)) => {
+        let has_reset = |limit: &UsedLimit| limit.resets.is_some_and(|resets| resets > said.at && resets <= now);
+        is_recent(said, source, now) && !said.quota.limits.iter().any(has_reset)
       }
     }
   }
@@ -691,6 +724,61 @@ mod tests {
     assert_eq!(begins(resets(soon), soon), Begins::Now);
     // Asking again would bring the same.
     assert_eq!(begins(resets(SAID_AT - 1), SAID_AT + 1), Begins::Not);
+  }
+
+  #[test]
+  fn usage_counts_as_used_up_only_while_it_surely_is() {
+    let later = SAID_AT + 100 * MINUTE;
+    let said = |limits| Said {
+      at: SAID_AT,
+      quota: Quota {
+        limits,
+        ..Quota::default()
+      },
+    };
+    let count = |said: &Said, now| used_up(said, Source::Program, now).count();
+    let session = |percent, resets| said(vec![limit(300, None, percent, resets)]);
+    let full = session(100, Some(later));
+    assert_eq!(count(&full, SAID_AT), 1);
+
+    assert_eq!(count(&full, SAID_AT + 5 * MINUTE - 1), 1);
+    assert_eq!(count(&full, SAID_AT + 5 * MINUTE), 0, "it is old");
+    assert_eq!(count(&full, SAID_AT - 1), 0, "the clock was set back");
+    let soon = session(100, Some(SAID_AT + MINUTE));
+    assert_eq!(count(&soon, SAID_AT + MINUTE), 0, "it has reset");
+    assert_eq!(count(&session(99, Some(later)), SAID_AT), 0);
+    assert_eq!(count(&session(100, None), SAID_AT), 1, "nobody knows until when");
+  }
+
+  #[test]
+  fn usage_is_not_used_up_while_something_else_pays() {
+    let extra = |spent, of: Option<i64>| {
+      Some(ExtraUsage {
+        currency: "USD".into(),
+        spent: Amount(spent),
+        of: of.map(Amount),
+      })
+    };
+    let left = |left| Some(Credits::Left(Amount(left)));
+    for (extra, credits, is_used_up) in [
+      (None, None, true),
+      (extra(5, Some(20)), None, false),
+      (extra(5, None), None, false),
+      (extra(20, Some(20)), None, true),
+      (extra(20, Some(20)), left(1), false),
+      (None, left(0), true),
+      (None, Some(Credits::Unlimited), false),
+    ] {
+      let quota = Quota {
+        limits: vec![limit(300, None, 100, Some(SAID_AT + MINUTE))],
+        extra,
+        credits,
+        ..Quota::default()
+      };
+      let said = Said { at: SAID_AT, quota };
+      let count = used_up(&said, Source::Program, SAID_AT).count();
+      assert_eq!(count == 1, is_used_up, "{:?}", said.quota);
+    }
   }
 
   #[test]

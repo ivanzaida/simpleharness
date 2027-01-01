@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use lurq::app::theme::Theme;
 use lurq::core::Signal;
-use simpleharness_ui::motion::Shown;
+use simpleharness_ui::motion::{LEAST, Shown};
 
 use super::lines::Item;
 use super::reading::Reading;
+use super::under::BETWEEN_BLOCKS;
 use crate::known::OpenChat;
 use crate::story::{Key, Plan, Says};
 
@@ -15,7 +16,6 @@ pub struct LeavingPlan {
   pub plan: Plan,
   pub is_open: bool,
   pub above: f32,
-  pub below: f32,
   pub from: Shown,
   pub on_gone: Arc<dyn Fn() + Send + Sync>,
   behind: Option<String>,
@@ -26,7 +26,6 @@ struct PlanAtWork {
   key: Key,
   plan: Plan,
   above: f32,
-  below: f32,
   behind: Option<String>,
 }
 
@@ -35,6 +34,12 @@ struct Before {
   plan: Option<PlanAtWork>,
   text: Option<Key>,
   works: bool,
+  untold: Option<BelowReply>,
+}
+
+struct BelowReply {
+  reply: Key,
+  room: f32,
 }
 
 pub struct Changes {
@@ -56,13 +61,13 @@ impl Default for Changes {
 }
 
 impl Changes {
-  /// Comes after all rows know the room that they lend each other, for what comes and goes here has its own with it.
   pub fn follow(&mut self, chat: &OpenChat, reading: &Reading, theme: &Theme, items: &mut Vec<Item>) {
     let gone = self.gone.get();
     let mut now = Before {
       plan: plan_at_work(items),
       text: last_text(items),
       works: items.iter().rev().any(|item| matches!(item, Item::AtWork { .. })),
+      untold: untold_below_its_reply(items),
     };
     let moves = !reading.is_away().get_untracked() && !theme.reduced_motion();
     if self.leaves.as_ref().is_some_and(|leaves| leaves.number <= gone) || !moves {
@@ -76,6 +81,9 @@ impl Changes {
         (None, Some(plan)) => reading.row_opens(plan.key),
         (Some(plan), None) => self.leaves = self.leaves(chat, reading, plan, items),
         _ => {}
+      }
+      if let Some((name, from)) = before.untold.and_then(|untold| row_that_parts(items, &untold)) {
+        reading.under_opens(name, from);
       }
       if before.works && !now.works {
         match in_place_of_the_work(items) {
@@ -111,7 +119,6 @@ impl Changes {
       plan: plan.plan.clone(),
       is_open: crate::chat::plan::stood_open(chat, plan.key),
       above: plan.above,
-      below: plan.below,
       from: Shown {
         high,
         seen: reading.plan_seen().get().seen,
@@ -131,12 +138,11 @@ fn is_later(text: Key, before: Option<Key>) -> bool {
 
 fn plan_at_work(items: &[Item]) -> Option<PlanAtWork> {
   items.iter().enumerate().rev().find_map(|(at, item)| match item {
-    Item::Line { line, above, below, .. } => match &line.says {
+    Item::Line { line, above, .. } => match &line.says {
       Says::Plan(plan) if plan.works => Some(PlanAtWork {
         key: line.row(),
         plan: plan.clone(),
         above: *above,
-        below: *below,
         behind: at.checked_sub(1).map(|before| items[before].name()),
       }),
       _ => None,
@@ -152,13 +158,43 @@ fn last_text(items: &[Item]) -> Option<Key> {
   })
 }
 
+fn untold_below_its_reply(items: &[Item]) -> Option<BelowReply> {
+  items.windows(2).find_map(|two| match two {
+    // Its row is there already, and would open once more when it is scrolled into view.
+    [Item::Under { .. }, _] => None,
+    [before, Item::Line { line, above, .. }] if matches!(line.key, Key::Untold(_)) => Some(BelowReply {
+      reply: before.part()?.of,
+      room: *above,
+    }),
+    _ => None,
+  })
+}
+
+/// With how much of it was there already, as the room between the two.
+fn row_that_parts(items: &[Item], before: &BelowReply) -> Option<(String, f32)> {
+  let at = items.iter().rposition(|item| match item {
+    Item::Under { under, .. } => under.head.key == before.reply,
+    _ => false,
+  })?;
+  let Some(Item::Line { line, above, .. }) = items.get(at + 1) else {
+    return None;
+  };
+  let from = before.room - above;
+  let is_parted = matches!(line.says, Says::Woken(_)) && before.room < BETWEEN_BLOCKS;
+  is_parted.then(|| (items[at].name(), from.max(LEAST)))
+}
+
 fn is_foot(item: &Item) -> bool {
   match item {
     Item::Line { line, .. } => matches!(line.says, Says::End(_)),
     Item::AtWork { .. } | Item::Under { .. } | Item::Unread(..) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => {
       true
     }
-    Item::Thought { .. } | Item::FoldsAboveTheWork { .. } | Item::LeavingPlan(_) | Item::RoomAbove(_) => false,
+    Item::Thought { .. }
+    | Item::FoldsAboveTheWork { .. }
+    | Item::LeavingPlan(_)
+    | Item::RoomForTheName(_)
+    | Item::RoomAbove(_) => false,
   }
 }
 

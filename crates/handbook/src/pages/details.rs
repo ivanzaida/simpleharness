@@ -12,7 +12,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
   Changes, Context, Environment, Held, HeldFile, HeldFiles, Helpers, OnPress, OwnWorktree, Server, ServerState,
-  Servers, Tasks,
+  Servers, Tasks, WIDTH_OVER, card_if_any, column_over,
 };
 use simpleharness_ui::pane::{GoesOn, Helper, Room, Stands, Task};
 use simpleharness_ui::step::State;
@@ -37,6 +37,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
   all([
     component("details::column").within(COLUMN, "All cards, to be tried", ToTry::shown()),
+    lies_over(),
     component("details::card_if_any").within(COLUMN, "It opens and folds with its distance", Comes::shown()),
     environments(),
     changes(),
@@ -118,6 +119,7 @@ fn environments() -> Shown {
             files_not_committed: 0,
             lines: None,
             room: Room::Card,
+            is_beside: false,
             menu: None,
             is_restoring: false,
             on_restore: Arc::new(|| {}),
@@ -129,6 +131,12 @@ fn environments() -> Shown {
     )
     .within(
       CARD,
+      "Worktrees that the chat has made",
+      with_worktrees(plain.clone(), false),
+    )
+    .within(CARD, "The same, opened", with_worktrees(plain.clone(), true))
+    .within(
+      CARD,
       "Long names",
       Environment {
         folder: DEEP.into(),
@@ -137,6 +145,54 @@ fn environments() -> Shown {
         ..plain
       },
     )
+}
+
+fn with_worktrees(card: Environment, is_open: bool) -> Element {
+  let on_restore: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+  let gone = worktree::Stands::Lost {
+    why: "folder is gone".into(),
+    can_be_restored: true,
+  };
+  let made = [
+    ("old-parser", gone, 0),
+    ("csv-crate", worktree::Stands::Merged, 0),
+    ("own-reader", worktree::Stands::Commits(1), 2),
+    ("tide-tables", worktree::Stands::Commits(4), 0),
+    ("gtfs", worktree::Stands::Unchanged, 0),
+  ];
+  folds(is_open, move |shows_all| {
+    let made = made.clone().map(|(name, stands, files_not_committed)| {
+      let branch = Branch {
+        id: format!("beside-{is_open}-{name}").into(),
+        name: name.into(),
+        from: Some("main".into()),
+        from_with_commit: Some("main at 326f4f7".into()),
+        stands,
+        files_not_committed,
+        lines: None,
+        room: Room::Card,
+        is_beside: true,
+        menu: None,
+        is_restoring: false,
+        on_restore: on_restore.clone(),
+      };
+      branch.into()
+    });
+    card.clone().with_worktrees(&shows_all, made.into())
+  })
+}
+
+fn lies_over() -> Shown {
+  let of = |added, removed| Changes {
+    lines: Lines { added, removed },
+    on_press: nothing(),
+  };
+  let cards = [of(23, 1), of(12_412, 9_096)];
+  component("details::column_over").within(
+    WIDTH_OVER,
+    "Over the chat it is as high as its cards",
+    column_over(cards.map(Some).map(card_if_any)),
+  )
 }
 
 fn changes() -> Shown {
@@ -233,6 +289,7 @@ fn helper(number: u32, name: &str, agent: &str, stands: Stands) -> Helper {
     number,
     name: name.into(),
     agent: agent.into(),
+    worktree: None,
     lines: None,
     stands,
     goes_on: GoesOn::No,
@@ -290,6 +347,7 @@ fn helpers(now: u64) -> Shown {
     helper(number, &format!("route {number}"), agent, state)
   };
   let winter = Helper {
+    worktree: Some("winter".into()),
     lines: Some(Lines {
       added: 212,
       removed: 40,
@@ -304,7 +362,10 @@ fn helpers(now: u64) -> Shown {
     )
   };
   let side_by_side = vec![
-    helper(1, "routes", "DeepSeek", Stands::WaitsForYou),
+    Helper {
+      worktree: Some("faster-routes".into()),
+      ..helper(1, "routes", "DeepSeek", Stands::WaitsForYou)
+    },
     helper(
       2,
       "importer",

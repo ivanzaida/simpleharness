@@ -288,6 +288,7 @@ pub enum Showed {
   Pictures(Arc<[Picture]>),
   Notice { title: String, text: String },
   Sent(String),
+  Reason(told::Told),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -338,7 +339,6 @@ pub struct Did {
 pub enum Word {
   Plain(String),
   Code(String),
-  Command(Explained),
   Said(Explained),
   Link { name: String, opens: Pane },
   Chat { chat: ChatId, title: Option<String> },
@@ -563,6 +563,8 @@ pub enum CompactsEnd {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Woken {
   pub by: Arc<[WokenBy]>,
+  /// `None` also where whichever agent works is told, as of a file.
+  pub waits_for: Option<Arc<str>>,
   pub untold: Option<Untold>,
 }
 
@@ -601,6 +603,9 @@ pub struct OfTask {
   /// Another runner counts its tasks from 1 again, so only both together say which one it is.
   pub begun: u64,
   pub command: Arc<str>,
+  pub said: Option<Explained>,
+  pub call: Arc<str>,
+  pub helper: Option<u32>,
   pub happened: Happened,
   /// Not all of it: what its agent had read already is missing.
   pub printed: Arc<str>,

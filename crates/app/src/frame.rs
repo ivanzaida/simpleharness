@@ -23,7 +23,7 @@ use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
 use crate::frame::room::focus::way_in;
-use crate::frame::room::over::{LaidOver, PlaceOfPanes, PlaceOver};
+use crate::frame::room::over::{BelowDetails, LaidOver, PlaceOfPanes, PlaceOver};
 use crate::frame::room::sliding::{Beside, FROM_THE_LEFT, FROM_THE_RIGHT};
 use crate::frame::room::{GAP, Layout, Measure, Part, Stands, View};
 use crate::frame::shortcuts::Shortcuts;
@@ -127,9 +127,15 @@ impl Component for Middle {
     let sidebar = mount_sidebar(ctx, view, is_off, is_shown);
     let (sidebar, sidebar_over) = beside_or_over(sidebar, has_sidebar);
     let (covers_details, are_laid_over) = (layout.covers_details(), laid_over == Some(Part::Details));
+    let lie_over = are_laid_over && !has_details;
     let is_shown = has_details || covers_details || are_laid_over;
-    let details = mount_details(ctx, &chat, view, is_off, is_shown);
-    let (details, details_over) = beside_or_over(details, has_details || covers_details && !are_laid_over);
+    let details = mount_details(ctx, &chat, view, is_off, is_shown, lie_over);
+    let (details, details_over) = beside_or_over(details, !lie_over);
+    let details = details.map(|details| {
+      let details = Column::new().width(ALL).flex(1.0).min_height(0.0).child(details);
+      let below = ctx.mount_keyed::<BelowDetails>("below-details", ());
+      Column::new().size(ALL, ALL).child(details).child(below).into()
+    });
     let hears = {
       let (pages, chat) = (desk.pages.clone(), chat.clone());
       move |event: KeyboardEvent| {
@@ -150,6 +156,7 @@ impl Component for Middle {
     let now = sliding.goes(ctx, beside, layout.is_reckoned_for(view, &chat));
     let panel = Row::new()
       .id("page")
+      .ref_element(layout.panel().clone())
       .on_key_down(hears)
       .flex(1.0)
       .min_width(0.0)
@@ -178,9 +185,9 @@ impl Component for Middle {
       }
     };
     let panel = panel.child(now.chat(holds)).child(now.details(ctx, details));
-    // Nobody misses those that come and go while there is no room for them, so nothing renders with them then.
-    let has_panes = desk.side.panes().with_untracked(|panes| !panes.is_empty());
-    let has_hidden = has_panes && view == View::NewChat;
+    // Nobody misses those that come and go while the pane is put away, so nothing renders with them then.
+    let has_tabs = desk.side.opened().with_untracked(|opened| !opened.tabs.is_empty());
+    let has_hidden = has_tabs && matches!(view, View::NewChat | View::Chat);
     let panes = mount_panes(ctx, &chat, stands, has_hidden);
     let over = [
       (Part::Details, "details-over", FROM_THE_RIGHT, details_over),
@@ -188,8 +195,10 @@ impl Component for Middle {
     ];
     let over = over.map(|(part, key, from, holds)| {
       let holds = holds.filter(|_| laid_over == Some(part)).map(|holds| {
-        let has_panes_beside = matches!(stands, Some(Stands::Beside(_)));
-        let laid_over = LaidOver { part, has_panes_beside };
+        let laid_over = LaidOver {
+          part,
+          right_of_chat: beside.panes(),
+        };
         ctx.mount_keyed_with::<PlaceOver>(key, laid_over, vec![holds])
       });
       now.over(ctx, &format!("room-of-{key}"), from, holds)
@@ -293,15 +302,36 @@ fn mount_sidebar(ctx: &mut Ctx, view: View, is_off: bool, is_shown: bool) -> Opt
   is_shown.then(|| settings.unwrap_or(chats))
 }
 
-fn mount_details(ctx: &mut Ctx, chat: &OpenChat, view: View, is_off: bool, is_shown: bool) -> Option<Element> {
+fn mount_details(
+  ctx: &mut Ctx,
+  chat: &OpenChat,
+  view: View,
+  is_off: bool,
+  is_shown: bool,
+  lie_over: bool,
+) -> Option<Element> {
   let is_kept_for_later = view == View::Settings && chat.number.get().is_some();
   if view != View::Chat && !is_kept_for_later {
     return None;
   }
   let is_shown = is_shown && view == View::Chat;
-  let key = format!("details-{}", chat.identity);
-  let details = ctx.mount_keyed_offstage::<Details>(&key, DetailsProps { chat: chat.clone() }, is_shown);
-  is_shown.then(|| dimmed(details, is_off).into())
+  // One for each place: rendered anew while its old place still fades, lurq would draw it without its cards.
+  let [beside, over] = [false, true].map(|is_over| {
+    let key = format!("details-{}-{is_over}", chat.identity);
+    let props = DetailsProps {
+      chat: chat.clone(),
+      lie_over: is_over,
+    };
+    ctx.mount_keyed_offstage::<Details>(&key, props, is_shown && is_over == lie_over)
+  });
+  let details = if lie_over { over } else { beside };
+  is_shown.then(|| {
+    let details = dimmed(details, is_off);
+    match lie_over {
+      true => details.height(Dimension::Auto).flex_shrink(1.0).min_height(0.0).into(),
+      false => details.into(),
+    }
+  })
 }
 
 fn mount_panes(ctx: &mut Ctx, chat: &OpenChat, stands: Option<Stands>, has_hidden: bool) -> Option<Element> {

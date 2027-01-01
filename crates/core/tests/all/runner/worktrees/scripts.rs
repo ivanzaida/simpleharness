@@ -494,6 +494,12 @@ fn runner_makes_no_worktree_for_a_command_that_would_not_be_in_it() {
     };
     let refusal = set.refused(chat, with_a_picture, &account).await;
     assert_eq!(refusal.told.key, "script.with_pictures");
+    let without_its_value = Message {
+      text: "/tidy [hidden]".into(),
+      ..tidy.clone()
+    };
+    let refusal = set.refused(chat, without_its_value, &account).await;
+    assert_eq!(refusal.told.key, "script.value_missing");
     let refusal = set.refused(chat, tidy.clone(), "nobody").await;
     assert_eq!(refusal.told.key, "account.gone_take_another");
     let model = Model::start([]).await;
@@ -533,6 +539,27 @@ fn runner_makes_no_worktree_for_a_command_that_would_not_be_in_it() {
     set.one.done(say).await;
     set.one.until_ended(chat, 1).await;
     assert_eq!(set.one.open[&chat].ends(), [Ended::Done]);
+  });
+}
+
+#[test]
+fn runner_names_no_worktree_after_a_part_of_a_secret_behind_a_command() {
+  const CREDENTIAL: &str = "0123 abcd 4567";
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, []).await;
+    commit(&set.folder, &[(TIDY, SHOWS_ONE)]);
+    let secret = NewSecret {
+      name: "ALL".into(),
+      value: Typed::new(CREDENTIAL),
+      purpose: String::new(),
+      project: None,
+    };
+    set.one.change(Change::AddSecret(secret)).await;
+    let chat = set.begin(Mode::Write).await;
+    // The title of the chat is cut in the middle of it, and the name has only ASCII.
+    let text = format!("/tidy {} {CREDENTIAL}", "я".repeat(40));
+    set.is_asked_and_runs(chat, &text, Allows::Once).await;
+    assert_eq!(set.worktree(chat, Stage::Made).await.branch, "tidy-hidden");
   });
 }
 

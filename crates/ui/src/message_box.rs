@@ -1,6 +1,7 @@
 mod drops;
 mod naming;
 mod slash;
+mod typed_since;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -30,6 +31,7 @@ pub use self::drops::Drops;
 use self::naming::Naming;
 use self::slash::Counted;
 pub use self::slash::{Commands, Counts, Edit, How, Slash};
+pub use self::typed_since::{NotSent, TypedSince};
 use crate::clock::Clock;
 use crate::controls::scrolled::WheelWithin;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
@@ -75,6 +77,7 @@ pub enum State {
   NotYet,
   /// One can go on writing, but nothing goes and nothing else comes into the box.
   AwaitsPictures,
+  /// As with `AwaitsPictures`. Whoever takes the message out of the box leaves there what [`TypedSince`] has heard.
   OnItsWay,
 }
 
@@ -229,6 +232,7 @@ struct Whole {
   keys: Keys,
   focus: FocusHandle,
   naming: Naming,
+  since: TypedSince,
   field: ElementRef,
   note: ElementRef,
   scrolled: ScrollState,
@@ -250,6 +254,8 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
+    let since = ctx.use_context::<TypedSince>().unwrap_or_default();
+    let stood_at = since.is_in(&naming.field);
     let same = ctx.use_context::<SameBox>();
     let SameBox(stood) = same.unwrap_or_else(|| SameBox::new(Signal::new(0)));
     let line = ctx.theme().typography_style(Type::Body.wrapped());
@@ -265,13 +271,14 @@ impl Component for Whole {
       focus: ctx.focus_handle(),
       field: naming.field.element_ref().clone(),
       naming,
+      since,
       note: ElementRef::new(),
       scrolled: ScrollState::new(),
       has_focus_above: Arc::default(),
       many: AtomicUsize::new(ctx.props::<MessageBox>().pictures.len()),
       draft: AtomicUsize::new(ctx.props::<MessageBox>().text.id()),
       clock: Handle::new(ctx),
-      caret_goes_to: Mutex::default(),
+      caret_goes_to: Mutex::new(stood_at),
     }
   }
 
@@ -506,10 +513,11 @@ impl Whole {
       ..look.typography_style(Type::Body.wrapped())
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let (typed, stands) = (self.since.clone(), self.since.clone());
     let (keys, comes_with_a_key) = (self.keys.clone(), self.came_with_a_key.clone());
     let came_with_a_key = self.came_with_a_key.clone();
     let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
-    let can_name_files = message.can_name_files();
+    let (names_files, can_name_files) = (message.names_files, message.can_name_files());
     let field = TextInput::new(message.text.clone())
       .multiline()
       .rows(1, MOST_LINES)
@@ -524,20 +532,30 @@ impl Whole {
       .describe("a11y_role", "textbox")
       .describe("a11y_name", name.clone())
       .describe("a11y_multiline", "true")
-      .describe("a11y_readonly", if is_locked { "true" } else { "false" })
       .on_input(move |event: TextInputEvent| {
+        if typed.writes_itself() {
+          return;
+        }
         // One that is still held has pressed a button elsewhere, and that has led here.
         let is_of_a_button = came_with_a_key.load(Ordering::Relaxed) && keys.is_held();
-        if is_locked || is_of_a_button || is_other_enter(&event.keyboard) {
+        if is_of_a_button || is_other_enter(&event.keyboard) {
           event.prevent_default();
           return;
+        }
+        let how = edited.how(&event);
+        typed.hears_edit(&event, &how);
+        if names_files {
+          edited.tells_of_edit(&event, how);
         }
         if can_name_files {
           edited.hears_edit(&event);
         }
       })
       .on_focus(move || comes_with_a_key.store(true, Ordering::Relaxed))
-      .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
+      .on_caret(move |caret: &CaretInfo| {
+        stands.hears_caret(&caret.selection);
+        moved.hears_caret(caret);
+      })
       .on_blur(move || {
         left.ends();
         // The first one has led here, and what has come below the second one is not meant.
@@ -1220,8 +1238,10 @@ impl Component for Go {
     let is_empty = message.pictures.is_empty() && !self.has_words.get();
     let takes_back = is_empty && message.is_taken_back_when_empty();
     let has_something = !is_empty || takes_back;
+    // The agent can be at work on it before it is out of the box.
+    let is_at_work_on_it = message.is_locked() && self.was_square.load(Ordering::Relaxed);
     let last = match message.agent_works {
-      true if !has_something => Last::Stop,
+      true if !has_something || is_at_work_on_it => Last::Stop,
       false if message.is_locked() => Last::TakeBack,
       _ => Last::Send,
     };

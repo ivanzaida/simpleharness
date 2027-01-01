@@ -887,12 +887,11 @@ fn more(shown: Shown) -> Shown {
     )
     .within(
       COLUMN,
-      "What the agent says of the command of a task, under the pointer and with the focus",
-      below(step("step-explained", took(6000), "Read the output of"), false).about([Word::Command(Explained {
-        command: "cargo test --test csv_rows".to_owned(),
-        agent: "Codex".to_owned(),
-        says: "Runs the tests of the import".to_owned(),
-      })]),
+      "The output of a task in the words of its agent, with the command under the pointer and with the focus",
+      below(step("step-explained", took(6000), "Read"), false).about([
+        Word::Plain("the output of".to_owned()),
+        said("cargo test --test csv_rows", "Runs the tests of the import"),
+      ]),
     )
 }
 

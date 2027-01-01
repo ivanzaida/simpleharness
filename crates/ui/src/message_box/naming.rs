@@ -57,8 +57,17 @@ struct Looks {
 }
 
 struct Typed {
+  does: Does,
   until: usize,
   at: Instant,
+}
+
+/// What lurq puts into one step of Ctrl+Z.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Does {
+  Insert,
+  Backspace,
+  Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +229,6 @@ impl Naming {
   /// lurq tells of an edit before it is made, and of the caret only once all is laid out.
   pub fn hears_edit(&self, event: &TextInputEvent) {
     let selection = self.field.selection();
-    self.tells_of_edit(event, selection.as_ref().ok().map(|selection| selection.range()));
     let Ok(selection) = selection else { return };
     let selected = selection.range();
     let after = &*event.new_value;
@@ -250,37 +258,48 @@ impl Naming {
     self.looks_for(found, behind, begins);
   }
 
-  fn tells_of_edit(&self, event: &TextInputEvent, selected: Option<Range<usize>>) {
-    let Some(Slash(commands)) = &self.slash else { return };
-    let (before, after) = (event.value.get_untracked(), &*event.new_value);
+  /// Once for each edit, for it goes on from the one before.
+  pub fn how(&self, event: &TextInputEvent) -> How {
+    let selected = self.field.selection().ok().map(|selection| selection.range());
+    let before = event.value.with_untracked(String::len);
     let (now, keyboard) = (Instant::now(), &event.keyboard);
-    let deletes = !keyboard.composing && matches!(&*keyboard.key, "Backspace" | "Delete");
-    let is_typed = is_by_hand(keyboard) && !deletes;
-    let typed = selected.clone().filter(|_| is_typed).map(|selected| Typed {
-      until: caret_after(event, &selected),
-      at: now,
+    let typed = selected.clone().and_then(|selected| {
+      Some(Typed {
+        does: does(keyboard, &selected)?,
+        until: caret_after(event, &selected),
+        at: now,
+      })
     });
+    let does = typed.as_ref().map(|typed| typed.does);
     let typed_before = std::mem::replace(&mut self.looks().typed_last, typed);
-    let how = match (keyboard.edit_command(), selected) {
+    match (keyboard.edit_command(), selected) {
       (Some(EditCommand::Undo | EditCommand::Redo), _) => How::BringsBack,
       (_, None) => How::Writes {
-        in_place_of: 0..before.len(),
+        in_place_of: 0..before,
         goes_on_typing: false,
       },
       (_, Some(selected)) => {
         let caret = caret_after(event, &selected);
-        let end = (before.len() + caret).saturating_sub(after.len());
-        let goes_on = |typed: Typed| typed.until == selected.start && now.duration_since(typed.at) < PAUSE;
+        let end = (before + caret).saturating_sub(event.new_value.len());
+        let goes_on = |typed: Typed| {
+          Some(typed.does) == does && typed.until == selected.start && now.duration_since(typed.at) < PAUSE
+        };
         How::Writes {
-          goes_on_typing: is_typed && selected.is_empty() && typed_before.is_some_and(goes_on),
+          goes_on_typing: selected.is_empty() && typed_before.is_some_and(goes_on),
           in_place_of: selected.start.min(caret)..end,
         }
       }
-    };
-    commands.hears_edit(&Edit {
-      before: &before,
-      after,
-      how,
+    }
+  }
+
+  pub fn tells_of_edit(&self, event: &TextInputEvent, how: How) {
+    let Some(Slash(commands)) = &self.slash else { return };
+    event.value.with_untracked(|before| {
+      commands.hears_edit(&Edit {
+        before,
+        after: &event.new_value,
+        how,
+      });
     });
   }
 
@@ -614,6 +633,21 @@ impl Naming {
       let all = all.map(|name| InputToken::new(name, blue.clone())).collect();
       InputTokens::new(text, all).expect("names follow one another, each within its line")
     }
+  }
+}
+
+fn does(keyboard: &KeyboardEvent, selected: &Range<usize>) -> Option<Does> {
+  let has_other = keyboard.ctrl || keyboard.alt || keyboard.meta;
+  match &*keyboard.key {
+    // Of what an input method writes the key is the text.
+    "Backspace" | "Delete" if !keyboard.composing => {
+      let deletes = match &*keyboard.key {
+        "Delete" => Does::Delete,
+        _ => Does::Backspace,
+      };
+      (selected.is_empty() && !has_other).then_some(deletes)
+    }
+    _ => is_by_hand(keyboard).then_some(Does::Insert),
   }
 }
 

@@ -13,11 +13,12 @@ use crate::support::Screen;
 const SIZE: (u32, u32) = (600, 480);
 const REST: Duration = Duration::from_secs(1);
 const RIGHT_TO_LEFT: &str = "جداول-العبارات-الشتوية-لميناء-الشمال-كما-كتبها-مكتب-الميناء";
-const PAGES: [(Page, &str); 5] = [
+const PAGES: [(Page, &str); 6] = [
   (Page::General, "side-general"),
   (Page::Agents, "side-agents"),
   (Page::Usage, "side-usage"),
   (Page::Servers, "side-servers"),
+  (Page::Worktrees, "side-worktrees"),
   (Page::Devices, "side-devices"),
 ];
 
@@ -278,6 +279,7 @@ fn settings_sidebar_works_with_the_keys_alone() {
     "side-agents",
     "side-usage",
     "side-servers",
+    "side-worktrees",
     "side-devices",
     "side-ferry",
   ] {
