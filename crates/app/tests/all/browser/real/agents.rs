@@ -1330,7 +1330,10 @@ fn browser_real_agent_gets_a_picture_while_you_are_elsewhere() {
     real.own.screen.click(TEXT);
     real.rests();
     let shown = real.does(Does::Picture(Shot::InSight));
-    assert!(is_of(&shown) == is_of(&in_sight), "{way}: it shows what it did in sight");
+    assert!(
+      is_of(&shown) == is_of(&in_sight),
+      "{way}: it shows what it did in sight"
+    );
     assert_eq!(real.own.screen.focus().as_deref(), Some(TEXT), "{way}");
     match *way {
       "another chat" => assert_eq!(real.own.chat().number.get_untracked(), Some(HEIC)),
@@ -1345,7 +1348,7 @@ fn browser_real_agent_gets_a_picture_while_you_are_elsewhere() {
 }
 
 #[test]
-fn browser_real_agent_is_told_why_there_is_no_picture() {
+fn browser_real_agent_is_told_of_a_page_that_draws_nothing() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let mut real = Real::shows(&stage, &folder, &site.page("/undrawn"));
@@ -1355,8 +1358,12 @@ fn browser_real_agent_is_told_why_there_is_no_picture() {
     "{undrawn:?}"
   );
   drop(real);
+}
 
-  let (stage, folder) = (super::super::stage(), Folder::new());
+#[test]
+fn browser_real_agent_is_told_of_a_page_that_hangs_when_it_wants_a_picture() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let mut real = Real::shows(&stage, &folder, &site.page("/hangs"));
   real.presses(50.0, 50.0);
   real.own.screen.wait(REST);
@@ -1365,5 +1372,11 @@ fn browser_real_agent_is_told_why_there_is_no_picture() {
     matches!(&hangs, Err(WhyNot::Failed(why)) if why.contains(WORKS_WITHOUT_END)),
     "{hangs:?}"
   );
+  // The browser checks for a hang only when it has input to deliver.
+  real.own.screen.key("a");
+  real.until("it hangs", |real| real.own.screen.is_there("browser-stop-script"));
+  // Its script would keep the browser from ending.
+  real.own.screen.click("browser-stop-script");
+  real.until("it reacts again", |real| !real.own.screen.is_there("browser-instead"));
   drop(real);
 }
