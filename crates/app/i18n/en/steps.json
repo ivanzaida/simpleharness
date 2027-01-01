@@ -90,6 +90,9 @@
     "helper": "{{helper}} is closing the input of {{task}}"
   },
   "group": {
+    "delegated": "Delegated {{what}}{{servers}}",
+    "delegated_to": "Delegated {{tasks}} to {{agent}}{{servers}}",
+    "delegated_to_and": "Delegated {{tasks}} to {{agent}}, {{what}}{{servers}}",
     "edited": "Edited {{what}}{{servers}}",
     "ran": "Ran {{what}}{{servers}}",
     "explored": "Explored {{what}}{{servers}}",
@@ -101,6 +104,8 @@
   },
   "counts": {
     "commands": { "one": "{{count}} command", "other": "{{count}} commands" },
+    "tasks": { "one": "{{count}} task", "other": "{{count}} tasks" },
+    "edited": { "one": "edited {{count}} file", "other": "edited {{count}} files" },
     "ran": { "one": "ran {{count}} command", "other": "ran {{count}} commands" },
     "explored_files": { "one": "explored {{count}} file", "other": "explored {{count}} files" },
     "explored_folders": { "one": "explored {{count}} folder", "other": "explored {{count}} folders" },
