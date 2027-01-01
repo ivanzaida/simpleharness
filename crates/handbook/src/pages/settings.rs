@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{icon_button_in_list, main, menu_button, quiet, switch};
-use simpleharness_ui::page::{heading, note, section, setting, settings, settings_by_name};
+use simpleharness_ui::page::{heading, note, section, section_of, setting, settings, settings_by_name};
 use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::secrets::SecretRow;
 use simpleharness_ui::theme::Shade;
@@ -34,6 +34,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   all([
     headings,
     sections(ctx),
+    sections_of(),
     notes(),
     cards(),
     by_name(),
@@ -58,6 +59,29 @@ fn sections(ctx: &mut Ctx) -> Shown {
   component("page::section")
     .wide("With a button", section("Trusted folders", Some(add.into()), folders))
     .wide("Without one", section("New chats in this project", None, of_chats()))
+}
+
+fn sections_of() -> Shown {
+  let add = || quiet("Add account").icon("plus").size(ButtonSize::Sm);
+  let long = "The computer under the stairs that keeps the timetables of all harbours and the chats about them";
+  component("page::section_of")
+    .wide(
+      "Of one computer",
+      section_of("This PC", None, Some(add().into()), of_chats()),
+    )
+    .wide(
+      "Of one that is offline",
+      section_of(
+        "Mini PC",
+        Some("Offline since 14:20"),
+        Some(add().disabled(true).into()),
+        of_chats(),
+      ),
+    )
+    .wide(
+      "A long name",
+      section_of(long, Some("Offline since 14:20"), Some(add().into()), of_chats()),
+    )
 }
 
 fn secrets(now: u64) -> Shown {

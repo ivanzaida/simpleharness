@@ -19,6 +19,7 @@ pub mod diff;
 pub mod dot;
 pub mod explained;
 pub mod file_menu;
+pub mod folders;
 pub mod goal;
 pub mod going_back;
 mod held;

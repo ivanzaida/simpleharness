@@ -8,7 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::mail::{Became, Leads, Message, Name, Pressed};
-use simpleharness_ui::step::{State, step};
+use simpleharness_ui::step::step;
 use simpleharness_ui::theme::Space;
 
 use super::title::TitleNow;
@@ -126,7 +126,7 @@ impl Component for WroteLine {
     let waits = wrote.waits.map(|waits| {
       let is_open = waits.opens.as_ref().is_some_and(|pane| self.desk.side.shows(pane));
       let (did, about) = waits.did.says(&words, &self.desk.clock);
-      let step = step(format!("{id}-waits"), State::Running { since: waits.since }, &did)
+      let step = step(format!("{id}-waits"), waits.state, &did)
         .about(about)
         .link_in_pane(is_open)
         .on_link(self.on_link.clone());

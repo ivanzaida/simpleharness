@@ -27,6 +27,12 @@
       "other": "{{count}}y"
     }
   },
+  "as_of": {
+    "later": "as of {{day}} {{month}} at {{time}}",
+    "later_year": "as of {{day}} {{month}} {{year}} at {{time}}",
+    "today": "as of {{time}}",
+    "yesterday": "as of yesterday at {{time}}"
+  },
   "asked_by": "{{helper}}, for {{agent}}",
   "at": {
     "today": "today at {{time}}",

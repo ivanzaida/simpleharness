@@ -20,6 +20,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
 use self::ours::{Ours, Stands};
+pub use self::skills::has_come_from_elsewhere;
 use self::skills::{Skill, Skills};
 use crate::chat::attached::queue::is_on_its_way;
 use crate::chat::message_box::just_put::is_put;

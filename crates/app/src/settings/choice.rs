@@ -19,7 +19,7 @@ use simpleharness_ui::signals::{Truth, set, until};
 use simpleharness_ui::theme::Space;
 
 use crate::desk::Desk;
-use crate::known::Known;
+use crate::known::{ForAll, Known};
 
 const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -156,11 +156,16 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
     if next.is_none() {
       return;
     }
-    let (kept, then) = (self.kept.clone(), self.then.clone());
+    let (desk, kept, then) = (self.desk.clone(), self.kept.clone(), self.then.clone());
     self.desk.spawn(async move {
       while let Some(Wish { change, is_kept }) = next {
+        let for_all = ForAll::of(&change);
         let refused = ask_and_wait(&known, &clock, change, is_kept).await.err();
         let was_kept = refused.is_none();
+        if let Some(setting) = for_all.filter(|_| was_kept) {
+          let others = desk.all().into_iter().filter(|other| *other != desk);
+          others.for_each(|other| other.known.takes_over(setting));
+        }
         next = kept.presses.change(|presses| presses.ends(refused));
         if was_kept && next.is_none() {
           then();

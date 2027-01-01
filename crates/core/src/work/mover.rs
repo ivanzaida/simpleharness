@@ -205,7 +205,15 @@ impl Service for Mover {
           own.into_iter().for_each(|seat| seat.opens_no_browser = true);
         }
         // Nothing is written into a database before the new runner has found it to be the one that was copied.
-        Ask::LooksAt(_) | Ask::StopAll | Ask::KeepWorking | Ask::Remember(_) => {}
+        Ask::LooksAt(_)
+        | Ask::IsUsed { .. }
+        | Ask::FollowOrigins
+        | Ask::ShowNotice { .. }
+        | Ask::StopAll
+        | Ask::KeepWorking
+        | Ask::Remember(_)
+        | Ask::RememberWith { .. }
+        | Ask::ForgetOthers => {}
         Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
         _ => {
           // The window shows all as it was meanwhile, and a refusal would show in the chat. Later it would keep it from closing.

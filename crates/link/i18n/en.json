@@ -131,6 +131,17 @@
     "leads_elsewhere": "the path to it now leads somewhere else",
     "given_up": "nobody waits for it any more"
   },
+  "folder": {
+    "denied": "Windows doesn't let {{who}} open `{{folder}}`: {{why}}.",
+    "denied_on_a_mac": "This Mac doesn't let {{who}} open `{{folder}}`: {{why}}.",
+    "not_opened": "`{{folder}}` cannot be opened: {{why}}.",
+    "no_answer": "`{{folder}}` does not answer. Its disk may be asleep or not there.",
+    "no_answer_on_a_mac": "`{{folder}}` does not answer. Its disk may be asleep or not there, or that Mac asks on its own screen whether simpleharness may look into it.",
+    "no_such_name": "No folder can be called `{{name}}`.",
+    "no_such_name_on_windows": "Windows does not allow a folder to be called `{{name}}`.",
+    "is_there": "There is already something called `{{name}}` in here.",
+    "not_made": "`{{name}}` cannot be made in `{{folder}}`: {{why}}."
+  },
   "chat": {
     "gone": "this chat is no longer there",
     "working": "an agent is still working in this chat. Stop it or wait until it is done",
@@ -421,6 +432,7 @@
     "from_command": "{{command}}: {{title}}",
     "chat": "{{title}} · {{project}}",
     "chat_without_title": "New chat · {{project}}",
+    "on_computer": "{{of}} · {{computer}}",
     "at_limit": "{{account}} is at its limit, back at {{time}}.",
     "at_limit_until_tomorrow": "{{account}} is at its limit, back tomorrow at {{time}}.",
     "at_limit_for_days": {
@@ -561,6 +573,10 @@
     "money_not_known": "{{name}} didn’t say how much money is left",
     "money_not_for_this_key": "{{name}} doesn’t let this key see how much money is left"
   },
+  "install": {
+    "runs": "This is being installed there already. Wait until that is done.",
+    "not_here": "Nothing can be installed there."
+  },
   "import": {
     "unread": "`{{file}}` of {{program}} cannot be read, so its servers are missing here.",
     "no_answer": "The files of the other programs could not be read in time. Try again.",
@@ -644,6 +660,9 @@
     "closed": "This is just being changed or removed. Try again when that is done.",
     "cancelled": "The sign-in was cancelled.",
     "window_gone": "The window that wanted to sign in is gone.",
+    "port_taken": "The sign-in page comes back to port {{port}} of this computer, and another program uses that now. Perhaps somebody is signing in here as well. End that, and try again.",
+    "no_way_back": "The sign-in page comes back to this computer, and from this window it does not reach {{computer}}. Sign in from the window with all computers, or on {{computer}} itself.",
+    "not_answered": "The program that waits for the sign-in does not answer any more. Try again.",
     "over": "the sign-in is over",
     "not_wanted": "nobody wants to sign in",
     "not_from_a_chat": "nobody signs in from a chat",
@@ -716,6 +735,9 @@
     "installer_ended": "The installer ended with code {{code}}. What it did stands in {{log}}.",
     "broken_off": "The installation was broken off.",
     "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Read below what is new in {{newer}} before you update.",
+    "goes_on": "simpleharness is being updated there.",
+    "not_offered": "Version {{version}} is not offered here now, so nothing was installed.",
+    "taken_back": "Somebody there has taken the update back.",
     "other_version": "The newest version is {{newest}} now. Look at what is new in it and say it again.",
     "fault": "A fault in simpleharness kept it from being updated."
   },
@@ -783,8 +805,9 @@
     "not_let": "The other computer doesn’t let your devices use it. That is turned on there, in Settings, Devices.",
     "not_there": "It is no longer one of your devices.",
     "not_kept": "What is kept of the relay here can’t be saved: {{why}}",
-    "other_version": "{{name}} has version {{version}} of simpleharness, and this computer {{own}}. Install the same version on both.",
-    "folder_there": "A folder of {{name}} can’t be chosen from here yet. Do that in the window there."
+    "older": "{{name}} still has simpleharness {{version}}, and this window is {{own}}.",
+    "nothing_newer": "There is no newer version for this computer now.",
+    "newer": "{{name}} already has simpleharness {{version}}, and this window is {{own}}. Update this computer, and its chats open again."
   },
   "phone": {
     "not_known": "The simpleharness on this computer doesn’t know this yet. Install its newest version there.",

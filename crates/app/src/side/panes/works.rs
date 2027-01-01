@@ -56,7 +56,7 @@ impl Count {
     for stands in stand {
       match stands {
         Stands::WaitsForYou => count.wait_for_you += 1,
-        Stands::Works { .. } | Stands::MakesWorktree => count.running += 1,
+        Stands::Works { .. } | Stands::LastSeen { .. } | Stands::MakesWorktree => count.running += 1,
         Stands::WaitsForAgent => count.wait_for_agent += 1,
         Stands::WaitsForPlace => count.not_started += 1,
         Stands::Done { .. } => count.done += 1,

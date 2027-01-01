@@ -41,6 +41,7 @@ impl OverRelay {
         is_there: Box::new(|_| {}),
         // Each computer lets the person name it there.
         name: String::new(),
+        version: env!("CARGO_PKG_VERSION").into(),
       };
       Keeper::new(means).map(|(keeper, remote)| (keeper, remote, inwards))
     };

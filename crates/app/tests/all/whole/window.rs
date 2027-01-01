@@ -6,13 +6,17 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use futures_util::future::BoxFuture;
 use simpleharness::closing;
+use simpleharness::computers::{Computers, Reaches};
 use simpleharness::desk::Desk;
+use simpleharness::devices::{Another, Devices};
 use simpleharness::frame::Frame;
 use simpleharness::start::TEXTS;
 use simpleharness::web::Web;
 use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
+use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n;
 use simpleharness_ui::presses::DOUBLE;
@@ -21,6 +25,7 @@ use tokio::runtime::Handle;
 
 use super::computer::Computer;
 use super::hands::Hands;
+use crate::support::keeper::{Keeper, MINI, connected};
 use crate::support::screen::SIZE;
 use crate::support::stage::System;
 use crate::support::web::Played;
@@ -34,7 +39,9 @@ const PAUSE: Duration = Duration::from_millis(15);
 const SAYS_SOMETHING: Duration = Duration::from_secs(45);
 
 pub struct Window {
+  /// Of this computer.
   pub desk: Desk,
+  computers: Computers,
   pub outside: Arc<System>,
   screen: screen::Screen,
   pub(super) backstage: Arc<Backstage>,
@@ -52,9 +59,23 @@ impl Window {
     Self::with_pages(computer, hands).0
   }
 
+  /// With the chats of `mini` as well, as if the relay had brought the two together.
+  pub fn beside(computer: &Computer, mini: &Computer, hands: Hands) -> Self {
+    let clock = Self::clock();
+    let mut own = Self::with(computer, Some(mini), hands, clock.clone(), |runtime| {
+      Arc::new(Played::new(clock, runtime))
+    });
+    let computers = own.computers.clone();
+    own.until("the other computer is there", |_| {
+      let others = computers.others().get_untracked();
+      others.iter().any(|desk| desk.known.has_begun().get_untracked())
+    });
+    own
+  }
+
   pub fn with_pages(computer: &Computer, hands: Hands) -> (Self, Arc<Played>) {
     let (clock, mut played) = (Self::clock(), None);
-    let own = Self::with(computer, hands, clock.clone(), |runtime| {
+    let own = Self::with(computer, None, hands, clock.clone(), |runtime| {
       let web = Arc::new(Played::new(clock, runtime));
       played = Some(web.clone());
       web
@@ -64,7 +85,7 @@ impl Window {
 
   pub fn browsing(computer: &Computer, folder: &Path) -> Self {
     let clock = Self::clock();
-    let mut own = Self::with(computer, Hands::Mouse, clock.clone(), |runtime| {
+    let mut own = Self::with(computer, None, Hands::Mouse, clock.clone(), |runtime| {
       let folder = folder.to_owned();
       Arc::new(Browser::new(
         move || Some(folder.clone()),
@@ -99,7 +120,13 @@ impl Window {
     Clock::standing(now.as_millis().try_into().unwrap(), zone())
   }
 
-  fn with(computer: &Computer, hands: Hands, clock: Clock, web: impl FnOnce(Handle) -> Arc<dyn Web>) -> Self {
+  fn with(
+    computer: &Computer,
+    mini: Option<&Computer>,
+    hands: Hands,
+    clock: Clock,
+    web: impl FnOnce(Handle) -> Arc<dyn Web>,
+  ) -> Self {
     let log = computer.data().join("runner.log");
     let says = move || {
       let log = fs::read_to_string(&log).unwrap_or_default();
@@ -112,18 +139,34 @@ impl Window {
     let runtime = backstage.runtime();
     let counted = window::Window::new();
     let web = web(runtime.clone());
+    let keeper = mini.map(|_| {
+      let keeper = Keeper::new();
+      keeper.change(|stands| {
+        *stands = connected();
+        stands.devices.retain(|device| device.id == MINI);
+      });
+      Devices::new(Arc::new(keeper), clock.clone())
+    });
     let desk = Desk::new(
       computer.runner(),
-      None,
+      keeper,
       clock,
       outside.clone(),
       web.clone(),
       counted.handle(),
       runtime,
     );
-    screen.show::<Frame>(desk.clone());
+    let computers = match mini {
+      Some(mini) => {
+        let mini = ThroughTheRelay(mini.runner(), web.clone());
+        Computers::with_others(desk.clone(), true, mini)
+      }
+      None => desk.clone().into(),
+    };
+    screen.show::<Frame>(computers.clone());
     let mut own = Self {
       desk,
+      computers,
       outside,
       screen,
       backstage,
@@ -181,7 +224,7 @@ impl Window {
   }
 
   fn leaves(self) {
-    let leaves = self.desk.known.leave();
+    let leaves = self.computers.leave();
     self.backstage.block_on(leaves);
   }
 
@@ -323,7 +366,7 @@ impl Window {
   pub fn says(&mut self, message: &str) {
     self.types("message-text", message);
     self.until("the message can be sent", |own| {
-      own.desk.known.is_there() && own.is_there("message-send") && !own.is_there("message-stop")
+      own.front().known.is_there() && own.is_there("message-send") && !own.is_there("message-stop")
     });
     self.key("Enter");
     self.until("the message is taken", |own| own.value("message-text").is_empty());
@@ -369,8 +412,12 @@ impl Window {
     });
   }
 
+  fn front(&self) -> Desk {
+    self.computers.front().get_untracked()
+  }
+
   fn asked(&self) -> Option<u64> {
-    let shown = self.desk.known.shown().get_untracked();
+    let shown = self.front().known.shown().get_untracked();
     shown.asked.with_untracked(|asked| Some(asked.first()?.number))
   }
 
@@ -455,6 +502,29 @@ impl Window {
       // Not with `println`, which is kept back until the test is over.
       let _ = writeln!(stdout().lock(), "A test of the whole still waits: {what}");
     }
+  }
+}
+
+#[derive(Clone)]
+struct ThroughTheRelay(Arc<dyn Runner>, Arc<dyn Web>);
+
+impl Reaches for ThroughTheRelay {
+  fn reach(&self, _: &Another) -> (Arc<dyn Runner>, Arc<dyn Web>) {
+    (Arc::new(self.clone()), self.1.clone())
+  }
+}
+
+impl Runner for ThroughTheRelay {
+  fn name(&self) -> &str {
+    "Mini PC"
+  }
+
+  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
+    self.0.reach()
+  }
+
+  fn is_on_this_computer(&self) -> bool {
+    false
   }
 }
 

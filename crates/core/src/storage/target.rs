@@ -10,7 +10,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::{below, shown, system};
-use crate::tools::path::{is_volume_in_a_folder, on_this_computer};
+use crate::tools::path::{is_link, leads_to, on_this_computer};
 
 /// So that the app can also work there.
 const TO_SPARE: u64 = 200 * 1000 * 1000;
@@ -133,19 +133,6 @@ fn is_where_no_agent_works(to: &Path, worked_in: &[WorkedIn]) -> Result<(), Told
     Some(WorkedIn::Project(project)) => Err(told!("storage.in_project", project = shown(project))),
     Some(WorkedIn::Trusted(folder)) => Err(told!("storage.in_trusted", folder = shown(folder))),
     None => Ok(()),
-  }
-}
-
-fn leads_to(path: &Path) -> io::Result<Option<PathBuf>> {
-  is_link(path)?.then(|| fs::read_link(path)).transpose()
-}
-
-/// `Ok(false)` if nothing is there, too. Nothing behind a link is looked at.
-fn is_link(path: &Path) -> io::Result<bool> {
-  match fs::symlink_metadata(path) {
-    Ok(found) => Ok(found.is_symlink() && !is_volume_in_a_folder(path)),
-    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-    Err(error) => Err(error),
   }
 }
 

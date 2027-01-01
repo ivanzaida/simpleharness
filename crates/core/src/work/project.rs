@@ -30,6 +30,7 @@ use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 pub use lists::Lists;
 
 mod find;
+pub mod folders;
 mod lists;
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;

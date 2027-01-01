@@ -153,6 +153,7 @@ fn says(line: &Line) -> String {
       let steps = plan.steps.iter().map(|step| match step.state {
         PlanState::Done => format!("[x] {}", step.words),
         PlanState::AtWork => format!("[>] {}", step.words),
+        PlanState::LastSeen => format!("[?] {}", step.words),
         PlanState::ToCome => format!("[ ] {}", step.words),
         PlanState::StoppedHere => format!("[-] {}", step.words),
       });
@@ -172,6 +173,7 @@ fn says(line: &Line) -> String {
         Some(CompactsEnd::Failed(_)) => "failed".into(),
         Some(CompactsEnd::Stopped) => "stopped".into(),
         Some(CompactsEnd::Interrupted) => "interrupted".into(),
+        Some(CompactsEnd::LastSeen { at }) => format!("last seen at {at}"),
       };
       let does = if compacts.alone { "autocompacts" } else { "compacts" };
       let place = if compacts.in_turn { " in its turn" } else { "" };
@@ -258,6 +260,7 @@ fn plan_says(plan: &ShownPlan) -> String {
 fn step_says(step: &Shown) -> String {
   let (state, after) = match step.state {
     State::Running { .. } => (Some("running:"), None),
+    State::LastSeen { .. } => (Some("last seen:"), None),
     State::Done { after } => (None, after),
     State::Failed { after } => (Some("failed:"), after),
     State::Stopped { after } => (Some("stopped:"), after),
@@ -2655,6 +2658,26 @@ fn story_breaks_off_what_goes_on_until_there_is_a_runner_again() {
   assert_eq!(keys(&broken).len(), keys(&before).len() + 1);
   assert_eq!(broken.lines[3].key, running(&before)[0].key);
 
+  story.breaks_off(None);
+  assert_eq!(story.told(), before);
+
+  story.is_out_of_reach(chat.at);
+  let last_seen = story.told();
+  assert_eq!(
+    read(&last_seen.lines)[2..],
+    [
+      "last seen: Delegating docs to DeepSeek",
+      "last seen: Running `cargo test`",
+      "plan, works: [x] Look [?] Fix"
+    ]
+  );
+  assert_eq!(last_seen.work, None);
+  let helper = &last_seen.helpers[0];
+  assert_eq!(
+    (&helper.is_at, &helper.work),
+    (&HelperIsAt::LastSeen { after: 4000 }, &None)
+  );
+  assert_eq!(read(&helper.lines).last().unwrap(), "last seen: Reading a.md");
   story.breaks_off(None);
   assert_eq!(story.told(), before);
 }

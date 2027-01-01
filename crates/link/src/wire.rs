@@ -155,7 +155,7 @@ pub(crate) enum FromRunner<R, N> {
   News(N),
 }
 
-pub(crate) fn is_newer(version: &str, than: &str) -> bool {
+pub fn is_newer(version: &str, than: &str) -> bool {
   let numbers = |version: &str| -> Vec<u64> { version.split('.').map_while(|number| number.parse().ok()).collect() };
   numbers(version) > numbers(than)
 }

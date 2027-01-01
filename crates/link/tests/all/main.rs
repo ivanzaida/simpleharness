@@ -11,6 +11,7 @@ mod mail;
 mod messages;
 mod on_screen;
 mod programs;
+mod project;
 mod runner;
 mod scripts;
 mod told;

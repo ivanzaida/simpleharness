@@ -175,7 +175,8 @@ them but that each rule is held once, where it costs least.
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer: `simpleharness.exe --computer <id> <name>` is a window for one, and `known.elsewhere()` names it. Five exceptions.
+  another computer. The window holds a `Desk` for each, `src/computers.rs`, and one way over all of them, `src/way.rs`;
+  `known.elsewhere()` names the computer if it is another one. `simpleharness.exe --computer <id> <name>` is a window for one alone. Five exceptions.
   It starts `simpleharness-remote` and asks it for the devices, `src/devices.rs`, and starts itself for the window of another
   computer. On Windows it finds the folder of the data, `src/data.rs`, for no runner can start
   without it: it reads and writes the small file that names it, `data-folder.json`, and makes the first folder. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks

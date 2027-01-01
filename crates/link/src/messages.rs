@@ -10,18 +10,22 @@ use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::crash::Crash;
+use crate::folders::Folders;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
+use crate::install::{Command, Install, Installed};
 use crate::later::{Times, When};
 use crate::mail::{HeldFile, NotRead};
+use crate::notice::Notice;
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
-use crate::project::{Folder, Found, Page, Surroundings};
+use crate::project::{Folder, Found, Origin, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
 use crate::server::{ServerStatus, Switches};
 use crate::settings::{Change, Settings};
+use crate::sign_in::{Handed, SignInTo};
 use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
 use crate::told::Told;
@@ -112,6 +116,24 @@ pub enum Ask {
   ClaudeLogins,
   SignInWith(String, LoginMethod),
   CancelSignIn(String),
+  /// To the runner on the computer with the browser, for a sign-in on another one. It takes what comes to this port of its
+  /// computer and tells it with [`News::BrowserCameBack`].
+  Receive(u16),
+  StopReceiving(u64),
+  /// `None` if there is none to show.
+  ShowBrowser {
+    visit: u64,
+    page: Option<Handed>,
+  },
+  /// To the runner with the sign-in. The port has to be the one to which the page of a sign-in of this window comes back.
+  BrowserCameBack {
+    port: u16,
+    path: String,
+  },
+  /// What [`Ask::Install`] would run there.
+  HowToInstall(Install),
+  /// Answered only once it is over. It goes on if this window is gone.
+  Install(Install),
 
   Reconnect(String),
   SignInToServer(String),
@@ -128,6 +150,12 @@ pub enum Ask {
   ServersOfNewChat(Vec<String>),
 
   Folder(String),
+  /// Without a path it begins beside the project that was chosen last.
+  Folders(Option<String>),
+  NewFolder {
+    within: String,
+    name: String,
+  },
   Surroundings(String),
   /// A question has its paths written out: with such a one, a file with a hidden character in its name is not found.
   File {
@@ -164,10 +192,32 @@ pub enum Ask {
   /// Takes the place of all that was there.
   Remember(Value),
   Remembered,
+  /// The same for a window here with the runner of another computer, by the id of that. `None` forgets it.
+  RememberWith {
+    computer: String,
+    value: Option<Value>,
+  },
+  RememberedWith(String),
+  /// Of every other computer.
+  ForgetOthers,
 
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or
   /// goes.
   LooksAt(Option<ChatId>),
+  /// By the person, just now. Notices come where this was heard last. A window on another computer hears them as
+  /// [`News::Notice`] and has its own runner show them; for all others this runner does.
+  IsUsed {
+    is_elsewhere: bool,
+  },
+  /// By a window that shows more than one computer. Nobody looks for them before that.
+  FollowOrigins,
+  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes.
+  ShowNotice {
+    computer: String,
+    name: String,
+    chat: ChatId,
+    notice: Option<Notice>,
+  },
   /// Nothing comes of it if the runner sees a reason against it.
   Suggest {
     chat: ChatId,
@@ -489,6 +539,14 @@ pub enum Ask {
     version: String,
     stops_everything: bool,
   },
+  /// For another computer, which has this version already. Looks for it first, and is answered once the windows are told to close, or
+  /// refused with the reason why nothing is installed.
+  UpdateTo {
+    version: String,
+    stops_everything: bool,
+    /// Nobody has pressed anything: then what has failed is not tried again.
+    by_itself: bool,
+  },
   /// Without effect once the windows were told to close.
   DoNotUpdate,
   SawWhatChanged,
@@ -582,6 +640,11 @@ pub enum Reply {
   Imported(Vec<Told>),
   Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
+  /// Its number, by which it is ended.
+  Receives(u64),
+  Handed(Handed),
+  HowToInstall(Command),
+  Installed(Installed),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
@@ -612,7 +675,9 @@ pub enum Reply {
   ReplyPicture(ReplyPicture),
   /// `None` if the chat has not changed this file, or it is again as it was.
   FileChange(Option<FileChange>),
+  /// Also the answer to [`Ask::NewFolder`].
   Folder(Folder),
+  Folders(Box<Folders>),
   Surroundings(Surroundings),
   File(Page),
   Found(Found),
@@ -664,6 +729,9 @@ pub enum News {
   NotRead(Vec<NotRead>),
   /// One was made, removed or restored, or goes on with another branch. [`Ask::AllWorktrees`] tells which there are.
   WorktreesChanged,
+  /// Of the projects in the settings, by their folder. `None` for one that has none, and one that was not looked at yet is not
+  /// in it. All of them whenever one has changed, to a window that has asked with [`Ask::FollowOrigins`].
+  Origins(BTreeMap<String, Option<Origin>>),
   Update(Update),
   /// Never comes where the data cannot be moved.
   Storage(Storage),
@@ -673,6 +741,12 @@ pub enum News {
   Chat(Shown),
   /// A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
+
+  /// Only to a window on another computer, if it was used last. `None` takes back the one that the chat has.
+  Notice {
+    chat: ChatId,
+    notice: Option<Notice>,
+  },
 
   /// This and the next three have the `look` of the [`Ask::Open`] that they belong to.
   Next {
@@ -698,7 +772,16 @@ pub enum News {
     why: Told,
   },
 
-  Show(Url),
+  SignInAt {
+    page: Url,
+    to: SignInTo,
+  },
+  BrowserCameBack {
+    reception: u64,
+    visit: u64,
+    /// With its query, as the browser has asked for it.
+    path: String,
+  },
   /// For the one window that shows the chat, and else for the one that the person used last.
   FromScript {
     chat: ChatId,

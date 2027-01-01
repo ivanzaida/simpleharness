@@ -116,6 +116,7 @@ impl Component for ToTry {
     };
     let cards: [Element; 8] = [
       Environment {
+        computer: None,
         folder: r"E:\code\ferry-times".into(),
         trusted: 2,
         branch: Some("main".into()),

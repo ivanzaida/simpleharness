@@ -22,6 +22,7 @@ use simpleharness_ui::theme::Space;
 use super::details::work::{of_task, place};
 use super::stops::{Rows, Stops, Work, asks, chosen};
 use crate::desk::Desk;
+use crate::known::connection::last_seen;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
 use crate::printed::Following;
@@ -59,8 +60,11 @@ impl Component for Tasks {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<TasksProps>().chat.clone());
     let rows = {
-      let (tasks, stops) = (chat.tasks.clone(), Stops::of(&chat));
-      ctx.memo(move || stops.with(|stops| tasks.with(|tasks| rows(tasks, stops))))
+      let (tasks, stops, known) = (chat.tasks.clone(), Stops::of(&chat), desk.known.clone());
+      ctx.memo(move || {
+        let last_seen = last_seen(&known);
+        stops.with(|stops| tasks.with(|tasks| rows(tasks, stops, last_seen)))
+      })
     };
     let on_press = {
       let desk = desk.clone();
@@ -70,7 +74,7 @@ impl Component for Tasks {
           let tasks = chat.tasks.get_untracked();
           if let Some(task) = tasks.iter().find(|task| task.id == id) {
             let ask = |chat| Ask::StopTask { chat, task: id };
-            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task)), ask);
+            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task, None)), ask);
           }
         }
       }
@@ -130,9 +134,9 @@ impl Component for Tasks {
   }
 }
 
-fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
+fn rows(tasks: &[Arc<task::Task>], stops: &Stops, last_seen: Option<u64>) -> Rows<Row> {
   let in_background = tasks.iter().filter(|task| task.background);
-  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops)).collect();
+  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops, last_seen)).collect();
   rows.sort_by_key(|row| place(row.task.state));
   let refused = rows.iter().filter_map(|Row { task, .. }| {
     let why = stops.refused(Work::StopTask(task.id), runs_since(task))?;
@@ -147,13 +151,13 @@ fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
 fn runs_since(task: &Task) -> Option<u64> {
   match task.state {
     State::Running { since } => Some(since),
-    State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
+    State::LastSeen { .. } | State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
   }
 }
 
 impl Row {
-  fn of(task: &task::Task, stops: &Stops) -> Self {
-    let shown = of_task(task);
+  fn of(task: &task::Task, stops: &Stops, last_seen: Option<u64>) -> Self {
+    let shown = of_task(task, last_seen);
     Self {
       who: task.who.clone(),
       begun: task.begun,

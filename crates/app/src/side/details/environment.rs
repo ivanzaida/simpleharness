@@ -12,9 +12,11 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::{set, until};
 
 use super::{CardProps, Kept, card_if_any};
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::side::worktree::{BranchBeside, BranchBesideProps, Of, OfWorktree, beside, follows_all_of, of_chat};
+use crate::way::Computer;
 
 const BRANCH: &str = "branch";
 
@@ -105,6 +107,7 @@ impl Component for EnvironmentOfChat {
       OwnWorktree { path, branch }
     });
     let card = Environment {
+      computer: (self.desk.computer != Computer::THIS).then(|| names::name(&Words::of(ctx), &self.desk)),
       trusted,
       folder: folder.into(),
       branch: around

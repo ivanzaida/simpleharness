@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use simpleharness_core::remote::Phones;
+use simpleharness_core::remote::{GivesWay, Phones};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::phone::{
@@ -29,7 +29,7 @@ struct Held {
 
 impl Held {
   async fn new(practice: &Practice) -> Self {
-    let phones = Phones::new(Arc::new(practice.local()), "Pocket");
+    let phones = Phones::new(GivesWay::new(Arc::new(practice.local())), "Pocket");
     let (link, heard) = soon(Link::open(&phones)).await.unwrap();
     let mut held = Self {
       link,

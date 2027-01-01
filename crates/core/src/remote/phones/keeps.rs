@@ -10,17 +10,20 @@ use simpleharness_link::phone::{
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::settings::{AgentKind, Settings};
 use simpleharness_link::told::Told;
+use simpleharness_link::update::Stands as Installs;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_link::{agent::Limit, told};
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::lines::{agent, inside, told};
 use super::story::Story;
-use super::{asks, with_here};
+use super::{GivesWay, asks, with_here};
 
 /// Several times a second is as good as at once for whoever reads, and spares the phone.
 const PACE: Duration = Duration::from_millis(200);
+/// It follows as soon as it is there. One that was cut off before that would keep the runner from ending for an update.
+const FOLLOWS_WITHIN: Duration = Duration::from_secs(30);
 const AT_ONCE: usize = 60;
 const MOST_OF_WAITING: usize = 1_000;
 const MOST_OF_OUTPUT: usize = 200_000;
@@ -113,9 +116,10 @@ impl Keeps {
   }
 
   /// Until the runner or the phone is gone.
-  pub async fn keep(mut self, mut heard: Heard<Messages>) {
+  pub async fn keep(mut self, mut heard: Heard<Messages>, runner: &GivesWay) {
     let mut due = None;
     let mut last = Instant::now() - PACE;
+    let mut is_late = std::pin::pin!(sleep(FOLLOWS_WITHIN));
     loop {
       let tells = async move {
         match due {
@@ -125,6 +129,11 @@ impl Keeps {
       };
       tokio::select! {
         news = heard.next() => match news {
+          // The runner closes only once nobody is there. The phone comes again by itself.
+          Ok(There::Update(update)) if matches!(update.stands, Installs::Installing { .. }) => {
+            runner.is_updated();
+            return;
+          }
           Ok(news) => self.hears(news).await,
           Err(error) => {
             tracing::info!(%error, "a phone loses the runner");
@@ -132,6 +141,7 @@ impl Keeps {
           }
         },
         Some(wish) = self.wished.recv() => self.does(wish).await,
+        () = &mut is_late, if self.phone.is_none() => return,
         () = tells => {
           if self.tells().await.is_err() {
             return;

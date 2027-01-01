@@ -279,6 +279,14 @@ fn words_when_a_planned_message_goes() {
   ] {
     assert_eq!(&*says.for_time(time(at), thursday, &zone), said);
   }
+  for (at, said) in [
+    ("2026-03-12 09:00", "as of 9:00"),
+    ("2026-03-11 09:00", "as of yesterday at 9:00"),
+    ("2026-03-05 18:30", "as of 5 March at 18:30"),
+    ("2025-12-31 18:30", "as of 31 December 2025 at 18:30"),
+  ] {
+    assert_eq!(&*says.as_of_time(time(at), thursday, &zone), said);
+  }
 }
 
 #[test]

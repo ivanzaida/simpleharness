@@ -5,7 +5,7 @@ use simpleharness_link::turn::Ended;
 
 use super::event::{Event, News};
 use super::lane::Lane;
-use crate::story::{Does, Thinking, ThoughtEnd};
+use crate::story::{Does, Lost, Thinking, ThoughtEnd};
 
 #[derive(Default)]
 pub(crate) struct Activity {
@@ -23,7 +23,7 @@ pub(crate) struct Activity {
   current: Option<Thinking>,
   place: Option<usize>,
   words: String,
-  lost: Option<u64>,
+  lost: Option<Lost>,
 }
 
 /// Each piece of a text would else have the line at work rendered.
@@ -180,14 +180,18 @@ impl Activity {
   }
 
   /// Until there is `None` again, what is told of it stands as it was.
-  pub fn is_lost(&mut self, at: Option<u64>, lane: &mut Lane) {
-    self.lost = at;
+  pub fn is_lost(&mut self, lost: Option<Lost>, lane: &mut Lane) {
+    self.lost = lost;
     let Some((mut thought, place)) = self.thought().zip(self.place) else {
       return;
     };
-    match at {
-      Some(at) => {
-        thought.end = Some((at, ThoughtEnd::Interrupted));
+    let end = lost.map(|lost| match lost {
+      Lost::BrokeOff { at } => (at, ThoughtEnd::Interrupted),
+      Lost::OutOfReach { at } => (at, ThoughtEnd::Done),
+    });
+    match end {
+      Some(_) => {
+        thought.end = end;
         lane.finish_thought(place, thought);
       }
       None => lane.thinks(place),

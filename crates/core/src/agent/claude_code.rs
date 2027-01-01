@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use simpleharness_link::agent::{LoginMethod, Quota, UsedLimit};
+use simpleharness_link::install::Program;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
@@ -279,7 +280,7 @@ impl ClaudeCode {
   fn program(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
     let program = match &self.path {
       Some(path) => find_in("claude", path),
-      None => crate::agent::installed("claude", ("USERPROFILE", r".local\bin")),
+      None => crate::agent::place_of(Program::ClaudeCode),
     }?;
     let own = program.parent().expect("it was found in a folder").to_owned();
     let mut launch = Launch::new(program, folder.unwrap_or(&own))
