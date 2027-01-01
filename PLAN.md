@@ -121,7 +121,8 @@ without the other.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
 - **Other versions:** the two say their version first. An older runner that has nothing to do is replaced when a window connects to
   it. One that still works is left to finish. The window says so meanwhile, looks again every few seconds, and goes on by itself as
-  soon as that one is done.
+  soon as that one is done. Two builds of one version can know different requests: one that a runner doesn't know it refuses, and the
+  connection stays.
 
 A runner is abstract for the window: a name and a way to exchange bytes. On this PC that is the pipe. A runner on another computer
 would be the same program there, and the relay would carry the same messages. For that to work later:
@@ -1736,6 +1737,8 @@ that they belong to. The two meet over the relay.
   - If that fails, the window says why in the words of that computer. The same version is tried again only when the person presses.
   - Windows of other computers and phones let go of a runner that is about to be updated, and come back by themselves.
   - If this window is the older one, it says so and offers to update this PC.
+  - A computer that answers but breaks off the connection three times at once is not called offline. The window says that it may have
+    another build, and tries again every minute.
 - **Removing one** takes its chats out of the list. simpleharness, projects and chats stay there, and its agents go on.
 - **In this order:** one list of chats with the same project as one; choosing a folder. After that has been used for a while: cloning,
   `localhost`, and saying oneself that two projects are one.

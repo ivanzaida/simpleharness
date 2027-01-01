@@ -31,6 +31,7 @@ use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
 const LOOKS_AGAIN: Duration = Duration::from_secs(3);
+const AFTER_BREAKS: Duration = Duration::from_secs(60);
 /// Longer than the runner needs to end.
 const GIVES_WAY: Duration = Duration::from_secs(20);
 const TOO_OFTEN: usize = 3;
@@ -317,19 +318,21 @@ impl Runs {
     };
     self.ends.len() == TOO_OFTEN && last - first <= WITHIN
   }
+
+  /// One more end at once is then again one too many.
+  fn allow_one(&mut self, now: u64) {
+    self.ends = vec![now; TOO_OFTEN - 1];
+  }
 }
 
 struct NotReached {
   why: Told,
-  looks_again: bool,
+  looks_again: Option<Duration>,
 }
 
 impl From<Told> for NotReached {
   fn from(why: Told) -> Self {
-    Self {
-      why,
-      looks_again: false,
-    }
+    Self { why, looks_again: None }
   }
 }
 
@@ -400,9 +403,11 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
           .send_modify(|times| *times += 1);
         by_itself = tokio::select! {
           () = again.notified() => false,
-          () = clock.after(LOOKS_AGAIN), if looks_again => true,
+          () = clock.after(looks_again.unwrap_or_default()), if looks_again.is_some() => true,
         };
-        if !by_itself {
+        if by_itself && runs.are_too_many() {
+          runs.allow_one(clock.now());
+        } else if !by_itself {
           runs.ends.clear();
           shows(Connection::Starting).await;
         }
@@ -419,18 +424,24 @@ async fn reach(
 ) -> Result<Heard<Messages>, NotReached> {
   loop {
     if runs.are_too_many() {
-      return Err(told!("runner.keeps_stopping").into());
+      return Err(match runner.is_on_this_computer() {
+        true => told!("runner.keeps_stopping").into(),
+        false => NotReached {
+          why: other_version::breaks_off(runner.name()),
+          looks_again: Some(AFTER_BREAKS),
+        },
+      });
     }
     let reached = Link::<Messages>::open(runner).await;
     let (link, mut heard) = reached.map_err(|error| match runner.is_on_this_computer() {
       true => NotReached {
         why: why(&error),
-        looks_again: matches!(error, RunnerError::OtherVersion { .. }),
+        looks_again: matches!(error, RunnerError::OtherVersion { .. }).then_some(LOOKS_AGAIN),
       },
       // It comes back by itself, as does the relay between the two.
       false => NotReached {
         why: why_elsewhere(&error),
-        looks_again: true,
+        looks_again: Some(LOOKS_AGAIN),
       },
     })?;
     runs.last += 1;
