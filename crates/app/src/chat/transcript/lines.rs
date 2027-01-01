@@ -12,7 +12,7 @@ use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::chat::BYLINE;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::HoldsStill;
-use simpleharness_ui::step::{PICTURES_REACH, Thought};
+use simpleharness_ui::step::Thought;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::HIGH;
 use simpleharness_ui::waiting::Holds;
@@ -71,7 +71,6 @@ pub enum Item {
     line: Arc<Line>,
     at: usize,
     above: f32,
-    below: f32,
     head: Option<Key>,
     beside: Option<Under>,
     about: About,
@@ -84,7 +83,6 @@ pub enum Item {
     first: u64,
     part: usize,
     above: f32,
-    below: f32,
     head: Option<Key>,
     about: About,
   },
@@ -92,7 +90,6 @@ pub enum Item {
     first: u64,
     head: Option<Key>,
     high: f32,
-    below: f32,
   },
   Under {
     above: f32,
@@ -174,29 +171,22 @@ impl Item {
 
   fn height(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Line {
-        line,
-        above,
-        below,
-        about,
-        ..
-      } => {
+      Self::Line { line, above, about, .. } => {
         let known = reading.height(line.row());
-        known.unwrap_or(above + about.content + below)
+        known.unwrap_or(above + about.content)
       }
       Self::AtWork { above, .. } => reading.height(Key::AtWork).unwrap_or(above + ROW),
       Self::Thought {
         first,
         part,
         above,
-        below,
         about,
         ..
       } => {
         let known = reading.height(Key::Thought(*first, *part));
-        known.unwrap_or(above + about.content + below)
+        known.unwrap_or(above + about.content)
       }
-      Self::FoldsAboveTheWork { high, below, .. } => high + below,
+      Self::FoldsAboveTheWork { high, .. } => *high,
       Self::LeavingPlan(leaves) => leaves.from.high,
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
@@ -209,49 +199,10 @@ impl Item {
 
   fn about(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Line {
-        above, below, about, ..
+      Self::Line { above, about, .. } | Self::Thought { above, about, .. } => {
+        about.measured.unwrap_or(above + about.content)
       }
-      | Self::Thought {
-        above, below, about, ..
-      } => about.measured.unwrap_or(above + about.content + below),
       _ => self.height(reading),
-    }
-  }
-
-  fn has_pictures_that_reach_out(&self) -> bool {
-    matches!(self, Self::Line { line, .. } if matches!(&line.says, Says::Step(step) if step.is_joined))
-  }
-
-  fn are_words(&self) -> bool {
-    matches!(self, Self::Thought { .. } | Self::FoldsAboveTheWork { .. })
-  }
-
-  fn room_below(&mut self) -> Option<&mut f32> {
-    match self {
-      Self::Line { below, .. } | Self::Thought { below, .. } | Self::FoldsAboveTheWork { below, .. } => Some(below),
-      Self::AtWork { .. }
-      | Self::LeavingPlan(_)
-      | Self::Under { .. }
-      | Self::Unread(..)
-      | Self::Bottom(_)
-      | Self::RoomBehindTheBox { .. }
-      | Self::RoomAbove(_) => None,
-    }
-  }
-
-  fn room_above(&mut self) -> Option<&mut f32> {
-    match self {
-      Self::Line { above, .. }
-      | Self::AtWork { above, .. }
-      | Self::Thought { above, .. }
-      | Self::Under { above, .. }
-      | Self::Bottom(above) => Some(above),
-      Self::FoldsAboveTheWork { .. }
-      | Self::LeavingPlan(_)
-      | Self::Unread(..)
-      | Self::RoomBehindTheBox { .. }
-      | Self::RoomAbove(_) => None,
     }
   }
 
@@ -263,33 +214,8 @@ impl Item {
   }
 }
 
-pub fn above_part(part: usize) -> f32 {
+fn above_part(part: usize) -> f32 {
   if part == 0 { BETWEEN_PARTS } else { 0.0 }
-}
-
-/// lurq cuts what reaches below its row. All lines have the room, or what follows would move when one with pictures comes
-/// above it. Words that open or fold have it in place of their line, for they begin and end without any height.
-fn has_room_below_the_lines(items: &mut [Item]) {
-  for at in 1..items.len() {
-    let (before, next) = items.split_at_mut(at);
-    let (item, next) = (&mut before[at - 1], &mut next[0]);
-    if next.are_words() && !item.has_pictures_that_reach_out() {
-      continue;
-    }
-    let above = next.room_above().filter(|above| **above >= PICTURES_REACH);
-    if let (Some(below), Some(above)) = (item.room_below(), above) {
-      *below = PICTURES_REACH;
-      *above -= PICTURES_REACH;
-    }
-  }
-}
-
-pub fn lent_to_the_row_before(items: &[Item], at: usize) -> f32 {
-  let before = at.checked_sub(1).map(|before| &items[before]);
-  match before {
-    Some(Item::Line { below, .. } | Item::Thought { below, .. } | Item::FoldsAboveTheWork { below, .. }) => *below,
-    _ => 0.0,
-  }
 }
 
 /// A row finds its line by itself, so that a further piece of a text is no other list.
@@ -314,7 +240,6 @@ impl PartialEq for Item {
         Self::Line {
           line,
           above,
-          below,
           head,
           beside,
           ..
@@ -322,14 +247,11 @@ impl PartialEq for Item {
         Self::Line {
           line: other,
           above: other_above,
-          below: other_below,
           head: other_head,
           beside: other_beside,
           ..
         },
-      ) => {
-        (line.row(), above, below, head, beside) == (other.row(), other_above, other_below, other_head, other_beside)
-      }
+      ) => (line.row(), above, head, beside) == (other.row(), other_above, other_head, other_beside),
       (
         Self::AtWork { above, head },
         Self::AtWork {
@@ -338,23 +260,21 @@ impl PartialEq for Item {
         },
       ) => (above, head) == (other_above, other_head),
       (
-        Self::Thought { above, below, head, .. },
+        Self::Thought { above, head, .. },
         Self::Thought {
           above: other_above,
-          below: other_below,
           head: other_head,
           ..
         },
-      ) => (self.key(), above, below, head) == (other.key(), other_above, other_below, other_head),
+      ) => (self.key(), above, head) == (other.key(), other_above, other_head),
       (
-        Self::FoldsAboveTheWork { first, head, below, .. },
+        Self::FoldsAboveTheWork { first, head, .. },
         Self::FoldsAboveTheWork {
           first: other,
           head: other_head,
-          below: other_below,
           ..
         },
-      ) => (first, head, below) == (other, other_head, other_below),
+      ) => (first, head) == (other, other_head),
       _ => false,
     }
   }
@@ -372,7 +292,6 @@ fn items_of_helper(lines: &[Arc<Line>], abouts: &[f32], works: bool) -> Vec<Item
       Says::End(_) => BETWEEN_PARTS - ABOVE_A_BUTTON,
       _ => BETWEEN_PARTS,
     },
-    below: 0.0,
     head: None,
     beside: None,
     about: abouts[at].into(),
@@ -425,7 +344,6 @@ fn items(
       first,
       part,
       above: above_part(part),
-      below: 0.0,
       head,
       about: about_text(words).into(),
     });
@@ -442,7 +360,6 @@ fn items(
         line: line.clone(),
         at: 0,
         above: BETWEEN_PARTS,
-        below: 0.0,
         head,
         beside: None,
         about: about(&line.says).into(),
@@ -535,7 +452,6 @@ fn items(
         line: line.clone(),
         at,
         above,
-        below: 0.0,
         head,
         beside,
         about: abouts[at].into(),
@@ -571,12 +487,7 @@ fn items(
   if let Some(live) = stands.live {
     items.extend(words(live, head, is_open(live)));
     let first = live.first;
-    items.extend(stands.folds.map(|high| Item::FoldsAboveTheWork {
-      first,
-      head,
-      high,
-      below: 0.0,
-    }));
+    items.extend(stands.folds.map(|high| Item::FoldsAboveTheWork { first, head, high }));
   }
   items.extend(plan);
   // The name of the agent comes above the line, which is not to move for that.
@@ -601,8 +512,7 @@ fn is_told_to(line: &Line, agent: &str) -> bool {
   let Says::Woken(woken) = &line.says else {
     return false;
   };
-  let waits_for_another = woken.waits_for.as_deref().is_some_and(|other| other != agent);
-  !begins_with_mail(line) && !waits_for_another && woken.untold.is_none()
+  !begins_with_mail(line) && woken.waits_for.as_deref().is_none_or(|own| own == agent)
 }
 
 fn begins_with_mail(line: &Line) -> bool {
@@ -753,7 +663,6 @@ impl Component for Lines {
           }
           Some(_) => items_of_helper(&lines, &abouts, works),
         };
-        has_room_below_the_lines(&mut items);
         lock(&changes).follow(&of.chat, &reading, &theme, &mut items);
         let above = room_above.get();
         if above > 0.0 {
@@ -877,15 +786,9 @@ impl Lines {
     let places: HashMap<_, _> = items.iter().enumerate().map(|(at, item)| (item.name(), at)).collect();
     let mut rows = in_view.into_iter().enumerate();
     let left = rows.find_map(|(number, row)| Some((number, *places.get(&row.name)?, row)));
-    let Some((number, at, mut row)) = left else { return };
-    // What one reads stays, and not the edge of its row, which moves with the room that is lent.
-    let was_at = before.iter().position(|item| item.name() == row.name);
-    let lent = was_at.map_or(0.0, |was_at| {
-      lent_to_the_row_before(items, at) - lent_to_the_row_before(&before, was_at)
-    });
-    row.below_the_edge += lent;
+    let Some((number, at, row)) = left else { return };
     // Unless lurq is asked to go there, it puts the edge back.
-    if number > 0 || lent != 0.0 {
+    if number > 0 {
       let top = items[..at].iter().map(|item| item.height(&self.reading)).sum();
       self.reading.goes_to(&row, top);
     }

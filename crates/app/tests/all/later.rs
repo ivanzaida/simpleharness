@@ -2203,7 +2203,7 @@ fn later_what_waits_to_be_told_leaves_no_jump_when_it_is_told_and_when_the_turn_
     let mut screen = opened(&stage);
     screen.hold_still();
     let line = |screen: &Screen<'_>| {
-      let ids = screen.ids("woken-").into_iter();
+      let mut ids = screen.ids("woken-").into_iter();
       ids.rfind(|id| id.ends_with("-line")).expect("its line is there")
     };
     let own = line(&screen);
@@ -2221,7 +2221,10 @@ fn later_what_waits_to_be_told_leaves_no_jump_when_it_is_told_and_when_the_turn_
       screen.after(MOMENT);
       let now = room_above(&mut screen, &own);
       assert!((room..=after).contains(&now), "{what}: from {room} to {now}");
-      assert!(now - room < (apart - near) / 2.0, "{what}: from {room} to {now} at once");
+      assert!(
+        now - room < (apart - near) / 2.0,
+        "{what}: from {room} to {now} at once"
+      );
       room = now;
     }
     screen.after(REST);
