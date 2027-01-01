@@ -39,7 +39,7 @@ pub struct Live {
   shown: Mutex<Option<Held>>,
   stands: watch::Sender<Stands>,
   leaves: Leaves,
-  /// The names of what did not end at the last try. It is sent after each try that fails, also with the same names.
+  /// Sent after each try that fails, also with the same names.
   not_ended: watch::Sender<Option<String>>,
   is_only_for_the_person: AtomicBool,
   tasks: Mutex<Vec<AbortOnDropHandle<()>>>,
