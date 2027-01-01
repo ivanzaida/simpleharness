@@ -114,7 +114,8 @@ uses: {
 - **A secret that you type after the command**, as in `/deploy <secret>`, reaches the script as you wrote it, in `args`. Your message, the
   title of the chat and all that is saved have `[hidden]` for it, and so has what the script shows, keeps or sends, as if a program had
   been given the value. If you go back, the box has the text with `[hidden]`, and the command does not begin until you have written the
-  value there again. If the secrets cannot be read, it does not begin and says why. This is for secrets that the app knows.
+  value there again. What is not sent yet is saved with `[hidden]` too, so after the app has begun anew the box has that. If the secrets
+  cannot be read, the command does not begin and says why. This is for secrets that the app knows.
 - **If a secret is not there**, "Add secret" opens with its name. The command goes on once it is saved, and gets the error `denied` if you
   close that.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,8 @@ pub struct Secrets {
 /// settings.
 pub struct Covers {
   secrets: Secrets,
-  known: Mutex<HashSet<String>>,
+  /// By their keys, and a value that is replaced gets another one.
+  known: Mutex<HashMap<String, Secret>>,
   last_read: Mutex<Option<LastRead>>,
 }
 
@@ -86,19 +87,19 @@ impl Secrets {
 
   /// All that a command of this project can have used, and none counts as used by it. It blocks. `known` has the keys of those
   /// that are hidden already.
-  fn hide_all(&self, known: &mut HashSet<String>) -> Result<(), String> {
+  fn hide_all(&self, known: &mut HashMap<String, Secret>) -> Result<(), String> {
     let Some((settings, _)) = &self.of else {
       return Ok(());
     };
     let mut failed = None;
     for secret in self.of_project() {
-      if known.contains(&secret.key) {
+      if known.contains_key(&secret.key) {
         continue;
       }
       match settings.value_of(&secret.id) {
         Ok(value) => {
           self.whole.add_any(&value);
-          known.insert(secret.key.clone());
+          known.insert(secret.key.clone(), value);
         }
         // The person has just removed it.
         Err(why) if why.key == "secret.gone" => {}
@@ -111,27 +112,6 @@ impl Secrets {
       }
     }
     failed.map_or(Ok(()), Err)
-  }
-
-  /// It blocks.
-  fn count_as_used_if_in(&self, text: &str) -> Result<(), String> {
-    let Some((settings, _)) = &self.of else {
-      return Ok(());
-    };
-    for secret in self.of_project() {
-      let value = match settings.value_of(&secret.id) {
-        Ok(value) => value,
-        // The person has just removed it.
-        Err(why) if why.key == "secret.gone" => continue,
-        Err(why) => return Err(why.whole().sentence),
-      };
-      let alone = Hidden::default();
-      alone.add_any(&value);
-      if alone.finds_something(text) {
-        self.hidden.add_any(&value);
-      }
-    }
-    Ok(())
   }
 
   /// Each once, in the order in which they are named.
@@ -238,11 +218,19 @@ impl Covers {
     if !self.whole().finds_something(text) {
       return Ok(());
     }
-    let (secrets, text) = (self.secrets.clone(), text.to_owned());
-    let counted = spawn_blocking(move || secrets.count_as_used_if_in(&text));
-    counted.await.unwrap_or_else(|_| {
-      Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
-    })
+    let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+    for value in known.values() {
+      let alone = Hidden::default();
+      alone.add_any(value);
+      if alone.finds_something(text) {
+        self.secrets.hidden.add_any(value);
+      }
+    }
+    Ok(())
+  }
+
+  pub fn has_none(&self) -> bool {
+    self.secrets.of_project().is_empty()
   }
 
   pub async fn cover(self: &Arc<Self>) -> Result<Cover, String> {

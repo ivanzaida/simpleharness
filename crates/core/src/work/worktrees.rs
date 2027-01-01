@@ -22,8 +22,6 @@ use super::room::refusal::fault;
 use super::room::{begun, can_be_given, kit, prepare_message};
 use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
-use crate::hidden::Hidden;
-use crate::secrets::{Covers, Secrets};
 use crate::tools::in_worktrees::keep_empty;
 use crate::worktrees::of_helpers::OfHelper;
 use crate::worktrees::table::Row;
@@ -147,8 +145,7 @@ impl Work {
   ) -> Result<(), Refusal> {
     self.has_project(listed.id).await?;
     can_be_given(message)?;
-    let secrets = Secrets::new(self.parts.settings.clone(), &listed.project, Hidden::default());
-    let can_be_hidden = Covers::of(secrets).cover().await;
+    let can_be_hidden = self.rooms.covers(&listed.project).cover().await;
     can_be_hidden.map_err(|why| refused(Told::said(why)))?;
     begun(&self.parts.settings.now(), with)?;
     match &message.command {

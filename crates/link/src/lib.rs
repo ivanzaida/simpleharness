@@ -12,6 +12,7 @@ pub mod crash;
 pub mod data_folder;
 pub mod devices;
 pub mod diff;
+pub mod drafts;
 pub mod fault;
 pub mod goal;
 pub mod helper;

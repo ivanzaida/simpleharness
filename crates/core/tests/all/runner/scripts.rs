@@ -21,9 +21,10 @@ use super::near::{Near, near, near_in, until};
 use super::pictures::blank;
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
-use super::{means, project};
+use super::{means, means_with, project};
 use crate::room::office::{CODEX, Cast, Stage, in_time, scene};
 use crate::support::files::{junction, native};
+use crate::support::keys::MemoryKeys;
 use crate::support::project::succeeds;
 
 const COMMANDS: &str = ".simpleharness/commands";
@@ -795,5 +796,53 @@ fn runner_keeps_the_pictures_that_a_command_shows_as_long_as_the_chat() {
     screen.done(Ask::Delete(chat)).await;
     assert_eq!(picture(&screen, chat, &name).await, None);
     assert_eq!(picture(&screen, copy, &name).await, Some(expected.clone()));
+  });
+}
+
+#[test]
+fn runner_remembers_no_secret_in_a_draft_for_a_command() {
+  const VALUE: &str = "made-up/Value.4711";
+  let folder = tempfile::tempdir().unwrap();
+  let keys = Arc::new(MemoryKeys::default());
+  let means = means_with(Arc::new(Seats(Desk::new())), keys.clone());
+  near_in(folder.path(), means, async |near| {
+    let Set { one, chat, project, .. } = set(near).await;
+    write(&super::project(&near.folder), "deploy", "export default () => {};");
+    let secret = NewSecret {
+      name: "HERE".into(),
+      value: Typed::new(VALUE),
+      purpose: String::new(),
+      project: Some(project.clone()),
+    };
+    one.change(Change::AddSecret(secret)).await;
+    let all = |text: &str| {
+      json!({
+        "unsent": {chat.to_string(): text},
+        "unsent_new": text,
+        "unsent_new_in": project,
+        "changing": {chat.to_string(): [{"planned": 1, "text": text}]},
+        "folded": [project],
+      })
+    };
+    let remembers = async |text: &str, is: &str| {
+      one.done(Ask::Remember(all(text))).await;
+      assert_eq!(
+        one.ask(Ask::Remembered).await,
+        Ok(Reply::Remembered(Some(all(is)))),
+        "{text}"
+      );
+    };
+    let to_an_agent = format!("Take {VALUE}");
+    let of_no_command = format!("/unknown {VALUE}");
+    keys.lock(true);
+    remembers("/deploy it now", "/deploy [hidden]").await;
+    remembers("/deploy", "/deploy").await;
+    remembers(&to_an_agent, &to_an_agent).await;
+    keys.lock(false);
+    remembers("/deploy it now", "/deploy it now").await;
+    remembers(&format!(" /Deploy {VALUE} now"), " /Deploy [hidden] now").await;
+    remembers(&format!("/deploy {}", &VALUE[..14]), "/deploy [hidden]").await;
+    remembers(&to_an_agent, &to_an_agent).await;
+    remembers(&of_no_command, &of_no_command).await;
   });
 }

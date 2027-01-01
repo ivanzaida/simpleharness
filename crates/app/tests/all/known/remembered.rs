@@ -8,6 +8,7 @@ use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::chat::{ChatId, What};
+use simpleharness_link::drafts::{Of, drafts};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::rows::Mark;
@@ -99,6 +100,35 @@ fn known_window_finds_again_how_it_was_left() {
     assert_eq!(chat.draft.text.get_untracked(), text);
     assert!(chat.draft.pictures.get_untracked().is_empty());
   }
+}
+
+/// In these the runner hides what is secret, and it knows them only by where they are.
+#[test]
+fn known_drafts_are_where_the_runner_looks_for_them() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let new = new_chat(&desk);
+  new.draft.text.set("In a new one".to_owned());
+  let project = new.project.get_untracked();
+  open(&stage, &desk, HEIC)
+    .draft
+    .text
+    .set("In one that has begun".to_owned());
+  closes(&stage, desk);
+  let mut last = stage.asked(saved).pop().unwrap();
+  let found: Vec<_> = drafts(&mut last)
+    .into_iter()
+    .map(|(of, text)| (of, text.clone()))
+    .collect();
+  assert_eq!(found.len(), 2, "{found:?}");
+  assert!(
+    found.contains(&(Of::New { project }, "In a new one".to_owned())),
+    "{found:?}"
+  );
+  assert!(
+    found.contains(&(Of::Chat(HEIC), "In one that has begun".to_owned())),
+    "{found:?}"
+  );
 }
 
 #[test]
@@ -361,6 +391,13 @@ fn known_keeps_what_was_being_changed_in_a_chat_that_nobody_opens() {
   let texts = |id: &str| last["changing"][id][0]["text"].as_str().map(str::len);
   assert_eq!([texts("4"), texts("5"), texts("99")], [None, Some(20_000), None]);
   assert_eq!(last["changing"]["5"][0]["left_out"], json!([0]));
+  let mut for_the_runner = last.clone();
+  let found = drafts(&mut for_the_runner);
+  assert!(
+    found
+      .iter()
+      .any(|(of, text)| *of == Of::Chat(5) && Some(text.len()) == texts("5"))
+  );
   assert_eq!(last["unsent_new"].as_str().map(str::len), Some(30_000));
 }
 

@@ -550,12 +550,19 @@ impl Hidden {
           .collect();
       }
       Json::Number(number) => {
-        if self.has_key(&number.to_string()) {
+        if self.has_key(&number.to_string()) || self.is_a_value(number) {
           *value = MARK.into();
         }
       }
       Json::Null | Json::Bool(_) => {}
     }
+  }
+
+  /// By what it counts, for a number has no zeros in front and only some 17 digits.
+  fn is_a_value(&self, number: &serde_json::Number) -> bool {
+    let number = number.as_f64();
+    let forms = self.forms();
+    number.is_some() && forms.iter().any(|form| form.text.parse().ok() == number)
   }
 
   /// A shorter value does not count: it could be there by chance, and be guessed.

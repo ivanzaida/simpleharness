@@ -699,10 +699,9 @@ async fn no_secret_typed_after_a_command_is_shown_or_saved_and_the_command_gets_
   knows_both(&office).await;
   let body = "await project.write('out.txt', args.text); await store.set('said', args.text); return args.text;";
   write(&office, "tidy", &script(TIDY, body));
+  office.keys.lock(true);
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
-
-  office.keys.lock(true);
   let refusal = starts(&office, &room, &both("/tidy {1}")).await.unwrap_err();
   has(&refusal.told.sentence, "it is locked");
   assert_eq!(room.chat().newest(), 0);
@@ -730,4 +729,30 @@ async fn no_secret_typed_after_a_command_is_shown_or_saved_and_the_command_gets_
   let refusal = starts(&office, &room, &back.text).await.unwrap_err();
   assert_eq!(refusal.told.key, "script.value_missing");
   assert_eq!(room.chat().newest(), before);
+}
+
+#[tokio::test]
+async fn no_secret_that_a_command_has_made_a_number_of_is_kept_for_another_chat() {
+  let office = Office::new(&[]).await;
+  for (name, value) in [("PIN", "471108"), ("ZEROS", "00815123")] {
+    let secret = NewSecret {
+      name: name.into(),
+      value: Typed::new(value),
+      purpose: String::new(),
+      project: None,
+    };
+    office.change(Change::AddSecret(secret)).await;
+  }
+  let body = "if (args.text) await store.set('last', [...args.words.map(Number), 471109]);
+    return JSON.stringify(await store.get('last'));";
+  write(&office, "tidy", &script("", body));
+  for text in ["/tidy 471108 00815123", "/tidy"] {
+    let room = office.room(Mode::Autopilot).await;
+    let mut screen = Screen::of(&room);
+    starts(&office, &room, text).await.unwrap();
+    allows(&room, &mut screen, Allows::Once).await;
+    let (told, how) = ends(&mut screen).await;
+    assert_eq!(how, ScriptEnded::Done);
+    assert_eq!(told, [r#"["[hidden]","[hidden]",471109]"#], "{text}");
+  }
 }

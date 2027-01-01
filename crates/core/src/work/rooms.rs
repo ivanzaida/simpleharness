@@ -64,6 +64,8 @@ pub struct Rooms {
   gate: Gate,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
   commands: watch::Sender<Commands>,
+  /// By the project, so that each secret is read only once before there is a room.
+  covers: Mutex<HashMap<String, Arc<Covers>>>,
 }
 
 #[derive(Default)]
@@ -148,7 +150,13 @@ impl Rooms {
       gate: Gate::default(),
       all: Mutex::default(),
       commands: watch::Sender::default(),
+      covers: Mutex::default(),
     }
+  }
+
+  pub fn covers(&self, project: &str) -> Arc<Covers> {
+    let make = || Covers::of(Secrets::new(self.parts.settings.clone(), project, Hidden::default()));
+    locked(&self.covers).entry(project.into()).or_insert_with(make).clone()
   }
 
   pub fn commands(&self) -> watch::Receiver<Commands> {
@@ -355,8 +363,7 @@ impl Rooms {
         will_have(&self.parts, &listed, command, given_up).await?;
       }
     }
-    let secrets = Secrets::new(self.parts.settings.clone(), &listed.project, Hidden::default());
-    let name = match Covers::of(secrets).cover().await {
+    let name = match self.covers(&listed.project).cover().await {
       Ok(cover) => name_of_worktree(listed.title, next.map(|(_, _, message)| message), called, &cover),
       Err(why) => {
         tracing::warn!(%why, "a worktree is not named after its chat");
