@@ -24,6 +24,7 @@ pub enum OfList {
 
 pub struct List {
   all: HashMap<ChatId, Arc<Shown>>,
+  told_anew: HashMap<ChatId, u64>,
   chats: Arc<[Arc<Shown>]>,
   /// Also those that nobody sees. `None` until the runner has told which there are.
   there: Option<Arc<BTreeSet<ChatId>>>,
@@ -49,18 +50,19 @@ fn is_empty(shown: &Shown) -> bool {
 }
 
 pub struct Listing {
-  open: Vec<(OpenChat, Option<Arc<Shown>>)>,
+  open: Vec<(OpenChat, Option<Arc<Shown>>, u64)>,
   chats: Arc<[Arc<Shown>]>,
   there: Option<Arc<BTreeSet<ChatId>>>,
 }
 
 impl Listing {
   pub fn show(self, chats: &Signal<Arc<[Arc<Shown>]>>, there: &Signal<Option<Arc<BTreeSet<ChatId>>>>) {
-    for (chat, listed) in self.open {
+    for (chat, listed, told_anew) in self.open {
       if let Some(listed) = &listed {
         set(&chat.project, Some(listed.chat.project.clone()));
       }
       chat.is_listed(listed);
+      set(&chat.told_anew, told_anew);
     }
     set(chats, self.chats);
     set(there, self.there);
@@ -71,6 +73,7 @@ impl List {
   pub fn new(new: OpenChat) -> Self {
     Self {
       all: HashMap::new(),
+      told_anew: HashMap::new(),
       chats: Arc::default(),
       there: None,
       hidden: BTreeSet::new(),
@@ -89,10 +92,13 @@ impl List {
   pub fn says(&self) -> Listing {
     let open = self.open.iter();
     let mut open: Vec<_> = open
-      .map(|(id, chat)| (chat.clone(), self.all.get(id).cloned()))
+      .map(|(id, chat)| {
+        let told_anew = self.told_anew.get(id).copied().unwrap_or(0);
+        (chat.clone(), self.all.get(id).cloned(), told_anew)
+      })
       .collect();
-    if !open.iter().any(|(chat, _)| *chat == self.new) {
-      open.push((self.new.clone(), None));
+    if !open.iter().any(|(chat, ..)| *chat == self.new) {
+      open.push((self.new.clone(), None, 0));
     }
     Listing {
       open,
@@ -133,6 +139,9 @@ impl List {
     if let Some(listed) = self.all.get(&id) {
       chat.project.set(Some(listed.chat.project.clone()));
       chat.is_listed(Some(listed.clone()));
+    }
+    if let Some(told_anew) = self.told_anew.get(&id) {
+      chat.told_anew.set(*told_anew);
     }
     if let Some(unsent) = self.unsent.remove(&id) {
       chat.draft.becomes(&unsent);
@@ -225,13 +234,15 @@ impl List {
     if before.is_none() && self.beginning > 0 {
       self.unknown.insert(id);
     }
-    if before.is_none_or(|before| **before != shown) {
-      self.all.insert(id, Arc::new(shown));
+    match before.is_some_and(|before| **before == shown) {
+      true => *self.told_anew.entry(id).or_default() += 1,
+      false => _ = self.all.insert(id, Arc::new(shown)),
     }
   }
 
   fn forget(&mut self, id: ChatId) {
     self.all.remove(&id);
+    self.told_anew.remove(&id);
     self.left.retain(|left| *left != id);
     self.hidden.remove(&id);
     self.taken_back.remove(&id);

@@ -707,6 +707,7 @@ fn browser_page_that_nobody_sees_any_more_has_no_keyboard() {
 fn browser_agent_is_not_let_into_a_page_by_another_project() {
   let stage = codex_works_with(IMPORT);
   let mut screen = with_a_new_chat(&stage);
+  screen.desk.side.widen(520.0, true);
   beside(&mut screen, IMPORT);
   assert!(screen.shows("You and agents"));
   screen.click("browser-who");

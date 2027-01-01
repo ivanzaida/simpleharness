@@ -281,6 +281,8 @@ impl Room {
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
     chat.all_saved().await;
+    kit.covers.renew().await;
+    chat.hides(kit.covers.clone());
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);

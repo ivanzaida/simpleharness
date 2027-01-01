@@ -142,7 +142,7 @@ Reading goes on beside it. Keys and tokens are never in the database, only the n
 The log of the tool calls stays a text file per chat, which is written before a change is made.
 
 For each turn the database also keeps how every file was before the first change that our tools made to it in that turn, so that
-going back can put it back. It keeps nothing of a file that is likely to hold keys and nothing over 1 MB. All of a chat together
+going back can put it back. It keeps nothing of a file that is likely to hold keys or has one of your secrets in it, and nothing over 1 MB. All of a chat together
 stays within 64 MB, the oldest go first, and it goes with the chat.
 
 ### Shared tools
@@ -542,10 +542,10 @@ What the screens share:
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
-    Drawn, not built: "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat,
-    above their names: the one it works in, those that its agents have made beside it, and those of its helpers with the name of the
-    helper. Three are named and then "Show more". Before a file stands its branch if there are several, and a long branch is cut before
-    the name of the file is.
+    "Its worktree is deleted too", or "Its 3 worktrees are deleted too", stands apart from what was said in the chat, above their
+    names: those of helpers that still work, the one it works in, those that its agents have made beside it, and those of its other
+    helpers with the name of the helper. Three are named and then "Show more". Before a file stands its branch if there are
+    several, and a long branch is cut before the name of the file is.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
@@ -889,7 +889,7 @@ What the screens share:
   opens a menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat
   can still be read, and "Restore" makes it again from its branch. One that you have removed yourself says "removed", and has "Restore" in
   its menu.
-  - Drawn, not built: below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
+  - Below that branch stand the worktrees that agents of the chat have made beside it, "csv-crate · worktree", each with
     the same menu. Three are named, the newest first, but one whose folder is gone before the others, and then "Show more". The first
     branch is always the one that the chat works on. In the card Helpers one in a worktree says so in place of its agent, which its icon
     shows: "winter · worktree", or the branch if that has another name than the helper, "tests · quoted-commas".
@@ -1204,7 +1204,7 @@ they can do is one API for all scripts of the app, also for pipelines and extens
   one of your own when it wants more.
 - One that you start stands in the chat as your message, drawn as `Commands You Ran`, though it is no turn and no agent is told of it.
   Below it is one folded line, "Ran /name 14 s", with its steps, and below that line what it shows: texts, pictures of the project, texts
-  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands there in its own words.
+  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands below the last of these, in its own words.
 - While it runs, the empty message box says "/name is running".
 
 **Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
@@ -1278,8 +1278,11 @@ and its helpers is on the page `Worktrees and Helpers`.
   secret was added: when an agent joins or has lost its session, for the judge of a goal, for a helper and back from it, for another
   chat, in the list of planned messages, and for a command of one's own that reads the chat. If the secrets cannot be read, that is not
   sent, and it says why. A helper that waits for its place gets its task without those that were added meanwhile. What the person writes
-  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps its text as
-  before.
+  goes to the agent that they write to as it is, but not to another one that tries it again, and the chat shows and keeps it as they
+  wrote it.
+- What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
+  of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
+  cannot be read, the text is shown without hiding that one, and the log says so.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
   a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run
