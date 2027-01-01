@@ -179,7 +179,10 @@ fn does(session: &mut Session, place: &mut Place, at: u32, action: Do) -> Result
       app?;
       let window = place.window.expect("it comes with the app");
       if let Gave::Look { text, picture_in_shown } = session.does(Some(at), window, step)? {
-        session.shown.look(&text, picture_in_shown);
+        let handle = session.windows[window].window.handle;
+        session
+          .shown
+          .show(Some(handle), session.past.len(), text, picture_in_shown);
       }
     }
   }

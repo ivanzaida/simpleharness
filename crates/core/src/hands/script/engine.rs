@@ -373,7 +373,7 @@ fn show<'js>(ctx: &Ctx<'js>, session: &Shared, value: Value<'js>) -> Result<(), 
     text = look;
   }
   let picture = picture.and_then(|picture| usize::try_from(picture).ok());
-  session.borrow_mut().shown.look(&text, picture);
+  session.borrow_mut().show(text, picture);
   Ok(())
 }
 

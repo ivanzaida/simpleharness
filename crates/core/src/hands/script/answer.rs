@@ -27,6 +27,7 @@ pub struct Failure {
 pub struct Shown {
   text: String,
   cut: usize,
+  last_look: Option<(Handle, usize, String)>,
   taken: Vec<Taken>,
   in_answer: Vec<usize>,
 }
@@ -83,8 +84,17 @@ impl Shown {
     }
   }
 
-  pub fn look(&mut self, text: &str, picture: Option<usize>) {
-    self.text(text);
+  pub(super) fn show(&mut self, window: Option<Handle>, done_before: usize, text: String, picture: Option<usize>) {
+    let repeated = self
+      .last_look
+      .as_ref()
+      .is_some_and(|(handle, done, previous)| Some(*handle) == window && *done == done_before && previous == &text);
+    if !repeated {
+      self.text(&text);
+      self.last_look = window
+        .filter(|_| self.cut == 0)
+        .map(|handle| (handle, done_before, text));
+    }
     if let Some(caption) = picture.and_then(|picture| self.picture(picture)) {
       self.text(&caption);
     }

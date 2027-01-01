@@ -1476,5 +1476,26 @@ fn computer_cuts_an_answer_that_is_too_long() {
     "{WINDOW} const look = win.look({{ picture: true }}); show(look, look);"
   ));
   assert_eq!(twice.pictures.len(), 1);
+  assert_eq!(twice.text.matches(NOTES).count(), 1);
   assert!(twice.text.ends_with("[Picture 1, as above]"), "{}", twice.text);
+}
+
+#[test]
+fn computer_shows_the_same_controls_once_and_keeps_the_picture() {
+  let (world, _) = notes();
+  let mut hands = Hands::seeing(&world);
+  for code in [
+    "show(win.look()); show(win.look({picture:true}))",
+    "show(win.look({picture:true})); show(win.look())",
+  ] {
+    let end = hands.run(&format!("{WINDOW} {code}"));
+    assert_eq!(end.text, format!("{NOTES}\n[Picture 1: \"a.txt\" of Notes, 400 x 300]"));
+    assert_eq!(end.pictures.len(), 1);
+  }
+  let said = hands.says(&format!(
+    "{WINDOW} show('x', 'x'); show(win.look()); show(win.look()); win.set(2, 'new'); show(win.look());"
+  ));
+  assert!(said.starts_with(&format!("x\nx\n{NOTES}\n")), "{said}");
+  assert_eq!(said.matches("button \"Save\"").count(), 2, "{said}");
+  assert!(said.contains("\"Name\" = \"new\""), "{said}");
 }

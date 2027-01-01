@@ -448,6 +448,22 @@ impl Session {
     Ok(Gave::Look { text, picture_in_shown })
   }
 
+  pub fn show(&mut self, text: String, picture: Option<usize>) {
+    // A text-only look is a plain JS string. Only fold it when it identifies one window unambiguously.
+    let done = self.past.len();
+    let mut matching = self.windows.iter().filter(|opened| {
+      opened
+        .looks
+        .last()
+        .is_some_and(|look| look.done_before == done && look.text == text)
+    });
+    let window = match (matching.next(), matching.next()) {
+      (Some(opened), None) => Some(opened.window.handle),
+      _ => None,
+    };
+    self.shown.show(window, done, text, picture);
+  }
+
   pub(super) fn overview(&self) -> Option<Largest> {
     self.sees.map(|limits| Largest {
       side: limits.side.min(768),

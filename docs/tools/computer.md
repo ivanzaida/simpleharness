@@ -32,7 +32,9 @@ does goes through the same check as a call of any other tool.
 | act | press a control, set its value, click, type, press keys, scroll, drag, by the number of a control or by a point in the picture |
 | wait | until a text or a control is there or gone |
 
-- **What comes back.** When the script is over, the agent gets what it asked to see and what has changed in the windows that it used. It
+- **What comes back.** A script can read what changed and use it to decide the next step in the same call. Repeated looks at the
+  same window with identical controls and no action between them show the text once, keeping the requested pictures.
+  When the script is over, the agent gets what it asked to see and what has changed in the windows that it used. It
   stands between two lines, as with [the web](web.md), as something that does not come from you. If you said no to something, that stands
   behind them, for no program can say it in your place.
 - **The least disruptive way first.** It presses the control itself. If that is not possible it sends the input to the window, which can stay
@@ -67,7 +69,7 @@ does goes through the same check as a call of any other tool.
   For text alone on a read, use `win.look({ picture: false })`. After a single action the answer can skip the final picture
   when a complete reading shows the new value or state of the control. A point, several actions, an uncertain result or a new
   dialog still calls for a picture where available.
-  `show(win.look({ picture: true }))` asks for an overview, at most 768 pixels on its longer side.
+  `show(win.look({ picture: true }))` gives the text and an overview together, at most 768 pixels on its longer side.
 - **A closer look.** In the next call, `show(win.look({ picture: [20, 10, 120, 80] }))` takes a fresh picture of a rectangle
   starting at (20, 10), 120 pixels wide and 80 high in the last picture shown for this window. The detail keeps the original
   resolution up to the model's limits. Count points from the top left of the last picture shown, including a detail.
