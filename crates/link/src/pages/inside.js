@@ -880,7 +880,15 @@
     if (element.type === "range") return "slider";
     return ["text", "search", "email", "url", "tel", "password", "number"].includes(element.type) ? "text" : null;
   };
+  const faultOfLoneLabel = (element, what) => {
+    const label = labelOf(element);
+    if (!label || label.control) return null;
+    const how = `If it does not come, take the number of the ${what} from ${call("look()")}.`;
+    return fault(`No ${what} belongs to this label yet. ${how}`, describe(about(label)), true);
+  };
   const noField = (found) => {
+    const isAlone = faultOfLoneLabel(found, "field");
+    if (isAlone) return isAlone;
     const element = labelOf(found)?.control ?? found;
     const tag = localName(element);
     const kinds = {
@@ -978,10 +986,8 @@
     const element = fieldOf(found.element, (element) => localName(element) === "select");
     if (!element) {
       if (!isVisible(found.element)) return isHidden(found.element);
-      const label = labelOf(found.element);
-      if (label && !label.control) {
-        return fault(`No list belongs to this label yet. If it does not come, take the number of the list from ${call("look()")}.`, describe(about(label)), true);
-      }
+      const isAlone = faultOfLoneLabel(found.element, "list");
+      if (isAlone) return isAlone;
       return fault("That is no list to choose from. If it only looks like one, press it, look, and press the option.", describe(about(found.element)));
     }
     if (!isVisible(element)) return isHidden(element);
@@ -1020,7 +1026,7 @@
       const found = meant(target, was);
       if (found.fault) return found;
       const ready = await reach(found.element, isPress);
-      return ready.fault ? ready : { ...ready, next, number: number(found.element, kindOf(found.element) ?? localName(found.element), about(found.element).name) };
+      return ready.fault ? ready : { ...ready, number: number(found.element, kindOf(found.element) ?? localName(found.element), about(found.element).name), next };
     },
     async field(target, was) {
       const found = meant(target, was);
@@ -1030,7 +1036,7 @@
       if (element.readOnly === true) return fault("The field cannot be changed.", describe(about(element)), true);
       const ready = await reach(element, true);
       const { kind, name } = about(element);
-      return ready.fault ? ready : { ...ready, next, way: wayOf(element), number: number(element, kind, name) };
+      return ready.fault ? ready : { ...ready, way: wayOf(element), number: number(element, kind, name), next };
     },
     async list(target, was) {
       const found = listOf(target, was);
