@@ -1,12 +1,8 @@
-//! The runner keeps the screen, and a window has only what it was last told of it. `docs/terminal.md` says how the parts belong
-//! together.
-
 use serde::{Deserialize, Serialize};
 
 use crate::question::Who;
 use crate::told::Told;
 
-/// Above the screen.
 pub const KEPT_LINES: usize = 10_000;
 
 /// Never given twice by a runner. A new shell has another one, and a shell that goes to the background and comes back keeps its
@@ -19,8 +15,8 @@ pub struct Size {
   pub rows: u16,
 }
 
-/// What a window asks for the terminal of a chat. One with the number of a terminal that the chat no longer has is answered with
-/// [`Answer::Gone`], and nothing happens: so a key never reaches a shell that has come since.
+/// With the number of a terminal that the chat no longer has, the answer is [`Answer::Gone`] and nothing happens: so a key never
+/// reaches a shell that has come since.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Wish {
@@ -33,7 +29,7 @@ pub enum Wish {
     terminal: TerminalId,
     size: Size,
   },
-  /// What the person types. It reaches the shell in the order in which it is asked.
+  /// It reaches the shell in the order in which it is asked.
   Type {
     terminal: TerminalId,
     input: Input,
@@ -41,17 +37,22 @@ pub enum Wish {
   /// From the answer on no agent types, also not with a yes that it has already.
   TakeOver(TerminalId),
   GiveBack(TerminalId),
-  /// Ends the shell and all that it has started. Answered once nothing of it is left.
-  Close(TerminalId),
-  /// What runs in it becomes a [`Task`](crate::task::Task), with the shell and the screen. Answered with
+  /// Answered once nothing of it is left.
+  Close {
+    terminal: TerminalId,
+    /// The person was asked and wants it. Without that the answer is [`Answer::StillRuns`] and nothing ends, unless it is sure that
+    /// nothing runs.
+    even_if_it_runs: bool,
+  },
+  /// The shell and the screen go along. Also if it is [not known](Runs::Unknown) whether something runs. Answered with
   /// [`Answer::InBackground`].
   ToBackground {
     terminal: TerminalId,
     /// Otherwise a new shell begins at once in the same folder and size.
     closes: bool,
   },
-  /// Of a task that [came from there](crate::task::Task::from_terminal). If something runs in the terminal by then, that becomes
-  /// a task in turn. Answered as [`Wish::Open`], or with [`Answer::Gone`] if the task is over.
+  /// Of a task that [came from there](crate::task::Task::from_terminal). If something runs in the terminal by then, or that is not
+  /// known, it becomes a task in turn. Answered as [`Wish::Open`], or with [`Answer::Gone`] if the task is over.
   BringBack {
     task: u32,
     size: Size,
@@ -94,8 +95,10 @@ pub enum Answer {
   Done,
   Opened(Box<Terminal>),
   View(Box<View>),
-  /// The task that it has become. `None` if nothing runs in it any more: then all stays as it is, and it was not closed.
+  /// The task that it has become. `None` if it is sure that nothing runs in it any more: then all stays as it is, and it was not
+  /// closed.
   InBackground(Option<u32>),
+  StillRuns(Runs),
   Gone,
 }
 
@@ -104,7 +107,7 @@ pub enum Answer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Said {
-  /// Whether this runner can have a terminal at all. It comes before all others.
+  /// It comes before all others.
   Possible(bool),
   Terminal(Box<Terminal>),
   Closed(TerminalId),
@@ -113,7 +116,6 @@ pub enum Said {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terminal {
   pub id: TerminalId,
-  /// Where the shell was started.
   pub folder: String,
   pub shell: Shell,
   pub types: Types,
@@ -122,8 +124,7 @@ pub struct Terminal {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shell {
-  /// `None` while it waits for the next command.
-  Works(Option<Running>),
+  Works(Runs),
   /// `None` if nobody knows the code. Its screen can still be read.
   Ended(Option<i32>),
   FolderGone,
@@ -131,11 +132,21 @@ pub enum Shell {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Runs {
+  Nothing,
+  Programs(Running),
+  /// The system did not say. It counts as if something ran: nothing is closed without a question, and no task is over by it.
+  Unknown,
+}
+
+/// A program that another one here has started counts only once that one has ended. So a server stays when its launcher goes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
-  /// The command line of the program that the shell has started first.
+  /// Of the one that began first among those that count.
   pub command: String,
-  /// Of those that the shell has started itself.
   pub programs: u32,
+  /// When the one with this command began.
   /// In milliseconds since 1970.
   pub since: u64,
 }
@@ -143,10 +154,9 @@ pub struct Running {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Types {
-  /// The person and, once it may, an agent.
   #[default]
   All,
-  /// This one does at the moment. The person can as well.
+  /// The person can as well.
   Agent(Who),
   /// Since [`Wish::TakeOver`].
   OnlyThePerson,
@@ -161,7 +171,6 @@ pub struct View {
   pub first_kept: u64,
   /// The line in the first row of the screen itself. One who has not scrolled sees from here on.
   pub screen: u64,
-  /// The line in the first row of this view.
   pub top: u64,
   /// Those that differ from the view that was seen, each with its place in this one.
   pub rows: Vec<(u16, Row)>,
@@ -181,7 +190,6 @@ pub struct Row {
   pub wraps: bool,
 }
 
-/// Letters that follow each other and look alike.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Piece {
   pub letters: Letters,
@@ -252,7 +260,6 @@ pub enum Shape {
   Bar,
 }
 
-/// What the program has asked for, by which the window makes the codes of keys and of the wheel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Modes {
   /// The arrows, Home and End are `ESC O A` and the like instead of `ESC [ A`.

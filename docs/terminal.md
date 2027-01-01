@@ -25,7 +25,7 @@ Somebody who writes `mac.rs` writes these. They know bytes, sizes and programs, 
 |---|---|---|
 | `start` | the program that is the shell, or none for that of the person; folder, environment, size | the console with what it prints, what is typed into it, and its end with the code; or why not |
 | `resize` | the console, a size | nothing, or an error |
-| `running` | the console | the programs that the shell itself has started: number, command line, since when |
+| `running` | the console | every program that lives in it besides the shell: number, number of the one that has started it, command line, since when; or an error |
 | `end` | the console | nothing |
 
 **`start`**
@@ -38,23 +38,42 @@ Somebody who writes `mac.rs` writes these. They know bytes, sizes and programs, 
 - What is printed comes as it is, cut anywhere, also within a letter. All that was printed before the shell has ended comes before its end.
 - The runner reads all the time, also while nobody looks and while `end` works. A console that nobody reads can stand still.
 - If the runner crashes, the system ends the shell and all that it has started.
+- Called a second time it gives a second console of its own, and the first one goes on as before. Neither knows of the other, and the end
+  of one ends nothing in the other. That a chat has only one is seen to by whoever calls it.
 
 **`resize`**
 - After it the programs in the console know the new size. The same size again does nothing.
 - Once the shell has ended it does nothing and is no error. If it fails, the old size holds and the console works on.
 
 **`running`**
-- It changes nothing and can be asked at any time. An empty list means that the shell waits for a command, or works by itself: a loop of
-  PowerShell is no program and cannot be seen from outside.
-- Programs of the console itself, such as `conhost.exe`, are not in it. Neither is what a program has started in turn.
-- Once the shell has ended, the list is empty. What cannot be read of one, such as the command line of a program with more rights, is
-  replaced by its name.
+- It changes nothing, and can be asked at any time and again and again.
+- It names every program that belongs to the console and lives, whoever has started it and whether that one still lives. So it goes by what
+  belongs to the console, such as the job on Windows, and never only by the children of the shell: a launcher starts a server and ends, and
+  the server is still there. Programs of the console itself, such as `conhost.exe`, and the shell are not in it.
+- An empty list is a promise that nothing runs. Whenever the system does not say which programs there are, it is an error, and never an
+  empty or a shorter list. A program that ends meanwhile is left out and is no error.
+- If only something of one program cannot be read, it stays in the list: its name stands for the command line, and it has no starter if that
+  is not known. Numbers are given anew by the system, so one that began after the program is not its starter.
+- A loop of PowerShell is no program and cannot be seen from outside. With it the list is empty.
+- Once the shell has ended, it names what is left, and after `end` nothing.
 
 **`end`**
 - After it there is no process left of the shell and of all that it has started, no console and no handle. It comes back only then.
 - It asks no program whether it wants to end. The question to the person was before that.
 - A second time, or after the shell has ended by itself, it takes away what is left and is no error. Dropping the console does the same.
 - It has a limit of time within which it comes back whatever the programs do, and it holds up no other chat.
+
+What `running` gives is made into `Runs` in the shared part, alike for every system:
+- An error is `Runs::Unknown`, and it is asked again. That counts as if something ran: the cross on the tab asks, `ToBackground` moves it,
+  `BringBack` has the two change places, and a task goes on. Nothing is closed and no task is over by it. Only an empty list does that, or
+  the word of the person. A task that begins so is named by its shell.
+- A program counts if its starter is the shell, is not known or no longer lives. What a counted one has started is a part of it: `cargo run`
+  is one program and not three. Once a launcher has ended, the server that it has left counts in its place.
+- Of those that count, the one that began first is shown, with its own command line and its own time. The others are only counted.
+- Before `Close` ends anything it asks `running` again, for a program can have begun since the window was last told. Unless it is
+  sure that nothing runs, it ends the console only with the yes of the person, `even_if_it_runs`, and else answers `StillRuns`.
+- If the shell of a terminal ends by itself, for the person has typed `exit`, the runner calls `end`, as the window of any terminal does. In
+  a task it waits until `running` gives an empty list.
 
 To the background and back is none of these. The console with its screen only changes its owner, from the terminal to a task or back, and
 the programs in it notice nothing.
