@@ -9,6 +9,7 @@ use lurq::core::{ElementRef, Memo, RectObserver};
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
+use simpleharness_ui::chat::BYLINE;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::HoldsStill;
 use simpleharness_ui::step::{PICTURES_REACH, Thought};
@@ -283,7 +284,7 @@ fn has_room_below_the_lines(items: &mut [Item]) {
   }
 }
 
-fn lent_to_the_row_before(items: &[Item], at: usize) -> f32 {
+pub fn lent_to_the_row_before(items: &[Item], at: usize) -> f32 {
   let before = at.checked_sub(1).map(|before| &items[before]);
   match before {
     Some(Item::Line { below, .. } | Item::Thought { below, .. } | Item::FoldsAboveTheWork { below, .. }) => *below,
@@ -460,6 +461,7 @@ fn items(
   let mut items = Vec::with_capacity(lines.len() + 2);
   let mut reply: Option<Reply> = None;
   let (mut woken_before, mut mail_before) = (false, false);
+  let mut ends_with_what_is_told_next = false;
   let mut behind = 0;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::OwnMessage(_) | Says::Agent { .. });
@@ -474,7 +476,8 @@ fn items(
         } | Says::GoesOnFrom { .. }
       )
       || matches!(&line.says, Says::Compacts(compacts) if !compacts.in_turn);
-    let reply_goes_on = reply.as_ref().is_some_and(Reply::goes_on);
+    let goes_on = reply.as_ref().and_then(Reply::agent_that_goes_on);
+    let is_told_in_the_turn = goes_on.is_some_and(|agent| is_told_to(line, agent));
     if is_block {
       let reply = reply.take().filter(|reply| !reply.has_its_row);
       items.extend(reply.and_then(|reply| reply.row_below()));
@@ -487,8 +490,8 @@ fn items(
       Some(item) if is_block => item.below_its_row().unwrap_or(match &line.says {
         // The reply above it goes on, so it has no row that the room would be for.
         Says::OwnMessage(own) if own.is_meanwhile => BETWEEN_PARTS,
-        Says::You { is_meanwhile: true, .. } if reply_goes_on => BETWEEN_PARTS,
-        Says::Woken(_) if reply_goes_on && !begins_with_mail(line) => BETWEEN_PARTS,
+        Says::You { is_meanwhile: true, .. } if goes_on.is_some() => BETWEEN_PARTS,
+        Says::Woken(_) if is_told_in_the_turn => BETWEEN_PARTS,
         _ => BETWEEN_BLOCKS,
       }),
       Some(_) => BETWEEN_PARTS,
@@ -555,6 +558,7 @@ fn items(
       });
     }
     (woken_before, mail_before) = (is_woken, ends_with_mail(line));
+    ends_with_what_is_told_next = is_told_in_the_turn && matches!(line.key, Key::Untold(_));
   }
   let head = reply.as_ref().map(|reply| reply.byline.key);
   let is_named = reply.is_some();
@@ -579,6 +583,7 @@ fn items(
   let above = match items.last() {
     _ if is_named => BETWEEN_PARTS,
     None => Space::Xl.px() + ROW_OF_A_STEP,
+    Some(Item::Line { .. }) if ends_with_what_is_told_next => Space::Lg.px() + BYLINE + BETWEEN_PARTS,
     Some(item) => item.below_its_row().unwrap_or(BETWEEN_BLOCKS) + ROW_OF_A_STEP,
   };
   items.extend(stands.works.then_some(Item::AtWork { above, head }));
@@ -590,6 +595,14 @@ fn items(
   };
   items.push(Item::Bottom(below));
   items
+}
+
+fn is_told_to(line: &Line, agent: &str) -> bool {
+  let Says::Woken(woken) = &line.says else {
+    return false;
+  };
+  let waits_for_another = woken.waits_for.as_deref().is_some_and(|other| other != agent);
+  !begins_with_mail(line) && !waits_for_another && woken.untold.is_none()
 }
 
 fn begins_with_mail(line: &Line) -> bool {
@@ -626,9 +639,12 @@ struct Reply<'l> {
   has_its_row: bool,
 }
 
-impl Reply<'_> {
-  fn goes_on(&self) -> bool {
-    matches!(self.byline.says, Says::Agent { ended: None, .. })
+impl<'l> Reply<'l> {
+  fn agent_that_goes_on(&self) -> Option<&'l str> {
+    match &self.byline.says {
+      Says::Agent { by, ended: None, .. } => Some(&by.agent),
+      _ => None,
+    }
   }
 
   fn row_below(&self) -> Option<Item> {

@@ -56,6 +56,7 @@ struct Kept {
   opened_so_far: u64,
   work: Option<WorkShown>,
   work_goes: Option<(String, WorkGoes)>,
+  under_opens: Option<(String, f32)>,
 }
 
 #[derive(Clone)]
@@ -171,6 +172,7 @@ impl Default for Reading {
         opened_so_far: 0,
         work: None,
         work_goes: None,
+        under_opens: None,
       }),
       plan_seen: ShownNow::from(Shown::whole(0.0)),
     }))
@@ -412,6 +414,15 @@ impl Reading {
     Some(goes.1)
   }
 
+  pub fn under_opens(&self, name: String, from: f32) {
+    self.lock().under_opens = Some((name, from));
+  }
+
+  pub fn takes_the_under_that_opens(&self, name: &str) -> Option<f32> {
+    let opens = self.lock().under_opens.take_if(|(opens, _)| opens == name)?;
+    Some(opens.1)
+  }
+
   pub fn heights(&self, tells: impl FnOnce(&HashMap<Key, f32>)) {
     tells(&self.lock().heights);
   }
@@ -426,6 +437,7 @@ impl Reading {
     kept.opened = None;
     kept.opens.clear();
     kept.work_goes = None;
+    kept.under_opens = None;
     kept.rows.clear();
     kept.stays = None;
     let was_on_its_way = kept.glides.is_some();

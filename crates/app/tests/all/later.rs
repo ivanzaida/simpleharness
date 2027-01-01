@@ -2169,6 +2169,70 @@ fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_o
 }
 
 #[test]
+fn later_what_waits_to_be_told_leaves_no_jump_when_it_is_told_and_when_the_turn_ends() {
+  let is_told: fn(&mut Conversation) = |chat| {
+    comes_from_a_task(chat);
+  };
+  let ends: fn(&mut Conversation) = |chat| {
+    chat.ends(Ended::Done);
+    chat.ends_at(scene::now());
+  };
+  let ends_and_begins: fn(&mut Conversation) = |chat| {
+    chat.ends(Ended::Done);
+    chat.untold.clear();
+    chat.add(What::Woken(vec![tests_failed().into()]));
+    chat.begins(&claude());
+    chat.ends_at(scene::now());
+  };
+  let (near, apart) = (BETWEEN_PARTS, BETWEEN_BLOCKS);
+  for (what, of, then, before, after) in [
+    ("told in the turn", claude(), is_told, near, near),
+    ("its agent is told next", claude(), ends_and_begins, near, apart),
+    ("nobody is told", claude(), ends, near, apart),
+    ("of another agent", codex(), ends, apart, apart),
+  ] {
+    let mut chat = scene::csv(Far::Fixed);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    chat.text("I look at the files.");
+    let mut waits = untold(70, tests_failed(), None);
+    waits.by = of;
+    chat.untold = vec![waits];
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let line = |screen: &Screen<'_>| {
+      let ids = screen.ids("woken-").into_iter();
+      ids.rfind(|id| id.ends_with("-line")).expect("its line is there")
+    };
+    let own = line(&screen);
+    let stood = screen.bounds(&own).y;
+    assert_eq!(room_above(&mut screen, &own), before, "{what}, before");
+
+    stage.chat(CSV, then);
+    stage.backstage.settle();
+    screen.turn();
+    screen.after(Duration::ZERO);
+    let own = line(&screen);
+    let mut room = room_above(&mut screen, &own);
+    assert_eq!(room, before, "{what}, in the first frame");
+    for _ in 0..10 {
+      screen.after(MOMENT);
+      let now = room_above(&mut screen, &own);
+      assert!((room..=after).contains(&now), "{what}: from {room} to {now}");
+      assert!(now - room < (apart - near) / 2.0, "{what}: from {room} to {now} at once");
+      room = now;
+    }
+    screen.after(REST);
+    assert_eq!(room_above(&mut screen, &own), after, "{what}, at the end");
+    if before == after && before == near {
+      assert_eq!(screen.bounds(&own).y, stood, "{what}");
+    }
+  }
+}
+
+#[test]
 fn later_message_of_an_agent_brings_nothing_into_the_box() {
   let draft = "Also the night bus";
   let (chat, [third, _]) = said_by_an_agent();

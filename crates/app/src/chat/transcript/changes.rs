@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use lurq::app::theme::Theme;
 use lurq::core::Signal;
-use simpleharness_ui::motion::Shown;
+use simpleharness_ui::motion::{LEAST, Shown};
 
-use super::lines::Item;
+use super::lines::{Item, lent_to_the_row_before};
 use super::reading::Reading;
+use super::under::BETWEEN_BLOCKS;
 use crate::known::OpenChat;
 use crate::story::{Key, Plan, Says};
 
@@ -35,6 +36,12 @@ struct Before {
   plan: Option<PlanAtWork>,
   text: Option<Key>,
   works: bool,
+  untold: Option<BelowReply>,
+}
+
+struct BelowReply {
+  reply: Key,
+  room: f32,
 }
 
 pub struct Changes {
@@ -63,6 +70,7 @@ impl Changes {
       plan: plan_at_work(items),
       text: last_text(items),
       works: items.iter().rev().any(|item| matches!(item, Item::AtWork { .. })),
+      untold: untold_below_its_reply(items),
     };
     let moves = !reading.is_away().get_untracked() && !theme.reduced_motion();
     if self.leaves.as_ref().is_some_and(|leaves| leaves.number <= gone) || !moves {
@@ -76,6 +84,9 @@ impl Changes {
         (None, Some(plan)) => reading.row_opens(plan.key),
         (Some(plan), None) => self.leaves = self.leaves(chat, reading, plan, items),
         _ => {}
+      }
+      if let Some((name, from)) = before.untold.and_then(|untold| row_that_parts(items, &untold)) {
+        reading.under_opens(name, from);
       }
       if before.works && !now.works {
         match in_place_of_the_work(items) {
@@ -150,6 +161,30 @@ fn last_text(items: &[Item]) -> Option<Key> {
     Item::Line { line, .. } if matches!(line.says, Says::Text(_)) => Some(line.row()),
     _ => None,
   })
+}
+
+fn untold_below_its_reply(items: &[Item]) -> Option<BelowReply> {
+  items.iter().enumerate().skip(1).find_map(|(at, item)| match item {
+    Item::Line { line, above, .. } if matches!(line.key, Key::Untold(_)) => Some(BelowReply {
+      reply: items[at - 1].part()?.of,
+      room: above + lent_to_the_row_before(items, at),
+    }),
+    _ => None,
+  })
+}
+
+/// With how much of it was there already, as the room between the two.
+fn row_that_parts(items: &[Item], before: &BelowReply) -> Option<(String, f32)> {
+  let at = items.iter().rposition(|item| match item {
+    Item::Under { under, .. } => under.head.key == before.reply,
+    _ => false,
+  })?;
+  let Some(Item::Line { line, above, .. }) = items.get(at + 1) else {
+    return None;
+  };
+  let from = before.room - lent_to_the_row_before(items, at) - above;
+  let is_parted = matches!(line.says, Says::Woken(_)) && before.room < BETWEEN_BLOCKS;
+  is_parted.then(|| (items[at].name(), from.max(LEAST)))
 }
 
 fn is_foot(item: &Item) -> bool {

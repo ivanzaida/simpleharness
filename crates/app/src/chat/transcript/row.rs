@@ -285,6 +285,7 @@ pub struct LineRow {
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
   opens: bool,
+  opens_from: Option<f32>,
   work_goes: Mutex<Option<WorkGoes>>,
   has_steps_that_go: Signal<bool>,
   on_steps_gone: Arc<dyn Fn() + Send + Sync>,
@@ -368,6 +369,7 @@ impl Component for LineRow {
     Self {
       line,
       opens,
+      opens_from: reading.takes_the_under_that_opens(&item.name()),
       work_goes: Mutex::new(work_goes),
       has_steps_that_go,
       on_steps_gone,
@@ -474,6 +476,13 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
+        let row = match self.opens_from {
+          Some(high) => {
+            let row = unfolds("opens", Some(row.into())).comes(Some(Shown { high, seen: 0.0 }));
+            Column::new().width(ALL).child(row)
+          }
+          None => row,
+        };
         return dims(self.with_the_steps_that_go(&props.of, *above, row)).ref_element(self.element.clone());
       }
       Item::Unread(row, asking, held) => {
