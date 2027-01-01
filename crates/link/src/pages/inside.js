@@ -970,24 +970,30 @@
     !(FRAMES.has(localName(element)) && documentIn(element));
 
   const meant = (target, was) => resolve(target, was);
+  const faultOfDisabledList = (element) =>
+    isDisabled(element) ? fault("The list is disabled.", describe(about(element)), true) : null;
   const listOf = (target, was) => {
     const found = meant(target, was);
     if (found.fault) return found;
     const element = fieldOf(found.element, (element) => localName(element) === "select");
     if (!element) {
       if (!isVisible(found.element)) return isHidden(found.element);
+      const label = labelOf(found.element);
+      if (label && !label.control) {
+        return fault(`No list belongs to this label yet. If it does not come, take the number of the list from ${call("look()")}.`, describe(about(label)), true);
+      }
       return fault("That is no list to choose from. If it only looks like one, press it, look, and press the option.", describe(about(found.element)));
     }
     if (!isVisible(element)) return isHidden(element);
-    return isDisabled(element) ? fault("The list is disabled.", describe(about(element)), true) : { element };
+    return faultOfDisabledList(element) ?? { element };
   };
   const elementOf = (number) => {
     const element = byNumber.get(number)?.element.deref();
     return element && isInPage(element) ? element : null;
   };
   const added = besideTheChat?.adds({
-    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isBoxless, isClosedFrame, isField, isRendered,
-    isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
+    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, faultOfDisabledList, fieldOf, flat, isBoxless, isClosedFrame,
+    isField, isRendered, isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
   });
   return {
     ...added,

@@ -327,6 +327,35 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
 }
 
 #[test]
+fn browser_real_agent_chooses_from_a_list_that_comes_after_its_label_and_from_none_that_was_disabled_meanwhile() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/lists"));
+  let choose = |on: &str, choice: &str, within| Does::Choose {
+    on: text(on),
+    choice: choice.into(),
+    within,
+  };
+  let early = runtime().block_on(real.page().finds(Aim::List(text("Port"))));
+  assert!(
+    matches!(&early, Err(NotDone::NotYet(why)) if why.starts_with("No list belongs to this label yet.")),
+    "{early:?}"
+  );
+  real.is_done(click("Fetch"));
+  real.is_done(choose("Port", "Skerry", Some(Within::new(20_000))));
+  let looked = real.look();
+  assert!(looked.contains(r#"select "Port" = "Skerry""#), "{looked}");
+
+  let failed = real.does(choose("Berth", "South", None));
+  assert!(
+    matches!(&failed, Err(WhyNot::Failed(why)) if why.contains("The list is disabled.")),
+    "{failed:?}"
+  );
+  let looked = real.look();
+  assert!(looked.contains(r#"select "Berth" = "North""#), "{looked}");
+}
+
+#[test]
 fn browser_real_agent_is_told_of_a_number_from_an_error_that_it_is_from_another_page() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
