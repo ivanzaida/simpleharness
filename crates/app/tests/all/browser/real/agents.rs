@@ -600,7 +600,10 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
     within: None,
   });
   let all = other.asks_for_all();
-  assert!(all.contains("Pays 4000123412341234 or 4000-1234-1234-1234"), "its own: {all}");
+  assert!(
+    all.contains("Pays 4000123412341234 or 4000-1234-1234-1234"),
+    "its own: {all}"
+  );
   assert!(all.contains("Picture {"), "its own: {all}");
 
   let card = (300.0, 136.0);

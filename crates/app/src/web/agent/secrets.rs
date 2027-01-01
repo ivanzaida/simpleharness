@@ -51,9 +51,8 @@ impl Secrets {
     }
     let mut all = lock(&self.0);
     // A page that shows only the last digits in the field tells them to everybody.
-    let is_end_of = |secret: &Secret| {
-      secret.field == field && number_of(&secret.value).is_some_and(|number| number.ends_with(value))
-    };
+    let is_end_of =
+      |secret: &Secret| secret.field == field && number_of(&secret.value).is_some_and(|number| number.ends_with(value));
     if value.chars().count() <= END_OF_A_NUMBER && all.iter().any(is_end_of) {
       return;
     }
@@ -328,7 +327,7 @@ mod tests {
       ("3782 822463 10005 or 3782-822463-10005", "*** or ***"),
       ("card=4929+1234+5678+7301&b=4929%201234%205678%207301", "card=***&b=***"),
       ("ending in 7301, 737 berths", "ending in 7301, 737 berths"),
-      ("4929 1234 5678 7302", "4929 1234 5678 7302"),
+      ("5029 1234 5678 7301", "5029 1234 5678 7301"),
     ] {
       assert_eq!(secrets.hide(text), shown);
     }
