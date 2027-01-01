@@ -627,7 +627,7 @@ What the screens share:
     first. When the last step failed, the line says so in orange and stays folded. Opened, it has each step as a line of its own,
     a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is the
     output of one background task; of two tasks it is two lines. If nothing was done but to read the output of one task, the
-    folded line names it, "Read the output of `npm run dev` 3 times", and opens straight into each reading if nothing came between
+    folded line names it, "Read the output of Starting the app 3 times", and opens straight into each reading if nothing came between
     them. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and output right
     below it, and no line of its own in between.
   - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
@@ -636,9 +636,9 @@ What the screens share:
     between them: "Delegated 12 tasks to Codex, explored 8 files 1 min 4 s". Opened, it has each of them as a line of its own, which
     opens as it does now. One that still works, waits for you, has failed or was stopped keeps its own line and is always seen. What is
     done folds up to the first that still works, so that nothing moves among those that do.
-- A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
-  with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
-  it under its name.
+- A background task that has woken its agent has a quiet line where a message would stand: the words of its agent for the command, or
+  the command if there are none, "has ended" with the tests, or with the exit code if that was not 0, and the time; or the line that it
+  has printed. The command is seen under the pointer as well. A click opens its output. The agent goes on below it under its name.
   - What an agent was not told stands at the end of the chat: "Claude Code hasn't been told", with the reason in orange if it is not
     that you have pressed Stop. "Tell it now" tells it, and so does your next message. As long as its account is at the limit, signed
     out or gone, the button names another one of the same agent that is free.
@@ -821,7 +821,8 @@ What the screens share:
     the line at work again afterwards, open only if you have opened the grey line meanwhile.
   - A command says what it does in the words that its agent has written for it, "Checking the whole workspace for warnings", while it runs
     and in the line of its step afterwards. The command itself is seen once the step is opened, and in its place where the agent has
-    written nothing. In an approval the command comes first, for what an agent says of it is no proof.
+    written nothing. A line about a background task names it in the same words: "Read the output of Checking the whole workspace",
+    "Stopped Checking the whole workspace". In an approval the command comes first, for what an agent says of it is no proof.
   - Several steps at once are this one line as well. It names the one that has run longest. A click shows them all, and what one of them
     prints.
   - What takes less than half a second is not told in it, and only counts in the line of those that are done.

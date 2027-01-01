@@ -4,6 +4,7 @@ use simpleharness_link::helper;
 use simpleharness_link::mail::{Mail, OfFile};
 use simpleharness_link::turn::Ended;
 use simpleharness_link::woken::{self as link, Became, Held, TaskEnd};
+use simpleharness_ui::explained::Explained;
 
 use crate::story::steps::tested::tested;
 use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, Queued, Says, Untold, Woken, WokenBy};
@@ -11,6 +12,23 @@ use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, 
 pub fn told(all: &[Became]) -> Option<Woken> {
   let by: Arc<[WokenBy]> = all.iter().filter_map(by).collect();
   (!by.is_empty()).then_some(Woken { by, untold: None })
+}
+
+impl Woken {
+  /// Older versions have written the words of a command only into its call.
+  pub fn with_words(&self, of_call: impl Fn(&OfTask) -> Option<Explained>) -> Self {
+    let by = self.by.iter().map(|by| match by {
+      WokenBy::Task(of) if of.said.is_none() => WokenBy::Task(OfTask {
+        said: of_call(of),
+        ..of.clone()
+      }),
+      by => by.clone(),
+    });
+    Self {
+      by: by.collect(),
+      untold: self.untold.clone(),
+    }
+  }
 }
 
 fn by(became: &Became) -> Option<WokenBy> {
@@ -54,10 +72,18 @@ fn of_task(of: &link::OfTask) -> OfTask {
       more: of.lines.len().saturating_sub(1) + usize::try_from(of.more_lines).unwrap_or(usize::MAX),
     },
   };
+  let says = of.description.as_deref().filter(|says| !says.trim().is_empty());
   OfTask {
     task: of.task,
     begun: of.begun,
     command: of.command.as_str().into(),
+    said: says.map(|says| Explained {
+      command: of.command.clone(),
+      agent: of.who.agent.clone(),
+      says: says.to_owned(),
+    }),
+    call: of.call.as_str().into(),
+    helper: of.who.helper,
     happened,
     printed: match of.ended {
       Some(_) => of.printed.as_str().into(),
@@ -95,7 +121,7 @@ pub fn queued(untold: &[link::Untold]) -> Vec<Queued> {
 }
 
 /// All that one press would tell stand together, and under the last of them why nobody has been told.
-pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
+pub fn lines(untold: &[link::Untold], of_call: impl Fn(&OfTask) -> Option<Explained>) -> Vec<Line> {
   let is_together = |one: &link::Untold, next: &link::Untold| {
     let is_enough = |held: &Option<Held>| matches!(held, Some(Held::Enough(_)));
     one.held == next.held && (one.by == next.by || is_enough(&one.held))
@@ -109,16 +135,17 @@ pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
   let groups = untold.chunk_by(|one, next| is_together(one, next));
   let line = |group: &[&link::Untold]| {
     let last = group.last()?;
+    let woken = Woken {
+      by: group.iter().filter_map(|untold| by(&untold.of)).collect(),
+      untold: last.held.clone().map(|held| Untold {
+        number: last.number,
+        by: last.by.clone(),
+        held,
+      }),
+    };
     Some(Line {
       key: Key::Untold(group.first()?.number),
-      says: Says::Woken(Woken {
-        by: group.iter().filter_map(|untold| by(&untold.of)).collect(),
-        untold: last.held.clone().map(|held| Untold {
-          number: last.number,
-          by: last.by.clone(),
-          held,
-        }),
-      }),
+      says: Says::Woken(woken.with_words(&of_call)),
     })
   };
   groups.filter_map(line).collect()

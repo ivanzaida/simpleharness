@@ -12,6 +12,7 @@ use simpleharness_link::scripts::Script;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::step::State;
 use simpleharness_ui::under_message::Sum;
 use simpleharness_ui::waiting::Holds;
@@ -22,6 +23,7 @@ use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
+use crate::story::steps::words::said;
 use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change, sum};
 use crate::story::{
   Asked, Compacts, CompactsEnd, Does, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan,
@@ -972,6 +974,13 @@ impl Lane {
 
   fn last_with(&self, id: &str) -> Option<usize> {
     self.calls.get(id)?.last().copied()
+  }
+
+  /// Some agents give the same id to several calls.
+  pub fn words_of(&self, id: &str, command: &str) -> Option<Explained> {
+    let calls = self.calls.get(id)?.iter().rev();
+    let mut said = calls.filter_map(|place| said(self.call(*place)?));
+    said.find(|said| said.command == command)
   }
 
   fn call(&self, place: usize) -> Option<&Call> {

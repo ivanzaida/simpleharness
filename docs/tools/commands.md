@@ -34,7 +34,7 @@ PowerShell holds a table back for a moment, such as that of `pwd` or `Get-Proces
 ends with `exit`, `throw` or `-ErrorAction Stop`, PowerShell throws the table away, and all text after it. The agents are
 told to leave out the `exit` or to pipe the table into `Out-Host`.
 
-You read the `description` in place of the command in the line at work, in the line of the step and in the rows of the background tasks.
+You read the `description` in place of the command in the line at work, in the line of the step, in the rows of the background tasks and in every line about such a task.
 Without one the command itself stands there. The whole command is one step away, for the words are only what the agent says:
 
 - where the pointer or the focus rests on them, below the name of the agent and its words;

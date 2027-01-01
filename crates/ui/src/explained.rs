@@ -24,7 +24,7 @@ use crate::pane::{begin, from_the_left, joined};
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type};
 use crate::words::in_lines;
-use crate::{approval, step};
+use crate::{approval, step, woken};
 
 pub(crate) const WIDEST: f32 = 480.0;
 const HIGHEST: f32 = 240.0;
@@ -77,6 +77,7 @@ pub(crate) fn whole(ctx: &mut Ctx, id: &str, command: &str, holder: Holder, show
 pub(crate) enum Holder {
   Asked { name: Arc<str> },
   Told { shown: Arc<str>, is_stop: bool },
+  Woke { shown: Arc<str> },
 }
 
 impl Holder {
@@ -85,6 +86,7 @@ impl Holder {
       Self::Asked { name } => approval::holder(id, name),
       Self::Told { shown, is_stop: true } => step::stop(id, shown, step::holder(shown)),
       Self::Told { shown, is_stop: false } => step::holder(shown),
+      Self::Woke { shown } => step::stop(id, shown, woken::holder()),
     }
   }
 }
@@ -117,7 +119,7 @@ impl Explains {
         let key = format!("{id}-{}", scrolls(&self.command));
         ctx.mount_keyed_with::<OverKeptClear>(&key, self, vec![shown])
       }
-      Holder::Told { .. } => ctx.mount_keyed_with::<Over>(&id, self, vec![shown]),
+      Holder::Told { .. } | Holder::Woke { .. } => ctx.mount_keyed_with::<Over>(&id, self, vec![shown]),
     }
   }
 }

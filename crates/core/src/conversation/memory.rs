@@ -224,6 +224,7 @@ pub(super) fn cover_what_the_app_tells(what: &mut What, cover: &Cover) {
   let hide = |text: &mut String| *text = cover(take(text));
   let hide_task = |of: &mut OfTask| {
     hide(&mut of.command);
+    of.description.iter_mut().for_each(hide);
     of.lines.iter_mut().for_each(hide);
     hide(&mut of.printed);
   };
