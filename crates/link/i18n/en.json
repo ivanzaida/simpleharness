@@ -303,6 +303,7 @@
     "changed_meanwhile": "it was changed or removed while it waited: {{why}}",
     "file_gone": "its file is no longer there",
     "with_pictures": "A picture cannot go with `/{{name}}`. Take it out, or send it with a message of its own.",
+    "value_missing": "A value is missing: `[hidden]` stands where a secret was, for the chat does not keep it. Write the value there and send `/{{name}}` again.",
     "not_later": "`/{{name}}` cannot be sent later, for it can ask you something. Send it when you are here.",
     "not_instead": "`/{{name}}` cannot take the place of a message. Send it by itself.",
     "no_new_name": "A command cannot be called `{{name}}`: {{why}}.",

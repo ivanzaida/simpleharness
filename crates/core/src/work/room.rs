@@ -28,6 +28,7 @@ use crate::commands::{Commands, OfProject, SoFar};
 use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten, size};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
+use crate::hidden::MARK;
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
@@ -374,7 +375,7 @@ impl Room {
   ) -> Result<(), Refusal> {
     // No agent gets it, so it waits for none.
     if let Some(Command::Script { name, file }) = message.command.clone() {
-      takes_no_pictures(&message)?;
+      can_be_given(&message)?;
       prepare_message(&mut message, given_up).await?;
       self.runs(name, file, message, with).await?;
       place.iter().for_each(|place| self.chat.let_go(*place, None));
@@ -871,10 +872,13 @@ pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> 
   Ok(by)
 }
 
-pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {
+pub(super) fn can_be_given(message: &Message) -> Result<(), Refusal> {
   match &message.command {
     Some(Command::Script { name, .. }) if !message.images.is_empty() => {
       Err(refused(told!("script.with_pictures", name)))
+    }
+    Some(Command::Script { name, .. }) if message.text.contains(MARK) => {
+      Err(refused(told!("script.value_missing", name)))
     }
     _ => Ok(()),
   }

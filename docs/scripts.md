@@ -111,6 +111,11 @@ uses: {
 - **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
   question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
   for the chat keeps the names of files.
+- **A secret that you type after the command**, as in `/deploy <secret>`, reaches the script as you wrote it, in `args`. Your message, the
+  title of the chat and all that is saved have `[hidden]` for it, and so has what the script shows, keeps or sends, as if a program had
+  been given the value. If you go back, the box has the text with `[hidden]`, and the command does not begin until you have written the
+  value there again. If the secrets cannot be read, it does not begin and says why. This is for secrets that the app knows, and for what
+  you have sent: a text that is still in the box is saved as you wrote it.
 - **If a secret is not there**, "Add secret" opens with its name. The command goes on once it is saved, and gets the error `denied` if you
   close that.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.
