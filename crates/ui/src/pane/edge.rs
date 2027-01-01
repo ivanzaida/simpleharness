@@ -174,6 +174,9 @@ impl Drawn {
   fn hears_keys(&self, on_change: OnChange) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let stands = self.stands.clone();
     move |event| {
+      if !event.focus_within || event.composing || event.default_prevented() {
+        return;
+      }
       let by = match event.key.as_str() {
         "ArrowLeft" => STEP,
         "ArrowRight" => -STEP,

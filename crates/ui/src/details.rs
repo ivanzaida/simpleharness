@@ -33,7 +33,6 @@ use crate::theme::Space;
 const ALL: Dimension = Dimension::Pct(100.0);
 
 const WIDTH: f32 = 300.0;
-/// Over the chat the cards are as wide as beside it, and have the same room on both sides.
 pub const WIDTH_OVER: f32 = WIDTH - Space::Md.px() + 2.0 * Space::Sm.px();
 const FIRST: usize = 3;
 
@@ -70,7 +69,6 @@ pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
   drawn(false, cards)
 }
 
-/// The same column, only as high as its cards. It scrolls if it is given less.
 pub fn column_over(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
   drawn(true, cards)
 }

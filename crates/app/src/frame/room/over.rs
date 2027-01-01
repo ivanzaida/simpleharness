@@ -94,14 +94,15 @@ impl Component for EdgeOfPanes {
   type Props = f32;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let side = Desk::of(ctx).side.clone();
-    Self {
-      layout: Layout::of(ctx),
-      on_change: Arc::new(move |widened| match widened {
-        Widened::To(width) => side.widen(width),
-        Widened::Back => side.widen(PANES),
-      }),
-    }
+    let layout = Layout::of(ctx);
+    let on_change = Arc::new({
+      let layout = layout.clone();
+      move |widened| match widened {
+        Widened::To(width) => layout.widens(width),
+        Widened::Back => layout.widens(PANES),
+      }
+    });
+    Self { layout, on_change }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -138,8 +139,7 @@ impl Component for BelowDetails {
 #[derive(Clone, Copy, PartialEq)]
 pub struct LaidOver {
   pub part: Part,
-  /// From the right of the window to the chat.
-  pub beside: f32,
+  pub right_of_chat: f32,
 }
 
 pub struct PlaceOver {
@@ -158,7 +158,7 @@ impl Component for PlaceOver {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let LaidOver { part, beside } = *ctx.props::<LaidOver>();
+    let LaidOver { part, right_of_chat } = *ctx.props::<LaidOver>();
     let holds = Column::new().width(ALL).with_children(ctx.children().to_vec());
     let (holds, place) = match part {
       Part::Details => (holds.flex_shrink(1.0).min_height(0.0), watched(&self.layout, part)),
@@ -184,7 +184,7 @@ impl Component for PlaceOver {
       .flex_shrink(1.0)
       .min_height(0.0)
       .background(Shade::Panel);
-    let around = Padding::vertical(GAP).right(beside + GAP);
+    let around = Padding::vertical(GAP).right(right_of_chat + GAP);
     let over = Column::new()
       .size(ALL, ALL)
       .hit_test(HitTestBehavior::ContentOnly)

@@ -416,6 +416,22 @@ impl Default for Room {
 pub const PANES: f32 = 400.0;
 pub const NARROWEST_PANES: f32 = 320.0;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Width {
+  pub wanted: f32,
+  /// The person has dragged the panes into the room of the details. Else the panes get narrower before the details go.
+  pub details_give_way: bool,
+}
+
+impl Default for Width {
+  fn default() -> Self {
+    Self {
+      wanted: PANES,
+      details_give_way: false,
+    }
+  }
+}
+
 #[derive(Clone)]
 pub struct Side(Arc<SideInner>);
 
@@ -425,7 +441,7 @@ struct SideInner {
   opened: Signal<OpenTabs>,
   asks: Signal<u64>,
   kept: Signal<Arc<KeptTabs>>,
-  width: Signal<f32>,
+  width: Signal<Width>,
   large: Signal<bool>,
   opened_by_itself: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
@@ -520,7 +536,7 @@ impl Default for Side {
       opened,
       asks: Signal::new(0),
       kept,
-      width: Signal::new(PANES),
+      width: Signal::new(Width::default()),
       large,
       opened_by_itself,
       stand: Truth::new(Stand::default(), Stand::says, show),
@@ -563,13 +579,17 @@ impl Side {
   }
 
   /// What the person wants for all chats. In a window without room for it the panes are narrower.
-  pub fn width(&self) -> &Signal<f32> {
+  pub fn width(&self) -> &Signal<Width> {
     &self.0.width
   }
 
-  pub fn widen(&self, width: f32) {
-    let width = if width.is_finite() { width } else { PANES };
-    set(&self.0.width, width.max(NARROWEST_PANES));
+  pub fn widen(&self, wanted: f32, details_give_way: bool) {
+    let wanted = if wanted.is_finite() { wanted } else { PANES };
+    let width = Width {
+      wanted: wanted.max(NARROWEST_PANES),
+      details_give_way,
+    };
+    set(&self.0.width, width);
   }
 
   pub fn large(&self) -> &Signal<bool> {

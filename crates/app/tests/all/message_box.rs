@@ -1283,7 +1283,7 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   screen.resize(900, SIZE.1);
   screen.settle();
   assert!(screen.is_there(CHANGES), "there is no room for the details");
-  screen.resize(1400, SIZE.1);
+  screen.resize(1340, SIZE.1);
   let file = Pane::File {
     path: "src/import/csv.rs".to_owned(),
   };

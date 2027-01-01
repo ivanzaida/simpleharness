@@ -22,7 +22,7 @@ const SIDEBAR: &str = "title-bar-sidebar";
 const DETAILS: &str = "title-bar-details";
 const FRAME: Duration = Duration::from_millis(16);
 /// Wide enough for the cards or for a pane, but not for both.
-const EITHER: u32 = 1400;
+const EITHER: u32 = 1340;
 const LONG_ENOUGH: Duration = Duration::from_millis(48);
 
 fn held(stage: &Stage, width: u32) -> Screen<'_> {
@@ -132,20 +132,20 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
     assert!(ends <= before, "{ends} after {before}");
     before = ends;
   }
-  assert!(is_between(before, 984.0, 1392.0), "{before}");
+  assert!(is_between(before, 924.0, 1332.0), "{before}");
   if before > cards.x + 20.0 {
     assert!(letters_between(&screen, (cards.x, before)) > 0, "the cards stay there");
   }
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
-  assert_eq!(at(&mut screen, "place-of-panes"), Some((992.0, 1392.0)));
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((932.0, 1332.0)));
 
   presses(&mut screen, "title-bar-panes");
   assert!(!screen.is_there("place-of-panes"));
-  assert_eq!(page(&mut screen).1, 984.0);
+  assert_eq!(page(&mut screen).1, 924.0);
   screen.after(LONG_ENOUGH);
   let ends = page(&mut screen).1;
-  assert!(is_between(ends, 984.0, 1392.0), "{ends}");
+  assert!(is_between(ends, 924.0, 1332.0), "{ends}");
   let seen = letters_between(&screen, (ends + 8.0, EITHER as f32));
   assert!(seen > 10, "it is still seen: {seen}");
   let coming = screen.bounds("place-of-details");
@@ -155,7 +155,7 @@ fn sliding_brings_a_pane_from_the_right_over_the_cards() {
   );
   screen.after(TAKES_A_PLACE);
   screen.after(Duration::ZERO);
-  assert_eq!(page(&mut screen).1, 1392.0);
+  assert_eq!(page(&mut screen).1, 1332.0);
   assert_eq!(screen.bounds("place-of-details"), cards);
 
   let mut screen = held(&stage, EITHER);
@@ -226,7 +226,7 @@ fn sliding_moves_both_sides_at_once() {
   screen.after(LONG_ENOUGH);
   let now = page(&mut screen);
   assert!(
-    is_between(now.0, 8.0, 268.0) && is_between(now.1, 584.0, 992.0),
+    is_between(now.0, 8.0, 268.0) && is_between(now.1, 584.0, 932.0),
     "{now:?}"
   );
   screen.after(TAKES_A_PLACE);
@@ -346,7 +346,7 @@ fn sliding_is_none_where_all_is_there_at_once() {
     screen.after(FRAME * 2);
     assert_ne!(middle_of_box(&mut screen), middle, "{button}: it slides again");
   }
-  screen.resize(1400, 760);
+  screen.resize(1340, 760);
   screen.after(Duration::ZERO);
   assert_eq!(page(&mut screen).0, 8.0, "a window that changes while it slides");
 }
@@ -530,7 +530,7 @@ fn stays(screen: &mut Screen<'_>, before: Stands, what: &str) {
   assert_eq!(stands(screen), before, "{what}");
 }
 
-fn wants_to_edit(stage: &Stage) -> Pane {
+pub fn wants_to_edit(stage: &Stage) -> Pane {
   let call = ToolCall {
     id: "e1".to_owned(),
     tool: "edit_file".to_owned(),
@@ -703,7 +703,7 @@ fn sliding_takes_the_line_of_the_changes_along() {
     });
     assert_eq!(room_of_line(&mut screen), from, "it only begins");
     assert_eq!(screen.is_there(LINE), is_open, "what leaves takes no press");
-    let ends = if is_open { 984.0 } else { 1392.0 };
+    let ends = if is_open { 924.0 } else { 1332.0 };
     for _ in 0..4 {
       screen.after(TAKES_A_PLACE / 8);
       let of_line = (room_of_line(&mut screen) - from) / (to - from);
@@ -728,7 +728,7 @@ fn sliding_takes_the_line_of_the_changes_along() {
 fn sliding_ends_with_the_line_of_the_changes_and_draws_no_frame_more() {
   const SECOND: Duration = Duration::from_secs(1);
   let stage = Stage::drawn();
-  let mut screen = held(&stage, 1160);
+  let mut screen = held(&stage, 1080);
   // In the sidebar the ring of a chat turns in which an agent works.
   presses(&mut screen, SIDEBAR);
   screen.draws_in(SECOND);

@@ -84,7 +84,7 @@ pub struct Beside<'s> {
 impl<'s> Beside<'s> {
   fn on(stage: &'s Stage) -> Self {
     let mut screen = Screen::on(stage);
-    screen.desk.side.widen(520.0);
+    screen.desk.side.widen(520.0, true);
     screen.open(CSV);
     screen.settle();
     Self::of(screen)

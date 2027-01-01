@@ -10,10 +10,10 @@ use lurq::core::ElementRect;
 use lurq::layout::quad::QuadContent;
 use lurq::node::WindowControl;
 use serde_json::json;
-use simpleharness::frame::room::{Fit, Panes, Stands, View, fit};
+use simpleharness::frame::room::{Fit, Panes, Stands, View, Wants, fit};
 use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
-use simpleharness::place::{Dialog, NamedAt, PANES, Page, Pane, Place, Renaming, Side};
+use simpleharness::place::{Dialog, NamedAt, PANES, Page, Pane, Place, Renaming, Side, Width};
 use simpleharness_link::chat::Now;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
@@ -243,7 +243,7 @@ fn frame_marks_the_buttons_of_what_is_on_the_screen() {
   assert!(!is_marked(&mut screen, "title-bar-sidebar"));
   assert!(is_marked(&mut screen, panes));
   assert!(is_marked(&mut screen, details), "there is room for both");
-  screen.resize(1400, 900);
+  screen.resize(1340, 900);
   assert!(!is_marked(&mut screen, details), "the pane has their place");
   screen.click(panes);
   screen.settle();
@@ -392,13 +392,21 @@ fn frame_lets_everything_go_in_its_order() {
   let beside = |width| Some(Stands::Beside(width));
   let over = Some(Stands::Over { is_large: false });
   let large = Some(Stands::Over { is_large: true });
-  let chat = |window, has_sidebar, panes, wide| {
+  let wants = |sidebar, wanted, details_give_way| Wants {
+    sidebar,
+    details: true,
+    width: Width {
+      wanted,
+      details_give_way,
+    },
+  };
+  let chat = |window, panes, wants| {
     let Fit {
       sidebar,
       details,
       panes,
       covers_details,
-    } = fit(window, View::Chat, has_sidebar, panes, wide);
+    } = fit(window, View::Chat, panes, wants);
     assert!(!covers_details);
     (sidebar, details, panes)
   };
@@ -410,27 +418,42 @@ fn frame_lets_everything_go_in_its_order() {
     (756.0, false, Panes::Closed, PANES, (false, true, None)),
     (755.0, false, Panes::Closed, PANES, (false, false, None)),
     (1424.0, true, Panes::Open, PANES, (true, true, beside(400.0))),
-    (1423.0, true, Panes::Open, PANES, (true, false, beside(400.0))),
+    (1423.0, true, Panes::Open, PANES, (true, true, beside(399.0))),
+    (1344.0, true, Panes::Open, PANES, (true, true, beside(320.0))),
+    (1343.0, true, Panes::Open, PANES, (true, false, beside(400.0))),
     (1123.0, true, Panes::Open, PANES, (true, false, beside(399.0))),
     (1044.0, true, Panes::Open, PANES, (true, false, beside(320.0))),
     (1043.0, true, Panes::Open, PANES, (false, false, beside(400.0))),
     (1164.0, false, Panes::Open, PANES, (true, true, beside(400.0))),
-    (1163.0, false, Panes::Open, PANES, (true, false, beside(400.0))),
+    (1163.0, false, Panes::Open, PANES, (true, true, beside(399.0))),
+    (1083.0, false, Panes::Open, PANES, (true, false, beside(400.0))),
     (863.0, false, Panes::Open, PANES, (false, false, beside(399.0))),
     (784.0, true, Panes::Open, PANES, (false, false, beside(320.0))),
     (783.0, true, Panes::Open, PANES, (false, false, over)),
     (1536.0, true, Panes::Open, 512.0, (true, true, beside(512.0))),
-    (1536.0, true, Panes::Open, 513.0, (true, false, beside(513.0))),
-    (1536.0, true, Panes::Open, 2000.0, (true, false, beside(812.0))),
+    (1440.0, true, Panes::Open, 500.0, (true, true, beside(416.0))),
     (2560.0, true, Panes::Large, PANES, (false, false, large)),
     (600.0, true, Panes::Large, PANES, (false, false, large)),
   ] {
     assert_eq!(
-      chat(window, has_sidebar, panes, wide),
+      chat(window, panes, wants(has_sidebar, wide, false)),
       fits,
       "{window} {has_sidebar} {panes:?} {wide}"
     );
   }
+  for (wanted, details, pane) in [(512.0, true, 512.0), (513.0, false, 513.0), (2000.0, false, 812.0)] {
+    let fits = chat(1536.0, Panes::Open, wants(true, wanted, true));
+    assert_eq!(fits, (true, details, beside(pane)), "dragged to {wanted}");
+  }
+  let closed = Wants {
+    details: false,
+    ..wants(true, 500.0, false)
+  };
+  assert_eq!(
+    chat(1440.0, Panes::Open, closed),
+    (true, true, beside(500.0)),
+    "nobody needs the room"
+  );
   for (window, has_sidebar, sidebar, covers_details, panes) in [
     (784.0, true, false, false, beside(320.0)),
     (783.0, true, false, true, over),
@@ -443,10 +466,15 @@ fn frame_lets_everything_go_in_its_order() {
       covers_details,
       panes,
     };
-    let fits = fit(window, View::Chat, has_sidebar, Panes::OpenedByItself, PANES);
+    let fits = fit(
+      window,
+      View::Chat,
+      Panes::OpenedByItself,
+      wants(has_sidebar, PANES, false),
+    );
     assert_eq!(fits, expected, "{window} {has_sidebar}");
   }
-  let new = |window, panes, wide| fit(window, View::NewChat, true, panes, wide);
+  let new = |window, panes, wide| fit(window, View::NewChat, panes, wants(true, wide, false));
   assert_eq!(new(784.0, Panes::Open, PANES).panes, beside(320.0));
   assert_eq!(new(783.0, Panes::Open, PANES).panes, over);
   assert_eq!(new(1536.0, Panes::Large, PANES).panes, beside(952.0));
@@ -459,7 +487,7 @@ fn frame_lets_everything_go_in_its_order() {
     "a chat that has not begun has none"
   );
   for view in [View::NothingYet, View::Settings, View::NoProject] {
-    let fits = fit(836.0, view, true, Panes::Large, PANES);
+    let fits = fit(836.0, view, Panes::Large, wants(true, PANES, false));
     assert_eq!((fits.sidebar, fits.panes), (true, None), "{view:?}");
   }
 }
@@ -479,7 +507,8 @@ fn frame_gives_the_chat_its_room_and_gives_back_the_rest() {
     (1536, (268.0, 1528.0), true, true, None),
     (1536, (268.0, 1120.0), true, true, Some((1128.0, 1528.0))),
     (1424, (268.0, 1008.0), true, true, Some((1016.0, 1416.0))),
-    (1400, (268.0, 984.0), true, false, Some((992.0, 1392.0))),
+    (1400, (268.0, 1008.0), true, true, Some((1016.0, 1392.0))),
+    (1340, (268.0, 924.0), true, false, Some((932.0, 1332.0))),
     (1100, (268.0, 708.0), true, false, Some((716.0, 1092.0))),
     (1040, (8.0, 624.0), false, false, Some((632.0, 1032.0))),
     (800, (8.0, 448.0), false, false, Some((456.0, 792.0))),
@@ -512,7 +541,7 @@ fn frame_gives_the_chat_its_room_and_gives_back_the_rest() {
 
 #[test]
 fn frame_lays_a_pane_over_the_chat_and_a_proposed_change_over_the_lines() {
-  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.resize(760, 760);
@@ -541,7 +570,11 @@ fn frame_lays_a_pane_over_the_chat_and_a_proposed_change_over_the_lines() {
   }
   screen.click("title-bar-panes");
   screen.settle();
+  assert!(!screen.is_there("place-of-panes"));
 
+  opens(&mut screen);
+  let change = sliding::wants_to_edit(&stage);
+  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
   let tabs = side.opened().get_untracked().tabs;
   let proposed = tabs.iter().find(|tab| matches!(tab, Pane::Proposed { .. }));
   side.goes_to(proposed.expect("a change is proposed").clone());
@@ -550,7 +583,6 @@ fn frame_lays_a_pane_over_the_chat_and_a_proposed_change_over_the_lines() {
   assert_eq!((pane.y, pane.height), (lines.y, lines.height));
   screen.picture("frame-pane-over-with-a-change");
 
-  opens(&mut screen);
   side.open(Pane::File {
     path: "src/error.rs".to_owned(),
   });
@@ -885,7 +917,7 @@ fn frame_lays_the_details_over_the_chat_beside_a_pane_and_over_a_pane() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let side = screen.desk.side.clone();
-  screen.resize(1400, 900);
+  screen.resize(1340, 900);
   side.open(CHANGES);
   screen.settle();
   assert!(!is_marked(&mut screen, "title-bar-details"));
@@ -928,7 +960,7 @@ fn frame_closes_what_is_laid_over_with_whatever_is_chosen_in_it() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let side = screen.desk.side.clone();
-  screen.resize(1400, 900);
+  screen.resize(1340, 900);
   side.open(CHANGES);
   screen.settle();
   screen.click("title-bar-details");
@@ -1096,7 +1128,7 @@ fn frame_leads_the_keyboard_on_to_what_was_chosen() {
 #[test]
 fn frame_leads_whoever_opens_a_pane_in_the_details_into_it_and_back() {
   let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
-  for (width, stay_beside) in [(SIZE.0, true), (1400, false), (760, false)] {
+  for (width, stay_beside) in [(SIZE.0, true), (1340, false), (760, false)] {
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
     screen.desk.side.sidebar().set(width > 1000);
@@ -1124,7 +1156,7 @@ fn frame_leads_whoever_opens_a_pane_in_the_details_into_it_and_back() {
 fn frame_closes_a_pane_beside_the_chat_only_from_within() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
-  screen.resize(1400, 900);
+  screen.resize(1340, 900);
   screen.open(CSV);
   tabs_to(&mut screen, "changes");
   screen.key("Enter");
@@ -1155,7 +1187,7 @@ fn frame_leads_back_after_a_choice_in_one_of_two_tabs() {
   let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
   for (row, chosen) in [("helpers", "pane-helper-1"), ("tasks", "pane-task-2")] {
     let mut screen = Screen::on(&stage);
-    screen.resize(1400, 900);
+    screen.resize(1340, 900);
     screen.open(CSV);
     let side = screen.desk.side.clone();
     side.open(CHANGES);
@@ -1213,7 +1245,7 @@ fn frame_leaves_the_focus_to_the_settings_and_leads_back_after_them() {
 
   for (goes, comes_to) in [("Ctrl+,", entry), ("servers", "settings-servers")] {
     let mut screen = Screen::on(&stage);
-    screen.resize(1400, 900);
+    screen.resize(1340, 900);
     screen.open(CSV);
     screen.desk.side.open(CHANGES);
     tabs_to(&mut screen, "title-bar-details");

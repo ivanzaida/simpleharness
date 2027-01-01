@@ -1,9 +1,17 @@
+use std::time::Duration;
+
 use lurq::app::events::MouseButton;
 use lurq::layout::quad::QuadContent;
 use lurq::node::CursorIcon;
+use serde_json::json;
 use simpleharness::place::{Page, Pane, Place};
+use simpleharness_link::approval::Approval;
+use simpleharness_link::chat::Question;
+use simpleharness_link::messages::Ask;
+use simpleharness_link::turn::ToolCall;
 
 use super::{CHANGES, at, lines};
+use crate::support::conversation::who;
 use crate::support::scene::{self, CSV, PARSER};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
@@ -17,6 +25,20 @@ fn opened(stage: &Stage) -> Screen<'_> {
   screen.desk.side.open(CHANGES);
   screen.settle();
   screen
+}
+
+fn wants_to_run(stage: &Stage) -> u64 {
+  let run = Approval {
+    call: ToolCall {
+      id: "r1".to_owned(),
+      tool: "run_command".to_owned(),
+      arguments: json!({ "command": "cargo test" }),
+    },
+    needs: Vec::new(),
+    changes: Vec::new(),
+    offers: Vec::new(),
+  };
+  stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(run)))
 }
 
 fn wide(screen: &mut Screen<'_>) -> f32 {
@@ -239,7 +261,7 @@ fn details_end_above_the_message_box_beside_the_chat_and_over_it() {
   let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
   for (window, place) in [
     ((SIZE.0, 600), "place-of-details"),
-    ((1400, 600), "details-over"),
+    ((1340, 600), "details-over"),
     ((700, 600), "details-over"),
   ] {
     let mut screen = Screen::on(&stage);
@@ -270,15 +292,84 @@ fn details_go_and_come_with_the_room_unless_one_has_closed_them() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   assert_eq!(is_there(&mut screen), [true, true]);
-  for (window, has_details) in [(1423, false), (1424, true)] {
+  screen.desk.side.widen(500.0, false);
+  for (window, has_details, pane) in [
+    (1440, true, 416.0),
+    (1344, true, 320.0),
+    (1343, false, 500.0),
+    (1440, true, 416.0),
+    (SIZE.0, true, 500.0),
+  ] {
     screen.resize(window, SIZE.1);
     assert_eq!(is_there(&mut screen), [true, has_details], "{window}");
+    assert_eq!(wide(&mut screen), pane, "{window}");
     assert!(!screen.is_there("details-over"));
   }
   screen.click("title-bar-details");
   assert_eq!(is_there(&mut screen), [true, false]);
-  for window in [1400, SIZE.0] {
+  for window in [1440, SIZE.0] {
     screen.resize(window, SIZE.1);
     assert_eq!(is_there(&mut screen), [true, false], "{window}: one has closed them");
+    assert_eq!(wide(&mut screen), 500.0, "{window}: nobody needs the room");
   }
+}
+
+#[test]
+fn details_give_way_to_a_pane_that_is_dragged_over_them_until_both_have_room() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  drags(&mut screen, -140.0);
+  for (window, has_details, pane) in [
+    (SIZE.0, false, 540.0),
+    (1500, false, 540.0),
+    (1564, true, 540.0),
+    (1500, true, 476.0),
+  ] {
+    screen.resize(window, SIZE.1);
+    assert_eq!(is_there(&mut screen), [true, has_details], "{window}");
+    assert_eq!(wide(&mut screen), pane, "{window}");
+  }
+}
+
+#[test]
+fn edge_of_the_pane_leaves_the_arrows_to_the_message_box() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.click("message-text");
+  screen.write("ferr");
+  for key in ["Left", "Left", "Right"] {
+    screen.key(key);
+  }
+  screen.write("-");
+  assert_eq!(screen.value("message-text"), "fer-r");
+  assert_eq!(wide(&mut screen), 400.0);
+}
+
+#[test]
+fn edge_of_a_pane_over_the_chat_leaves_a_question_in_sight() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.resize(760, 760);
+  screen.open(CSV);
+  screen.click("message-text");
+  screen.desk.side.open(CHANGES);
+  screen.settle();
+  let pane = screen.bounds("place-of-panes");
+  assert!(pane.y + pane.height > screen.bounds("message").y);
+  let question = wants_to_run(&stage);
+  screen.settle();
+  let (pane, card) = (screen.bounds("place-of-panes"), screen.bounds("approval"));
+  assert!(pane.y + pane.height <= card.y, "{pane:?} {card:?}");
+  screen.wait(Duration::from_millis(600));
+  let allow = screen.bounds("approval-allow").center();
+  screen.click_at(allow.0, allow.1, MouseButton::Left, 1);
+  assert!(
+    screen.desk.side.is_open(&CHANGES),
+    "a press on the card is none beside the pane"
+  );
+  let answered = stage.asked(|ask| match ask {
+    Ask::Answer { question, .. } => Some(*question),
+    _ => None,
+  });
+  assert_eq!(answered, [question]);
 }

@@ -195,8 +195,10 @@ impl Component for Middle {
     ];
     let over = over.map(|(part, key, from, holds)| {
       let holds = holds.filter(|_| laid_over == Some(part)).map(|holds| {
-        let beside = beside.panes();
-        let laid_over = LaidOver { part, beside };
+        let laid_over = LaidOver {
+          part,
+          right_of_chat: beside.panes(),
+        };
         ctx.mount_keyed_with::<PlaceOver>(key, laid_over, vec![holds])
       });
       now.over(ctx, &format!("room-of-{key}"), from, holds)
