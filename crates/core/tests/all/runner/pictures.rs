@@ -9,6 +9,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use futures_util::stream::{self, StreamExt};
 use image::{DynamicImage, ImageFormat};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use simpleharness_core::browser::Net;
 use simpleharness_core::work::Means;
@@ -662,6 +663,20 @@ fn runner_shows_no_picture_from_the_folder_of_a_chat_that_has_lost_its_worktree(
   });
 }
 
+fn markdown(screen: &Screen, chat: ChatId) -> u64 {
+  let is_markdown = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::ShowsMarkdown { .. },
+        ..
+      }
+    )
+  };
+  let mut entries = screen.open[&chat].entries.iter().rev();
+  entries.find(|entry| is_markdown(&entry.what)).unwrap().number
+}
+
 #[test]
 fn runner_shows_in_the_markdown_of_a_command_only_what_it_may_read_and_what_the_person_allows() {
   let folder = tempfile::tempdir().unwrap();
@@ -686,19 +701,7 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
     starts(&screen, &(chat, account.clone(), project.clone()), "/report").await;
     answers(&mut screen, chat, Answer::ToRun(Allows::Once)).await;
     until_ended(&mut screen, chat, 1).await;
-    let entry = {
-      let mut entries = screen.open[&chat].entries.iter();
-      let is_markdown = |what: &What| {
-        matches!(
-          what,
-          What::OfScript {
-            what: ScriptNews::ShowsMarkdown { .. },
-            ..
-          }
-        )
-      };
-      entries.find(|entry| is_markdown(&entry.what)).unwrap().number
-    };
+    let entry = markdown(&screen, chat);
     let got = asks_for(&screen, chat, entry, "out/boat.png", false).await;
     assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
     let whole = files.join("out/boat.png").display().to_string();
@@ -758,6 +761,30 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
       Ok(Reply::BegunFrom { chat, .. }) => chat.id,
       other => panic!("{other:?}"),
     };
+    let nobody = reply + 1000;
+    let waits = asks_for(&screen, chat, nobody, &at(&site, "a.test", "/five.png"), false).await;
+    assert_eq!(waits, ReplyPicture::Ask(at(&site, "a.test", "/five.png")));
+
+    let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+    let full = "CREATE TRIGGER full BEFORE INSERT ON chat_entries WHEN instr(NEW.entry, 'shows_markdown') > 0
+      BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+    database.execute_batch(full).unwrap();
+    starts(&screen, &(chat, account.clone(), project.clone()), "/report").await;
+    answers(&mut screen, chat, Answer::ToRun(Allows::Once)).await;
+    until_ended(&mut screen, chat, 2).await;
+    let unsaved = markdown(&screen, chat);
+    assert!(unsaved > entry);
+    let six = at(&site, "a.test", "/six.png");
+    let waits = asks_for(&screen, chat, unsaved, &six, false).await;
+    assert_eq!(waits, ReplyPicture::Ask(six));
+    let got = asks_for(&screen, chat, unsaved, "mine/boat.png", false).await;
+    assert_eq!(got, ReplyPicture::Link);
+    let asked = site.asked();
+    assert!(
+      !asked.iter().any(|path| ["/five.png", "/six.png"].contains(&&**path)),
+      "{asked:?}"
+    );
+    database.execute_batch("DROP TRIGGER full").unwrap();
     then = Some((chat, copy, entry));
   });
   let (chat, copy, entry) = then.unwrap();

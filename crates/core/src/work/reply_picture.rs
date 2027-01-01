@@ -26,7 +26,7 @@ use crate::browser::{
   gate::{self, Net, Zone},
   is_same_site,
 };
-use crate::conversation::{ChatError, Wrote};
+use crate::conversation::{Author, ChatError};
 use crate::process::Launch;
 use crate::scripts::uses::one_takes_in;
 use crate::tools::{
@@ -125,10 +125,11 @@ impl Work {
     if settings.project(&listed.project).is_none() {
       return ResultOf::Link;
     }
-    let Ok(wrote) = self.command_that_wrote(by).await else {
-      return ResultOf::Failed;
+    let reads = match self.author(by).await {
+      Ok(Author::Command(wrote)) => Some(wrote.reads),
+      Ok(Author::Another | Author::Unknown) => None,
+      Err(_) => return ResultOf::Failed,
     };
-    let reads = wrote.map(|wrote| wrote.reads);
     let trusted = kit::trusted(&settings, &listed.project);
     let Some(worktree) = self.worktree_of(by, &listed).await else {
       return ResultOf::Failed;
@@ -159,8 +160,8 @@ impl Work {
   }
 
   /// Whatever helper the window names: with one it could get around what holds for a command.
-  async fn command_that_wrote(&self, by: Writer) -> Result<Option<Wrote>, ChatError> {
-    self.parts.chats.chat(by.chat).await?.command_that_wrote(by.entry).await
+  async fn author(&self, by: Writer) -> Result<Author, ChatError> {
+    self.parts.chats.chat(by.chat).await?.author(by.entry).await
   }
 
   /// `None` if nobody knows it, `Some(None)` for the folder of the project.
@@ -189,10 +190,12 @@ impl Work {
       Ok(None) => {}
       Err(_) => return ResultOf::Failed,
     }
-    let Ok(wrote) = self.command_that_wrote(by).await else {
-      return ResultOf::Failed;
+    let command = match self.author(by).await {
+      Ok(Author::Command(wrote)) => Some(wrote.command),
+      Ok(Author::Unknown) if !show => return ResultOf::Ask(address),
+      Ok(Author::Another | Author::Unknown) => None,
+      Err(_) => return ResultOf::Failed,
     };
-    let command = wrote.map(|wrote| wrote.command);
     let is_sensitive = sensitive(&address, &url) || self.has_a_key_of_the_person(&address).await;
     let has_failed = locked(&self.pictures.failed).contains(&(chat, name.clone()));
     if !show && (is_sensitive || has_failed || !open.came_in_this_run(entry)) {
