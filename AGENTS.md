@@ -120,7 +120,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   `python scripts/stacks.py <process number>`.
 - Tests with real windows or a limit of real time are named in `ALONE` in `scripts/dev.py`. They run after all others of the same
   `test`, one at a time, and never beside those of another worktree: the second call waits and says so. One without such a test waits
-  for nobody. All of them take about a quarter of an hour, so name a filter. `test --ci` runs them among the others.
+  for nobody. All of them take about twenty minutes, so name a filter. `test --ci` runs them among the others.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 
