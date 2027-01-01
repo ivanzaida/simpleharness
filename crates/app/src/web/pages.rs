@@ -741,9 +741,6 @@ impl Pages {
       let (Some(pages), Some(own)) = (pages.upgrade().map(Self), own.upgrade()) else {
         return false;
       };
-      if own.tabs.with_untracked(|tabs| tabs.is_empty()) {
-        return false;
-      }
       let empty = Tab::new(next_number());
       let number = empty.number;
       let tab = Tab {
@@ -753,12 +750,16 @@ impl Pages {
         is_an_agents: opened.by_an_agent,
         ..empty
       };
-      own.change(|open| {
+      let refused = own.change(|open| {
+        if open.tabs.is_empty() {
+          return Some(tab);
+        }
         let front = open.tabs.iter().position(|tab| tab.number == open.front);
         open.tabs.insert(front.map_or(0, |front| front + 1), tab);
-        open.comes_forward_by_itself(number)
+        open.comes_forward_by_itself(number);
+        None
       });
-      true
+      refused.is_none()
     })
   }
 
@@ -839,26 +840,24 @@ impl Pages {
   }
 
   fn close_one(&self, own: &OfChat, number: u64) {
-    if own
-      .tabs
-      .with_untracked(|tabs| tabs.iter().all(|tab| tab.number == number))
-    {
-      self.has_no_page_any_more(own);
-    }
+    self.pane_goes_with_all_but(own, |tab| tab.number == number);
     let gone = own.change(|open| open.take(number));
+    self.pane_goes_with_all_but(own, |_| false);
     gone.into_iter().for_each(Tab::ends);
     own.lets_go_of_the_chat();
     self.looks_who_is_there();
   }
 
-  /// Said before the last one goes, for another thread can draw between the two.
-  fn has_no_page_any_more(&self, own: &OfChat) {
-    self.0.side.closes_in(own.here(), &Pane::Browser);
+  /// Said before a page goes, for another thread can draw between the two, and after it, for others come and go meanwhile.
+  fn pane_goes_with_all_but(&self, own: &OfChat, goes: impl Fn(&Tab) -> bool) {
+    let has_pages = || own.open.look(|open| !open.tabs.iter().all(goes));
+    self.0.side.goes_with_the_pages(own.here(), has_pages);
   }
 
   fn close_all(&self, own: &OfChat) {
-    self.has_no_page_any_more(own);
+    self.pane_goes_with_all_but(own, |_| true);
     let gone = own.change(std::mem::take);
+    self.pane_goes_with_all_but(own, |_| false);
     gone.tabs.into_iter().for_each(Tab::ends);
     own.lets_go_of_the_chat();
     self.looks_who_is_there();

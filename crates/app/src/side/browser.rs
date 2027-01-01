@@ -69,6 +69,15 @@ impl Component for Browser {
       let (desk, of) = (desk.clone(), of.clone());
       move |address: Arc<str>| _ = desk.pages.go(&chat, of.front().get_untracked(), &address)
     };
+    // A pane that is put away is kept, and would ask again once it is back.
+    ctx.on_effect({
+      let (opened, of) = (desk.side.opened().clone(), of.clone());
+      move || {
+        if !opened.with(|opened| opened.is_open) {
+          of.asks_no_more();
+        }
+      }
+    });
     Self {
       desk,
       of,

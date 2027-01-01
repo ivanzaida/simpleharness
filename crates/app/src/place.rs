@@ -705,8 +705,13 @@ impl Side {
     self.change(|stand| stand.close(pane));
   }
 
-  pub(crate) fn closes_in(&self, chat: ChatHere, pane: &Pane) {
-    self.change(|stand| stand.closes_in(chat, pane));
+  /// `has_pages` is asked while nothing else can change the tabs, so that whoever comes last goes by what is there then.
+  pub(crate) fn goes_with_the_pages(&self, chat: ChatHere, has_pages: impl FnOnce() -> bool) {
+    let has_room = self.0.has_room_beside.get_untracked();
+    self.change(|stand| match has_pages() {
+      true => stand.opens_by_itself(chat, Pane::Browser, has_room),
+      false => stand.closes_in(chat, &Pane::Browser),
+    });
   }
 
   /// In front, whatever is chosen in it. `shows` is for this very one.

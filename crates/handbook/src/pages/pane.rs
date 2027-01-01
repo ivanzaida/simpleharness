@@ -119,6 +119,7 @@ fn tab(id: &str, (symbol, name): (&'static str, &str)) -> Tab {
     symbol,
     name: name.into(),
     whole: (symbol == "file-code").then(|| format!("src/import/{name}").into()),
+    keeps_ctrl_enter: false,
   }
 }
 

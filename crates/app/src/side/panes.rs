@@ -229,6 +229,7 @@ fn tab(words: &Words, chat: &OpenChat, pane: &Pane) -> Tab {
     symbol,
     name,
     whole,
+    keeps_ctrl_enter: false,
   }
 }
 
@@ -250,6 +251,7 @@ fn tab_of_page(words: &Words, tab: &pages::Tab) -> Tab {
     symbol: page.map_or(Who::You, who_is_in).symbol(),
     name: name.unwrap_or_else(|| words.t("browser.new_page")),
     whole: None,
+    keeps_ctrl_enter: true,
   }
 }
 
@@ -281,7 +283,6 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
     Press::CloseTab(key) => {
       if let Some(page) = page_of(&key) {
         if !desk.pages.closes_unless_it_is_used(chat, page) {
-          // It asks over the page.
           side.open(Pane::Browser);
           return;
         }

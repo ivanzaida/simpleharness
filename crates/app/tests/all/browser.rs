@@ -4,10 +4,12 @@ mod keyboard;
 pub mod real;
 pub mod site;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq::core::Effect;
 use lurq_browser::{MenuItem, MenuKind};
 use serde_json::json;
 use simpleharness::chat::transcript::leads_there;
@@ -91,7 +93,6 @@ fn parsed(address: &str) -> Url {
   Url::parse(address).unwrap()
 }
 
-/// As it stands over the page then, it asks nothing and ends nothing.
 pub fn puts_the_pane_away(screen: &mut Screen<'_>) {
   screen.click("close-panes");
   screen.settle();
@@ -338,6 +339,49 @@ fn browser_goes_with_its_last_page() {
     let opened = screen.desk.side.opened().get_untracked();
     assert!(opened.tabs.is_empty() && !opened.is_open, "{opened:?}");
   }
+}
+
+#[test]
+fn browser_has_a_tab_as_long_as_it_has_a_page_whatever_comes_at_the_same_moment() {
+  let stage = Arc::new(stage());
+  let mut screen = screen_on(&stage);
+  let (pages, side) = (screen.desk.pages.clone(), screen.desk.side.clone());
+  let chat = screen.desk.known.shown().get_untracked();
+  let closes = |number| assert!(pages.closes_unless_it_is_used(&chat, number));
+  for _ in 0..200 {
+    for address in [TIMES, OFFICE] {
+      screen.desk.show_beside(&parsed(address));
+    }
+    let both = pages.of(&chat).tabs().get_untracked();
+    let at_once = Barrier::new(both.len());
+    std::thread::scope(|scope| {
+      for tab in both.iter() {
+        scope.spawn(|| {
+          at_once.wait();
+          closes(tab.number);
+        });
+      }
+    });
+    let opened = side.opened().get_untracked();
+    assert!(opened.tabs.is_empty() && !opened.is_open, "{opened:?}");
+  }
+
+  beside(&mut screen, TIMES);
+  let times = stage.web().last();
+  let has_opened = AtomicBool::new(false);
+  let opens_as_it_closes = {
+    let (opened, stage) = (side.opened().clone(), stage.clone());
+    Effect::new(move || {
+      if opened.with(|opened| opened.tabs.is_empty()) && !has_opened.swap(true, Ordering::Relaxed) {
+        assert!(stage.web().opens_a_window(&times, "https://sign-in.example/"));
+      }
+    })
+  };
+  closes(pages.of(&chat).front().get_untracked());
+  drop(opens_as_it_closes);
+  screen.settle();
+  assert!(screen.shows("The page https://sign-in.example/"));
+  assert_eq!(screen.ids("tab-page-").len(), 1);
 }
 
 #[test]

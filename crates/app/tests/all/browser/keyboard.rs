@@ -584,6 +584,21 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
     screen.settle();
     assert_eq!(answers(&stage), 0, "{place}");
   }
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
+  screen.click("tab-changes");
+  for (key, place) in [("Left", "tab-page-"), ("Tab", "close-page-")] {
+    screen.key(key);
+    screen.settle();
+    let focus = screen.focus().unwrap_or_default();
+    assert!(focus.starts_with(place), "{focus}");
+    screen.key("Ctrl+Enter");
+    screen.settle();
+    assert_eq!(answers(&stage), 0, "{focus} behind the changes");
+    assert!(screen.desk.side.is_open(&Pane::Changes { file: None }));
+  }
+  screen.desk.side.open(Pane::Browser);
+  screen.settle();
   screen.click("browser-address");
   screen.settle();
   for _ in 0..2 {

@@ -1823,6 +1823,19 @@ fn browser_agent_box_is_about_the_page_of_the_cross_wherever_one_looks() {
   window.screen.settle();
   assert!(!window.screen.is_there("browser-in-use"), "nor once more");
 
+  for puts_away in ["close-panes", "title-bar-panes"] {
+    window.screen.click(&crosses[0]);
+    window.screen.settle();
+    assert!(window.screen.is_there("browser-in-use"));
+    window.screen.click(puts_away);
+    window.screen.settle();
+    window.screen.wait(LONGER_THAN_A_GLIDE);
+    window.screen.click("title-bar-panes");
+    window.screen.settle();
+    assert!(window.screen.is_there("browser-page"));
+    assert!(!window.screen.is_there("browser-in-use"), "nor after {puts_away}");
+  }
+
   window.screen.click(&crosses[1]);
   window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");

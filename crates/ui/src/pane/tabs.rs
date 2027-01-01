@@ -16,7 +16,7 @@ use super::choices::Choice;
 use super::{ALL, in_one_line, line};
 use crate::controls::{Tipped, focus, icon_button, plain, symbol, tip};
 use crate::i18n::Words;
-use crate::keys::Keys;
+use crate::keys::{Keys, Stroke};
 use crate::menu::{Handle, item, menu};
 use crate::rows::{Tip, cut};
 use crate::signals::set;
@@ -37,6 +37,8 @@ pub struct Tab {
   pub symbol: &'static str,
   pub name: Arc<str>,
   pub whole: Option<Arc<str>>,
+  /// Else it goes on to the chat, and allows what waits there.
+  pub keeps_ctrl_enter: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,7 +267,6 @@ impl Component for Drawn {
   }
 }
 
-/// In their order. The one in front is always among them.
 fn that_fit(widths: &[f32], front: usize, room: f32, more: f32) -> Vec<usize> {
   let gap = Space::Xs.px();
   let needs = |these: &[usize]| these.iter().map(|at| widths[*at] + gap).sum::<f32>() - gap;
@@ -333,6 +334,7 @@ impl Component for OneTab {
         key,
         symbol: sign,
         whole,
+        keeps_ctrl_enter,
         ..
       },
       name,
@@ -371,6 +373,7 @@ impl Component for OneTab {
       move || on_press(Press::CloseTab(key.clone()))
     };
     let closes_by_key = closes.clone();
+    let ctrl_enter = Stroke::from("Ctrl+Enter");
     let tab = components::Button::empty()
       .id(id.clone())
       .ref_element(place)
@@ -395,9 +398,16 @@ impl Component for OneTab {
       .on_mouse_click(MouseButton::Middle, move |_: MouseEvent| closes())
       .on_key_down(move |event: KeyboardEvent| {
         // It hears every key of the window.
-        if event.focus_within && event.key == "Delete" {
+        if !event.focus_within {
+          return;
+        }
+        let is_delete = event.key == "Delete";
+        if is_delete || (keeps_ctrl_enter && ctrl_enter.is(&event)) {
           event.stop_propagation();
           event.prevent_default();
+        }
+        // The focus goes on to the next tab, and a key that is held would close that as well.
+        if is_delete && !event.repeat {
           closes_by_key();
         }
       })
