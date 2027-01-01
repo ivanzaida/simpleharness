@@ -133,6 +133,7 @@ fn of_task() -> OfTask {
     },
     call: "call-8".into(),
     command: "cargo test".into(),
+    description: None,
     begun: AT,
     ended: None,
     lines: vec!["ok".into()],
@@ -214,6 +215,7 @@ fn helper_and_task_of_an_older_version_are_read() {
   .unwrap();
   assert_eq!(older, begun(Terms::default()));
   let task = serde_json::to_value(of_task()).unwrap();
+  assert_eq!(task.get("description"), None);
   let woken: What = serde_json::from_value(json!({"woken": [task]})).unwrap();
   assert_eq!(woken, What::Woken(vec![of_task().into()]));
 }

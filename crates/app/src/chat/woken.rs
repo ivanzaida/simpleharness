@@ -25,6 +25,7 @@ use super::end::again::{free_of_its_agent, is_used_up, model_in};
 use super::end::mended::is_mended;
 use super::mail::{title_or_new, turns};
 use super::step::output::AnsweredProps;
+use super::step::with_command;
 use super::title::TitleNow;
 use super::transcript::reading::Reading;
 use super::transcript::under::BETWEEN_BLOCKS;
@@ -328,19 +329,21 @@ impl Component for One {
     };
     let below = (opens == Opens::Below { is_open: true }).then(|| {
       let output = format!("{id}-output");
-      if of.printed.trim().is_empty() {
-        return in_place_of_output(&output, &words.t("transcript.no_longer_runs"));
-      }
-      let answered = AnsweredProps {
-        id: output.into(),
-        label: words.t_args("transcript.printed", [("command", &of.command)]),
-        answer: Some(Arc::new(ToolAnswer::ok(&*of.printed))),
+      let printed = if of.printed.trim().is_empty() {
+        in_place_of_output(&output, &words.t("transcript.no_longer_runs"))
+      } else {
+        let answered = AnsweredProps {
+          id: output.into(),
+          label: words.t_args("transcript.printed", [("command", &of.command)]),
+          answer: Some(Arc::new(ToolAnswer::ok(&*of.printed))),
+        };
+        answered.mount(ctx)
       };
-      answered.mount(ctx)
+      with_command(&id, of.said.as_ref().map(|said| &*said.command), printed)
     });
     let line = drawn::Woken {
       id: id.into(),
-      of: Subject::Command(of.command),
+      of: of.said.map_or(Subject::Command(of.command), Subject::Said),
       happened,
       opens,
       untold,

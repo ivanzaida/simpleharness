@@ -338,7 +338,6 @@ pub struct Did {
 pub enum Word {
   Plain(String),
   Code(String),
-  Command(Explained),
   Said(Explained),
   Link { name: String, opens: Pane },
   Chat { chat: ChatId, title: Option<String> },
@@ -601,6 +600,9 @@ pub struct OfTask {
   /// Another runner counts its tasks from 1 again, so only both together say which one it is.
   pub begun: u64,
   pub command: Arc<str>,
+  pub said: Option<Explained>,
+  pub call: Arc<str>,
+  pub helper: Option<u32>,
   pub happened: Happened,
   /// Not all of it: what its agent had read already is missing.
   pub printed: Arc<str>,

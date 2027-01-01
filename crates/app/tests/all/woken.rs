@@ -1,3 +1,4 @@
+use serde_json::json;
 use simpleharness::known::{OpenChat, SignInTo};
 use simpleharness_link::chat::{Now, What};
 use simpleharness_link::messages::{Ask, With};
@@ -28,6 +29,7 @@ fn of_task(task: u32, command: &str, code: i32, seconds: u64, printed: &str) -> 
     who: who("Claude Code"),
     call: format!("b{task}"),
     command: command.to_owned(),
+    description: None,
     begun: at - seconds * 1000,
     ended: Some(TaskEnd {
       code,
@@ -192,6 +194,39 @@ fn woken_line_opens_the_pane_of_its_task_or_what_is_known_of_a_task_of_another_r
   screen.click(&row);
   screen.settle();
   assert!(!screen.shows("test reads_feed_with_bom ... FAILED"));
+}
+
+#[test]
+fn woken_line_and_what_was_read_of_a_task_say_its_words_and_open_with_its_command() {
+  const SAYS: &str = "Runs all tests";
+  let mut chat = has_begun_the_tests();
+  let run = json!({"command": TESTS, "description": SAYS, "run_in_background": true});
+  chat.uses("b1", "run_command", run, "It runs in the background, as task 1.");
+  chat.uses("o1", "task_output", json!({"task": 1}), "60 passed so far");
+  chat.text("I wait for the rest.");
+  chat.ends(Ended::Done);
+  chat.add(What::Woken(vec![tests_failed().into()]));
+  chat.begins(&claude());
+  let stage = is_over(chat, Ended::Done);
+  let mut screen = opened(&stage);
+  let woken = line(&mut screen, SAYS);
+  let row = format!("{woken}-line");
+  assert_eq!(screen.label(&row), format!("{SAYS} has ended · 1 failed · 4 min 12 s"));
+  let steps = screen.ids("step-").into_iter();
+  let mut reads = steps.filter(|id| screen.label(id).starts_with(&format!("Read the output of {SAYS}")));
+  let read = reads.next().unwrap();
+  for (row, command, printed) in [
+    (&row, format!("{woken}-command"), "test reads_feed_with_bom ... FAILED"),
+    (&read, format!("{read}-command"), "60 passed so far"),
+  ] {
+    screen.wait(DOUBLE);
+    screen.click(row);
+    screen.settle();
+    assert!(screen.text(&command).contains(TESTS), "{command}");
+    assert!(screen.shows(printed));
+  }
+  screen.leave();
+  screen.picture("woken-in-the-words-of-the-agent");
 }
 
 #[test]

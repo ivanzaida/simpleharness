@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::later::OneOf;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::own_message::OwnMessage;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::Space;
@@ -120,6 +121,31 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("woken::Woken"),
     |shown, (word, id, command, happened, why)| shown.within(COLUMN, word, tried(begins(id, command, happened, why))),
   );
+  let in_words = |id, command: &str, says: &str| {
+    tried(Begins {
+      of: Subject::Said(Explained {
+        command: command.to_owned(),
+        agent: CLAUDE.to_owned(),
+        says: says.to_owned(),
+      }),
+      ..begins(id, "", failed(), None)
+    })
+  };
+  let shown = shown
+    .within(
+      COLUMN,
+      "In the words of its agent, with the command under the pointer",
+      in_words("says", TESTS, "Runs all tests"),
+    )
+    .within(
+      NARROWEST,
+      "The words of an agent, longer than their room",
+      in_words(
+        "says-long",
+        LONG,
+        "Checks the whole workspace, runs all tests and imports week 44",
+      ),
+    );
   let helper = |id, name: &str, agent: &str, how, (commits, not_committed), why| {
     tried(Begins {
       id,

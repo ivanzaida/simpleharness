@@ -901,6 +901,7 @@ mod tests {
       who: main_agent("Codex"),
       call: "a".into(),
       command: "test".into(),
+      description: None,
       begun: 1,
       ended: Some(TaskEnd {
         code: 0,
