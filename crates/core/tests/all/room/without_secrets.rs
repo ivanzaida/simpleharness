@@ -634,6 +634,8 @@ async fn secrets_that_could_not_be_read_are_hidden_as_soon_as_they_can() {
   office.keys.lock(true);
   let (room, mut screen, _goes_on) = begins(&office).await;
   let keys = office.keys.clone();
+  let seen_hidden = CancellationToken::new();
+  let is_hidden_again = seen_hidden.clone();
   let uses = scene(async move |stage: Stage| {
     stage.step(Step::Text(both("First {1}."))).await;
     keys.lock(false);
@@ -641,6 +643,11 @@ async fn secrets_that_could_not_be_read_are_hidden_as_soon_as_they_can() {
     succeeds(stage.uses("run_command", run).await);
     keys.lock(true);
     stage.step(Step::Text(both("Second {1}."))).await;
+    keys.lock(false);
+    while !is_hidden_again.is_cancelled() {
+      stage.step(Step::Text(both("Third {2}."))).await;
+      tokio::time::sleep(Duration::from_millis(10)).await;
+    }
   });
   office.cast.plays(CLAUDE, uses);
   room
@@ -648,18 +655,13 @@ async fn secrets_that_could_not_be_read_are_hidden_as_soon_as_they_can() {
     .await
     .unwrap();
   screen.allow(|_| true).await;
-  let seen = format!("{:?}", screen.done().await);
-  has(&seen, "Second [hidden].");
-
-  office.keys.lock(false);
-  let is_read_again = async {
-    loop {
-      office.cast.plays(CLAUDE, answers("Third {2}."));
-      let seen = format!("{:?}", screen.say(&room, "Again.", CLAUDE).await);
-      if seen.contains("Third [hidden].") {
-        return;
-      }
-    }
-  };
-  in_time(is_read_again).await;
+  let second = screen
+    .until(|what| matches!(what, What::Step(Step::Text(text)) if text.contains("Second")))
+    .await;
+  has(&format!("{second:?}"), "Second [hidden].");
+  screen
+    .until(|what| matches!(what, What::Step(Step::Text(text)) if text.contains("Third [hidden].")))
+    .await;
+  seen_hidden.cancel();
+  screen.done().await;
 }
