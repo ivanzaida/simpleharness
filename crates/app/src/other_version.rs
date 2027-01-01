@@ -27,6 +27,7 @@ use crate::updates;
 
 const OLDER: &str = "device.older";
 const NEWER: &str = "device.newer";
+const BREAKS_OFF: &str = "device.breaks_off";
 /// What was found can come a little after the answer that somebody has looked.
 const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -36,6 +37,11 @@ pub fn older(name: &str, version: &str) -> Told {
 
 pub fn newer(name: &str, version: &str) -> Told {
   told!("device.newer", name, version, own = Messages::VERSION)
+}
+
+/// Most likely another build of the same version, of which the two cannot know.
+pub fn breaks_off(name: &str) -> Told {
+  told!("device.breaks_off", name)
 }
 
 fn to_this_version(device: &str, stops_everything: bool, by_itself: bool) -> link::Ask {
@@ -71,8 +77,7 @@ fn updating(stands: Option<&link::Stands>, device: &str) -> Option<Updating> {
 }
 
 pub fn reached(known: &Known) -> Reached {
-  let is_other =
-    |connection: &Connection| matches!(connection, Connection::Gone { why } if [OLDER, NEWER].contains(&&*why.key));
+  let is_other = |connection: &Connection| matches!(connection, Connection::Gone { why } if [OLDER, NEWER, BREAKS_OFF].contains(&&*why.key));
   match (known.is_away(), known.connection().with(is_other)) {
     (false, _) => Reached::Well,
     (true, true) => Reached::OtherVersion,
