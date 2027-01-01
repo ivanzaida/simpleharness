@@ -17,7 +17,7 @@ use crate::import::Importable;
 use crate::install::{Command, Install, Installed};
 use crate::later::{Times, When};
 use crate::mail::{HeldFile, NotRead};
-use crate::notice::Notice;
+use crate::notice::{Notice, ShownNotice};
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Origin, Page, Surroundings};
 use crate::question::Who;
@@ -212,13 +212,21 @@ pub enum Ask {
   },
   /// By a window that shows more than one computer. Nobody looks for them before that.
   FollowOrigins,
-  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes.
+  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes, but only
+  /// if it has this mark or this is 0.
   ShowNotice {
     computer: String,
     name: String,
     chat: ChatId,
     notice: Option<Notice>,
+    #[serde(default)]
+    mark: u64,
   },
+  /// Those that this runner shows for the chats of another computer, by the id of its device, and that stay until they are over.
+  NoticesOf(String),
+  /// To the runner of the chats, by a window that has come to it from another computer, with what is shown there. The reply has
+  /// those that are over.
+  NoticesOver(Vec<ShownNotice>),
   /// Nothing comes of it if the runner sees a reason against it.
   Suggest {
     chat: ChatId,
@@ -703,6 +711,7 @@ pub enum Reply {
   /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
   WorktreeRemoved(Vec<String>),
   Target(Target),
+  Notices(Vec<ShownNotice>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -749,10 +758,13 @@ pub enum News {
   /// A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
 
-  /// Only to a window on another computer, if it was used last. `None` takes back the one that the chat has.
+  /// Only to a window on another computer, if it was used last. `None` takes back the one with this mark, and is told to all
+  /// windows on other computers, for the one that has shown it can be gone.
   Notice {
     chat: ChatId,
     notice: Option<Notice>,
+    #[serde(default)]
+    mark: u64,
   },
 
   /// This, [`News::Tasks`], [`News::Changes`] and [`News::Lost`] have the `look` of the [`Ask::Open`] that they belong to.

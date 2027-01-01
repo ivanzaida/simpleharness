@@ -7,6 +7,7 @@ pub(crate) mod connection;
 mod for_all;
 mod installs;
 mod looks;
+mod notices;
 mod remembered;
 mod suggesting;
 mod usage;
@@ -326,14 +327,15 @@ impl Known {
     connection::is_one_of_several(self);
   }
 
-  /// Of a chat on another computer, by the runner here.
-  fn shows_notice(&self, chat: ChatId, notice: Option<Notice>) {
+  /// Of a chat on another computer, by the runner here. Without a notice and with 0 as the mark, whichever it shows goes.
+  fn shows_notice(&self, chat: ChatId, notice: Option<Notice>, mark: u64) {
     if let (KeptWith::RunnerHere { here, computer }, Some(name)) = (&self.0.kept_with, self.elsewhere()) {
       here.tells(Ask::ShowNotice {
         computer: computer.to_string(),
         name: name.to_owned(),
         chat,
         notice,
+        mark,
       });
     }
   }
