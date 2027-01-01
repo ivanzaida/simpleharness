@@ -625,6 +625,8 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
+      // There is no tab for it so far.
+      News::Terminal { .. } => {}
       News::SignInAt { page, to } => coming_back::shows(known, page, to),
       News::BrowserCameBack { reception, visit, path } => coming_back::has_come(known, reception, visit, path),
       News::InPage {

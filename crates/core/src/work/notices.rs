@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
@@ -11,6 +12,7 @@ use simpleharness_link::told;
 use simpleharness_link::visible::written_out;
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::{JoinError, spawn_blocking};
+use tokio::time::{Instant, sleep_until};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::room::Parts;
@@ -31,6 +33,8 @@ pub struct Notice {
   pub what: String,
   pub of: String,
   pub words: Option<String>,
+  /// Until the person does something with it, as far as the system lets it.
+  pub stays: bool,
 }
 
 /// Both can take a while, and an error is only for the log.
@@ -44,7 +48,7 @@ pub trait Notifier: Send + Sync + 'static {
 
 pub fn of_this_computer() -> Arc<dyn Notifier> {
   #[cfg(windows)]
-  return Arc::new(windows::WindowsNotices);
+  return Arc::new(windows::WindowsNotices::default());
   #[cfg(target_os = "macos")]
   Arc::new(mac::MacNotices::default())
 }
@@ -90,6 +94,7 @@ impl Notices {
       refused: Refused::default(),
       used_in: None,
       shown_in: HashMap::new(),
+      staying_of_others: HashSet::new(),
     };
     let telling = tokio::spawn(teller.tell(heard, broken_off));
     Arc::new(Self {
@@ -128,6 +133,7 @@ struct Teller {
   /// On another computer, if the person has used that one last.
   used_in: Option<Window<Messages>>,
   shown_in: HashMap<ChatId, Window<Messages>>,
+  staying_of_others: HashSet<Address>,
 }
 
 /// Windows mostly refuses one notice after the other for the same reason.
@@ -147,29 +153,63 @@ impl Teller {
     for chat in broken_off {
       self.act(Act::TakeAway(chat)).await;
     }
-    while let Some(heard) = heard.recv().await {
-      let settings = self.parts.settings.clone();
-      let notify = || settings.now().general.notify;
+    let settings = self.parts.settings.clone();
+    let notify = || settings.now().general.notify;
+    loop {
+      let next_look = self.board.next_look();
+      let heard = tokio::select! {
+        // An answer that lies there already comes before the notice of its question.
+        biased;
+        heard = heard.recv() => heard,
+        () = sleep_until(next_look.unwrap_or_else(Instant::now)), if next_look.is_some() => {
+          for act in self.board.looks_at_the_time(Instant::now(), &notify) {
+            self.act(act).await;
+          }
+          continue;
+        }
+      };
       match heard {
-        Heard::News(news) => {
-          if let Some(act) = self.board.hear(news, &notify) {
+        Some(Heard::News(news)) => {
+          if let Some(act) = self.board.hear(news, Instant::now(), &notify) {
             self.act(act).await;
           }
         }
-        Heard::UsedIn(window) => self.used_in = window,
-        Heard::OfAnother(at, None) => self.take_away(at).await,
-        Heard::OfAnother(at, Some(told)) => {
+        Some(Heard::UsedIn(window)) => self.used_in = window,
+        Some(Heard::OfAnother(at, None)) => {
+          self.staying_of_others.remove(&at);
+          self.take_away(at).await;
+        }
+        Some(Heard::OfAnother(at, Some(told))) => {
           let about = match told.needs_person {
             true => About::Needs,
             false => About::Done,
           };
           if about.is_wanted(notify()) {
+            let stays = about == About::Needs;
+            match stays {
+              true => self.staying_of_others.insert(at.clone()),
+              false => self.staying_of_others.remove(&at),
+            };
             let Told { what, of, words, .. } = told;
-            self.show(Notice { at, what, of, words }).await;
+            self
+              .show(Notice {
+                at,
+                what,
+                of,
+                words,
+                stays,
+              })
+              .await;
           }
         }
-        Heard::NothingMore => return,
+        Some(Heard::NothingMore) | None => break,
       }
+    }
+    for act in self.board.takes_all_away() {
+      self.act(act).await;
+    }
+    for at in mem::take(&mut self.staying_of_others) {
+      self.take_away(at).await;
     }
   }
 

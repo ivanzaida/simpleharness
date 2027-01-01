@@ -750,6 +750,7 @@ fn short(note: &Note) -> String {
     News::Update(_) => "update".to_owned(),
     News::Storage(_) => "storage".to_owned(),
     News::Crash(_) => "crash".to_owned(),
+    News::Terminal { .. } => "terminal".to_owned(),
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),

@@ -22,6 +22,7 @@ use simpleharness_link::scripts::{ForWindow, Script};
 use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings};
 use simpleharness_link::task::Task;
+use simpleharness_link::terminal::{Said, Terminal};
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::update::Update;
 use simpleharness_link::window::{Heard, Link};
@@ -89,6 +90,8 @@ pub struct Screen {
   pub worktrees_changed: usize,
   pub origins: BTreeMap<String, Option<Origin>>,
   pub notices: BTreeMap<ChatId, Option<Notice>>,
+  pub terminals: BTreeMap<ChatId, Terminal>,
+  pub terminal_is_possible: bool,
   pub update: Option<Update>,
   pub crash: Option<Box<Crash>>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
@@ -194,6 +197,8 @@ impl Screen {
       worktrees_changed: 0,
       origins: BTreeMap::new(),
       notices: BTreeMap::new(),
+      terminals: BTreeMap::new(),
+      terminal_is_possible: false,
       update: None,
       crash: None,
       chats: None,
@@ -383,6 +388,11 @@ impl Screen {
       News::Update(update) => self.update = Some(update),
       News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,
+      News::Terminal { chat, said } => match (chat, said) {
+        (Some(chat), Said::Terminal(terminal)) => _ = self.terminals.insert(chat, *terminal),
+        (Some(chat), Said::Closed(_)) => _ = self.terminals.remove(&chat),
+        (_, said) => self.terminal_is_possible = said == Said::Possible(true),
+      },
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);
