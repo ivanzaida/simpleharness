@@ -82,6 +82,7 @@ impl PartialEq for CardProps {
 /// A pane takes the place of the cards, and after it they are to be as they were.
 #[derive(Clone)]
 struct Kept {
+  shows_all_worktrees: Signal<bool>,
   shows_all_agents: Signal<bool>,
   shows_all_pages: Signal<bool>,
   shows_usage: Signal<bool>,
@@ -96,6 +97,7 @@ impl Default for Kept {
   fn default() -> Self {
     let folded = || Signal::new(false);
     Self {
+      shows_all_worktrees: folded(),
       shows_all_agents: folded(),
       shows_all_pages: folded(),
       shows_usage: folded(),

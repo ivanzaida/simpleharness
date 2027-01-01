@@ -5,16 +5,19 @@ use serde_json::Value;
 use simpleharness_link::approval::{Approval, FarReaching, FileChange, Need, Offer as Offered, Part, Special};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
-use simpleharness_link::visible::{name_read_back, written_out};
+use simpleharness_link::visible::name_read_back;
 use simpleharness_link::worktree::{Look, Names, Stand};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
+use simpleharness_ui::worktree::{LostFile, LostFiles, Why};
 
 use crate::chat::mail::title_or_new;
+use crate::chats::losses::commits_stay;
 use crate::place::Proposal;
+use crate::side::worktree::{name, whole};
 
 /// What is too large to be compared stands in the row with all that is known of it.
 pub fn can_be_compared(approval: &Approval) -> bool {
@@ -254,52 +257,50 @@ pub fn wants(
         wants.push(want(words, key, about, &values));
       }
       Need::DeleteWorktree(look) => {
-        let about = About::ToolWith {
-          tool: written_out(&look.worktree.branch).into_owned(),
-          sent: lost_with(words, look),
-        };
-        wants.push(want(words, "approvals.delete_worktree.wants", about, &[]));
+        wants.push(want(
+          words,
+          "approvals.delete_worktree.wants",
+          lost_with(words, look),
+          &[],
+        ));
       }
     }
   }
   wants
 }
 
-fn lost_with(words: &Words, look: &Look) -> Vec<Listed> {
+fn lost_with(words: &Words, look: &Look) -> About {
+  let branch = name(&look.worktree, Some(look)).to_string();
   let Stand::There(contents) = &look.stand else {
-    return vec![Listed {
-      name: String::new(),
-      text: words.t("approvals.delete_worktree.unseen").to_string(),
-      mark: None,
-    }];
+    return About::Worktree {
+      branch,
+      unseen: Some(words.t("approvals.delete_worktree.unseen").to_string()),
+      lost: Vec::new(),
+      stays: None,
+    };
   };
-  let files = |key: &str, names: &Names| {
-    let more = names.count.saturating_sub(names.first.len() as u64);
-    let more = (more > 0).then(|| {
-      words
-        .t_count("approvals.delete_worktree.more", more as usize)
-        .to_string()
+  let files = |id: &str, why, names: &Names| {
+    let files = names.first.iter().map(|path| LostFile {
+      branch: None,
+      path: path.as_str().into(),
     });
-    let shown = names.first.iter().map(|name| written_out(name).into_owned());
-    (names.count > 0).then(|| Listed {
-      name: words.t(key).to_string(),
-      text: shown.chain(more).collect::<Vec<_>>().join("\n"),
-      mark: None,
+    (names.count > 0).then(|| LostFiles {
+      id: id.into(),
+      why,
+      files: files.collect(),
+      count: whole(names.count),
     })
   };
-  let commits = (contents.unmerged > 0).then(|| Listed {
-    name: words.t("approvals.delete_worktree.not_merged").to_string(),
-    text: words
-      .t_count("approvals.delete_worktree.commits", contents.unmerged as usize)
-      .to_string(),
-    mark: None,
-  });
   let lost = [
-    files("approvals.delete_worktree.not_committed", &contents.uncommitted),
-    files("approvals.delete_worktree.ignored", &contents.ignored),
-    commits,
+    files("approval-lost-file", Why::NotCommitted, &contents.uncommitted),
+    files("approval-ignored-file", Why::Ignored, &contents.ignored),
   ];
-  lost.into_iter().flatten().collect()
+  About::Worktree {
+    branch,
+    unseen: None,
+    lost: lost.into_iter().flatten().collect(),
+    stays: commits_stay(words, contents.unmerged, contents.branch.is_some()).map(|stays| stays.to_string()),
+  }
 }
 
 pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {

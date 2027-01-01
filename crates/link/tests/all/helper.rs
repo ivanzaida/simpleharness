@@ -290,6 +290,7 @@ fn helper_goes_on_and_its_worktree_goes_with_the_chat() {
   ];
   let all = all.map(|(helper, made_by_chat, look)| WorktreeOfChat {
     helper,
+    name_of_helper: helper.map(|helper| format!("winter {helper}")),
     made_by_chat,
     look,
   });

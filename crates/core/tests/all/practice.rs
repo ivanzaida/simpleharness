@@ -1559,6 +1559,8 @@ async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
     commits.collect::<Vec<_>>(),
     [("importer", 1), ("routes", 1), ("docs", 0)]
   );
+  let names: Vec<_> = all.iter().map(|of| of.name_of_helper.as_deref()).collect();
+  assert_eq!(names, [Some("importer"), Some("routes"), Some("docs")]);
   assert_helpers_committed_their_own_notes(&all);
 }
 

@@ -345,7 +345,7 @@ fn approvals_name_what_is_lost_with_a_worktree() {
   let asks_with = |stand| {
     let worktree = Worktree {
       id: 1,
-      branch: "winter-feed".to_owned(),
+      branch: "draft".to_owned(),
       stage: Stands::Made,
       folder: format!(r"{FERRY_TIMES}\.simpleharness\worktrees\winter-feed"),
       from: Beginning::default(),
@@ -358,16 +358,20 @@ fn approvals_name_what_is_lost_with_a_worktree() {
     };
     asks("worktree_delete", [Need::DeleteWorktree(Box::new(look))])
   };
-  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md"]);
+  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md", "a.txt"]);
   lost.uncommitted.count = 12;
   lost.ignored = names(&[".env"]);
   let question = asked(&mut screen, asks_with(Stand::There(lost)));
   let says = screen.text("approval-body");
   for part in [
     "Delete the worktree winter-feed",
-    "Not committed src/feed.rs\nnotes.md\nand 10 more",
-    "Ignored by git .env",
-    "Not merged 2 commits stay on their branch",
+    "12 files are not committed and will be lost:",
+    "src/feed.rs",
+    "notes.md",
+    "Show more · 9",
+    "1 file that git ignores goes too:",
+    ".env",
+    "Its 2 commits stay on the branch.",
   ] {
     assert!(says.contains(part), "{part}: {says}");
   }
