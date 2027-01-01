@@ -1,0 +1,83 @@
+{
+  "add": {
+    "button": "Add device",
+    "computer": "On a computer",
+    "computer_says": "Install simpleharness there, open Settings, Devices, choose “Connect” and paste this:",
+    "done": "Done",
+    "line": "For a computer, until {{time}}",
+    "line_for_phone": "For a phone, until {{time}}",
+    "making": "Making a code",
+    "once": "Each code works once.",
+    "phone": "On a phone",
+    "phone_says": "Open simpleharness on the phone and scan this. Without the camera, type this line there:",
+    "title": "Add a device",
+    "to_scan": "Code for a phone"
+  },
+  "connect": {
+    "button": "Connect",
+    "connecting": "Connecting",
+    "from": "Where is this line from?",
+    "from_computer": "From another computer",
+    "from_computer_says": "“Add device” showed it there. That computer and this one can then use each other.",
+    "from_log": "From the log of a new relay",
+    "from_log_says": "This is the first computer that connects to it.",
+    "name": "Name of this computer",
+    "relay": "Relay",
+    "relay_note": "Its address and a code, in one line. “Add device” on a connected device shows it, and so does the log of a new relay.",
+    "says": "Your other devices can then use this computer, also while no window is open here. You can turn that off afterwards.",
+    "title": "Connect to your relay"
+  },
+  "disconnect": {
+    "button": "Disconnect",
+    "says": "It no longer sees your other devices, and they no longer see it. The chats of this computer and its agents go on. To come back it needs a new code.",
+    "title": "Disconnect this computer?"
+  },
+  "new_device": "New device",
+  "none": {
+    "name": "Not connected to a relay",
+    "says": "A small server of your own where your devices meet. It can’t read what they say."
+  },
+  "note": "Work with the chats of your other computers from this one, and with those of all of them from your phone, over a small server of your own.",
+  "offline": "Offline. In the list since {{since}}.",
+  "offline_by": "Offline. In the list since {{since}}, from {{by}}.",
+  "online": "Online. In the list since {{since}}.",
+  "online_by": "Online. In the list since {{since}}, from {{by}}.",
+  "open": "Open",
+  "open_of": "Open {{name}}",
+  "phone": {
+    "can": "It can work with the chats of every computer that your other devices may use.",
+    "connected": "A phone is connected",
+    "iphone": "iPhone",
+    "name": "Name of this phone",
+    "name_note": "The phone itself only says “iPhone”. Your computers show it by this name.",
+    "rename": "Rename phone"
+  },
+  "reaching": "Connecting to {{name}}…",
+  "relay": {
+    "connected": "Connected",
+    "connecting": "Connecting",
+    "not_in": "It doesn’t have this computer in its list any more. If you removed it, disconnect it here too. To come back it needs a new code.",
+    "not_reached": "It doesn’t answer. This computer tries again by itself.",
+    "title": "Relay"
+  },
+  "remove": {
+    "one": "{{name}} (since {{since}})",
+    "one_by": "{{name}} (since {{since}}, from {{by}})",
+    "says": "It no longer sees your other devices, and they no longer see it. Its projects and chats stay there, and its agents go on. It gets in again only with a new code.",
+    "stays": "These can still use each other: {{names}}. If you don’t know one of them, remove it as well.",
+    "title": "Remove {{name}}?"
+  },
+  "removed": "Another device has removed this computer from {{relay}}. To come back it needs a new code.",
+  "rename_of": "Rename {{name}}",
+  "there": "{{project}} on {{computer}}",
+  "this_computer": "This computer",
+  "title": "Devices",
+  "unknown": "Unknown device",
+  "unknown_says": "Only the relay knows it, and it can use none of your computers. If it stays here, remove it.",
+  "use": {
+    "name": "Let my other devices use it",
+    "says": "Also while no window is open here. Off, this computer only sees the others."
+  },
+  "window": "{{name}} - simpleharness",
+  "yours": "Your devices"
+}

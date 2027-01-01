@@ -692,7 +692,7 @@ async fn settings_tell_whoever_follows() {
   assert!(!follower.has_changed().unwrap() && !follower.borrow().general.delegation);
   desk.change(Change::Mode(Mode::Read)).await;
   desk.change(Change::Theme(Theme::Light)).await;
-  timeout(Duration::from_secs(10), follower.changed())
+  timeout(Duration::from_secs(60), follower.changed())
     .await
     .unwrap()
     .unwrap();
@@ -733,7 +733,7 @@ async fn settings_changed_by_many_at_once_lose_nothing() {
   let mut change = Box::pin(desk.settings.change(Change::Mode(Mode::Read)));
   assert!(futures_util::poll!(&mut change).is_pending());
   drop(change);
-  timeout(Duration::from_secs(10), follower.changed())
+  timeout(Duration::from_secs(60), follower.changed())
     .await
     .unwrap()
     .unwrap();

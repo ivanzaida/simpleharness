@@ -331,6 +331,7 @@ fn tidy_up() -> Message {
     text: "Tidy up.".into(),
     images: Vec::new(),
     command: None,
+    device: None,
   }
 }
 
@@ -610,10 +611,8 @@ async fn changes_that_cannot_be_saved_hold_nobody_up_and_are_saved_later() {
   let runner = Runner::new().await;
   let room = runner.chat().await;
   runner.refuse("chat_texts", "text", "one");
-  let begun = Instant::now();
-  room.writes("a.txt", "one\n").await;
-  room.writes("a.txt", "one\ntwo\n").await;
-  assert!(begun.elapsed() < Duration::from_secs(20), "{:?}", begun.elapsed());
+  in_time(room.writes("a.txt", "one\n")).await;
+  in_time(room.writes("a.txt", "one\ntwo\n")).await;
   assert_eq!(room.in_short(), ["+a.txt +2 -0"]);
   assert_eq!(room.compared("a.txt").await, shown("a.txt", None, whole("one\ntwo\n")));
   for table in ["chat_entries", "chat_files", "chat_texts"] {

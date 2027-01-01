@@ -51,6 +51,8 @@ $ARGUMENTS
 
 Start the `design-reviewer` agent with the user's request in their own words and the names of the frames. Leave out your
 reasons: the screen has to speak for itself. Several separate screens can be reviewed at the same time.
+Start it without `read_only`: that takes the Pencil tools away, and then it cannot see the screens. Its role already
+tells it to change nothing.
 
 Fix what it marks **must**. Take or leave the rest, and say which you left. Then send the same agent the names of the
 frames you changed. Stop when no **must** is left, or after three rounds: then show the user what is still open.

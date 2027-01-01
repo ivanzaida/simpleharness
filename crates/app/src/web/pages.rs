@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -9,13 +9,15 @@ use simpleharness_link::question::Who;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::signals::{Truth, set};
+use simpleharness_ui::words::is_on_this_pc;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
+use crate::chat::asking::may_have_to_decide;
 use crate::known::{Known, OpenChat, lock};
-use crate::place::{Pane, Places, Side};
+use crate::place::{ChatHere, PagesLeft, Pane, Places, Side};
 use crate::web::agent::hands::{Because, Hands, Over, REST, Shared, UserNow};
 use crate::web::agent::trace::site_of;
 use crate::web::keyboard::{Keyboard, Part};
@@ -30,6 +32,7 @@ pub(super) struct Inner {
   pub(super) known: Known,
   side: Side,
   places: Places,
+  keys: Keys,
   pub(super) clock: Clock,
   pub(super) runtime: Handle,
   pub(super) calls: Mutex<HashMap<u64, AbortOnDropHandle<()>>>,
@@ -59,25 +62,21 @@ pub struct Use {
 pub struct OfChat {
   identity: u64,
   number: Signal<Option<ChatId>>,
-  project: Signal<Option<String>>,
+  profile: Mutex<Option<String>>,
   listed: Signal<Option<Arc<Shown>>>,
+  side: Side,
   tabs: Signal<Arc<[Tab]>>,
   front: Signal<u64>,
   keyboard: Keyboard,
-  closing: Signal<Option<Arc<Closing>>>,
+  /// The page by its own number, for a tab can go elsewhere meanwhile.
+  closing: Signal<Option<u64>>,
   open: Truth<Open, InTabs>,
   /// Until the runner has listed a new chat, one that it does not list is not gone.
   was_listed: AtomicBool,
   keeps_chat: Mutex<Option<Arc<()>>>,
-  goes_with_its_chat: OnceLock<Effect>,
+  /// The number is known only once the first message was sent.
+  profile_goes_with_it: OnceLock<Effect>,
   _follows_the_turns: Effect,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Closing {
-  /// By their own numbers, for a tab can go elsewhere meanwhile.
-  pages: Vec<u64>,
-  pub closes_pane: bool,
 }
 
 pub(super) struct Found {
@@ -88,7 +87,7 @@ pub(super) struct Found {
 /// Nobody sees it yet, and without a tab it ends when it is let go of.
 pub(super) struct OfAgent {
   page: Arc<dyn Page>,
-  whose: Whose,
+  opened: OpenedAs,
   own: Arc<OfChat>,
   chat: OpenChat,
 }
@@ -99,16 +98,24 @@ impl OfAgent {
   }
 }
 
+#[derive(Clone)]
+struct OpenedAs {
+  whose: Whose,
+  by_an_agent: bool,
+}
+
 struct Open {
   tabs: Vec<Tab>,
   front: u64,
-  closing: Option<Arc<Closing>>,
+  closing: Option<u64>,
+  waits: Option<u64>,
+  left: u64,
 }
 
 struct InTabs {
   tabs: Vec<Tab>,
   front: u64,
-  closing: Option<Arc<Closing>>,
+  closing: Option<u64>,
 }
 
 impl Default for Open {
@@ -117,9 +124,15 @@ impl Default for Open {
       tabs: Vec::new(),
       front: next_number(),
       closing: None,
+      waits: None,
+      left: 0,
     }
   }
 }
+
+/// When one turned from a page, in the order of all tabs of the pane. Of two that came into one place there, such as a page and
+/// a window of it, the second number says which was left last.
+type LastSeen = (u64, u64);
 
 fn next_number() -> u64 {
   static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -134,8 +147,10 @@ pub struct Tab {
   pub page_number: u64,
   pub is_refused: bool,
   pub not_started: Option<Url>,
-  is_left_behind: bool,
+  pub is_new: bool,
   whose: Whose,
+  is_an_agents: bool,
+  last_seen: LastSeen,
   _follows: Option<Arc<[Effect; 2]>>,
 }
 
@@ -143,8 +158,7 @@ pub struct Tab {
 pub enum SignInLasts {
   #[default]
   ForYou,
-  ForProject,
-  WithPage,
+  ForChat,
 }
 
 impl PartialEq for Tab {
@@ -156,7 +170,7 @@ impl PartialEq for Tab {
     };
     is_same
       && (self.number, self.is_refused, &self.not_started) == (other.number, other.is_refused, &other.not_started)
-      && self.is_left_behind == other.is_left_behind
+      && self.is_new == other.is_new
   }
 }
 
@@ -168,28 +182,18 @@ impl Tab {
       page_number: next_number(),
       is_refused: false,
       not_started: None,
-      is_left_behind: false,
+      is_new: false,
       whose: Whose::Yours,
+      is_an_agents: false,
+      last_seen: LastSeen::default(),
       _follows: None,
     }
-  }
-
-  pub fn left_behind(&self) -> Option<String> {
-    match &self.whose {
-      Whose::OfProject(own) if self.is_left_behind => Some(own.clone()),
-      _ => None,
-    }
-  }
-
-  fn is_of_another_than(&self, project: &str) -> bool {
-    self.page.is_some() && matches!(&self.whose, Whose::OfProject(own) if own != project)
   }
 
   pub fn lasts(&self) -> SignInLasts {
     match self.whose {
       Whose::Yours => SignInLasts::ForYou,
-      Whose::OfProject(_) => SignInLasts::ForProject,
-      Whose::AnAgents(_) => SignInLasts::WithPage,
+      Whose::OfChat(_) => SignInLasts::ForChat,
     }
   }
 
@@ -234,19 +238,42 @@ impl Open {
 
   fn take(&mut self, number: u64) -> Option<Tab> {
     let at = self.tabs.iter().position(|tab| tab.number == number)?;
-    let gone = self.tabs.remove(at);
     if self.front == number {
-      let beside = self.tabs.get(at).or(self.tabs.last());
-      self.front = beside.map_or_else(next_number, |tab| tab.number);
+      self.front = self.next_without(number).map_or_else(next_number, |tab| tab.number);
     }
-    Some(gone)
+    Some(self.tabs.remove(at))
+  }
+
+  fn next_without(&self, number: u64) -> Option<&Tab> {
+    let at = self.tabs.iter().position(|tab| tab.number == number);
+    let (before, after) = self.tabs.split_at(at.unwrap_or(self.tabs.len()));
+    // Of those that nobody has looked at it is the one behind it, or else the one before it.
+    let others = before.iter().chain(after.iter().skip(1).rev());
+    others.max_by_key(|tab| tab.last_seen)
+  }
+
+  fn are_left(&self) -> PagesLeft {
+    match self.tabs.is_empty() {
+      true => PagesLeft::None,
+      false => PagesLeft::WithTheOneInFront,
+    }
+  }
+
+  fn left_without(&self, number: u64) -> PagesLeft {
+    match self.next_without(number) {
+      None => PagesLeft::None,
+      Some(next) if self.front == number => PagesLeft::WithOneFromBefore { came: next.last_seen.0 },
+      Some(_) => PagesLeft::WithTheOneInFront,
+    }
   }
 
   fn has_in_front_what_is_asked_about(&self) -> bool {
     let front = self.tabs.iter().find(|tab| tab.number == self.front);
-    let front = front.map(|tab| tab.page_number);
-    let is_it = |closing: &Arc<Closing>| front.is_some_and(|front| closing.pages.contains(&front));
-    self.closing.as_ref().is_some_and(is_it)
+    self.closing.is_some() && self.closing == front.map(|tab| tab.page_number)
+  }
+
+  fn has_what_is_asked_about(&self) -> bool {
+    self.tabs.iter().any(|tab| self.closing == Some(tab.page_number))
   }
 
   /// What nobody has pressed for goes behind a page about which they are asked, and else to the front.
@@ -260,7 +287,7 @@ impl Open {
 }
 
 impl OfChat {
-  fn new(chat: &OpenChat) -> Arc<Self> {
+  fn new(chat: &OpenChat, side: &Side) -> Arc<Self> {
     let open = Open::default();
     let (tabs, front, closing) = (Signal::new(Arc::default()), Signal::new(open.front), Signal::new(None));
     let show = {
@@ -277,7 +304,7 @@ impl OfChat {
     let says = |open: &Open| InTabs {
       tabs: open.tabs.clone(),
       front: open.front,
-      closing: open.closing.clone(),
+      closing: open.closing,
     };
     let listed = chat.listed.clone();
     let follows = |own: Weak<Self>| {
@@ -291,8 +318,9 @@ impl OfChat {
     Arc::new_cyclic(|own| Self {
       identity: chat.identity,
       number: chat.number.clone(),
-      project: chat.project.clone(),
+      profile: Mutex::default(),
       listed: chat.listed.clone(),
+      side: side.clone(),
       tabs,
       front,
       keyboard: Keyboard::default(),
@@ -300,34 +328,55 @@ impl OfChat {
       open: Truth::new(open, says, show),
       was_listed: AtomicBool::new(chat.listed.with_untracked(Option::is_some)),
       keeps_chat: Mutex::default(),
-      goes_with_its_chat: OnceLock::new(),
+      profile_goes_with_it: OnceLock::new(),
       _follows_the_turns: follows(own.clone()),
     })
   }
 
+  /// If it were let go of, nobody could say any more which one it has.
+  fn has_a_profile_without_a_number(&self) -> bool {
+    lock(&self.profile).is_some() && self.number.with_untracked(Option::is_none)
+  }
+
+  fn here(&self) -> ChatHere {
+    ChatHere {
+      identity: self.identity,
+      number: self.number.get_untracked(),
+    }
+  }
+
   /// A question about closing is only about the page in front. Whoever turns to another one does not want to close it now.
   fn change<R>(&self, change: impl FnOnce(&mut Open) -> R) -> R {
+    // Before the own lock: the side pane asks for the pages while it has its own.
+    let came = self.side.pages_came(self.here());
     self.open.change(|open| {
+      let before = open.front;
       let answer = change(open);
+      if open.front != before {
+        open.left += 1;
+        let last_seen = (came, open.left);
+        let left = open.tabs.iter_mut().filter(|tab| tab.number == before);
+        left.for_each(|tab| tab.last_seen = last_seen);
+      }
       if !open.has_in_front_what_is_asked_about() {
+        if open.has_what_is_asked_about() {
+          open.waits = None;
+        }
         open.closing = None;
       }
       answer
     })
   }
 
-  pub fn closing(&self) -> &Signal<Option<Arc<Closing>>> {
+  pub fn closing(&self) -> &Signal<Option<u64>> {
     &self.closing
   }
 
-  /// Whoever reads this in `render` renders again once nobody uses them any more.
-  pub fn are_to_be_closed(&self) -> Vec<Tab> {
-    let Some(closing) = self.closing.get() else {
-      return Vec::new();
-    };
+  pub fn is_to_be_closed(&self) -> Option<Tab> {
+    let closing = self.closing.get()?;
     let tabs = self.tabs.get();
-    let own = tabs.iter().filter(|tab| closing.pages.contains(&tab.page_number));
-    own.filter(|tab| tab.is_used()).cloned().collect()
+    let own = tabs.iter().find(|tab| tab.page_number == closing);
+    own.filter(|tab| tab.is_used()).cloned()
   }
 
   fn asks_no_more_about_what_nobody_uses(&self) {
@@ -338,7 +387,16 @@ impl OfChat {
     }
   }
 
-  fn asks_no_more(&self) {
+  /// The question itself goes with the browser, which knows whether it had the focus.
+  fn lets_wait_what_came_during_the_question(&self) {
+    self.change(|open| {
+      if open.closing.is_some() {
+        open.waits = None;
+      }
+    });
+  }
+
+  pub fn asks_no_more(&self) {
     self.change(|open| open.closing = None);
   }
 
@@ -346,7 +404,8 @@ impl OfChat {
     &self.tabs
   }
 
-  /// As long as there is no tab, the number that the first one gets.
+  /// The one that was there last, also while a tab of another kind is in front of it. As long as there is no page, the number
+  /// that the first one gets.
   pub fn front(&self) -> &Signal<u64> {
     &self.front
   }
@@ -371,17 +430,10 @@ impl OfChat {
     }
   }
 
-  fn asks_before_closing(&self, used: &[Tab], closes_pane: bool) {
-    let Some(first) = used.first() else { return };
-    let closing = Closing {
-      pages: used.iter().map(|tab| tab.page_number).collect(),
-      closes_pane,
-    };
+  fn asks_before_closing(&self, used: &Tab) {
     self.change(|open| {
-      if !used.iter().any(|tab| tab.number == open.front) {
-        open.front = first.number;
-      }
-      open.closing = Some(Arc::new(closing));
+      open.front = used.number;
+      open.closing = Some(used.page_number);
     });
   }
 
@@ -404,6 +456,16 @@ impl OfChat {
       .with_untracked(|tabs| tabs.iter().find(|tab| tab.page_number == page_number).cloned())
   }
 
+  fn sees(&self, number: u64) {
+    let is_new = |tab: &Tab| tab.number == number && tab.is_new;
+    if self.tabs.with(|tabs| tabs.iter().any(is_new)) {
+      self.change(|open| {
+        let seen = open.tabs.iter_mut().filter(|tab| tab.number == number);
+        seen.for_each(|tab| tab.is_new = false);
+      });
+    }
+  }
+
   fn is_in_front_with(&self, tab: &Tab, there: fn(&Keyboard) -> bool) -> bool {
     self.front.get_untracked() == tab.number && there(&self.keyboard)
   }
@@ -413,12 +475,6 @@ impl OfChat {
       lock(&self.keeps_chat).take();
     }
   }
-
-  pub fn has_page(&self) -> bool {
-    self
-      .tabs
-      .with_untracked(|tabs| tabs.iter().any(|tab| tab.page.is_some()))
-  }
 }
 
 impl Pages {
@@ -426,6 +482,7 @@ impl Pages {
     web: Arc<dyn Web>,
     known: &Known,
     (side, places): (&Side, &Places),
+    keys: &Keys,
     clock: Clock,
     runtime: Handle,
   ) -> Self {
@@ -441,6 +498,7 @@ impl Pages {
       known: known.clone(),
       side: side.clone(),
       places: places.clone(),
+      keys: keys.clone(),
       clock,
       runtime,
       calls: Mutex::default(),
@@ -461,7 +519,89 @@ impl Pages {
       let (web, settings) = (pages.0.web.clone(), known.settings().clone());
       Effect::new(move || web.tells_the_theme(settings.with(|settings| settings.general.theme)))
     };
-    lock(&pages.0.rules).extend([go_with_their_chat, look_like_the_window]);
+    let profiles_go_with_their_chat = {
+      let (pages, there) = (Arc::downgrade(&pages.0), known.there().clone());
+      Effect::new(move || {
+        let is_told = there.with(Option::is_some);
+        if let Some(pages) = pages.upgrade().map(Self).filter(|_| is_told) {
+          pages.deletes_the_profiles_without_a_chat();
+        }
+      })
+    };
+    let profiles_of_projects_go = {
+      let (pages, there) = (Arc::downgrade(&pages.0), known.there().clone());
+      let (settings, chats) = (known.settings().clone(), known.chats().clone());
+      let named = Mutex::new(None::<BTreeSet<String>>);
+      Effect::new(move || {
+        let mut projects: BTreeSet<String> = settings.with(|settings| {
+          let folders = settings.projects.iter().map(|project| project.folder.clone());
+          folders.collect()
+        });
+        chats.with(|chats| projects.extend(chats.iter().map(|shown| shown.chat.project.clone())));
+        let is_told = there.with(Option::is_some);
+        let Some(pages) = pages.upgrade().map(Self).filter(|_| is_told) else {
+          return;
+        };
+        let mut named = lock(&named);
+        // Old ones can be there although no project is left, so the first look is taken without any.
+        let is_the_first = named.is_none();
+        let named = named.get_or_insert_default();
+        let new: Vec<_> = projects.difference(named).cloned().collect();
+        if is_the_first || !new.is_empty() {
+          named.extend(new.iter().cloned());
+          pages.0.web.deletes_those_of_projects(new);
+          pages.deletes_the_profiles_without_a_chat();
+        }
+      })
+    };
+    let come_to_the_front = {
+      let (pages, shown) = (Arc::downgrade(&pages.0), known.shown().clone());
+      Effect::new(move || {
+        let chat = shown.get();
+        if !may_have_to_decide(&chat)
+          && let Some(pages) = pages.upgrade().map(Self)
+          && let Some(own) = pages.known_of(&chat)
+        {
+          pages.brings_what_waits(&own);
+        }
+      })
+    };
+    let stays_behind = {
+      let (pages, turned) = (Arc::downgrade(&pages.0), side.turned_from_pages().clone());
+      Effect::new(move || {
+        let chat = turned.get();
+        if let Some(pages) = pages.upgrade().map(Self)
+          && let Some(own) = chat.and_then(|chat| lock(&pages.0.of_chats).get(&chat).cloned())
+        {
+          own.lets_wait_what_came_during_the_question();
+        }
+      })
+    };
+    let are_seen = {
+      let (pages, shown, opened) = (Arc::downgrade(&pages.0), known.shown().clone(), side.opened().clone());
+      Effect::new(move || {
+        let (chat, has_a_page_in_front) = (
+          shown.get(),
+          opened.with(|opened| opened.shown() == Some(&Pane::Browser)),
+        );
+        if let Some(pages) = pages.upgrade().map(Self).filter(|_| has_a_page_in_front)
+          && let Some(own) = pages.known_of(&chat)
+          // The pane is already that of the next chat while this one is still shown.
+          && pages.0.side.is_of(own.here())
+        {
+          own.sees(own.front.get());
+        }
+      })
+    };
+    lock(&pages.0.rules).extend([
+      come_to_the_front,
+      stays_behind,
+      are_seen,
+      go_with_their_chat,
+      profiles_go_with_their_chat,
+      profiles_of_projects_go,
+      look_like_the_window,
+    ]);
     known.hears_of_pages({
       let pages = Arc::downgrade(&pages.0);
       move |wanted| {
@@ -478,16 +618,36 @@ impl Pages {
     if let Some(own) = of_chats.get(&chat.identity) {
       return own.clone();
     }
-    of_chats.retain(|_, own| Arc::strong_count(own) > 1 || own.tabs.with_untracked(|tabs| !tabs.is_empty()));
-    let own = OfChat::new(chat);
+    of_chats.retain(|_, own| {
+      let has_tabs = own.tabs.with_untracked(|tabs| !tabs.is_empty());
+      Arc::strong_count(own) > 1 || has_tabs || own.has_a_profile_without_a_number()
+    });
+    let own = OfChat::new(chat, &self.0.side);
     of_chats.insert(chat.identity, own.clone());
     drop(of_chats);
-    own.goes_with_its_chat.get_or_init(|| self.go_into_the_project_of(&own));
+    own
+      .profile_goes_with_it
+      .get_or_init(|| self.gives_the_profile_its_number(&own));
     own
   }
 
   fn known_of(&self, chat: &OpenChat) -> Option<Arc<OfChat>> {
     lock(&self.0.of_chats).get(&chat.identity).cloned()
+  }
+
+  /// Whoever calls this in `render` renders again when it changes.
+  pub fn has_a_new_one_in(&self, chat: &OpenChat) -> bool {
+    let own = self.known_of(chat);
+    own.is_some_and(|own| own.tabs.with(|tabs| tabs.iter().any(|tab| tab.is_new)))
+  }
+
+  pub fn is_somebody_writing_in(&self, chat: &OpenChat) -> bool {
+    self.has_a_page_in_front() && self.known_of(chat).is_some_and(|own| own.keyboard.is_in_the_pane())
+  }
+
+  fn has_a_page_in_front(&self) -> bool {
+    let opened = self.0.side.opened();
+    opened.with_untracked(|opened| opened.shown() == Some(&Pane::Browser))
   }
 
   pub fn keyboard_goes_on_in(&self, chat: &OpenChat) {
@@ -496,24 +656,39 @@ impl Pages {
     }
   }
 
-  fn go_into_the_project_of(&self, own: &Arc<OfChat>) -> Effect {
-    let (pages, project, own) = (Arc::downgrade(&self.0), own.project.clone(), Arc::downgrade(own));
+  fn gives_the_profile_its_number(&self, own: &Arc<OfChat>) -> Effect {
+    let (web, number, own) = (self.0.web.clone(), own.number.clone(), Arc::downgrade(own));
     Effect::new(move || {
-      // It is known only once the runner has told of the chat.
-      let Some(project) = project.get() else { return };
-      let (Some(pages), Some(own)) = (pages.upgrade(), own.upgrade()) else {
-        return;
-      };
-      let of_another = own.change(|open| {
-        open.tabs.iter_mut().for_each(|tab| tab.is_left_behind = false);
-        let of_another = open.tabs.iter().filter(|tab| tab.is_of_another_than(&project));
-        of_another.map(|tab| tab.number).collect::<Vec<_>>()
-      });
-      for number in of_another {
-        let goes = goes_into_the_project(Arc::downgrade(&pages), Arc::downgrade(&own), number);
-        pages.runtime.spawn(goes);
+      let number = number.get();
+      if let Some(own) = own.upgrade()
+        && let Some(name) = &*lock(&own.profile)
+      {
+        web.profiles().belongs_to(name, number);
       }
     })
+  }
+
+  fn of_chat(&self, own: &OfChat) -> Whose {
+    let mut profile = lock(&own.profile);
+    let name = profile.get_or_insert_with(|| self.0.web.profiles().of(own.number.get_untracked()));
+    Whose::OfChat(name.clone())
+  }
+
+  fn whose(&self, own: &OfChat, address: &Url) -> Whose {
+    match is_on_this_pc(address) {
+      true => self.of_chat(own),
+      false => Whose::Yours,
+    }
+  }
+
+  fn deletes_the_profiles_without_a_chat(&self) {
+    let (web, there) = (self.0.web.clone(), self.0.known.there().clone());
+    self.0.runtime.spawn_blocking(move || {
+      // Looked up only now: one that has begun meanwhile can have a profile already.
+      let is_there = |chat| there.with_untracked(|there| there.as_ref().is_none_or(|there| there.contains(&chat)));
+      let over = web.profiles().without_a_chat(is_there);
+      over.iter().for_each(|name| web.deletes(name));
+    });
   }
 
   pub fn can_be_shown(&self) -> bool {
@@ -535,29 +710,36 @@ impl Pages {
         own.was_listed.store(true, Ordering::Relaxed);
       } else if own.was_listed.load(Ordering::Relaxed) {
         self.close_all(&own);
+        lock(&own.profile).take();
       }
     }
   }
 
   pub fn show(&self, chat: &OpenChat) {
     let own = self.of(chat);
-    if !own.has_page() {
+    own.change(|open| {
+      if open.tabs.is_empty() {
+        open.tabs.push(Tab::new(open.front));
+      }
+    });
+    keeps(&own, chat);
+    let front = own.tab(own.front.get_untracked());
+    if front.is_some_and(|tab| tab.page.is_none()) {
       own.keyboard.leads_to_the_address();
     }
   }
 
   pub fn add(&self, chat: &OpenChat) {
     let own = self.of(chat);
-    if own.tabs.with_untracked(|tabs| !tabs.is_empty()) {
-      own.change(|open| {
-        let empty = open.tabs.iter().find(|tab| tab.page.is_none()).map(|tab| tab.number);
-        open.front = empty.unwrap_or_else(|| {
-          let number = next_number();
-          open.tabs.push(Tab::new(number));
-          number
-        });
+    own.change(|open| {
+      let empty = open.tabs.iter().find(|tab| tab.page.is_none()).map(|tab| tab.number);
+      open.front = empty.unwrap_or_else(|| {
+        let number = next_number();
+        open.tabs.push(Tab::new(number));
+        number
       });
-    }
+    });
+    keeps(&own, chat);
     own.keyboard.leads_to_the_address();
   }
 
@@ -608,7 +790,7 @@ impl Pages {
       });
       return false;
     };
-    let whose = Whose::of(&address, own.project.get_untracked());
+    let whose = self.whose(&own, &address);
     match tab {
       Some(Tab {
         page: Some(page),
@@ -628,19 +810,6 @@ impl Pages {
     }
     keeps(&own, chat);
     true
-  }
-
-  pub fn decides_what_becomes_of(&self, chat: &OpenChat, number: u64, is_closed: bool) {
-    let own = self.of(chat);
-    if is_closed {
-      self.close_one(&own, number);
-      return;
-    }
-    own.change(|open| {
-      for tab in open.tabs.iter_mut().filter(|tab| tab.number == number) {
-        tab.is_left_behind = false;
-      }
-    });
   }
 
   pub fn lose_the_keyboard_to_a_press(&self, chat: &OpenChat, keys: &Keys, at: (f32, f32)) -> bool {
@@ -672,7 +841,7 @@ impl Pages {
   }
 
   fn go_anew(&self, own: &Arc<OfChat>, number: u64, address: &Url, behind: Option<u64>) {
-    let whose = Whose::of(address, own.project.get_untracked());
+    let whose = self.whose(own, address);
     let tab = self.tab_at(own, number, address, whose);
     let before = own.change(|open| {
       let before = open.tabs.iter().find(|tab| tab.number == number).cloned();
@@ -683,28 +852,12 @@ impl Pages {
     drop(before);
   }
 
-  /// Also one at a site that a link has led to stays a page of the project.
-  fn go_into_the_project(&self, own: &Arc<OfChat>, number: u64, address: &Url) {
-    let whose = Whose::OfProject(own.project.get_untracked().unwrap_or_default());
-    let tab = self.tab_at(own, number, address, whose);
-    let is_theirs_alone = |tab: &Tab| tab.hands().is_some_and(|hands| !hands.is_shared());
-    if let Some(hands) = tab
-      .hands()
-      .filter(|_| own.tab(number).as_ref().is_some_and(is_theirs_alone))
-    {
-      hands.shares(Shared::Not);
-    }
-    let before = own.change(|open| {
-      let before = open.tabs.iter_mut().find(|own| own.number == number)?;
-      Some(std::mem::replace(before, tab))
-    });
-    before.into_iter().for_each(Tab::ends);
-    self.looks_who_is_there();
-  }
-
   fn tab_at(&self, own: &Arc<OfChat>, number: u64, address: &Url, whose: Whose) -> Tab {
-    let on_window = self.takes_windows(own, &whose);
-    let page = self.0.web.open(address, &whose, &on_window);
+    let opened = OpenedAs {
+      whose: whose.clone(),
+      by_an_agent: false,
+    };
+    let page = self.0.web.open(address, &whose, &self.takes_windows(own, opened));
     let empty = Tab::new(number);
     Tab {
       not_started: page.is_none().then(|| address.clone()),
@@ -715,29 +868,31 @@ impl Pages {
     }
   }
 
-  fn takes_windows(&self, own: &Arc<OfChat>, whose: &Whose) -> OnWindow {
-    let (pages, own, whose) = (Arc::downgrade(&self.0), Arc::downgrade(own), whose.clone());
+  fn takes_windows(&self, own: &Arc<OfChat>, opened: OpenedAs) -> OnWindow {
+    let (pages, own) = (Arc::downgrade(&self.0), Arc::downgrade(own));
     Arc::new(move |page| {
       let (Some(pages), Some(own)) = (pages.upgrade().map(Self), own.upgrade()) else {
         return false;
       };
-      if own.tabs.with_untracked(|tabs| tabs.is_empty()) {
-        return false;
-      }
       let empty = Tab::new(next_number());
       let number = empty.number;
       let tab = Tab {
         _follows: Some(pages.follows(&own, empty.page_number, &*page)),
         page: Some(page),
-        whose: whose.clone(),
+        whose: opened.whose.clone(),
+        is_an_agents: opened.by_an_agent,
         ..empty
       };
-      own.change(|open| {
+      let refused = own.change(|open| {
+        if open.tabs.is_empty() {
+          return Some(tab);
+        }
         let front = open.tabs.iter().position(|tab| tab.number == open.front);
         open.tabs.insert(front.map_or(0, |front| front + 1), tab);
-        open.comes_forward_by_itself(number)
+        open.comes_forward_by_itself(number);
+        None
       });
-      true
+      refused.is_none()
     })
   }
 
@@ -763,41 +918,30 @@ impl Pages {
     })
   }
 
-  pub fn closes_unless_it_is_used(&self, chat: &OpenChat, number: u64, closes_pane: bool) -> bool {
+  pub fn closes_unless_it_is_used(&self, chat: &OpenChat, number: u64) -> bool {
     let own = self.of(chat);
     if let Some(tab) = own.tab(number).filter(Tab::is_used_untracked) {
-      own.asks_before_closing(&[tab], closes_pane);
+      own.asks_before_closing(&tab);
       return false;
     }
     self.close_one(&own, number);
     true
   }
 
-  pub fn may_put_away(&self, chat: &OpenChat) -> bool {
-    let own = self.of(chat);
-    let tabs = own.tabs.get_untracked();
-    let used: Vec<_> = tabs.iter().filter(|tab| tab.is_used_untracked()).cloned().collect();
-    own.asks_before_closing(&used, true);
-    used.is_empty()
-  }
-
   pub fn keeps_open(&self, chat: &OpenChat) {
-    self.of(chat).asks_no_more();
+    let own = self.of(chat);
+    own.asks_no_more();
+    self.brings_what_waits_if_nobody_decides(&own);
   }
 
   /// If the turn has ended at that moment nothing is asked any more, and nothing is closed.
-  pub fn closes_anyway(&self, chat: &OpenChat) -> Option<Arc<Closing>> {
+  pub fn closes_anyway(&self, chat: &OpenChat) {
     let own = self.of(chat);
     own.asks_no_more_about_what_nobody_uses();
-    let closing = own.change(|open| open.closing.take())?;
-    let tabs = own.tabs.get_untracked();
-    let used = tabs.iter().filter(|tab| closing.pages.contains(&tab.page_number));
-    let used: Vec<u64> = used
-      .filter(|tab| tab.is_used_untracked())
-      .map(|tab| tab.number)
-      .collect();
-    used.into_iter().for_each(|number| self.close_one(&own, number));
-    Some(closing)
+    let closing = own.change(|open| open.closing.take());
+    if let Some(tab) = closing.and_then(|page| own.tab_of(page)) {
+      self.close_one(&own, tab.number);
+    }
   }
 
   pub fn asks_nothing_more(&self) {
@@ -811,10 +955,10 @@ impl Pages {
   /// Not while something of a page is locked.
   fn looks_who_is_there(&self) {
     self.0.uses.change(|()| ());
-    self
-      .all()
-      .iter()
-      .for_each(|own| own.asks_no_more_about_what_nobody_uses());
+    for own in self.all() {
+      own.asks_no_more_about_what_nobody_uses();
+      self.brings_what_waits_if_nobody_decides(&own);
+    }
   }
 
   fn hears_who_is_there(&self, page: &dyn Page) {
@@ -831,14 +975,55 @@ impl Pages {
   }
 
   fn close_one(&self, own: &OfChat, number: u64) {
-    let gone = own.change(|open| open.take(number));
+    self.pane_goes_with(own, |open| open.left_without(number));
+    let (gone, next) = own.change(|open| {
+      let left = open.left_without(number);
+      let gone = open.take(number);
+      (gone, (left, open.front))
+    });
+    self.pane_goes_with(own, |open| match next {
+      (left @ PagesLeft::WithOneFromBefore { .. }, front) if open.front == front && !open.tabs.is_empty() => left,
+      _ => open.are_left(),
+    });
     gone.into_iter().for_each(Tab::ends);
     own.lets_go_of_the_chat();
     self.looks_who_is_there();
   }
 
+  /// To be called before it goes without a press. Ctrl can be down already, and its Enter would allow something in the chat.
+  fn takes_the_keys_of(&self, own: &OfChat, number: u64) {
+    if own.front.get_untracked() == number && self.has_the_keys(own) {
+      self.0.keys.have_lost_what_they_were_for();
+    }
+  }
+
+  /// The same for a page that stays, but may go behind what comes by itself.
+  pub fn lose_the_keys_if_hidden(&self, chat: &OpenChat, by: impl FnOnce()) {
+    let had_them = self.known_of(chat).is_some_and(|own| self.has_the_keys(&own));
+    by();
+    if had_them && !self.has_a_page_in_front() {
+      self.0.keys.have_lost_what_they_were_for();
+    }
+  }
+
+  fn has_the_keys(&self, own: &OfChat) -> bool {
+    let is_shown = self
+      .0
+      .known
+      .shown()
+      .with_untracked(|shown| shown.identity == own.identity);
+    is_shown && self.has_a_page_in_front() && (own.keyboard.was_last_in_the_pane() || own.keyboard.is_in_the_pane())
+  }
+
+  /// Said before a page goes, for another thread can draw between the two, and after it, for others come and go meanwhile.
+  fn pane_goes_with(&self, own: &OfChat, left: impl FnOnce(&Open) -> PagesLeft) {
+    self.0.side.goes_with_the_pages(own.here(), || own.open.look(left));
+  }
+
   fn close_all(&self, own: &OfChat) {
+    self.pane_goes_with(own, |_| PagesLeft::None);
     let gone = own.change(std::mem::take);
+    self.pane_goes_with(own, Open::are_left);
     gone.tabs.into_iter().for_each(Tab::ends);
     own.lets_go_of_the_chat();
     self.looks_who_is_there();
@@ -867,6 +1052,11 @@ impl Pages {
   /// After [`Self::end`], and once nothing draws a page any more.
   pub fn end_the_browser(&self) {
     self.0.web.ends();
+  }
+
+  pub fn begin_again(&self) {
+    self.0.web.begins_again();
+    self.0.is_over.send_replace(false);
   }
 }
 
@@ -935,31 +1125,6 @@ fn keeps(own: &OfChat, chat: &OpenChat) {
   lock(&own.keeps_chat).get_or_insert_with(|| chat.keep_open());
 }
 
-async fn goes_into_the_project(pages: Weak<Inner>, own: Weak<OfChat>, number: u64) {
-  let page = own.upgrade().and_then(|own| own.tab(number)?.page);
-  let Some(page) = page else { return };
-  let is_written_in = page.is_written_in().await;
-  let (Some(pages), Some(own)) = (pages.upgrade().map(Pages), own.upgrade()) else {
-    return;
-  };
-  let project = own.project.get_untracked().unwrap_or_default();
-  // It can have gone meanwhile, or the chat is back in its project.
-  let Some(tab) = own.tab(number).filter(|tab| tab.is_of_another_than(&project)) else {
-    return;
-  };
-  let is_it = |own: &Arc<dyn Page>| Arc::ptr_eq(own, &page);
-  let address = Url::parse(&page.address().get_untracked()).ok();
-  match address {
-    _ if !tab.page.as_ref().is_some_and(is_it) => {}
-    Some(address) if !is_written_in => pages.go_into_the_project(&own, number, &address),
-    _ => own.change(|open| {
-      for tab in open.tabs.iter_mut().filter(|tab| tab.number == number) {
-        tab.is_left_behind = true;
-      }
-    }),
-  }
-}
-
 async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
   loop {
     let writes_on = {
@@ -976,6 +1141,7 @@ async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
         return;
       }
       if !own.is_in_front_with(&tab, |keyboard| keyboard.is_in(Part::Address)) {
+        pages.takes_the_keys_of(&own, tab.number);
         pages.close_one(&own, tab.number);
         return;
       }
@@ -1002,7 +1168,7 @@ impl Pages {
     let tab = self.of_number(chat)?.tab_of(page_number)?;
     Some(Found {
       page: tab.page?,
-      is_an_agents: matches!(tab.whose, Whose::AnAgents(_)),
+      is_an_agents: tab.is_an_agents,
     })
   }
 
@@ -1019,6 +1185,7 @@ impl Pages {
   pub(super) fn closes_for_an_agent(&self, chat: ChatId, page_number: u64) {
     let Some(own) = self.of_number(chat) else { return };
     if let Some(tab) = own.tab_of(page_number) {
+      self.takes_the_keys_of(&own, tab.number);
       let had_the_keyboard = own.is_in_front_with(&tab, Keyboard::is_in_the_pane);
       if had_the_keyboard {
         own.keyboard.leaves_the_pane();
@@ -1041,17 +1208,30 @@ impl Pages {
 
   pub(super) fn opens_for_an_agent(&self, chat: ChatId, address: &Url) -> Option<OfAgent> {
     let chat = self.0.known.chat(chat);
-    let (own, whose) = (self.of(&chat), Whose::an_agents());
-    let on_window = self.takes_windows(&own, &whose);
-    let page = self.0.web.open(address, &whose, &on_window)?;
+    let own = self.of(&chat);
+    let opened = OpenedAs {
+      whose: self.of_chat(&own),
+      by_an_agent: true,
+    };
+    let on_window = self.takes_windows(&own, opened.clone());
+    let page = self.0.web.open(address, &opened.whose, &on_window)?;
     self.hears_who_is_there(&*page);
-    Some(OfAgent { page, whose, own, chat })
+    Some(OfAgent {
+      page,
+      opened,
+      own,
+      chat,
+    })
   }
 
   pub(super) fn shows_that_of_an_agent(&self, opened: OfAgent) -> u64 {
-    let OfAgent { page, whose, own, chat } = opened;
+    let OfAgent {
+      page,
+      opened: OpenedAs { whose, by_an_agent },
+      own,
+      chat,
+    } = opened;
     keeps(&own, &chat);
-    let stays = own.is_somebody_busy_there();
     let empty = Tab::new(next_number());
     let (number, page_number) = (empty.number, empty.page_number);
     let hands = page.hands().clone();
@@ -1059,23 +1239,55 @@ impl Pages {
       _follows: Some(self.follows(&own, page_number, &*page)),
       page: Some(page),
       whose,
+      is_an_agents: by_an_agent,
+      is_new: true,
       ..empty
     };
     own.change(|open| {
-      if stays && open.tabs.is_empty() {
-        open.tabs.push(Tab::new(open.front));
-      }
       let front = open.tabs.iter().position(|tab| tab.number == open.front);
       open.tabs.insert(front.map_or(open.tabs.len(), |front| front + 1), tab);
-      if !stays {
-        open.comes_forward_by_itself(number);
+      if open.tabs.len() == 1 {
+        open.front = number;
       }
+      open.waits = Some(number);
     });
     // A turn that has ended while it had no tab has let go of the others only.
     hands.are_over(&own.listed.with_untracked(what_is_over));
     self.looks_who_is_there();
-    self.0.side.opens_by_itself(own.identity, Pane::Browser);
+    self.0.side.has_a_page(own.here());
     page_number
+  }
+
+  fn brings_what_waits_if_nobody_decides(&self, own: &OfChat) {
+    let chat = self.0.known.shown().get_untracked();
+    if chat.identity == own.identity && !may_have_to_decide(&chat) {
+      self.brings_what_waits(own);
+    }
+  }
+
+  /// One that may not come stays behind, and its tab has a dot until somebody turns to it.
+  fn brings_what_waits(&self, own: &OfChat) {
+    // The answer to the question about closing looks at it again.
+    if own
+      .open
+      .look(|open| open.waits.is_none() || (open.closing.is_some() && open.waits != Some(open.front)))
+    {
+      return;
+    }
+    let number = own.change(|open| open.waits.take());
+    let Some(tab) = number.and_then(|number| own.tab(number)).filter(|tab| tab.is_new) else {
+      return;
+    };
+    if own.front.get_untracked() != tab.number && own.is_somebody_busy_there() {
+      return;
+    }
+    let may_come = self.0.side.lets_a_page_come(own.here());
+    if !may_come && self.has_a_page_in_front() {
+      return;
+    }
+    if own.change(|open| open.comes_forward_by_itself(tab.number)) && may_come {
+      self.0.side.a_page_comes(own.here());
+    }
   }
 
   pub(super) fn may_show_where_it_asks(&self, chat: ChatId, page_number: u64) -> bool {
@@ -1087,10 +1299,6 @@ impl Pages {
     if !is_in_front && own.is_somebody_busy_there() {
       return false;
     }
-    let is_in_front = own.change(|open| open.comes_forward_by_itself(tab.number));
-    if is_in_front {
-      self.0.side.opens_by_itself(own.identity, Pane::Browser);
-    }
-    is_in_front
+    own.change(|open| open.comes_forward_by_itself(tab.number))
   }
 }

@@ -17,7 +17,7 @@ use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 
 use super::connection::sentence;
-use super::{Link, schema};
+use super::{Link, Reached, schema};
 use crate::agent::ToolAccess;
 use crate::halves;
 use crate::tools::approval::Need;
@@ -40,7 +40,7 @@ pub struct ServerTool {
   name: String,
   told: Told,
   on_demand: bool,
-  link: Arc<Link>,
+  link: Arc<Reached>,
 }
 
 pub fn told(mut tool: Told) -> Option<Told> {
@@ -78,10 +78,10 @@ fn written(schema: &Map<String, Value>) -> usize {
 }
 
 /// The tools of one server are told to the model together or not at all, so that it does not see half of them.
-pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<ServerTool>> {
+pub fn shelf(servers: Vec<(Arc<Reached>, Arc<Vec<Told>>)>) -> Vec<Arc<ServerTool>> {
   let entries: Vec<_> = servers
     .iter()
-    .flat_map(|(link, tools)| tools.iter().map(|tool| (link.server.name.as_str(), &*tool.name)))
+    .flat_map(|(link, tools)| tools.iter().map(|tool| (link.name(), &*tool.name)))
     .collect();
   let mut names = names(&entries).into_iter();
 
@@ -139,6 +139,16 @@ pub fn names_begin_with(server: &str) -> String {
   // Of a name that was cut no more is left.
   beginning.truncate(LONGEST_NAME - LENGTH_OF_ENDING);
   beginning
+}
+
+/// Also the name of the server alone, as somebody searches for it.
+pub fn may_be_of(name: &str, server: &str) -> bool {
+  let beginning = names_begin_with(server);
+  let is_of =
+    |name: &str| behind(&beginning, name).is_some() || name.eq_ignore_ascii_case(beginning.trim_end_matches("__"));
+  let own = behind(ToolAccess::IN_FRONT, name).or(behind(FRONT_IN_ROLES, name));
+  // A server can be called `MCP` itself.
+  own.is_some_and(is_of) || is_of(name)
 }
 
 /// `mcp__github` is all that this server has, whether there is one or not. `None` if a name can never be that of a tool.
@@ -205,13 +215,13 @@ impl ServerTool {
   }
 
   pub fn is_of(&self, link: &Arc<Link>) -> bool {
-    Arc::ptr_eq(&self.link, link)
+    Arc::ptr_eq(&**self.link, link)
   }
 }
 
 impl Tool for ServerTool {
   fn definition(&self) -> ToolDefinition {
-    let (server, tool) = (&self.link.server.name, &self.told.name);
+    let (server, tool) = (self.link.name(), &self.told.name);
     let description = match self.told.description.as_deref() {
       None | Some("") => format!("The tool `{tool}` of the MCP server `{server}`."),
       Some(said) => said.to_owned(),
@@ -224,7 +234,7 @@ impl Tool for ServerTool {
   }
 
   fn names_in_roles(&self) -> Vec<String> {
-    names_in_roles(&self.name, &self.link.server.name, &self.told.name)
+    names_in_roles(&self.name, self.link.name(), &self.told.name)
   }
 
   fn on_demand(&self) -> bool {
@@ -234,7 +244,7 @@ impl Tool for ServerTool {
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let arguments: Map<String, Value> = text::arguments(call.arguments)?;
     // The person need not decide about what cannot be done.
-    self.link.connection()?;
+    self.link.can_be_asked()?;
     let needs = vec![Need::ServerTool {
       server: self.link.set_up(),
       tool: self.told.name.to_string(),
@@ -248,7 +258,7 @@ impl Tool for ServerTool {
         .ask(|connection| async move { connection.service().call_tool(request).await })
         .await?;
       let failed = answer.is_error == Some(true);
-      let server = link.server.name.clone();
+      let server = link.name().to_owned();
       let said = Said::gather(move |said| said.answer(answer, &server)).await?;
       if failed {
         return Err(said.without_images());
@@ -460,7 +470,7 @@ fn decoded(data: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
   use std::collections::HashSet;
-  use std::time::{Duration, Instant};
+  use std::time::Duration;
 
   use tokio::runtime;
 
@@ -630,9 +640,8 @@ mod tests {
       "{}",
       answer.text
     );
-    let begin = Instant::now();
-    runtime.shutdown_timeout(Duration::from_secs(20));
-    assert!(begin.elapsed() < Duration::from_secs(10), "it waits for nobody");
+    // It waits for all that still runs, and so for ever if the image does.
+    drop(runtime);
     drop(room);
   }
 

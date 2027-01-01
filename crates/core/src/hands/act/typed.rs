@@ -272,6 +272,7 @@ fn cut(meant: &[char], is: &[char]) -> CameOut {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_work::thread_time;
 
   fn told(before: &str, meant: &str, now: &str) -> Option<(String, String)> {
     told_with(None, before, meant, now)
@@ -352,12 +353,13 @@ mod tests {
   #[test]
   fn hands_compare_a_long_text_of_the_same_sign_at_once() {
     let long = "x".repeat(99_000);
-    let began = Instant::now();
+    let began = thread_time();
     assert_eq!(told(&long, "y", &format!("{long}y")), None);
     assert_eq!(told(&long, "x", &format!("{long}x")), None);
     let (_, is) = told(&long, &long, &format!("{long}{}z", &long[1..])).unwrap();
     assert!(is.ends_with('z'), "{is}");
-    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    let took = thread_time() - began;
+    assert!(took < Duration::from_secs(10), "{took:?}");
   }
 
   #[test]

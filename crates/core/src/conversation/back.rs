@@ -84,6 +84,7 @@ impl Said {
       text: self.text,
       images: images.filter_map(Result::transpose).collect::<Result<_, _>>()?,
       command: self.command,
+      device: None,
     })
   }
 }
@@ -147,6 +148,7 @@ pub(super) fn go_back(
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     insert(change, chat, &ended)?;
     ends = Ends {

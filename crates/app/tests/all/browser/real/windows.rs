@@ -7,6 +7,12 @@ use std::time::Duration;
 use lurq_browser::WebPage;
 use simpleharness::web::Page;
 use tokio::runtime::Runtime;
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::WindowsAndMessaging::{
+  EnumThreadWindows, IsIconic, IsWindowVisible, SW_SHOWMINNOACTIVE, ShowWindow,
+};
+use windows::core::BOOL;
 
 use super::still::Still;
 
@@ -83,4 +89,35 @@ fn falls(folder: &Path, which: impl Fn(u32, &str) -> bool) {
 
 pub fn crashes(page: &WebPage) {
   drop(page.cdp("Page.crash", serde_json::json!({})));
+}
+
+/// That of the screen, which its test has made on its own thread. Others there, such as that of the browser, are hidden.
+fn the_window() -> HWND {
+  unsafe extern "system" fn finds(window: HWND, found: LPARAM) -> BOOL {
+    // SAFETY: it is called only below, with a list that outlives the call.
+    unsafe {
+      if IsWindowVisible(window).as_bool() {
+        (*(found.0 as *mut Vec<HWND>)).push(window);
+      }
+    }
+    true.into()
+  }
+  let mut found: Vec<HWND> = Vec::new();
+  // SAFETY: the list is there until the call is over.
+  let _ = unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(finds), LPARAM(&raw mut found as isize)) };
+  let [window] = found[..] else {
+    panic!("{found:?}");
+  };
+  window
+}
+
+pub fn minimizes_the_window() {
+  // SAFETY: the window is there for as long as its screen.
+  let _ = unsafe { ShowWindow(the_window(), SW_SHOWMINNOACTIVE) };
+  assert!(is_the_window_minimized());
+}
+
+pub fn is_the_window_minimized() -> bool {
+  // SAFETY: as above.
+  unsafe { IsIconic(the_window()) }.as_bool()
 }

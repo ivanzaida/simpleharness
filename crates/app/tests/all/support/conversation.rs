@@ -33,11 +33,13 @@ pub struct Conversation {
   pub returning: Vec<Returning>,
   pub at: u64,
   helper: Option<u32>,
+  agent: Option<String>,
   open: Open,
   base: u64,
   letters: Vec<Letter>,
   last_letter: u64,
   pub(super) entered: Vec<(u64, u64)>,
+  pub(super) went_back: BTreeMap<u64, Result<(), Refusal>>,
   pub untold: Vec<Untold>,
   pub goal: Option<Goal>,
   pub suggestion: Option<Suggestion>,
@@ -57,6 +59,13 @@ struct Letter {
   why: Option<Refusal>,
   was_for: Option<u64>,
   is_planned: bool,
+  instead_of: Vec<u64>,
+}
+
+impl Letter {
+  fn waited_as(&self) -> Vec<u64> {
+    self.instead_of.iter().copied().chain([self.number]).collect()
+  }
 }
 
 pub(super) const MOST_WAIT: usize = 50;
@@ -123,14 +132,18 @@ impl Conversation {
         title: title.to_owned(),
         begun: at,
         changed: at,
+        written: at,
         put_away: false,
         mode: Mode::Write,
         now: Now::Idle,
         ended: None,
+        agent_at_work: None,
+        last_agent: None,
         over_before: 0,
         still_open: Vec::new(),
         next_planned: None,
         agent_has_planned: false,
+        servers: Default::default(),
         missed: None,
         worktree: None,
       },
@@ -143,11 +156,13 @@ impl Conversation {
       returning: Vec::new(),
       at,
       helper: None,
+      agent: None,
       open: Open::default(),
       base: 0,
       letters: Vec::new(),
       last_letter: 0,
       entered: Vec::new(),
+      went_back: BTreeMap::new(),
       untold: Vec::new(),
       goal: None,
       suggestion: None,
@@ -179,6 +194,7 @@ impl Conversation {
     let moved = |time: &mut u64| *time = time.wrapping_add(at).wrapping_sub(before);
     moved(&mut self.listed.begun);
     moved(&mut self.listed.changed);
+    moved(&mut self.listed.written);
     for entry in &mut self.entries {
       moved(&mut entry.at);
       if let Some(Step::Retry { at, .. }) = step_mut(&mut entry.what) {
@@ -209,7 +225,14 @@ impl Conversation {
     let number = self.last().max(self.base) + length;
     self.open.take(number, &what);
     self.listed.now = self.open.now();
+    if let What::Begun(by) | What::Compacts { by, .. } = &what {
+      self.agent = Some(by.agent.clone());
+    }
+    self.listed.agent_at_work = self.agent.clone().filter(|_| self.listed.now != Now::Idle);
     self.listed.changed = self.at;
+    if let What::Said(_) | What::SaidMeanwhile(_) | What::Runs { called: None, .. } = &what {
+      self.listed.written = self.at;
+    }
     if matches!(what, What::Ended(_) | What::Compacted(_)) {
       self.listed.over_before = number;
     }
@@ -225,6 +248,7 @@ impl Conversation {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
       self.entries.push(entry);
@@ -255,6 +279,7 @@ impl Conversation {
     self.said_with(&message.text, &message.images);
     let said = self.entries.last_mut().expect("it was said just now");
     said.command.clone_from(&message.command);
+    said.device.clone_from(&message.device);
   }
 
   pub fn compacts(&mut self, by: &Begun, keep: &str) {
@@ -284,7 +309,9 @@ impl Conversation {
   }
 
   pub fn has_planned_by_itself(&mut self, what: What, agent: &str, one_of: Option<(u32, u32)>) -> u64 {
+    let written = self.listed.written;
     let number = self.add(what);
+    self.listed.written = written;
     let entry = self.entries.last_mut().expect("it was just added");
     entry.planned_by = Some(PlannedBy {
       agent: agent.to_owned(),
@@ -514,7 +541,9 @@ impl Conversation {
   pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>, steer: bool) {
     let is_its_place = |letter: &Letter| letter.is_taken_out && Some(letter.number) == place;
     let at = self.letters.iter().position(is_its_place);
-    let previous = at.map(|at| self.letters.remove(at)).filter(|letter| letter.steers);
+    let previous = at.map(|at| self.letters.remove(at));
+    let instead_of = previous.iter().flat_map(Letter::waited_as).collect();
+    let previous = previous.filter(|letter| letter.steers);
     let was = previous.as_ref().is_some_and(|letter| letter.by == by);
     let steers = (was || steer && self.works() == Some(&by)) && taken.message.command.is_none();
     let at = match (previous.is_some(), steers) {
@@ -533,6 +562,7 @@ impl Conversation {
       why: None,
       was_for: None,
       is_planned: false,
+      instead_of,
     };
     self.letters.insert(at.unwrap_or(self.letters.len()), letter);
   }
@@ -614,6 +644,7 @@ impl Conversation {
       why: None,
       was_for,
       is_planned: true,
+      instead_of: Vec::new(),
     });
     if !is_missed && !self.is_working() {
       self.next_begins();
@@ -640,7 +671,14 @@ impl Conversation {
     Some(letters.find(|letter| letter.number == number)?.by.clone())
   }
 
-  pub(super) fn put_back(&mut self, number: u64, taken: TakenOut, by: Begun) {
+  pub(super) fn put_back_as_it_was(&mut self, number: u64) {
+    if let Some(letter) = self.letters.iter().find(|letter| letter.number == number) {
+      let (taken, by) = (letter.taken.clone(), letter.by.clone());
+      self.put_back(number, taken, by);
+    }
+  }
+
+  pub fn put_back(&mut self, number: u64, taken: TakenOut, by: Begun) {
     match self.letters.iter_mut().find(|letter| letter.number == number) {
       Some(letter) if !letter.is_taken_out => {}
       Some(letter) => (letter.taken, letter.by, letter.is_taken_out) = (taken, by, false),
@@ -656,6 +694,7 @@ impl Conversation {
           why: None,
           was_for: None,
           is_planned: false,
+          instead_of: Vec::new(),
         };
         self.letters.insert(behind.unwrap_or(self.letters.len()), letter);
       }
@@ -707,17 +746,16 @@ impl Conversation {
 
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
+      let letter = self.letters.remove(at);
+      let waited_as = letter.waited_as();
       let Letter {
-        number,
-        taken,
-        by,
-        is_planned,
-        ..
-      } = self.letters.remove(at);
+        taken, by, is_planned, ..
+      } = letter;
       self.begins_with(&taken.message, &by, None);
       let said = self.entries.len() - 2;
       self.entries[said].was_planned = is_planned;
-      self.entered.push((number, self.entries[said].number));
+      let entry = self.entries[said].number;
+      self.entered.extend(waited_as.into_iter().map(|number| (number, entry)));
     }
   }
 
@@ -747,11 +785,12 @@ impl Conversation {
       .iter()
       .position(|letter| !letter.is_taken_out && letter.steers && self.works() == Some(&letter.by))
     {
-      let Letter { number, taken, .. } = self.letters.remove(at);
-      let message = taken.message;
+      let letter = self.letters.remove(at);
+      let waited_as = letter.waited_as();
+      let message = letter.taken.message;
       let pictures = message.images.iter().map(|image| self.keep(image)).collect();
       let entry = self.add_with(What::SaidMeanwhile(message.text), pictures);
-      self.entered.push((number, entry));
+      self.entered.extend(waited_as.into_iter().map(|number| (number, entry)));
     }
   }
 
@@ -859,6 +898,7 @@ impl Conversation {
         .filter_map(|picture| self.pictures.get(&picture.name).cloned())
         .collect(),
       command: entry.command.clone(),
+      device: None,
     })
   }
 

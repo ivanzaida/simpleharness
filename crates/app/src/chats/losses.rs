@@ -9,8 +9,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_link::worktree::{Busy, Contents, Look, Stand, WorktreeId};
 use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::row;
-use simpleharness_ui::worktree::LostFiles;
+use simpleharness_ui::worktree::{Deleted, LostFile, LostFiles, Why};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -98,7 +97,7 @@ pub fn has_grown(errand: &Errand) -> bool {
 
 #[derive(Default)]
 pub struct Losses {
-  pub files: Vec<String>,
+  pub files: Vec<LostFile>,
   pub count: usize,
   pub cannot_be_named: Vec<Arc<str>>,
   pub in_the_way: Vec<Arc<str>>,
@@ -109,15 +108,14 @@ impl Losses {
   pub fn of<'l>(words: &Words, looks: impl IntoIterator<Item = &'l Look>, names_the_branch: bool) -> Self {
     let mut losses = Self::default();
     for look in looks {
-      let branch = written_out(&name(&look.worktree, Some(look))).into_owned();
+      let own = name(&look.worktree, Some(look));
+      let branch = written_out(&own);
       let branch = ("branch", &*branch);
       let seen = match &look.stand {
         Stand::There(contents) => {
-          let named = contents.uncommitted.first.iter().map(|file| match names_the_branch {
-            true => words
-              .t_args("worktrees.file_of", [branch, ("file", &**file)])
-              .to_string(),
-            false => file.clone(),
+          let named = contents.uncommitted.first.iter().map(|file| LostFile {
+            branch: names_the_branch.then(|| own.clone()),
+            path: file.as_str().into(),
           });
           losses.files.extend(named);
           losses.count += whole(contents.uncommitted.count);
@@ -156,6 +154,7 @@ impl Losses {
     let files = (self.count > 0).then(|| {
       Element::from(LostFiles {
         id: id.into(),
+        why: Why::NotCommitted,
         files: self.files.as_slice().into(),
         count: self.count,
       })
@@ -177,28 +176,26 @@ pub fn commits(words: &Words, look: &Look) -> Option<Arc<str>> {
   }
 }
 
-pub fn row_of(words: &Words, WorktreeOfChat { look, .. }: &WorktreeOfChat) -> Element {
+pub fn deleted(words: &Words, own: &WorktreeOfChat) -> Deleted {
+  let look = &own.look;
   let branch = name(&look.worktree, Some(look));
-  let is_shared = look.chats.len() > 1;
-  let state = match (&look.stand, look.busy) {
-    _ if is_shared => Some(words.t("worktrees.stays")),
-    (_, Some(own)) => Some(busy(words, own)),
-    (Stand::Gone, None) => Some(words.t("worktrees.gone")),
-    (Stand::Replaced, None) => Some(words.t("worktrees.replaced")),
-    (Stand::Forgotten { .. }, None) => Some(words.t("worktrees.forgotten")),
-    (Stand::Unseen { .. } | Stand::Unknown(_), None) => Some(words.t("worktrees.unseen")),
-    (Stand::There(_) | Stand::NotMade, None) => None,
+  let named = own.name_of_helper.as_ref().filter(|named| ***named != *branch);
+  let helper = |named: &String| words.t_args("worktrees.delete.of_helper", [("name", written_out(named))]);
+  let detail = match &look.stand {
+    Stand::Gone => Some(words.t("worktrees.gone")),
+    Stand::Replaced => Some(words.t("worktrees.replaced")),
+    Stand::Forgotten { .. } => Some(words.t("worktrees.forgotten")),
+    Stand::Unseen { .. } | Stand::Unknown(_) => Some(words.t("worktrees.unseen")),
+    // What runs in the others stands beside the chat.
+    Stand::There(_) | Stand::NotMade => named.map(helper).or_else(|| match own.helper.and(look.busy) {
+      Some(is_busy) => Some(busy(words, is_busy)),
+      None => own.name_of_helper.as_ref().map(helper),
+    }),
   };
-  let row = row(&written_out(&branch))
-    .symbol("git-branch")
-    .key(look.worktree.id.to_string());
-  let row = match state {
-    Some(state) => row.detail(&*state),
-    None => row,
-  };
-  match commits(words, look) {
-    Some(commits) => row.note(&*commits).into(),
-    None => row.into(),
+  Deleted {
+    branch,
+    detail,
+    note: commits(words, look),
   }
 }
 
@@ -211,6 +208,14 @@ pub fn unmerged(look: &Look) -> u64 {
     Stand::There(contents) => contents.unmerged,
     _ => 0,
   }
+}
+
+pub fn commits_stay(words: &Words, unmerged: u64, on_a_branch: bool) -> Option<Arc<str>> {
+  let key = match on_a_branch {
+    true => "worktrees.delete.commits_stay",
+    false => "worktrees.delete.commits_get_a_branch",
+  };
+  (unmerged > 0).then(|| words.t_count(key, whole(unmerged)))
 }
 
 /// In the middle of a rebase it is at none, and its commits get a new one.

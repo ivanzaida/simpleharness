@@ -1,16 +1,17 @@
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, Transaction};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, What};
 use simpleharness_link::commands::Whose;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::scripts::{Script, ScriptEnded, ScriptNews};
-use simpleharness_link::turn::{Ended, Step, take_back};
+use simpleharness_link::turn::{Ended, Failure, Step, take_back};
 
 use super::alone::Reason;
 use super::database::{raw, sql};
 use super::kind::Kind;
+use super::memory::Cover;
 use super::shared::{Asker, New, Shared, State};
 use super::waiting::Fate;
 use super::{Answerer, Chat, ChatError};
@@ -18,6 +19,8 @@ use super::{Answerer, Chat, ChatError};
 /// More would only wait, for they run one after the other.
 pub(super) const MOST: usize = 10;
 const MOST_OF_A_REPLY: usize = 1024 * 1024;
+/// So that no secret is cut in two before it is hidden.
+const BEHIND_A_REPLY: usize = 64 * 1024;
 
 pub(super) type Runs = BTreeSet<u64>;
 
@@ -47,6 +50,21 @@ pub struct TurnReply {
   pub ended: Ended,
 }
 
+impl TurnReply {
+  pub(crate) fn covered(self, cover: &Cover) -> Self {
+    let mut text = cover(self.text);
+    text.truncate(text.floor_char_boundary(MOST_OF_A_REPLY));
+    let ended = match self.ended {
+      Ended::Failed(failure) => Ended::Failed(Failure {
+        told: failure.told.each(&|text| cover(text.to_owned())),
+        ..failure
+      }),
+      ended => ended,
+    };
+    Self { text, ended, ..self }
+  }
+}
+
 impl State {
   pub fn ends_run(&mut self, run: u64, how: ScriptEnded) {
     if !self.runs.contains(&run) {
@@ -62,36 +80,35 @@ impl State {
   }
 }
 
+pub(crate) enum Author {
+  Command(Wrote),
+  Another,
+  /// Somebody may have gone back in the chat since.
+  Unknown,
+}
+
 pub(crate) struct Wrote {
   pub command: String,
   pub reads: Vec<String>,
 }
 
 impl Chat {
-  pub(crate) async fn command_that_wrote(&self, entry: u64) -> Result<Option<Wrote>, ChatError> {
-    self.shared.all_saved().await;
-    let chat = self.shared.chat;
-    let read = self.shared.store.read(move |look| {
-      let mut find = look.prepare_cached("SELECT entry FROM chat_entries WHERE chat = ? AND number = ?")?;
-      let mut entry_of = |number: u64| {
-        let found = find.query_row([sql(chat), sql(number)], |row| {
-          Ok(serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok())
-        });
-        Ok::<_, rusqlite::Error>(found.optional()?.flatten().map(|entry| entry.what))
-      };
-      let Some(What::OfScript {
+  /// It waits for nothing to be saved: a window has an entry before that, also one that never can be.
+  pub(crate) async fn author(&self, entry: u64) -> Result<Author, ChatError> {
+    let (run, reads) = match self.shared.entry_containing(entry).await? {
+      Some(What::OfScript {
         run,
         what: ScriptNews::ShowsMarkdown { reads, .. },
-      }) = entry_of(entry)?
-      else {
-        return Ok(None);
-      };
-      Ok(match entry_of(run)? {
-        Some(What::Runs { name, .. }) => Some(Wrote { command: name, reads }),
-        _ => None,
-      })
-    });
-    Ok(read.await?)
+      }) => (run, reads),
+      Some(_) => return Ok(Author::Another),
+      // The plan that waits for an answer has the number of its question.
+      None if self.shared.state().has_open(entry) => return Ok(Author::Another),
+      None => return Ok(Author::Unknown),
+    };
+    Ok(match self.shared.entry_containing(run).await? {
+      Some(What::Runs { name, .. }) => Author::Command(Wrote { command: name, reads }),
+      _ => Author::Unknown,
+    })
   }
 
   pub fn begins_run(&self, name: String, whose: Whose, file: String, text: String) -> Result<Script, ChatError> {
@@ -149,7 +166,7 @@ impl Chat {
   /// `None` if somebody works now, so that it has to [wait](Self::wait_for_run).
   pub async fn say_for_run(&self, script: Script, message: Message, by: Answerer) -> Result<Option<Sent>, ChatError> {
     let said = New::sent_by(script, message);
-    match self.begin(Some(said), by, Reason::Script).await {
+    match self.begin(Some(said), None, by, Reason::Script).await {
       Ok(begun) => Ok(Some(Sent::Began(begun))),
       Err(ChatError::Working) => Ok(None),
       Err(error) => Err(error),
@@ -232,7 +249,7 @@ fn reply(look: &Connection, chat: ChatId, begun: u64) -> rusqlite::Result<Option
     };
     match what {
       What::Begun(begun) if by.is_none() => by = Some(begun),
-      What::Step(Step::Text(piece)) if text.len() < MOST_OF_A_REPLY => text.push_str(&piece),
+      What::Step(Step::Text(piece)) if text.len() < MOST_OF_A_REPLY + BEHIND_A_REPLY => text.push_str(&piece),
       What::Step(Step::TakenBack(mut bytes)) => take_back(&mut text, &mut bytes),
       What::Step(Step::ToolCall(_)) if !text.trim().is_empty() => before = std::mem::take(&mut text),
       What::Ended(how) => ended = Some(how),

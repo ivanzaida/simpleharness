@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::later::OneOf;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::own_message::OwnMessage;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::Space;
@@ -27,9 +28,6 @@ const CODEX: &str = "Codex";
 const TESTS: &str = "cargo test --workspace";
 const LONG: &str = "cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --workspace \
                     --no-fail-fast && cargo run --release -- week 44";
-
-const WINTER: &str = "Read the winter timetable";
-const WROTE: &str = "The feed is done. It has the times past midnight as well, such as 24:10.";
 
 const FILES: &str = "Look whether the new files are there.";
 const LONG_FILES: &str = "Look whether the new files are there, and if one is missing, find out from the log of the nightly \
@@ -123,6 +121,31 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("woken::Woken"),
     |shown, (word, id, command, happened, why)| shown.within(COLUMN, word, tried(begins(id, command, happened, why))),
   );
+  let in_words = |id, command: &str, says: &str| {
+    tried(Begins {
+      of: Subject::Said(Explained {
+        command: command.to_owned(),
+        agent: CLAUDE.to_owned(),
+        says: says.to_owned(),
+      }),
+      ..begins(id, "", failed(), None)
+    })
+  };
+  let shown = shown
+    .within(
+      COLUMN,
+      "In the words of its agent, with the command under the pointer",
+      in_words("says", TESTS, "Runs all tests"),
+    )
+    .within(
+      NARROWEST,
+      "The words of an agent, longer than their room",
+      in_words(
+        "says-long",
+        LONG,
+        "Checks the whole workspace, runs all tests and imports week 44",
+      ),
+    );
   let helper = |id, name: &str, agent: &str, how, (commits, not_committed), why| {
     tried(Begins {
       id,
@@ -178,39 +201,13 @@ fn draw(ctx: &mut Ctx) -> Element {
       "A helper with the least room",
       helper("narrow-helper", "importer", CODEX, at_limit(), (1, 0), None),
     );
-  let of_chat = |id, name: &str, says: &str, why| {
-    let wrote = Happened::Wrote(says.into());
-    tried(Begins {
-      of: Subject::Chat(name.into()),
-      ..begins(id, "", wrote, why)
-    })
-  };
   let of_file = |id, happened| {
     tried(Begins {
       of: Subject::File("src/import/feed.rs".into()),
       ..begins(id, "", happened, None)
     })
   };
-  let lines: String = (1..=30)
-    .map(|line| format!("{line}. A line of the message.\n"))
-    .collect();
   let shown = shown
-    .within(COLUMN, "Another chat has written", of_chat("chat", WINTER, WROTE, None))
-    .within(
-      COLUMN,
-      "It has written more than there is room for",
-      of_chat("chat-long", WINTER, &lines, None),
-    )
-    .within(
-      COLUMN,
-      "It has written after Stop",
-      of_chat("chat-untold", WINTER, WROTE, Some(stopped())),
-    )
-    .within(
-      NARROWEST,
-      "Another chat, with the least room",
-      of_chat("chat-narrow", LONG_FILES, WROTE, Some(stopped())),
-    )
     .within(
       COLUMN,
       "A file that another chat has held is free",

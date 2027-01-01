@@ -59,11 +59,11 @@ fn draw(ctx: &mut Ctx) -> Element {
 
 fn icon_buttons(ctx: &mut Ctx) -> Shown {
   let details = || icon_button("panel-right", "Details");
-  let pin = icon_button("pin", "Keep open").size(ButtonSize::Xs);
+  let cross = icon_button("x", "Close").size(ButtonSize::Xs);
   component("controls::icon_button")
     .state("At rest", details().mount(ctx))
     .state("With what it opens on the screen", details().state(ON, true).mount(ctx))
-    .state("In the heading of a pane", pin.mount(ctx))
+    .state("Beside the tabs of a pane", cross.mount(ctx))
     .state("Busy", details().loading(true).mount(ctx))
     .state("Not possible now", details().disabled(true).mount(ctx))
 }

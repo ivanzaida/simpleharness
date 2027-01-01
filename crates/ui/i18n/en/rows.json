@@ -1,4 +1,5 @@
 {
+  "agent_works": "{{agent}} works",
   "needs_you": "Needs you",
   "new": "New",
   "next_message": "Next message {{when}}",

@@ -38,6 +38,7 @@ pub(super) fn of_task(task: u32) -> OfTask {
     who: who("Codex"),
     call: format!("call-{task}"),
     command: format!("cargo test {task}"),
+    description: None,
     begun,
     ended: Some(TaskEnd {
       code: 1,

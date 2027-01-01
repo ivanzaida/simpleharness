@@ -117,7 +117,10 @@ fn usage_that_is_new_renders_only_the_card() {
     rendered.into_iter().collect::<Vec<_>>()
   };
   let new = |percent| limits([five_hours(46, "2026-03-12 16:40"), week(percent, "2026-03-16 09:00")]);
-  assert_eq!(renders(CLAUDE, new(72)), [("UsageCard", 1), ("UsageOfChat", 1)]);
+  assert_eq!(
+    renders(CLAUDE, new(72)),
+    [("Unfolding", 2), ("UsageCard", 1), ("UsageOfChat", 1)]
+  );
   assert_eq!(renders(CLAUDE, new(72)), [], "it is the same number once more");
   assert_eq!(renders(PERSONAL, new(73)), [], "it is another account");
 }

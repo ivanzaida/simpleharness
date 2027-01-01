@@ -53,28 +53,20 @@ impl Limits {
   }
 
   pub fn met_by(&self, account: &str, model: Option<&str>) -> Option<Limit> {
-    self.all_met_by(account, model).into_iter().next()
-  }
-
-  pub fn with_known_end(&self, account: &str, model: Option<&str>) -> Option<Limit> {
-    let met = self.all_met_by(account, model).into_iter();
-    met
-      .filter(|limit| limit.until.is_some())
-      .max_by_key(|limit| limit.until)
-  }
-
-  fn all_met_by(&self, account: &str, model: Option<&str>) -> Vec<Limit> {
-    let is_met = |limit: &&Limit| {
-      let is_over = limit.until.is_some_and(|until| until <= now());
-      let Some(name) = &limit.model else {
-        return limit.account == account && !is_over;
-      };
+    let is_met = |limit: &Limit| {
+      let Some(name) = &limit.model else { return true };
       let has_it = |model: &str| {
         limit.ran_as.iter().any(|ran| ran == model) || model.to_lowercase().contains(&name.to_lowercase())
       };
-      limit.account == account && !is_over && model.is_some_and(has_it)
+      model.is_some_and(has_it)
     };
-    self.list.told.borrow().iter().filter(is_met).cloned().collect()
+    self.of(account).into_iter().find(is_met)
+  }
+
+  pub fn of(&self, account: &str) -> Vec<Limit> {
+    let is_over = |limit: &Limit| limit.until.is_some_and(|until| until <= now());
+    let is_own = |limit: &&Limit| limit.account == account && !is_over(limit);
+    self.list.told.borrow().iter().filter(is_own).cloned().collect()
   }
 
   pub fn watched(&self, account: &str, agent: Arc<dyn Agent>) -> Arc<dyn Agent> {

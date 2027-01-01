@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::once;
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -7,7 +8,7 @@ use std::time::Duration;
 use lurq::core::Effect;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use simpleharness_link::chat::{ChatId, Listed, Now};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_ui::signals::set;
@@ -15,14 +16,15 @@ use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::changing::Changing;
-use crate::known::chats::Unsent;
+use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
-use crate::place::{OpenPane, Page, Place};
+use crate::place::{KeptTabs, PANES, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
 /// The runner takes no more than this.
 const ROOM: usize = 64 * 1024;
+const CHATS_WITH_TABS: usize = 50;
 const USED: usize = 50;
 const USED_SKILLS: usize = 20;
 
@@ -45,7 +47,13 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   details: Option<bool>,
   #[serde(deserialize_with = "or_none")]
-  pinned: Vec<OpenPane>,
+  width_of_panes: Option<f32>,
+  #[serde(deserialize_with = "or_none")]
+  details_give_way: bool,
+  #[serde(deserialize_with = "or_none")]
+  tabs: BTreeMap<ChatId, Tabs>,
+  #[serde(deserialize_with = "or_none")]
+  tabs_new: Tabs,
   #[serde(deserialize_with = "or_none")]
   window: Option<WindowPlace>,
   #[serde(deserialize_with = "or_none")]
@@ -65,6 +73,8 @@ pub struct Kept {
   unsent_new: String,
   #[serde(deserialize_with = "or_none")]
   unsent_new_in: Option<String>,
+  #[serde(deserialize_with = "or_none")]
+  unsent_new_servers: Marked,
   #[serde(deserialize_with = "or_none")]
   changing: BTreeMap<ChatId, Vec<Changing>>,
   #[serde(deserialize_with = "or_none")]
@@ -107,11 +117,24 @@ impl Kept {
     let all_before = seen.all_before;
     seen.chats.retain(|id, seen| *seen > all_before && there.contains(id));
     seen.missed.retain(|id, _| there.contains(id));
+    let (new, mut tabs) = (
+      chats::new_chat(known),
+      KeptTabs::clone(&inner.side.kept().get_untracked()),
+    );
+    for (identity, number) in chats::numbers_by_identity(known) {
+      if let Some(own) = tabs.of_new_chats.remove(&identity) {
+        tabs.of_chats.insert(number, own);
+      }
+    }
+    tabs.of_chats.retain(|id, _| there.contains(id));
     Self {
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
       details: Some(inner.side.details().get_untracked()),
-      pinned: inner.side.pinned(),
+      width_of_panes: Some(inner.side.width().get_untracked().wanted),
+      details_give_way: inner.side.width().get_untracked().details_give_way,
+      tabs: tabs.of_chats,
+      tabs_new: tabs.of_new_chats.remove(&new.identity).unwrap_or_default(),
       window: remembered.window.get_untracked(),
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
@@ -121,6 +144,7 @@ impl Kept {
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
       unsent_new_in: unsent.project_of_new,
+      unsent_new_servers: unsent.servers_of_new,
       changing: unsent.changing,
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
@@ -130,13 +154,28 @@ impl Kept {
   fn within(mut self, room: usize) -> Value {
     loop {
       let value = serde_json::to_value(&self).expect("there is nothing in it but texts, numbers and lists");
-      if value.to_string().len() < room || !self.leave_out() {
+      let length = value.to_string().len();
+      if length < room || !self.leave_out(length - room + 1) {
         return value;
       }
     }
   }
 
-  fn leave_out(&mut self) -> bool {
+  fn length_of_tabs(&self) -> usize {
+    let length = |tabs: &BTreeMap<ChatId, Tabs>, of_new: &Tabs| json!([tabs, of_new]).to_string().len();
+    // An empty pane that is open is written with a letter less than one that is closed.
+    length(&self.tabs, &self.tabs_new).saturating_sub(length(&BTreeMap::new(), &Tabs::default()))
+  }
+
+  fn leave_out_a_tab(&mut self) -> bool {
+    self.tabs.pop_first().is_some() || mem::take(&mut self.tabs_new) != Tabs::default()
+  }
+
+  fn leave_out(&mut self, too_much: usize) -> bool {
+    // They are opened again with a click, while what was written is gone. If they are not enough, it is no use without them.
+    if self.tabs.len() > CHATS_WITH_TABS || self.length_of_tabs() >= too_much {
+      return self.leave_out_a_tab();
+    }
     let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Written::InChat(*id)));
     let changing = self.changing.iter().map(|(id, all)| {
       let length = all.iter().map(Changing::length).sum();
@@ -162,7 +201,8 @@ impl Kept {
       seen.chats.retain(|_, seen| *seen > all_before);
       return true;
     }
-    self.used.pop().is_some()
+    self.leave_out_a_tab()
+      || self.used.pop().is_some()
       || self.skills_used.pop().is_some()
       || self.typed.pop_first().is_some()
       || self.folded.pop_first().is_some()
@@ -195,6 +235,7 @@ pub fn begin(known: &Known, kept: Kept) {
   let unsent = Unsent {
     in_new: kept.unsent_new,
     project_of_new: kept.unsent_new_in,
+    servers_of_new: kept.unsent_new_servers,
     in_begun: kept.unsent,
     changing: kept.changing,
   };
@@ -208,9 +249,13 @@ pub fn begin(known: &Known, kept: Kept) {
   chats::show_again(known);
   set(inner.side.sidebar(), kept.sidebar.unwrap_or(true));
   set(inner.side.details(), kept.details.unwrap_or(true));
-  if !kept.pinned.is_empty() {
-    inner.side.put(kept.pinned);
-  }
+  let width = kept.width_of_panes.unwrap_or(PANES);
+  inner.side.widen(width, kept.details_give_way);
+  let tabs = KeptTabs {
+    of_chats: kept.tabs,
+    of_new_chats: [(chats::new_chat(known).identity, kept.tabs_new)].into(),
+  };
+  inner.side.put(inner.shown.get_untracked().here(), tabs);
   set(&remembered.is_read, true);
 
   let saver = &inner.line.saver;
@@ -232,7 +277,8 @@ pub fn is_there(known: &Known, page: &Place) -> bool {
     }),
     Place::NewChat { project } => project.as_deref().is_none_or(has_project),
     Place::Settings(Page::Project(project)) => has_project(project),
-    Place::Settings(Page::General | Page::Agents | Page::Usage | Page::Servers) => true,
+    Place::Settings(Page::General | Page::Agents | Page::Usage | Page::Servers | Page::Worktrees) => true,
+    Place::Settings(Page::Devices) => known.elsewhere().is_none(),
   }
 }
 
@@ -255,7 +301,8 @@ fn watch(known: &Known) -> Effect {
     inner.places.now().with(|_| ());
     inner.side.sidebar().get();
     inner.side.details().get();
-    inner.side.pinned();
+    inner.side.width().get();
+    inner.side.kept().with(|_| ());
     let remembered = &inner.remembered;
     remembered.window.get();
     remembered.seen.with(|_| ());
@@ -265,6 +312,7 @@ fn watch(known: &Known) -> Effect {
     remembered.typed.with(|_| ());
     let shown = inner.shown.get();
     shown.draft.text.with(|_| ());
+    shown.chosen_servers.with(|_| ());
     shown.in_box().text.with(|_| ());
     inner.line.saver.changed.notify_one();
   })
@@ -297,7 +345,8 @@ async fn save_now(known: Weak<Inner>) {
   let Some(known) = known.upgrade().map(Known) else {
     return;
   };
-  if !known.0.remembered.is_read.get_untracked() {
+  // What another computer remembers is how the windows there were left.
+  if !known.0.remembered.is_read.get_untracked() || known.elsewhere().is_some() {
     return;
   }
   let kept = Kept::of(&known);

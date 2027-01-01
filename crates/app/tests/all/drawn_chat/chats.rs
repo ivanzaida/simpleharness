@@ -429,6 +429,7 @@ pub fn released() -> Conversation {
       name: skill.name,
       file: skill.file,
     }),
+    device: None,
   });
   chat.begins(&codex());
   edits(&mut chat, "Cargo.toml", 1, 1);

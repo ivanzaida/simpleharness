@@ -14,9 +14,11 @@ use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::project::Contents as File;
 use simpleharness_link::scripts::{Allows, ScriptEnded};
-use simpleharness_link::settings::{AgentKind, Change, NewAccount};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, NewSecret, Typed};
 use simpleharness_link::turn::{Ended, Step};
-use simpleharness_link::worktree::{Busy, Contents, Look, Stage, Stand, Worktree, WorktreeId, Worktrees};
+use simpleharness_link::worktree::{
+  Busy, Contents, Found, InProject, Kept, Look, MadeWithGit, Stage, Stand, Worktree, WorktreeId, Worktrees,
+};
 
 use url::Url;
 
@@ -65,6 +67,7 @@ impl Set {
       project: self.project.clone(),
       mode: Some(mode),
       from: from.map(str::to_owned),
+      servers: Default::default(),
     };
     let chat = match self.one.ask(ask).await {
       Ok(Reply::Begun(chat)) => chat,
@@ -158,6 +161,7 @@ fn runner_a_draft_in_the_project_keeps_the_worktree_preference() {
     let ask = Ask::BeginDraft {
       project: project.clone(),
       in_worktree: false,
+      servers: Default::default(),
     };
     let Ok(Reply::Begun(chat)) = one.ask(ask).await else {
       panic!("the draft could not be opened")
@@ -480,6 +484,48 @@ fn runner_stops_the_making_of_a_worktree_and_keeps_the_message() {
 }
 
 #[test]
+fn runner_begins_what_is_sent_while_a_worktree_is_made_in_that_order() {
+  let folder = tempfile::tempdir().unwrap();
+  let [reached, go] = ["reached", "go"].map(|name| folder.path().join(name));
+  let git = stand_in(folder.path(), "reset", &waits_for_go(&reached, &go), true);
+  let once = git.with_extension("once");
+  near_in(folder.path(), with_git(git), async |near| {
+    let mut set = set(near, ["1", "2", "3", "4"].map(Say::text)).await;
+    for by_key in [false, true] {
+      let chat = set.begin(Mode::Write).await;
+      set.one.say(chat, &set.account, "One").await;
+      set.one.say(chat, &set.account, "Two").await;
+      is_there(&reached).await;
+      set.one.done(Ask::Stop(chat)).await;
+      until_rows(&mut set.one, chat, &[("One", NOT_SENT), ("Two", NOT_SENT)]).await;
+      set.one.until(|one| one.now(chat) == Some(Now::Idle)).await;
+      set.worktree(chat, Stage::Wanted).await;
+      for file in [&reached, &once] {
+        fs::remove_file(file).unwrap();
+      }
+
+      for words in ["One", "Two"] {
+        if by_key {
+          assert_eq!(set.one.ask(Ask::SendFirst { chat }).await, Ok(Reply::SentFirst(true)));
+        } else {
+          let waiting = number(&set.one, chat, words);
+          set.one.done(Ask::SendNow { chat, waiting }).await;
+        }
+      }
+      let line = [("One", Goes::Now), ("Two", Goes::AfterTurn("Scripted".into()))];
+      until_rows(&mut set.one, chat, &line).await;
+      is_there(&reached).await;
+      fs::write(&go, "").unwrap();
+      set.one.until_ended(chat, 2).await;
+      assert_eq!(super::waiting::said(&set.one, chat), ["One", "Two"]);
+      for file in [&reached, &once, &go] {
+        fs::remove_file(file).unwrap();
+      }
+    }
+  });
+}
+
+#[test]
 fn runner_keeps_the_message_if_a_worktree_cannot_be_made() {
   near(Arc::new(OfSettings), async |near| {
     let mut set = set(near, [Say::text("Here.")]).await;
@@ -507,12 +553,14 @@ fn runner_keeps_the_message_if_a_worktree_cannot_be_made() {
       project: set.project.clone(),
       mode: None,
       from: None,
+      servers: Default::default(),
     };
     is_a_sentence(&set.one.refused(none).await);
     let unknown = Ask::BeginInWorktree {
       project: r"C:\nobody has added this".into(),
       mode: None,
       from: None,
+      servers: Default::default(),
     };
     is_a_sentence(&set.one.refused(unknown).await);
   });
@@ -579,6 +627,72 @@ fn runner_removes_a_worktree_only_when_nobody_works_in_it() {
     assert_eq!(refused.told.key, "project.folder_gone");
     fs::rename(&elsewhere, &set.folder).unwrap();
     assert_eq!(set.contents(made.id).await.branch, Some(made.branch));
+  });
+}
+
+#[test]
+fn runner_tells_of_the_worktrees_of_all_projects() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [Say::text("Done.")]).await;
+    let (all, in_project) = (Ask::AllWorktrees, Ask::WorktreesInProject(set.project.clone()));
+    assert_eq!(set.one.ask(all.clone()).await, Ok(Reply::AllWorktrees(Vec::new())));
+    let chat = set.begin(Mode::Autopilot).await;
+    set.says(chat, "One").await;
+    let worktree = set.worktree(chat, Stage::Made).await;
+    let id = worktree.id;
+    let kept = Kept {
+      project: set.project.clone(),
+      worktree,
+      chat,
+      name_of_helper: None,
+    };
+    assert_eq!(set.one.ask(all.clone()).await, Ok(Reply::AllWorktrees(vec![kept])));
+
+    let by_hand = set.folder.with_file_name("by-hand");
+    let folder = by_hand.to_str().unwrap().to_owned();
+    git(&set.folder, &["worktree", "add", "--quiet", "-b", "by-hand", &folder]);
+    let made = Found::MadeWithGit(MadeWithGit {
+      folder: folder.clone(),
+      branch: Some("by-hand".into()),
+      commit: git(&set.folder, &["rev-parse", "HEAD"]),
+    });
+    let own = Found::Kept {
+      worktree: id,
+      is_lost: false,
+    };
+    let found = InProject {
+      all: vec![made, own],
+      why_not_all: None,
+    };
+    assert_eq!(
+      set.one.ask(in_project.clone()).await,
+      Ok(Reply::WorktreesInProject(found))
+    );
+    let look = |project: &str| Ask::LookAtMadeWithGit {
+      project: project.to_owned(),
+      folder: folder.clone(),
+    };
+    let looked = set.one.ask(look(&set.project)).await;
+    assert!(
+      matches!(&looked, Ok(Reply::MadeWithGit(stand)) if matches!(**stand, Stand::There(_))),
+      "{looked:?}"
+    );
+    for elsewhere in [look(&folder), Ask::WorktreesInProject(folder.clone())] {
+      let refused = set.one.refused(elsewhere).await;
+      assert_eq!(refused.told.key, "project.not_in_settings");
+    }
+
+    let before = set.one.worktrees_changed;
+    assert!(before > 0);
+    let forget = Ask::ForgetWorktree(id);
+    assert_eq!(set.one.refused(forget.clone()).await.told.key, "worktree.changed_since");
+    fs::remove_dir_all(set.look(id).await.worktree.folder).unwrap();
+    set.one.done(forget).await;
+    set.one.until(|one| one.worktrees_changed > before).await;
+    assert_eq!(set.one.ask(all).await, Ok(Reply::AllWorktrees(Vec::new())));
+    fs::rename(&set.folder, set.folder.with_file_name("elsewhere")).unwrap();
+    let refused = set.one.refused(in_project).await;
+    assert_eq!(refused.told.key, "project.folder_gone");
   });
 }
 
@@ -739,6 +853,7 @@ fn runner_begins_a_worktree_with_a_skill_that_was_picked_in_the_project() {
         name: name.clone(),
         file: file.clone(),
       }),
+      device: None,
     };
     set
       .one
@@ -816,6 +931,7 @@ fn runner_begins_a_worktree_with_a_command_in_javascript_and_runs_it_there() {
         text: "/tidy".into(),
         images: Vec::new(),
         command: Some(command(&set.one, &set.project, "tidy").await),
+        device: None,
       },
       with: with(&set.account),
       place: None,
@@ -842,6 +958,7 @@ fn runner_stops_the_making_of_a_worktree_for_a_command_in_javascript() {
         text: "/quiet".into(),
         images: Vec::new(),
         command: Some(command(&set.one, &set.project, "quiet").await),
+        device: None,
       },
       with: with(&set.account),
       place: None,
@@ -1025,5 +1142,31 @@ fn runner_deletes_a_chat_whose_project_has_lost_its_repository() {
       })
       .await;
     assert!(!Path::new(&made.folder).exists());
+  });
+}
+
+#[test]
+fn runner_names_no_worktree_after_a_secret_in_the_message() {
+  const CREDENTIAL: &str = "0123abcd4567ef";
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [Say::text("Done."), Say::text("Done.")]).await;
+    let secret = NewSecret {
+      name: "ALL".into(),
+      value: Typed::new(CREDENTIAL),
+      purpose: String::new(),
+      project: None,
+    };
+    set.one.change(Change::AddSecret(secret)).await;
+    for (text, name) in [
+      (format!("Remove {CREDENTIAL} from it"), "remove-hidden-from-it"),
+      // The title of the chat is cut in the middle of it, and the name has only ASCII.
+      (format!("{}{CREDENTIAL}", "я".repeat(50)), "hidden"),
+    ] {
+      let chat = set.begin(Mode::Autopilot).await;
+      set.says(chat, &text).await;
+      let worktree = set.worktree(chat, Stage::Made).await;
+      assert_eq!(worktree.branch, name);
+      assert!(!worktree.folder.contains("0123"), "{}", worktree.folder);
+    }
   });
 }

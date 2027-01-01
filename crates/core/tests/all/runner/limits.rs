@@ -209,6 +209,7 @@ impl<'a> Ground<'a> {
       text: "Go.".into(),
       images: Vec::new(),
       command: None,
+      device: None,
     };
     let with = With {
       account: account.into(),
