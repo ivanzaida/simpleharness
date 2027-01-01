@@ -155,6 +155,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "Enter",
     ],
   ),
+  ("ui/src/pane/tabs.rs", &["Ctrl+Enter"]),
   ("ui/src/picture/over.rs", &["Left", "Right"]),
   (
     "ui/src/sent/fold.rs",
