@@ -6,13 +6,12 @@ use super::board::Subject;
 use crate::store::{Store, StoreError};
 use crate::work::remembered;
 
-const NAME: &str = "notices that stay";
+const NAME: &str = "notices";
 
-/// What needs the person, for a runner that crashes cannot take it away.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
+  pub last_mark: u64,
   pub own: Vec<Own>,
-  #[serde(default)]
   pub of_others: Vec<OfAnother>,
 }
 
@@ -30,6 +29,7 @@ pub struct OfAnother {
   pub computer: String,
   pub chat: ChatId,
   pub mark: u64,
+  pub stays: bool,
 }
 
 impl Own {

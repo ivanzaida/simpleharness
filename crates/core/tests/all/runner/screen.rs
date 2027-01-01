@@ -90,7 +90,6 @@ pub struct Screen {
   pub worktrees_changed: usize,
   pub origins: BTreeMap<String, Option<Origin>>,
   pub notices: BTreeMap<ChatId, Option<Notice>>,
-  /// Of the last one that came, by its chat.
   pub marks: BTreeMap<ChatId, u64>,
   pub terminals: BTreeMap<ChatId, Terminal>,
   pub terminal_is_possible: bool,

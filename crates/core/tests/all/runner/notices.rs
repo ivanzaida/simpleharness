@@ -269,10 +269,13 @@ fn notice_of_another_computer_goes_only_by_its_own_mark_and_is_known_after_a_cra
     let one = Screen::following(&near).await;
     shows(&one, MINI, 7, 1, Some(true)).await;
     shows(&one, MINI, 7, 2, Some(true)).await;
+    shows(&one, MINI, 7, 1, Some(true)).await;
     shows(&one, MINI, 7, 1, None).await;
     shows(&one, MINI, 8, 3, Some(false)).await;
+    shows(&one, MINI, 10, 6, Some(false)).await;
     shows(&one, MINI, 9, 4, Some(true)).await;
     shows(&one, MINI, 9, 4, None).await;
+    shows(&one, MINI, 9, 3, Some(true)).await;
     shows(&one, LAPTOP, 7, 5, Some(true)).await;
     assert_eq!(shown_of(&one, MINI).await, [(7, 2)]);
     assert_eq!(shown_of(&one, LAPTOP).await, [(7, 5)]);
@@ -284,7 +287,12 @@ fn notice_of_another_computer_goes_only_by_its_own_mark_and_is_known_after_a_cra
     let one = Screen::following(near).await;
     assert_eq!(shown_of(&one, MINI).await, [(7, 2)]);
     shows(&one, MINI, 7, 2, None).await;
+    // Said to all computers, of one that the laptop shows.
+    shows(&one, MINI, 8, 9, None).await;
+    shows(&one, MINI, 11, 9, None).await;
+    shows(&one, MINI, 10, 6, None).await;
     assert_eq!(shown_of(&one, MINI).await, []);
+    assert_eq!(windows.of(at(MINI, 10)), None, "it was seen there");
     assert_eq!(windows.of(at(MINI, 7)), None);
     assert!(windows.of(at(LAPTOP, 7)).is_some(), "nobody knows better");
   });

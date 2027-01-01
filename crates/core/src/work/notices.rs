@@ -137,14 +137,12 @@ impl Notices {
     let _ = self.news.send(Heard::OfAnother { at, mark, told });
   }
 
-  /// Here, for the chats of this other computer, and only what stays.
   pub async fn shown_of(&self, computer: String) -> Vec<ShownNotice> {
     let (reply, shown) = oneshot::channel();
     let _ = self.news.send(Heard::ShownOf(computer, reply));
     shown.await.unwrap_or_default()
   }
 
-  /// Which of those that the computer of this window shows nobody waits for any more.
   pub async fn over(&self, window: &Window<Messages>, shown: Vec<ShownNotice>) -> Vec<ShownNotice> {
     let (reply, over) = oneshot::channel();
     let window = window.clone();
@@ -169,9 +167,7 @@ struct Teller {
   /// On another computer, if the person has used that one last.
   used_in: Option<Window<Messages>>,
   elsewhere: Vec<Window<Messages>>,
-  /// Of the chats of this computer.
   shown: BTreeMap<ChatId, Shown>,
-  /// Here, of chats of other computers.
   of_others: BTreeMap<Address, ShownHere>,
   last_mark: u64,
   store: Arc<Store>,
@@ -193,7 +189,15 @@ enum At {
 
 struct ShownHere {
   mark: u64,
-  stays: bool,
+  stands: Stands,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stands {
+  Stays,
+  Done,
+  /// Known on, for an older one can still be on its way through a window that lags behind.
+  Gone,
 }
 
 /// Windows mostly refuses one notice after the other for the same reason.
@@ -210,7 +214,7 @@ impl Refused {
 
 impl Teller {
   async fn tell(mut self, mut heard: mpsc::UnboundedReceiver<Heard>, was_broken_off: HashMap<ChatId, bool>) {
-    self.begins_after_a_crash(&was_broken_off).await;
+    self.begins_with_what_was_kept(&was_broken_off).await;
     let settings = self.parts.settings.clone();
     let notify = || settings.now().general.notify;
     loop {
@@ -239,11 +243,10 @@ impl Teller {
           self.used_in = window;
         }
         Some(Heard::OfAnother { at, mark, told: None }) => {
-          let is_another = |shown: &ShownHere| mark != 0 && shown.mark != mark;
-          if !self.of_others.get(&at).is_some_and(is_another) {
-            self.take_away(at.clone()).await;
-            self.of_others.remove(&at);
-            self.keeps_what_stays().await;
+          let shown = self.of_others.get(&at).map(|shown| shown.mark);
+          if mark == 0 || shown == Some(mark) {
+            self.take_away_of_another(at).await;
+            self.keeps_what_is_shown().await;
           }
         }
         Some(Heard::OfAnother {
@@ -255,10 +258,12 @@ impl Teller {
             true => About::Needs,
             false => About::Done,
           };
-          if about.is_wanted(notify()) {
+          let is_late = mark != 0 && self.of_others.get(&at).is_some_and(|shown| shown.mark >= mark);
+          if about.is_wanted(notify()) && !is_late {
             let stays = about == About::Needs;
-            self.of_others.insert(at.clone(), ShownHere { mark, stays });
-            self.keeps_what_stays().await;
+            let stands = if stays { Stands::Stays } else { Stands::Done };
+            self.of_others.insert(at.clone(), ShownHere { mark, stands });
+            self.keeps_what_is_shown().await;
             let Told { what, of, words, .. } = told;
             self
               .show(Notice {
@@ -273,7 +278,7 @@ impl Teller {
         }
         Some(Heard::ShownOf(computer, reply)) => {
           let of_it = self.of_others.iter();
-          let of_it = of_it.filter(|(at, shown)| shown.stays && at.computer() == Some(&computer));
+          let of_it = of_it.filter(|(at, shown)| shown.stands == Stands::Stays && at.computer() == Some(&computer));
           let shown = of_it.map(|(at, shown)| ShownNotice {
             chat: at.chat(),
             mark: shown.mark,
@@ -294,29 +299,38 @@ impl Teller {
     for act in self.board.takes_all_away() {
       self.act(act).await;
     }
-    let of_others = self.of_others.iter().filter(|(_, shown)| shown.stays);
+    let of_others = self.of_others.iter().filter(|(_, shown)| shown.stands == Stands::Stays);
     let of_others: Vec<_> = of_others.map(|(at, _)| at.clone()).collect();
     for at in of_others {
-      self.take_away(at.clone()).await;
-      self.of_others.remove(&at);
+      self.take_away_of_another(at).await;
     }
-    self.keeps_what_stays().await;
+    self.keeps_what_is_shown().await;
   }
 
-  /// After one that has ended by itself nothing was kept.
-  async fn begins_after_a_crash(&mut self, was_broken_off: &HashMap<ChatId, bool>) {
+  async fn begins_with_what_was_kept(&mut self, was_broken_off: &HashMap<ChatId, bool>) {
     self.kept = Kept::read(&self.store).await;
-    let Kept { own, of_others } = self.kept.clone();
-    for OfAnother { computer, chat, mark } in of_others {
+    let Kept {
+      last_mark,
+      own,
+      of_others,
+    } = self.kept.clone();
+    self.last_mark = last_mark;
+    for OfAnother {
+      computer,
+      chat,
+      mark,
+      stays,
+    } in of_others
+    {
       if let Some(at) = Address::on(&computer, chat) {
-        self.of_others.insert(at, ShownHere { mark, stays: true });
+        let stands = if stays { Stands::Stays } else { Stands::Done };
+        self.of_others.insert(at, ShownHere { mark, stands });
       }
     }
     // An older one has kept nothing, and may have told that something in these waits for the person.
     let broken_off = was_broken_off.iter().filter(|(_, was_broken_off)| **was_broken_off);
     let mut over: BTreeSet<ChatId> = broken_off.map(|(chat, _)| *chat).collect();
     for own in own {
-      self.last_mark = self.last_mark.max(own.mark);
       let holds = was_broken_off.get(&own.chat) == Some(&false);
       match own.stop().filter(|_| holds) {
         Some(stop) => {
@@ -335,7 +349,7 @@ impl Teller {
     for chat in over {
       self.take_away(chat.into()).await;
     }
-    self.keeps_what_stays().await;
+    self.keeps_what_is_shown().await;
   }
 
   fn is_elsewhere(&mut self, window: &Window<Messages>) {
@@ -354,7 +368,7 @@ impl Teller {
           }) => self.take_back(chat, mark),
           _ => self.take_away(chat.into()).await,
         }
-        self.keeps_what_stays().await;
+        self.keeps_what_is_shown().await;
       }
       Act::Show(chat, what) => {
         // Only now, for somebody may have given it another name since it began.
@@ -398,7 +412,7 @@ impl Teller {
         };
         let is_here = matches!(place, At::Here);
         self.shown.insert(chat, Shown { mark, place, stays });
-        self.keeps_what_stays().await;
+        self.keeps_what_is_shown().await;
         if !is_here && before.is_none() {
           self.take_away(chat.into()).await;
         }
@@ -409,7 +423,7 @@ impl Teller {
     }
   }
 
-  /// A mark is never given twice, not even by the next runner, so it follows the clock.
+  /// Higher than each before it, also if the clock is set back. The clock is for data that were lost.
   fn next_mark(&mut self) -> u64 {
     let now = u64::try_from(self.parts.clock.now().timestamp().as_millisecond()).unwrap_or_default();
     self.last_mark = now.max(self.last_mark + 1);
@@ -423,27 +437,29 @@ impl Teller {
     }
   }
 
-  async fn keeps_what_stays(&mut self) {
+  async fn keeps_what_is_shown(&mut self) {
     let own = self.shown.values().filter_map(|shown| shown.stays.clone());
-    let of_others = self.of_others.iter().filter(|(_, shown)| shown.stays);
+    let of_others = self.of_others.iter().filter(|(_, shown)| shown.stands != Stands::Gone);
     let of_others = of_others.filter_map(|(at, shown)| {
       Some(OfAnother {
         computer: at.computer()?.to_owned(),
         chat: at.chat(),
         mark: shown.mark,
+        stays: shown.stands == Stands::Stays,
       })
     });
     let now = Kept {
+      last_mark: self.last_mark,
       own: own.collect(),
       of_others: of_others.collect(),
     };
     if now == self.kept {
       return;
     }
-    if let Err(error) = now.save(&self.store).await {
-      tracing::warn!(%error, "after a crash nobody would know which notices are shown");
+    match now.save(&self.store).await {
+      Ok(()) => self.kept = now,
+      Err(error) => tracing::warn!(%error, "after a crash nobody would know which notices are shown"),
     }
-    self.kept = now;
   }
 
   async fn show(&mut self, notice: Notice) {
@@ -453,6 +469,13 @@ impl Teller {
       self.refused = Refused::default();
     }
     self.says_if_refused(shown);
+  }
+
+  async fn take_away_of_another(&mut self, at: Address) {
+    if let Some(shown) = self.of_others.get_mut(&at) {
+      shown.stands = Stands::Gone;
+    }
+    self.take_away(at).await;
   }
 
   async fn take_away(&mut self, at: Address) {
