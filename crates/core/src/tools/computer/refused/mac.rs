@@ -10,7 +10,8 @@ use crate::hands::mac::bundle;
 pub const FILES: [(Kind, &str); 4] = [
   (
     Kind::Ourselves,
-    "simpleharness simpleharness-runner simpleharness-practice simpleharness-prove simpleharness-hands simpleharness-pdf",
+    "simpleharness simpleharness-runner simpleharness-remote simpleharness-practice simpleharness-prove simpleharness-hands \
+     simpleharness-pdf",
   ),
   // The last ones run whatever is written into them.
   (

@@ -403,7 +403,7 @@ impl Look for Eyes {
         Some(tiles) => tiles,
         None => {
           watch = None;
-          let scene = self.camera.take(window, &attached, stop);
+          let scene = self.camera.take(window, &attached, picture::Stands::InARow, stop);
           stop.check()?;
           let Ok(scene) = scene else {
             // One that closes is still listed for a moment.
@@ -422,10 +422,16 @@ impl Look for Eyes {
       let moved = last.as_ref().is_some_and(|(previous, pixels)| {
         *previous != attached || (!Rc::ptr_eq(pixels, &tiles) && pixels.differ(&tiles))
       });
+      let tiles = match &last {
+        Some((previous, pixels)) if *previous == attached && !Rc::ptr_eq(pixels, &tiles) => {
+          Rc::new(tiles.confirmed_by(pixels))
+        }
+        _ => tiles,
+      };
       let changed = then
         .as_ref()
         .and_then(|then| then.tiles.as_ref())
-        .is_some_and(|before| before.differ(&tiles));
+        .is_some_and(|before| before.surely_differ(&tiles));
       if rested(moved, changed)? {
         drop(watch);
         let Some(then) = then else { return Ok(false) };
@@ -523,7 +529,11 @@ impl Look for Eyes {
     {
       return None;
     }
-    let current = self.camera.take(window, &attached, &self.asker.stop).ok()?.tiles();
+    let current = self
+      .camera
+      .take(window, &attached, picture::Stands::Alone, &self.asker.stop)
+      .ok()?
+      .tiles();
     if before.as_ref() != &current
       || place != place_in_sight(handle)
       || last.popups != popup_places(&popups(window).ok()?)
@@ -575,7 +585,9 @@ impl Eyes {
       }
       // A number or a foreground colour exception needs the controls checked after capture.
       let before = if needs_controls {
-        let scene = self.camera.take(window, &attached, &self.asker.stop);
+        let scene = self
+          .camera
+          .take(window, &attached, picture::Stands::Alone, &self.asker.stop);
         self.is_still_wanted()?;
         Some(scene.map(|scene| Rc::new(scene.tiles())))
       } else {
@@ -1082,7 +1094,11 @@ impl Eyes {
 
   fn scene(&mut self, now: &Now) -> Option<Result<picture::Scene, NoPicture>> {
     let stop = &self.asker.stop;
-    (!now.window.minimized).then(|| self.camera.take(&now.window, &now.attached, stop))
+    (!now.window.minimized).then(|| {
+      self
+        .camera
+        .take(&now.window, &now.attached, picture::Stands::Alone, stop)
+    })
   }
 
   fn moment(&mut self, now: &Now) -> Result<Moment, Trouble> {
@@ -1444,7 +1460,7 @@ fn popups(window: &Window) -> Result<Vec<Handle>, Trouble> {
 
 fn has_other_pixels(then: &Moment, now: &Moment) -> bool {
   match (&then.tiles, &now.tiles) {
-    (Some(then), Some(now)) => then.differ(now),
+    (Some(then), Some(now)) => then.surely_differ(now),
     _ => false,
   }
 }

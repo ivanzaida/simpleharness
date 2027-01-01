@@ -1,0 +1,1183 @@
+{
+  "accounts": [
+    {"id": "claude-work", "name": "Work", "agent": "claude", "agent_name": "Claude Code"},
+    {"id": "claude-client", "name": "Client", "agent": "claude", "agent_name": "Claude Code"},
+    {"id": "codex-work", "name": "Work", "agent": "codex", "agent_name": "Codex"},
+    {"id": "codex-client", "name": "Client", "agent": "codex", "agent_name": "Codex", "at_limit": true},
+    {"id": "codex-home", "name": "Home", "agent": "codex", "agent_name": "Codex", "signed_out": true},
+    {"id": "deepseek-main", "name": "Main", "agent": "other", "agent_name": "DeepSeek"},
+    {"id": "openrouter-openrouter", "name": "OpenRouter", "agent": "other", "agent_name": "OpenRouter"},
+    {"id": "ollama-ollama", "name": "Ollama", "agent": "other", "agent_name": "Ollama in the studio"}
+  ],
+  "last": [
+    {"account": "claude-work", "model": "opus-5.6", "effort": "high"},
+    {"account": "codex-work", "model": "gpt-6.3-astra", "effort": "medium"},
+    {"account": "deepseek-main", "model": "deepseek-flash"}
+  ],
+  "models": {
+    "claude-work": [
+      {"id": "opus-5.6", "name": "Opus 5.6", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "sonnet-5.6", "name": "Sonnet 5.6", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "haiku-5.5", "name": "Haiku 5.5", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "fable-5.2", "name": "Fable 5.2", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "opus-5.5", "name": "Opus 5.5", "efforts": ["low", "medium", "high", "extra high", "max"]}
+    ],
+    "claude-client": [
+      {"id": "opus-5.6", "name": "Opus 5.6", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "sonnet-5.6", "name": "Sonnet 5.6", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "haiku-5.5", "name": "Haiku 5.5", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "fable-5.2", "name": "Fable 5.2", "efforts": ["low", "medium", "high", "extra high", "max"]},
+      {"id": "opus-5.5", "name": "Opus 5.5", "efforts": ["low", "medium", "high", "extra high", "max"]}
+    ],
+    "codex-work": [
+      {"id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.2-astra", "name": "GPT-6.2-Astra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6", "name": "GPT-6", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6-mini", "name": "GPT-6 mini", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-5.9", "name": "GPT-5.9", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-5.9-mini", "name": "GPT-5.9 mini", "efforts": ["low", "medium", "high", "extra high"]}
+    ],
+    "codex-client": [
+      {"id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.2-astra", "name": "GPT-6.2-Astra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6", "name": "GPT-6", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6-mini", "name": "GPT-6 mini", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-5.9", "name": "GPT-5.9", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-5.9-mini", "name": "GPT-5.9 mini", "efforts": ["low", "medium", "high", "extra high"]}
+    ],
+    "codex-home": [
+      {"id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.2-astra", "name": "GPT-6.2-Astra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6", "name": "GPT-6", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-6-mini", "name": "GPT-6 mini", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-5.9", "name": "GPT-5.9", "efforts": ["low", "medium", "high", "extra high"]},
+      {"id": "gpt-5.9-mini", "name": "GPT-5.9 mini", "efforts": ["low", "medium", "high", "extra high"]}
+    ],
+    "deepseek-main": [
+      {"id": "deepseek-flash", "name": "deepseek-flash", "efforts": ["high"]},
+      {"id": "v4-pro", "name": "V4 Pro", "efforts": ["high"]}
+    ],
+    "openrouter-openrouter": [
+      {"id": "claude-sonnet-5.6", "name": "claude-sonnet-5.6", "efforts": []},
+      {"id": "claude-sonnet-5.5", "name": "claude-sonnet-5.5", "efforts": []},
+      {"id": "gpt-6.3-astra", "name": "gpt-6.3-astra", "efforts": []},
+      {"id": "kimi-k3", "name": "kimi-k3", "efforts": []},
+      {"id": "qwen-4-coder", "name": "qwen-4-coder", "efforts": []},
+      {"id": "mistral-large-4", "name": "mistral-large-4", "efforts": []},
+      {"id": "llama-5-70b", "name": "llama-5-70b", "efforts": []}
+    ],
+    "ollama-ollama": []
+  },
+  "projects": [
+    {"on": ["Mini PC", "STUDIO"], "project": {"id": "ferry-times", "name": "ferry-times", "branch": "main", "mode": "write"}},
+    {"on": ["STUDIO"], "project": {"id": "photo-sorter", "name": "photo-sorter", "branch": "main", "mode": "write"}},
+    {"on": ["STUDIO"], "project": {"id": "notes-site", "name": "notes-site", "branch": "main", "mode": "write"}}
+  ],
+  "chats": [
+    {
+      "on": "Mini PC",
+      "minutes_ago": 0,
+      "chat": {
+        "id": 1,
+        "project": "ferry-times",
+        "title": "CSV row missing",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "at_work",
+        "plans": "Run the tests",
+        "mode": "write"
+      },
+      "with": {"account": "claude-work", "model": "opus-5.6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "The import loses the last row. Find out why and fix it."},
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "opus-5.6"},
+        {"line": "text", "text": "I’ll read the issue and see how the import goes through its lines."},
+        {
+          "line": "steps",
+          "all": [
+            {"id": "1", "does": "read", "what": "csv.rs", "became": "done"},
+            {"id": "2", "does": "read", "what": "csv_rows.rs", "became": "done"},
+            {"id": "3", "does": "read", "what": "import.rs", "became": "done"},
+            {"id": "4", "does": "read", "what": "main.rs", "became": "done"},
+            {"id": "5", "does": "read", "what": "short.csv", "became": "done"},
+            {"id": "6", "does": "read", "what": "README.md", "became": "done"},
+            {"id": "7", "does": "search", "what": "ends_with", "became": "done"},
+            {"id": "8", "does": "search", "what": "lines()", "became": "done"},
+            {"id": "9", "does": "search", "what": "newline", "became": "done"}
+          ]
+        },
+        {
+          "line": "text",
+          "text": "The loop only keeps lines that end with a newline. I’ll take that check out and add a test."
+        },
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "10",
+              "does": "edit",
+              "what": "src/csv.rs",
+              "became": "done",
+              "lines": {"added": 2, "removed": 3},
+              "opens": true
+            },
+            {
+              "id": "11",
+              "does": "edit",
+              "what": "tests/csv_rows.rs",
+              "became": "done",
+              "lines": {"added": 13, "removed": 2},
+              "opens": true
+            },
+            {"id": "12", "does": "run", "what": "cargo test import", "became": "done", "opens": true}
+          ]
+        },
+        {
+          "line": "plan",
+          "steps": [
+            {"says": "Keep the last line", "goes": "done"},
+            {"says": "Add a test for it", "goes": "done"},
+            {"says": "Run the tests", "goes": "at_work"},
+            {"says": "Say it in the README", "goes": "open"}
+          ]
+        },
+        {
+          "line": "steps",
+          "works": true,
+          "all": [
+            {
+              "id": "13",
+              "does": "run",
+              "what": "cargo test import",
+              "became": "runs",
+              "described": "Runs the tests of the import",
+              "opens": true
+            }
+          ]
+        }
+      ],
+      "worktrees": [
+        {
+          "id": 1,
+          "branch": "csv-row-missing",
+          "commits": 2,
+          "unmerged": 2,
+          "lost": [
+            "src/import/csv.rs",
+            "tests/csv_rows.rs",
+            "notes.md",
+            "README.md",
+            "data/short.csv",
+            "data/without-newline.csv",
+            "src/import/line.rs"
+          ],
+          "lost_in_all": 7,
+          "seen": "seen-1"
+        }
+      ],
+      "inside": {
+        "10": {
+          "changes": [
+            {
+              "path": "src/csv.rs",
+              "lines": {"added": 2, "removed": 3},
+              "shows": [
+                {"number": 42, "text": "for line in text.lines() {"},
+                {"number": 43, "text": "  if !line.ends_with('\\n') {", "kind": "removed"},
+                {"number": 44, "text": "    continue;", "kind": "removed"},
+                {"number": 45, "text": "  }", "kind": "removed"},
+                {"number": 43, "text": "  let line = line.trim_end();", "kind": "added"},
+                {"number": 44, "text": "  if line.is_empty() { continue }", "kind": "added"},
+                {"number": 45, "text": "  rows.push(parse(line)?);"},
+                {"number": 46, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "11": {
+          "changes": [
+            {
+              "path": "tests/csv_rows.rs",
+              "lines": {"added": 13, "removed": 2},
+              "shows": [
+                {"number": 58, "text": "  assert_eq!(rows.len(), 48);"},
+                {"number": 59, "text": "}"},
+                {"number": 60, "text": ""},
+                {"number": 61, "text": "// TODO: a file that ends", "kind": "removed"},
+                {"number": 62, "text": "// without a newline", "kind": "removed"},
+                {"number": 61, "text": "#[test]", "kind": "added"},
+                {"number": 62, "text": "fn no_newline() {", "kind": "added"},
+                {"number": 63, "text": "  let text = include_str!(\"without-newline.csv\");", "kind": "added"},
+                {"number": 64, "text": "  let rows = rows(text);", "kind": "added"},
+                {"number": 65, "text": "  assert_eq!(rows.len(), 49);", "kind": "added"},
+                {"number": 66, "text": "  assert_eq!(rows[48].route, \"Skerry-North\");", "kind": "added"},
+                {"number": 67, "text": "}", "kind": "added"},
+                {"number": 68, "text": "", "kind": "added"},
+                {"number": 69, "text": "#[test]", "kind": "added"},
+                {"number": 70, "text": "fn only_a_header() {", "kind": "added"},
+                {"number": 71, "text": "  assert!(rows(\"route,leaves\").is_empty());", "kind": "added"},
+                {"number": 72, "text": "}", "kind": "added"},
+                {"number": 73, "text": "", "kind": "added"}
+              ]
+            }
+          ]
+        },
+        "12": {
+          "output": "running 3 tests\ntest import::empty_file ... ok\ntest import::header_only ... ok\ntest import::no_newline ... FAILED\n\nassertion `left == right` failed\n  left: 48\n right: 49\n\ntest result: FAILED. 2 passed; 1 failed"
+        },
+        "13": {"output": "running 3 tests\ntest import::empty_file ... ok"}
+      }
+    },
+    {
+      "on": "Mini PC",
+      "minutes_ago": 2,
+      "chat": {
+        "id": 2,
+        "project": "ferry-times",
+        "title": "Winter timetable",
+        "agent": "codex",
+        "agent_name": "Codex",
+        "changed": 0,
+        "now": "wants_command",
+        "commands": 2
+      },
+      "with": {"account": "codex-work", "model": "gpt-6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Bring in the winter timetable. It starts on Monday."},
+        {"line": "agent", "agent": "codex", "name": "Codex", "model": "gpt-6"},
+        {"line": "text", "text": "The new file has 48 sailings, six more than in the summer."},
+        {
+          "line": "steps",
+          "all": [
+            {"id": "1", "does": "read", "what": "import.rs", "became": "done"},
+            {"id": "2", "does": "read", "what": "time.rs", "became": "done"},
+            {"id": "3", "does": "read", "what": "rows.rs", "became": "done"},
+            {"id": "4", "does": "read", "what": "winter.csv", "became": "done"},
+            {"id": "5", "does": "read", "what": "summer.csv", "became": "done"},
+            {"id": "6", "does": "read", "what": "README.md", "became": "done"},
+            {"id": "7", "does": "search", "what": "ends_with", "became": "done"},
+            {"id": "8", "does": "search", "what": "lines()", "became": "done"},
+            {"id": "9", "does": "search", "what": "newline", "became": "done"}
+          ]
+        },
+        {"line": "text", "text": "Every line can be read. Next I bring them into the database."},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "10",
+              "does": "edit",
+              "what": "src/csv.rs",
+              "became": "done",
+              "lines": {"added": 2, "removed": 3},
+              "opens": true
+            },
+            {
+              "id": "11",
+              "does": "edit",
+              "what": "tests/csv_rows.rs",
+              "became": "done",
+              "lines": {"added": 13, "removed": 2},
+              "opens": true
+            },
+            {"id": "12", "does": "run", "what": "cargo test import", "became": "done", "opens": true}
+          ]
+        }
+      ],
+      "asks": [
+        {
+          "question": 200,
+          "who": "Codex",
+          "asks": "command",
+          "command": "cargo run -- import data/winter.csv --write",
+          "why": "Reads the winter timetable into the database.",
+          "folder": "/home/kim/ferry-times",
+          "in_chat": "command"
+        },
+        {
+          "question": 201,
+          "who": "Codex",
+          "asks": "change",
+          "files": [
+            {
+              "path": "src/import.rs",
+              "lines": {"added": 2, "removed": 3},
+              "shows": [
+                {"number": 42, "text": "for line in text.lines() {"},
+                {"number": 43, "text": "  if !line.ends_with('\\n') {", "kind": "removed"},
+                {"number": 44, "text": "    continue;", "kind": "removed"},
+                {"number": 45, "text": "  }", "kind": "removed"},
+                {"number": 43, "text": "  let line = line.trim_end();", "kind": "added"},
+                {"number": 44, "text": "  if line.is_empty() { continue }", "kind": "added"},
+                {"number": 45, "text": "  rows.push(parse(line)?);"},
+                {"number": 46, "text": "}"}
+              ]
+            }
+          ],
+          "why": "Keeps the last line of a file without a newline.",
+          "in_chat": "edits"
+        }
+      ],
+      "worktrees": [
+        {
+          "id": 1,
+          "branch": "winter-timetable",
+          "commits": 2,
+          "unmerged": 2,
+          "lost": ["src/time.rs", "data/timetables/2026/winter/rows.rs", "data/timetables/2026/winter/days.csv"],
+          "lost_in_all": 3,
+          "seen": "seen-1"
+        },
+        {
+          "id": 2,
+          "branch": "routes",
+          "commits": 1,
+          "unmerged": 1,
+          "lost": ["src/routes/shortest.rs", "tests/routes.rs", "notes.md"],
+          "lost_in_all": 3,
+          "seen": "seen-2"
+        },
+        {
+          "id": 3,
+          "branch": "harbours",
+          "commits": 0,
+          "unmerged": 0,
+          "lost": ["src/harbours.rs", "tests/harbours.rs", "todo.md"],
+          "lost_in_all": 3,
+          "seen": "seen-3"
+        }
+      ],
+      "inside": {
+        "10": {
+          "changes": [
+            {
+              "path": "src/csv.rs",
+              "lines": {"added": 2, "removed": 3},
+              "shows": [
+                {"number": 42, "text": "for line in text.lines() {"},
+                {"number": 43, "text": "  if !line.ends_with('\\n') {", "kind": "removed"},
+                {"number": 44, "text": "    continue;", "kind": "removed"},
+                {"number": 45, "text": "  }", "kind": "removed"},
+                {"number": 43, "text": "  let line = line.trim_end();", "kind": "added"},
+                {"number": 44, "text": "  if line.is_empty() { continue }", "kind": "added"},
+                {"number": 45, "text": "  rows.push(parse(line)?);"},
+                {"number": 46, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "11": {
+          "changes": [
+            {
+              "path": "tests/csv_rows.rs",
+              "lines": {"added": 13, "removed": 2},
+              "shows": [
+                {"number": 58, "text": "  assert_eq!(rows.len(), 48);"},
+                {"number": 59, "text": "}"},
+                {"number": 60, "text": ""},
+                {"number": 61, "text": "// TODO: a file that ends", "kind": "removed"},
+                {"number": 62, "text": "// without a newline", "kind": "removed"},
+                {"number": 61, "text": "#[test]", "kind": "added"},
+                {"number": 62, "text": "fn no_newline() {", "kind": "added"},
+                {"number": 63, "text": "  let text = include_str!(\"without-newline.csv\");", "kind": "added"},
+                {"number": 64, "text": "  let rows = rows(text);", "kind": "added"},
+                {"number": 65, "text": "  assert_eq!(rows.len(), 49);", "kind": "added"},
+                {"number": 66, "text": "  assert_eq!(rows[48].route, \"Skerry-North\");", "kind": "added"},
+                {"number": 67, "text": "}", "kind": "added"},
+                {"number": 68, "text": "", "kind": "added"},
+                {"number": 69, "text": "#[test]", "kind": "added"},
+                {"number": 70, "text": "fn only_a_header() {", "kind": "added"},
+                {"number": 71, "text": "  assert!(rows(\"route,leaves\").is_empty());", "kind": "added"},
+                {"number": 72, "text": "}", "kind": "added"},
+                {"number": 73, "text": "", "kind": "added"}
+              ]
+            }
+          ]
+        },
+        "12": {
+          "output": "running 3 tests\ntest import::empty_file ... ok\ntest import::header_only ... ok\ntest import::no_newline ... FAILED\n\nassertion `left == right` failed\n  left: 48\n right: 49\n\ntest result: FAILED. 2 passed; 1 failed"
+        }
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 9,
+      "chat": {
+        "id": 3,
+        "project": "ferry-times",
+        "title": "Speed up search",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "has_question"
+      },
+      "with": {"account": "claude-work", "model": "opus-5.6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "The search takes two seconds. Make it faster."},
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "opus-5.6"},
+        {"line": "text", "text": "It reads the whole timetable again with every letter you type."},
+        {
+          "line": "steps",
+          "all": [
+            {"id": "1", "does": "read", "what": "search.rs", "became": "done"},
+            {"id": "2", "does": "read", "what": "stops.rs", "became": "done"},
+            {"id": "3", "does": "read", "what": "routes.rs", "became": "done"},
+            {"id": "4", "does": "read", "what": "page.rs", "became": "done"},
+            {"id": "5", "does": "read", "what": "stops.json", "became": "done"},
+            {"id": "6", "does": "read", "what": "README.md", "became": "done"},
+            {"id": "7", "does": "search", "what": "ends_with", "became": "done"},
+            {"id": "8", "does": "search", "what": "lines()", "became": "done"},
+            {"id": "9", "does": "search", "what": "newline", "became": "done"}
+          ]
+        },
+        {"line": "text", "text": "Before I change it I need to know a few things."}
+      ],
+      "asks": [
+        {
+          "question": 300,
+          "who": "Claude Code",
+          "asks": "questions",
+          "all": [
+            {
+              "question": "What should the search find?",
+              "several": false,
+              "options": [
+                {"label": "Stops only", "note": "The shortest list, and the fastest."},
+                {"label": "Stops and routes", "note": "A route shows all of its stops."}
+              ]
+            },
+            {
+              "question": "Which cases should the tests cover?",
+              "several": true,
+              "options": [
+                {"label": "Names with a hyphen", "note": "Such as Skerry-North"},
+                {"label": "Names with accents", "note": "Typed with them or without"},
+                {"label": "Two stops of the same name", "note": ""}
+              ]
+            },
+            {
+              "question": "Should old links go on working?",
+              "several": false,
+              "options": [
+                {"label": "Yes, all of them", "note": "They lead to the new search."},
+                {"label": "No", "note": "Nobody has saved one, as far as the log says."}
+              ]
+            }
+          ]
+        }
+      ],
+      "inside": {}
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 60,
+      "chat": {
+        "id": 4,
+        "project": "ferry-times",
+        "title": "Broken links",
+        "agent": "codex",
+        "agent_name": "Codex",
+        "changed": 0,
+        "now": "done"
+      },
+      "with": {"account": "codex-work", "model": "gpt-6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Some links on the page of the harbours lead nowhere."},
+        {"line": "agent", "agent": "codex", "name": "Codex", "model": "gpt-6"},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "pages/harbours.html",
+              "became": "done",
+              "lines": {"added": 3, "removed": 4},
+              "opens": true
+            },
+            {
+              "id": "2",
+              "does": "edit",
+              "what": "tests/links.rs",
+              "became": "done",
+              "lines": {"added": 1, "removed": 1},
+              "opens": true
+            },
+            {"id": "3", "does": "run", "what": "cargo test links", "became": "done", "opens": true},
+            {"id": "4", "does": "run", "what": "cargo test", "became": "done", "opens": true},
+            {"id": "5", "does": "run", "what": "cargo clippy", "became": "done", "opens": true},
+            {"id": "6", "does": "run", "what": "cargo fmt", "became": "done", "opens": true}
+          ]
+        },
+        {
+          "line": "text",
+          "text": "Four links were broken. Three pages have moved, and one is gone for good, so I took that link out."
+        }
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "pages/harbours.html",
+              "lines": {"added": 3, "removed": 4},
+              "shows": [
+                {"number": 30, "text": "<ul>"},
+                {"number": 31, "text": "  <li><a href=\"/skerry\">Skerry</a></li>", "kind": "removed"},
+                {"number": 32, "text": "  <li><a href=\"/north\">North</a></li>", "kind": "removed"},
+                {"number": 33, "text": "  <li><a href=\"/old-quay\">Old Quay</a></li>", "kind": "removed"},
+                {"number": 34, "text": "  <li><a href=\"/isle\">Isle</a></li>", "kind": "removed"},
+                {"number": 31, "text": "  <li><a href=\"/harbours/skerry\">Skerry</a></li>", "kind": "added"},
+                {"number": 32, "text": "  <li><a href=\"/harbours/north\">North</a></li>", "kind": "added"},
+                {"number": 33, "text": "  <li><a href=\"/harbours/isle\">Isle</a></li>", "kind": "added"},
+                {"number": 34, "text": "</ul>"}
+              ]
+            }
+          ]
+        },
+        "2": {
+          "changes": [
+            {
+              "path": "tests/links.rs",
+              "lines": {"added": 1, "removed": 1},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "3": {"output": "running 1 test\ntest links::all_lead_somewhere ... ok"},
+        "4": {"output": "running 214 tests\n....................................\n\ntest result: ok. 214 passed; 0 failed"},
+        "5": {"output": "    Checking ferry-times v0.4.0\n    Finished `dev` profile in 21.60s"},
+        "6": {"output": ""}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 180,
+      "chat": {
+        "id": 5,
+        "project": "notes-site",
+        "title": "Feed breaks off",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "failed"
+      },
+      "with": {"account": "claude-work", "model": "opus-5.6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "The feed ends after ten notes. Find out why and fix it."},
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "opus-5.6"},
+        {"line": "text", "text": "I’ll read how the feed is written."},
+        {
+          "line": "steps",
+          "all": [
+            {"id": "1", "does": "read", "what": "feed.js", "became": "done"},
+            {"id": "2", "does": "read", "what": "notes.js", "became": "done"},
+            {"id": "3", "does": "read", "what": "feed.xml", "became": "done"}
+          ]
+        },
+        {"line": "text", "text": "It stops at the first note without a date. I’ll let it go on and add a test."},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "4",
+              "does": "edit",
+              "what": "src/feed.js",
+              "became": "done",
+              "lines": {"added": 2, "removed": 3},
+              "opens": true
+            },
+            {
+              "id": "5",
+              "does": "edit",
+              "what": "test/feed.js",
+              "became": "done",
+              "lines": {"added": 9, "removed": 0},
+              "opens": true
+            },
+            {"id": "6", "does": "run", "what": "npm test", "became": "done", "opens": true}
+          ]
+        },
+        {"line": "broke", "broke": "failed", "why": "API Error: Repeated 529 Overloaded errors."}
+      ],
+      "inside": {
+        "4": {
+          "changes": [
+            {
+              "path": "src/feed.js",
+              "lines": {"added": 2, "removed": 3},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 14, "text": "  let old_1 = before(text);", "kind": "removed"},
+                {"number": 15, "text": "  let old_2 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "5": {
+          "changes": [
+            {
+              "path": "test/feed.js",
+              "lines": {"added": 9, "removed": 0},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "  let new_4 = after(text);", "kind": "added"},
+                {"number": 18, "text": "  let new_5 = after(text);", "kind": "added"},
+                {"number": 19, "text": "  let new_6 = after(text);", "kind": "added"},
+                {"number": 20, "text": "  let new_7 = after(text);", "kind": "added"},
+                {"number": 21, "text": "  let new_8 = after(text);", "kind": "added"},
+                {"number": 22, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "6": {"output": "tests 41\npass 41\nfail 0"}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 300,
+      "chat": {
+        "id": 6,
+        "project": "notes-site",
+        "title": "Old notes as pages",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "failed"
+      },
+      "with": {"account": "claude-work", "model": "opus-5.6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Make a page of each old note, with its first line as the title."},
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "opus-5.6"},
+        {"line": "text", "text": "There are 340 of them, and 12 have no first line."},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "src/pages.js",
+              "became": "done",
+              "lines": {"added": 7, "removed": 1},
+              "opens": true
+            },
+            {
+              "id": "2",
+              "does": "edit",
+              "what": "src/titles.js",
+              "became": "done",
+              "lines": {"added": 4, "removed": 0},
+              "opens": true
+            },
+            {"id": "3", "does": "run", "what": "npm run build", "became": "done", "opens": true}
+          ]
+        },
+        {"line": "broke", "broke": "limit", "account": "Work"}
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "src/pages.js",
+              "lines": {"added": 7, "removed": 1},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "  let new_4 = after(text);", "kind": "added"},
+                {"number": 18, "text": "  let new_5 = after(text);", "kind": "added"},
+                {"number": 19, "text": "  let new_6 = after(text);", "kind": "added"},
+                {"number": 20, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "2": {
+          "changes": [
+            {
+              "path": "src/titles.js",
+              "lines": {"added": 4, "removed": 0},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "3": {"output": "340 pages in 2.1 s"}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 1440,
+      "chat": {
+        "id": 7,
+        "project": "photo-sorter",
+        "title": "HEIC photo dates",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "done"
+      },
+      "with": {"account": "claude-work", "model": "opus-5.6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Photos of the iPhone are sorted by the wrong date."},
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "opus-5.6"},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "sorter/dates.py",
+              "became": "done",
+              "lines": {"added": 4, "removed": 2},
+              "opens": true
+            },
+            {"id": "2", "does": "run", "what": "pytest", "became": "done", "opens": true},
+            {"id": "3", "does": "run", "what": "ruff check", "became": "done", "opens": true}
+          ]
+        },
+        {
+          "line": "text",
+          "text": "It reads the dates of 212 photos from the pictures themselves now, and no longer from the files."
+        }
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "sorter/dates.py",
+              "lines": {"added": 4, "removed": 2},
+              "shows": [
+                {"number": 18, "text": "def taken(path):"},
+                {"number": 19, "text": "  stat = os.stat(path)", "kind": "removed"},
+                {"number": 20, "text": "  return stat.st_mtime", "kind": "removed"},
+                {"number": 19, "text": "  with open_heif(path) as picture:", "kind": "added"},
+                {"number": 20, "text": "    exif = picture.getexif()", "kind": "added"},
+                {"number": 21, "text": "  said = exif.get(DATE_TAKEN)", "kind": "added"},
+                {"number": 22, "text": "  return parse(said) if said else None", "kind": "added"}
+              ]
+            }
+          ]
+        },
+        "2": {"output": "....................\n20 passed in 4.11s"},
+        "3": {"output": "All checks passed!"}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 2880,
+      "chat": {
+        "id": 8,
+        "project": "ferry-times",
+        "title": "Search in header",
+        "agent": "other",
+        "agent_name": "DeepSeek",
+        "changed": 0,
+        "now": "done"
+      },
+      "with": {"account": "deepseek-main", "model": "v4-pro"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Move the search into the header."},
+        {"line": "agent", "agent": "other", "name": "DeepSeek", "model": "v4-pro"},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "pages/header.html",
+              "became": "done",
+              "lines": {"added": 3, "removed": 1},
+              "opens": true
+            },
+            {
+              "id": "2",
+              "does": "edit",
+              "what": "pages/start.html",
+              "became": "done",
+              "lines": {"added": 0, "removed": 3},
+              "opens": true
+            },
+            {
+              "id": "3",
+              "does": "edit",
+              "what": "src/page.rs",
+              "became": "done",
+              "lines": {"added": 2, "removed": 2},
+              "opens": true
+            },
+            {"id": "4", "does": "run", "what": "cargo test", "became": "done", "opens": true},
+            {"id": "5", "does": "run", "what": "cargo clippy", "became": "done", "opens": true}
+          ]
+        },
+        {"line": "text", "text": "Moved, and the tests pass. On a narrow page it is a symbol that opens the field."}
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "pages/header.html",
+              "lines": {"added": 3, "removed": 1},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "2": {
+          "changes": [
+            {
+              "path": "pages/start.html",
+              "lines": {"added": 0, "removed": 3},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 14, "text": "  let old_1 = before(text);", "kind": "removed"},
+                {"number": 15, "text": "  let old_2 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "3": {
+          "changes": [
+            {
+              "path": "src/page.rs",
+              "lines": {"added": 2, "removed": 2},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 14, "text": "  let old_1 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "4": {"output": "running 214 tests\n....................................\n\ntest result: ok. 214 passed; 0 failed"},
+        "5": {"output": "    Checking ferry-times v0.4.0\n    Finished `dev` profile in 21.60s"}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 4320,
+      "chat": {
+        "id": 9,
+        "project": "photo-sorter",
+        "title": "Skip duplicate photos",
+        "agent": "codex",
+        "agent_name": "Codex",
+        "changed": 0,
+        "now": "done"
+      },
+      "with": {"account": "codex-work", "model": "gpt-6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "The same photo is copied twice if its name differs."},
+        {"line": "agent", "agent": "codex", "name": "Codex", "model": "gpt-6"},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "sorter/copy.py",
+              "became": "done",
+              "lines": {"added": 3, "removed": 1},
+              "opens": true
+            },
+            {
+              "id": "2",
+              "does": "edit",
+              "what": "tests/test_copy.py",
+              "became": "done",
+              "lines": {"added": 6, "removed": 0},
+              "opens": true
+            },
+            {"id": "3", "does": "run", "what": "pytest", "became": "done", "opens": true}
+          ]
+        },
+        {"line": "text", "text": "It compares what is in the pictures now. 31 of your 212 were there twice."}
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "sorter/copy.py",
+              "lines": {"added": 3, "removed": 1},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "2": {
+          "changes": [
+            {
+              "path": "tests/test_copy.py",
+              "lines": {"added": 6, "removed": 0},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "  let new_4 = after(text);", "kind": "added"},
+                {"number": 18, "text": "  let new_5 = after(text);", "kind": "added"},
+                {"number": 19, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "3": {"output": "......................\n22 passed in 4.30s"}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 5760,
+      "chat": {
+        "id": 10,
+        "project": "notes-site",
+        "title": "Print departures",
+        "agent": "codex",
+        "agent_name": "Codex",
+        "changed": 0,
+        "now": "done"
+      },
+      "with": {"account": "codex-work", "model": "gpt-6.3-astra"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "How do I print the first departures myself?"},
+        {"line": "agent", "agent": "codex", "name": "Codex", "model": "gpt-6.3-astra"},
+        {
+          "line": "text",
+          "text": "read_rows takes any buffered reader. This prints the first five of harbour.csv:\n\n```rust\nlet file = BufReader::new(File::open(\"harbour.csv\")?);\nfor row in read_rows(file)?.iter().take(5) {\n    println!(\"{} leaves at {}\", row.route, row.leaves);\n}\n```\n\nSave it as examples/departures.rs and run it in the project folder:\n\n```sh\ncargo run --example departures\n```"
+        }
+      ],
+      "inside": {}
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 7200,
+      "chat": {
+        "id": 11,
+        "project": "notes-site",
+        "title": "Harbour page",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "done"
+      },
+      "with": {"account": "claude-work", "model": "opus-5.6"},
+      "lines": [
+        {
+          "line": "you",
+          "number": 1,
+          "text": "Left the printed one, right our page. The last ferry at 19:05 is missing.",
+          "pictures": [{"name": "printed", "media_type": "image/jpeg"}, {"name": "page", "media_type": "image/jpeg"}]
+        },
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "opus-5.6"},
+        {
+          "line": "steps",
+          "all": [
+            {"id": "1", "does": "read", "what": "harbour.html", "became": "done"},
+            {"id": "2", "does": "read", "what": "rows.js", "became": "done"},
+            {"id": "3", "does": "read", "what": "harbour.csv", "became": "done"}
+          ]
+        },
+        {
+          "line": "text",
+          "text": "The page stops at 17:20. The row for 19:05 is in the file, so it gets lost when the page is built."
+        }
+      ],
+      "inside": {}
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 30240,
+      "chat": {
+        "id": 12,
+        "project": "photo-sorter",
+        "title": "Rename photos by date",
+        "agent": "claude",
+        "agent_name": "Claude Code",
+        "changed": 0,
+        "now": "done",
+        "put_away": true
+      },
+      "with": {"account": "claude-work", "model": "sonnet-5.6"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Name each photo after the day it was taken."},
+        {"line": "agent", "agent": "claude", "name": "Claude Code", "model": "sonnet-5.6"},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "sorter/names.py",
+              "became": "done",
+              "lines": {"added": 5, "removed": 2},
+              "opens": true
+            },
+            {"id": "2", "does": "run", "what": "pytest", "became": "done", "opens": true}
+          ]
+        },
+        {"line": "text", "text": "A photo is called 2026-12-01-1 now, and the next one of that day 2026-12-01-2."}
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "sorter/names.py",
+              "lines": {"added": 5, "removed": 2},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 14, "text": "  let old_1 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "  let new_4 = after(text);", "kind": "added"},
+                {"number": 18, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "2": {"output": "...............\n15 passed in 3.02s"}
+      }
+    },
+    {
+      "on": "STUDIO",
+      "minutes_ago": 60480,
+      "chat": {
+        "id": 13,
+        "project": "notes-site",
+        "title": "Photos on the start page",
+        "agent": "other",
+        "agent_name": "DeepSeek",
+        "changed": 0,
+        "now": "done",
+        "put_away": true
+      },
+      "with": {"account": "deepseek-main", "model": "v4-pro"},
+      "lines": [
+        {"line": "you", "number": 1, "text": "Show the last three photos on the start page."},
+        {"line": "agent", "agent": "other", "name": "DeepSeek", "model": "v4-pro"},
+        {
+          "line": "steps",
+          "all": [
+            {
+              "id": "1",
+              "does": "edit",
+              "what": "src/start.js",
+              "became": "done",
+              "lines": {"added": 8, "removed": 2},
+              "opens": true
+            },
+            {
+              "id": "2",
+              "does": "edit",
+              "what": "src/start.css",
+              "became": "done",
+              "lines": {"added": 11, "removed": 0},
+              "opens": true
+            },
+            {"id": "3", "does": "run", "what": "npm run build", "became": "done", "opens": true}
+          ]
+        },
+        {"line": "text", "text": "They stand below the newest note, and on a phone one above the other."}
+      ],
+      "inside": {
+        "1": {
+          "changes": [
+            {
+              "path": "src/start.js",
+              "lines": {"added": 8, "removed": 2},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let old_0 = before(text);", "kind": "removed"},
+                {"number": 14, "text": "  let old_1 = before(text);", "kind": "removed"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "  let new_4 = after(text);", "kind": "added"},
+                {"number": 18, "text": "  let new_5 = after(text);", "kind": "added"},
+                {"number": 19, "text": "  let new_6 = after(text);", "kind": "added"},
+                {"number": 20, "text": "  let new_7 = after(text);", "kind": "added"},
+                {"number": 21, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "2": {
+          "changes": [
+            {
+              "path": "src/start.css",
+              "lines": {"added": 11, "removed": 0},
+              "shows": [
+                {"number": 12, "text": "pub fn rows(text: &str) -> Vec<Row> {"},
+                {"number": 13, "text": "  let new_0 = after(text);", "kind": "added"},
+                {"number": 14, "text": "  let new_1 = after(text);", "kind": "added"},
+                {"number": 15, "text": "  let new_2 = after(text);", "kind": "added"},
+                {"number": 16, "text": "  let new_3 = after(text);", "kind": "added"},
+                {"number": 17, "text": "  let new_4 = after(text);", "kind": "added"},
+                {"number": 18, "text": "  let new_5 = after(text);", "kind": "added"},
+                {"number": 19, "text": "  let new_6 = after(text);", "kind": "added"},
+                {"number": 20, "text": "  let new_7 = after(text);", "kind": "added"},
+                {"number": 21, "text": "  let new_8 = after(text);", "kind": "added"},
+                {"number": 22, "text": "  let new_9 = after(text);", "kind": "added"},
+                {"number": 23, "text": "  let new_10 = after(text);", "kind": "added"},
+                {"number": 24, "text": "}"}
+              ]
+            }
+          ]
+        },
+        "3": {"output": "341 pages in 2.2 s"}
+      }
+    }
+  ]
+}

@@ -17,10 +17,11 @@ only the host.
 allowed for `web_fetch` in this chat. Else its name and site stand there with **Show**, which loads this one and allows nothing else.
 Three kinds of address always wait for it, and are seen whole before, because an address can carry something away: one of more than
 500 characters, one with a user name or a password, and one that may hold a key, which is one of yours or looks like one.
+In what a command has shown, Autopilot loads none by itself and the whole address is always seen: see [commands](../scripts.md).
 
 - The runner loads it, never the window: over HTTP or HTTPS, as `simpleharness`, without cookies, sign-ins or a referrer.
 - After each lookup of a name and each redirect the address has to be on the web, not on this PC, in its network or a service of a
-  cloud. It follows ten redirects at most, and to another host only in Autopilot.
+  cloud. It follows ten redirects at most, and to another host only in Autopilot, and never for a command.
 - It may have 20 MB and take 40 seconds. Four load at a time in a chat. Stop ends them, and no turn waits for them.
 - Only a PNG, JPEG, WebP or GIF by its content is shown, of a GIF the first picture. A program of its own unpacks it.
 - It is kept with the chat, up to 64 MB for all of them, and copied with it. An address that has failed waits for Show from then on.
@@ -157,7 +158,8 @@ such as the controls that come nearest to a selector that fits nothing.
 [4 button "Go on" disabled]
 ```
 
-What is hidden is left out, and what stands in a password field is never shown, also when the page has a button that makes it readable. A
+What is hidden is left out, and what stands in a field for a password, a one-time code, the number of a card or its CVC is never shown,
+also when the page has a button that makes it readable or calls the field something else later. A
 control keeps its number for as long as it is there, and a number is never given to another one. Frames of the same site are looked into,
 others are only named. A long page comes in parts of at most 36 KB.
 
@@ -216,17 +218,35 @@ page complains of at a site that is not allowed, or while you have it to yoursel
 |---|---|
 | `browser.show(address)` | opens a page there; agents of one chat have five at most |
 | `browser.shown()` | the pages that are open there and that agents of this chat may use, also some that you have opened. Those that are yours alone are not named |
-| `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only |
+| `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only, once or with `{ clickCount: 2 }`. `{ timeout: 20000 }` waits longer here too, and the time in which you have the page does not count |
+| `goBack`, `goForward` | one step through what the page has shown, as with the arrows. Without a page to go to they say so |
+| `goto(address)` | goes to a whole address or one like `/settings` in the same page, if it is of the same site: scheme, host and port. For any other the agent is told to take `browser.show` |
 | `await shown.problems()` | as above, but asked of the window |
 | `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows. If another agent is asking you in the same page, this one comes after it |
 
 Everything else is only for hidden pages, and the error says what to do instead: `evaluate`, files, `hover` and sizes. The keys for
 copying and pasting are refused, for what is in the clipboard is yours, and `F5` loads a page anew without sending its form again.
+Keys that are for the browser and not for the page, such as `Alt+ArrowLeft` or `Control+t`, are refused here and in hidden pages, and
+the error names the call to take instead.
 
-What you type into a field for a password or a one-time code reaches no agent, also when you or the page make it readable, when the
-page shows it elsewhere or has it in its next address: `***` stands there, and `text=` finds nothing of it. As long as such a field in
+`goBack`, `goForward` and `goto` wait until the page has come, for up to 30 seconds or as long as `{ timeout: 45000 }` says, and send no
+form a second time. In a page of your own they stay at the site that you have let agents into: a step or a redirect that would lead to
+another one is stopped, and the agent is told so, without the name of the other site if you had the page meanwhile. That holds until the
+page has come, also when you take it over or the call is stopped. In a page that an agent has opened a step can lead to another site, and then you are
+asked before anything is done or read there.
+
+What you type into a field for a password, a one-time code, the number of a card or its CVC reaches no agent, also when you or the page
+make it readable, when the page shows it elsewhere or has it in its next address: `***` stands there, and `text=` finds nothing of it. The
+number of a card is found however its digits are grouped, and its last four alone stay readable. What is shorter than four characters, as
+most CVCs are, is hidden in its field and where it is a whole value in an address, but not in the text of a page, where a price can be the
+same. Except for a password, a field is known only by its `autocomplete`, such as `one-time-code`, `cc-number` or `cc-csc`: one for a card
+that does not say so there is read like any other. As long as such a field in
 sight has something in it that the agent has not written itself, there is no picture, for the eye that the browser puts into the field
 leaves no sign by which one could tell. The same holds for a frame of another site that you have typed in.
+
+A picture also comes of a page that is not in sight: behind another tab, in a chat that is not open, with the pane put away or the window
+minimized. Nothing comes to the front for it. If the page answers but draws nothing, as while it waits for its stylesheet, the agent is told
+that, and not that a script of it hangs.
 
 What it asks is [the same](#what-it-asks), with these differences. A page can go to another site between two acts, for you use it as
 well. Then nothing is done or read there before you have allowed that site, and until then the agent is told only the site, such as
@@ -243,23 +263,28 @@ The page is in the window and ends with it. An agent is told each of these, and 
 | | |
 |---|---|
 | no window is open | there is no page that you could see. It uses hidden ones, and says in its answer what only you can do |
-| the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed and signed in to. It is never done in a hidden page instead |
-| you close the page, or keep it for yourself | it goes on without it |
+| the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed. It is never done in a hidden page instead |
+| you close the tab of the page, or keep it for yourself | it goes on without it |
+| you put the side pane away, or look at another tab | nothing changes for it: the page stays, and it works on there |
 | you come into the page in the middle of a press | nobody knows whether that was still done, so the agent looks before it goes on |
 | you use the page, have taken it over or are asked something there, by an agent or by the page itself | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
-| you have the keyboard in a field of the page, at a button or a link that you have come to with Tab, or in the address | `click`, `fill`, `press`, `selectOption` and `close` wait until you have left it, for your next key would go elsewhere. All else goes on |
+| you have the keyboard in a field of the page, at a button or a link that you have come to with Tab, or in the address | `click`, `fill`, `press`, `selectOption`, `goBack`, `goForward`, `goto` and `close` wait until you have left it, for your next key would go elsewhere. All else goes on |
 | the window does not answer | after these 60 seconds the script ends |
 
 If the page asks you something by itself, or you stay in a field, the chat waits for you after a moment as it does with `ask`, with the
 dot and the notice of Windows, until the page has its answer or you have left it. Once you take the page over the chat asks nothing about
 it, for then the agent goes on only when you give it back.
 
-On a Mac the page is one of WebKit, and all of this holds there as well, with two differences. `Control+a` goes to the beginning of the
+On a Mac the page is one of WebKit, and all of this holds there as well, with three differences. `Control+a` goes to the beginning of the
 line there, as in every app of the Mac, and `ControlOrMeta+a` selects all. A page never asks whether it may be left with something
-written in it, so `F5` and a link leave it at once.
+written in it, so `F5` and a link leave it at once. If the address
+names a place in the page, such as `#today`, an agent that loads it anew comes to its beginning, for only so is no form sent again.
 
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
-Each page that an agent has opened has cookies and sign-ins of its own, which are gone once it is closed.
+All pages that agents of one chat open there, those of its helpers too, share their cookies and sign-ins, also with the pages of servers
+on this computer that you open in that chat. They stay when the pages are closed and when the app is started again, and are deleted with
+the chat. No other chat has them, and neither do the hidden pages and `web_fetch`. Pages of the web that you open yourself have your own
+sign-ins, which no agent gets by this.
 With several windows, further pages open where the chat has some already, or else where you look at the chat.
 
 ### What script and page may do

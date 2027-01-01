@@ -248,9 +248,9 @@ fn live_runner_goes_on_without_a_page_whose_window_was_closed() {
     let answers = answers(&other, chat);
     assert!(
       answers[0].failed
-        && answers[0].text.contains(
-          "The window with this page was closed while `ask` ran. The page is gone, with what was typed and signed in to."
-        ),
+        && answers[0]
+          .text
+          .contains("The window with this page was closed while `ask` ran. The page is gone, with what was typed."),
       "{answers:?}"
     );
     assert!(answers[1].text.contains("begins -----\nfalse\n\n"), "{answers:?}");

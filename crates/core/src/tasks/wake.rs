@@ -186,6 +186,7 @@ impl Waker {
       who: self.task.who.clone(),
       call: self.task.call.clone(),
       command: self.task.command.clone(),
+      description: self.task.description.clone(),
       begun: self.task.begun,
       ended: None,
       lines: new.map(|line| line.text).collect(),
@@ -568,15 +569,17 @@ mod tests {
         command: "serve".into(),
         shell: "cmd".into(),
         folder: String::new(),
-        description: None,
+        description: Some("Serves the timetable".into()),
         background: true,
         begun: 1000,
         state: TaskState::Running,
+        from_terminal: false,
       };
       let entry = Entry {
         output: output.clone(),
         stop: CancellationToken::new(),
         input: None,
+        live: None,
         heard: HashMap::new(),
         waker: None,
         let_go_in_turn: None,
@@ -660,6 +663,7 @@ mod tests {
     let first = played.told(1).await;
     assert_eq!(first[0].1.lines, ["error 1", "error 2"]);
     assert_eq!((first[0].1.ended, &*first[0].1.printed), (None, ""));
+    assert_eq!(first[0].1.description.as_deref(), Some("Serves the timetable"));
     played.output.add(b"error 3\n");
     sleep(Duration::from_millis(500)).await;
     played.output.add(b"error 4\nand more\n");

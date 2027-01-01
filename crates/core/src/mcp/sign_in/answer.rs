@@ -90,12 +90,12 @@ pub enum Page {
   Unexpected,
 }
 
-impl Visitor {
-  pub async fn show(mut self, page: Page) {
-    let (status, title, text) = match page {
-      Page::SignedIn => ("200 OK", told!("page.signed_in"), told!("page.close")),
-      Page::NotSignedIn => ("200 OK", told!("page.not_signed_in"), told!("page.close_and_see_why")),
-      Page::Unexpected => (
+impl Page {
+  pub fn drawn(self) -> (&'static str, String) {
+    let (status, title, text) = match self {
+      Self::SignedIn => ("200 OK", told!("page.signed_in"), told!("page.close")),
+      Self::NotSignedIn => ("200 OK", told!("page.not_signed_in"), told!("page.close_and_see_why")),
+      Self::Unexpected => (
         "400 Bad Request",
         told!("page.nothing_happened"),
         told!("page.close_unexpected"),
@@ -106,6 +106,13 @@ impl Visitor {
        <style>:root{{color-scheme:light dark}}body{{font:16px system-ui;margin:20vh auto;max-width:28em;padding:0 1em}}\
        h1{{font-size:1.4em}}</style><h1>{title}</h1><p>{text}</p></html>"
     );
+    (status, body)
+  }
+}
+
+impl Visitor {
+  pub async fn show(mut self, page: Page) {
+    let (status, body) = page.drawn();
     let answer = format!(
       "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
        Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\n\

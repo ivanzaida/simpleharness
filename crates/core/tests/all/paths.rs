@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::approval::Mode;
-use simpleharness_core::tools::path::{self, Workspace};
+use simpleharness_core::tools::path::{self, OwnData, Workspace};
 use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::told;
 
@@ -234,6 +234,25 @@ async fn path_in_the_folder_of_the_runner_is_always_outside() {
       .await;
     assert_eq!(asked.is_some(), data == "data", "{what}");
   }
+}
+
+#[test]
+fn path_in_what_a_move_has_left_is_outside_until_it_is_gone() {
+  let all = tempfile::tempdir().unwrap();
+  let app = all.path().join("app");
+  fs::create_dir(&app).unwrap();
+  let left = [app.join("before"), app.join("filled")];
+  let data = OwnData::new(all.path().join("data"), left.to_vec());
+  let workspace = Workspace::open(&app, &[], Some(&data)).unwrap();
+  let is_outside = |file: &str| workspace.find(file).unwrap().outside;
+  // Its disk comes back while the runner works.
+  for folder in &left {
+    fs::create_dir(folder).unwrap();
+    fs::write(folder.join("a.txt"), "a sign-in").unwrap();
+  }
+  assert!(is_outside("before/a.txt") && is_outside("filled/a.txt") && !is_outside("a.txt"));
+  data.nothing_is_left();
+  assert!(!is_outside("before/a.txt") && !is_outside("filled/a.txt"));
 }
 
 #[tokio::test]

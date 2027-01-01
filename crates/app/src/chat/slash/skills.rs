@@ -117,6 +117,11 @@ pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
   });
 }
 
+/// What is picked in it is a file of another computer.
+pub fn has_come_from_elsewhere(chat: &OpenChat) {
+  Skills::with(chat).update(|skills| (skills.has_changed_the_project, skills.is_told) = (true, false));
+}
+
 /// Until the list of the new project is there, nobody knows whether what was picked is in it as well.
 pub fn may_be_of_another_project(chat: &OpenChat) -> bool {
   let project = chat.works_in_untracked();

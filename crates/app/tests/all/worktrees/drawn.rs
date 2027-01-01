@@ -60,14 +60,14 @@ fn worktrees_drawn_a_chat_in_one() {
 fn worktrees_drawn_helpers_side_by_side() {
   let stage = Stage::with(side_by_side());
   let mut screen = opened(&stage);
+  screen.desk.side.widen(520.0, true);
   screen.desk.side.open(Pane::Helpers { helper: Some(WINTER) });
   screen.until("somebody has looked", |screen| {
     says(screen, "branch-of-2").contains("2 commits")
   });
   looks(&mut screen, "helpers-side-by-side");
-  screen.desk.side.pin(&Pane::Helpers { helper: Some(WINTER) }, true);
   screen.desk.side.open(Pane::Changes { file: None });
-  looks(&mut screen, "helpers-side-by-side-pinned");
+  looks(&mut screen, "helpers-side-by-side-behind-the-changes");
 }
 
 #[test]

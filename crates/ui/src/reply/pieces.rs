@@ -5,7 +5,7 @@ use pulldown_cmark::Event;
 
 use super::meant::meant;
 use super::unfinished::certain_by_now;
-use super::written::{AddressesByName, Written, line_of, read, written};
+use super::written::{AddressesByName, Shows, Written, line_of, read, written};
 
 /// Not smaller, for each piece is laid out by itself, and not larger, for the last one is built again with all that comes.
 const LEAST: usize = 2048;
@@ -46,7 +46,7 @@ impl<S> Pieces<S> {
     &mut self,
     text: &str,
     grows: bool,
-    unnamed_picture: &str,
+    shows: Shows<'_>,
     show: impl Fn(&Written, &str, &AddressesByName) -> S,
   ) {
     let text = with_plain_ends(text);
@@ -63,13 +63,13 @@ impl<S> Pieces<S> {
     let mut add = |source: Range<usize>, meant: &str| {
       let own = AddressesByName::of(meant);
       defined.add(&own);
-      let written = written(&text[source.clone()], meant, &defined, codes_before, unnamed_picture);
+      let written = written(&text[source.clone()], meant, &defined, codes_before, shows);
       codes_before += written.codes.len();
       Piece {
         source,
         meant: meant.to_owned(),
         defined: own,
-        shown: shows(&written).then(|| show(&written, meant, &defined)),
+        shown: shows_something(&written).then(|| show(&written, meant, &defined)),
         written,
       }
     };
@@ -98,7 +98,7 @@ impl<S> Pieces<S> {
     self.last = Some(add(from..text.len(), &rest));
     self.text = text.into_owned();
     self.is_whole = !grows;
-    self.name_what_was_lacking(unnamed_picture, &show);
+    self.name_what_was_lacking(shows, &show);
   }
 
   fn defined(&self) -> AddressesByName {
@@ -110,7 +110,7 @@ impl<S> Pieces<S> {
   }
 
   /// The address of a name can stand further below than the link.
-  fn name_what_was_lacking(&mut self, unnamed_picture: &str, show: impl Fn(&Written, &str, &AddressesByName) -> S) {
+  fn name_what_was_lacking(&mut self, shows: Shows<'_>, show: impl Fn(&Written, &str, &AddressesByName) -> S) {
     let mut defined = self.defined();
     if let Some(last) = &self.last {
       defined.add(&last.defined);
@@ -119,8 +119,8 @@ impl<S> Pieces<S> {
       if piece.written.names_without_address.iter().any(|name| defined.has(name)) {
         let source = &self.text[piece.source.clone()];
         let codes_before = piece.written.codes_before;
-        piece.written = written(source, &piece.meant, &defined, codes_before, unnamed_picture);
-        piece.shown = shows(&piece.written).then(|| show(&piece.written, &piece.meant, &defined));
+        piece.written = written(source, &piece.meant, &defined, codes_before, shows);
+        piece.shown = shows_something(&piece.written).then(|| show(&piece.written, &piece.meant, &defined));
       }
     }
   }
@@ -134,7 +134,7 @@ fn with_plain_ends(text: &str) -> Cow<'_, str> {
 }
 
 /// A text of nothing but addresses for names shows nothing.
-fn shows(written: &Written) -> bool {
+fn shows_something(written: &Written) -> bool {
   read(&written.source).next().is_some()
 }
 

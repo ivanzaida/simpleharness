@@ -1,0 +1,16 @@
+{
+  "added": "added",
+  "added_with_git": "added, Git",
+  "git": "Git",
+  "left_out": {
+    "one": "{{count}} more folder isn’t shown. Type its path to open it.",
+    "other": "{{count}} more folders aren’t shown. Type the path of one to open it."
+  },
+  "link": "link",
+  "list": "Folders in here",
+  "new_name": "Name of the new folder",
+  "none": "No folders in here",
+  "path": "Path",
+  "places": "Places",
+  "up": "Up one folder"
+}

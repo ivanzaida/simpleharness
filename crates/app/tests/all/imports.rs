@@ -162,7 +162,7 @@ fn import_waits_until_no_other_dialog_is_open_and_nobody_writes() {
 fn servers_that_are_ticked_are_imported() {
   let stage = stage(as_drawn());
   let mut screen = page(&stage);
-  // lurq 0.90 learns only by painting where a page that scrolls lies, and takes a press on the button for one on its bar.
+  // lurq 0.91 learns only by painting where a page that scrolls lies, and takes a press on the button for one on its bar.
   screen.resize(1536, 1200);
   screen.settle();
   assert!(screen.shows("5 more in Claude Code, Codex and dsh"));

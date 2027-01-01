@@ -8,6 +8,7 @@ use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::Now;
 use simpleharness_link::commands::Command;
+use simpleharness_link::project::name_of;
 use simpleharness_link::server::ServerState;
 use simpleharness_link::settings::Account;
 use simpleharness_link::tools;
@@ -17,18 +18,20 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::NOT_NOW;
 use simpleharness_ui::under_box::{Opens, SettingsRow, Works};
 
-use crate::apart::Apart;
 use crate::chat::account_menu::{AccountMenu, AccountMenuProps};
+use crate::chat::computers_menu::{ComputersMenu, ComputersMenuProps, places};
 use crate::chat::mode_menu::{ModeMenu, ModeMenuProps};
 use crate::chat::models::instead::{how_much, trouble_of};
 use crate::chat::places_menu::{PlacesMenu, PlacesMenuProps};
 use crate::chat::project_menu::{ProjectMenu, ProjectMenuProps};
 use crate::chat::servers_menu::{ServersMenu, ServersMenuProps};
 use crate::chat::slash;
+use crate::computers::{Computers, names};
 use crate::desk::Desk;
 use crate::known::{Choice, Known, OpenChat, Opening, Room};
 use crate::side::worktree::name;
 use crate::story::{Became, Key, Line, Says};
+use crate::way::Computer;
 
 #[derive(Clone, PartialEq)]
 pub struct UnderBoxProps {
@@ -73,6 +76,8 @@ pub fn open_accounts(chat: &OpenChat) {
 
 struct OfChat {
   desk: Desk,
+  computers: Computers,
+  computers_menu: Handle,
   chat: OpenChat,
   project_menu: Handle,
   places_menu: Handle,
@@ -94,9 +99,9 @@ impl Component for OfChat {
   type Props = UnderBoxProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let desk = Desk::of(ctx);
+    let (desk, computers) = (Desk::of(ctx), Computers::of_window(ctx));
     let chat = ctx.props::<UnderBoxProps>().chat.clone();
-    let menus = [(); 5].map(|()| Handle::new(ctx));
+    let menus = [(); 6].map(|()| Handle::new(ctx));
     let closes = {
       let (known, menus) = (desk.known.clone(), menus.clone());
       Effect::new(move || {
@@ -126,10 +131,13 @@ impl Component for OfChat {
       move || set(&plans_first, slash::plans_first(&chat) || waits_for_a_plan(&chat))
     });
     let project = {
-      let (settings, project) = (desk.known.settings().clone(), chat.project.clone());
+      let (projects, project, on) = (computers.projects().clone(), chat.project.clone(), desk.computer);
       ctx.memo(move || {
-        let (settings, project) = (settings.get(), project.get());
-        project.map(|folder| Apart::of(&settings.projects).name(&folder))
+        let (projects, project) = (projects.get(), project.get());
+        project.map(|folder| match projects.iter().find(|own| own.is_at(on, &folder)) {
+          Some(project) => project.says(),
+          None => name_of(&folder).to_owned(),
+        })
       })
     };
     // No memo as well: until the runner has said more, a branch is reason enough for the choice.
@@ -156,16 +164,25 @@ impl Component for OfChat {
       })
     };
     let tools_on = {
-      let known = desk.known.clone();
-      ctx.memo(move || tools_on(&known))
+      let (known, chat) = (desk.known.clone(), chat.clone());
+      ctx.memo(move || tools_on(&known, &chat))
     };
-    let [project_menu, places_menu, account_menu, mode_menu, servers_menu] = menus;
+    let [
+      project_menu,
+      computers_menu,
+      places_menu,
+      account_menu,
+      mode_menu,
+      servers_menu,
+    ] = menus;
     self::menus(&chat).set(Menus {
       accounts: Some(account_menu.clone()),
       modes: Some(mode_menu.clone()),
     });
     Self {
       desk,
+      computers,
+      computers_menu,
       chat,
       project_menu,
       places_menu,
@@ -204,7 +221,12 @@ impl Component for OfChat {
     let can_be_elsewhere = is_new && !chat.sending.get();
     let account = self.account.get();
     let (is_away, short) = (self.desk.known.is_away(), self.short.get());
+    let has_choice = is_new && places(&self.computers, &self.desk, chat.project.get().as_deref()).len() > 1;
+    let is_named = has_choice || self.desk.computer != Computer::THIS;
+    let can_be_on_another = has_choice && can_be_elsewhere;
     let row = SettingsRow {
+      computer: is_named.then(|| names::name(&Words::of(ctx), &self.desk).to_string()),
+      computers_menu: can_be_on_another.then(|| self.computers_menu.clone()),
       id: "under-box".into(),
       project,
       project_menu: can_be_elsewhere.then(|| self.project_menu.clone()),
@@ -249,11 +271,17 @@ impl Component for OfChat {
       let handle = self.project_menu.clone();
       ctx.mount_keyed::<ProjectMenu>("project-menu", ProjectMenuProps { chat, handle })
     });
+    let computers_menu = can_be_on_another.then(|| {
+      let handle = self.computers_menu.clone();
+      let chat = self.chat.clone();
+      ctx.mount_keyed::<ComputersMenu>("computers-menu", ComputersMenuProps { chat, handle })
+    });
     Column::new()
       .inert(is_away)
       .opacity(if is_away { NOT_NOW } else { 1.0 })
       .child(row)
       .with_children(project_menu)
+      .with_children(computers_menu)
       .with_children(places_menu)
       .child(ctx.mount_keyed::<AccountMenu>("account-menu", account_menu))
       .child(ctx.mount_keyed::<ModeMenu>("mode-menu", mode_menu))
@@ -344,9 +372,10 @@ fn gets_short(desk: &Desk, chat: &OpenChat) -> Option<Room> {
   is_short.then_some(room)
 }
 
-fn tools_on(known: &Known) -> usize {
+fn tools_on(known: &Known, chat: &OpenChat) -> usize {
   let (settings, servers) = (known.settings().get(), known.servers().get());
-  let is_on = |name: &str| settings.server(name).is_some_and(|server| server.on);
+  let switches = chat.switches();
+  let is_on = |name: &str| settings.server(name).is_some_and(|server| server.is_on_in(&switches));
   let own = servers.iter().filter(|status| is_on(&status.name));
   let own = own.map(|status| match &status.state {
     ServerState::Ready { tools, .. } => tools.len(),

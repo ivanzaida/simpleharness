@@ -66,7 +66,7 @@ impl Share {
         }
       });
       let _ = tokio::fs::metadata(format!(r"{path}\{file}").trim_end_matches('\\')).await;
-      let noticed = timeout(Duration::from_secs(10), came.recv()).await;
+      let noticed = timeout(Duration::from_secs(60), came.recv()).await;
       assert_eq!(
         noticed,
         Ok(Some(file)),

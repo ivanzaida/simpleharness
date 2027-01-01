@@ -22,8 +22,13 @@ use super::gate::{Gate, Pass, Shut};
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
+use super::terminals::{Terminals, not_ended};
 use super::worktrees::will_have;
-use crate::conversation::{Chat, since_1970, stopped, title};
+use crate::conversation::{Chat, Cover, since_1970, stopped, title};
+use crate::hidden::Hidden;
+use crate::mcp::Servers;
+use crate::mcp::servers::Hold;
+use crate::secrets::{Covers, Secrets};
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -42,6 +47,13 @@ impl Commands {
   }
 }
 
+fn count_below(tasks: &[Task], folder: &Path) -> u32 {
+  let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+  let folder = small(folder);
+  let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
+  tasks.iter().filter(is_there).count() as u32
+}
+
 fn running(tasks: &[Task]) -> u32 {
   let running = tasks.iter().filter(|task| task.background && !task.state.is_over());
   running.count() as u32
@@ -50,9 +62,12 @@ fn running(tasks: &[Task]) -> u32 {
 pub struct Rooms {
   parts: Arc<Parts>,
   still: Arc<Standstill>,
+  terminals: Arc<Terminals>,
   gate: Gate,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
   commands: watch::Sender<Commands>,
+  /// By the project, so that each secret is read only once before there is a room.
+  covers: Mutex<HashMap<String, Arc<Covers>>>,
 }
 
 #[derive(Default)]
@@ -109,7 +124,8 @@ pub struct AtDoor {
   place: Arc<Place>,
   pub given_up: CancellationToken,
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
-  pub called: String,
+  pub called: Option<Message>,
+  _servers: Hold,
   _begins: OwnedRwLockReadGuard<()>,
   _pass: Option<Pass>,
 }
@@ -129,14 +145,21 @@ enum What {
 }
 
 impl Rooms {
-  pub fn new(parts: Arc<Parts>, still: Arc<Standstill>) -> Self {
+  pub fn new(parts: Arc<Parts>, still: Arc<Standstill>, terminals: Arc<Terminals>) -> Self {
     Self {
       parts,
       still,
+      terminals,
       gate: Gate::default(),
       all: Mutex::default(),
       commands: watch::Sender::default(),
+      covers: Mutex::default(),
     }
+  }
+
+  pub fn covers(&self, project: &str) -> Arc<Covers> {
+    let make = || Covers::of(Secrets::new(self.parts.settings.clone(), project, Hidden::default()));
+    locked(&self.covers).entry(project.into()).or_insert_with(make).clone()
   }
 
   pub fn commands(&self) -> watch::Receiver<Commands> {
@@ -206,6 +229,30 @@ impl Rooms {
     }
   }
 
+  /// Also while nothing of the agents may go on, for the person types there.
+  pub async fn door_of_terminal(self: &Arc<Self>, chat: ChatId) -> Result<AtDoor, Refusal> {
+    let pass = self.gate.enters().ok_or_else(|| refused(told!("update.installs")))?;
+    let door = self.at_door(chat, Some(pass)).await;
+    self.has_project(chat, &door.place).await?;
+    Ok(door)
+  }
+
+  /// For what makes a task of a terminal: it works there as what an agent has begun does, so it has to be found when the project goes.
+  pub async fn enter_from_terminal(
+    self: &Arc<Self>,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    let can = async |_: &Place| Ok(());
+    self
+      .enter_at(&self.door_of_terminal(chat).await?, false, can, work)
+      .await
+  }
+
+  pub fn terminals(&self) -> &Arc<Terminals> {
+    &self.terminals
+  }
+
   pub fn gate(&self) -> &Gate {
     &self.gate
   }
@@ -220,7 +267,8 @@ impl Rooms {
     let given_up = place.given_up().clone();
     AtDoor {
       given_up,
-      called: String::new(),
+      called: None,
+      _servers: self.parts.servers.hold(chat),
       _begins: place.door.clone().read_owned().await,
       rooms: self.clone(),
       chat,
@@ -256,7 +304,7 @@ impl Rooms {
     can(place).await?;
     let make = async || {
       if makes_worktree {
-        self.make_worktree(*chat, called, given_up).await?;
+        self.make_worktree(*chat, called.as_ref(), given_up).await?;
       }
       self.make(*chat, given_up).await
     };
@@ -314,11 +362,17 @@ impl Rooms {
   async fn make(&self, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Room>, Refusal> {
     let room = Room::open(self.parts.clone(), chat, given_up).await?;
     // It ends with the room.
-    tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone()));
+    let servers = self.parts.servers.clone();
+    tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone(), servers));
     Ok(room)
   }
 
-  async fn make_worktree(&self, id: ChatId, called: &str, given_up: &CancellationToken) -> Result<(), Refusal> {
+  async fn make_worktree(
+    &self,
+    id: ChatId,
+    called: Option<&Message>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     let Parts { chats, worktrees, .. } = &*self.parts;
     let listed = chats.listed(id).await?;
     let wanted = |worktree: &&Worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making);
@@ -328,7 +382,7 @@ impl Rooms {
     let chat = chats.chat(id).await?;
     let next = chat.next_to_send();
     // With `called` it is made for something else, and this may wait.
-    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_empty()) {
+    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_none()) {
       if self.parts.settings.now().account(&by.account).is_none() {
         return Err(refused(told!("account.gone_take_another")));
       }
@@ -336,11 +390,14 @@ impl Rooms {
         will_have(&self.parts, &listed, command, given_up).await?;
       }
     }
-    let first = next.map(|(_, _, message)| title(&message));
-    let name = Some(listed.title).filter(|title| !title.is_empty()).or(first);
-    let made = worktrees
-      .make(worktree.id, name.as_deref().unwrap_or(called), id, given_up)
-      .await;
+    let name = match self.covers(&listed.project).cover().await {
+      Ok(cover) => name_of_worktree(listed.title, next.map(|(_, _, message)| message), called, &cover),
+      Err(why) => {
+        tracing::warn!(%why, "a worktree is not named after its chat");
+        String::new()
+      }
+    };
+    let made = worktrees.make(worktree.id, &name, id, given_up).await;
     match made {
       Ok(_) => Ok(()),
       Err(WorktreeError::Git(GitError::Stopped)) => {
@@ -382,11 +439,39 @@ impl Rooms {
     done
   }
 
+  /// What works in them goes on. Refused if somebody is just about to begin there.
+  pub async fn while_nobody_begins<T>(
+    &self,
+    chats: &[ChatId],
+    work: impl AsyncFnOnce(&CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
+    let places: Vec<_> = chats.iter().map(|chat| (*chat, self.place(*chat))).collect();
+    let given_up = CancellationToken::new();
+    let done = async {
+      let mut nobody = Vec::new();
+      for (_, place) in &places {
+        nobody.push(place.door.try_write().map_err(|_| busy())?);
+        *place.given_up() = given_up.clone();
+      }
+      work(&given_up).await
+    };
+    let done = done.await;
+    places.iter().for_each(|(chat, place)| self.clear(*chat, place));
+    done
+  }
+
   /// `end` is done before anything can begin there again.
   pub async fn close(&self, chat: ChatId, end: impl AsyncFnOnce() -> Result<(), Refusal>) -> Result<(), Refusal> {
     let place = self.place(chat);
     let nobody = place.stop(What::Everything).await;
-    let done = end().await;
+    let done = async {
+      if let Some(names) = place.room().and_then(|room| room.tasks().terminal_not_ended()) {
+        return Err(not_ended(&names));
+      }
+      self.terminals.ends_of(chat).await?;
+      end().await
+    };
+    let done = done.await;
     if done.is_ok() {
       self.all().remove(&chat);
     }
@@ -409,6 +494,7 @@ impl Rooms {
       self.clear(*chat, place);
     };
     join_all(places.iter().map(stop)).await;
+    self.terminals.ends_all_in(project).await;
   }
 
   /// Also one that is just about to begin.
@@ -465,7 +551,12 @@ impl Rooms {
       let title = self.parts.chats.listed(chat).await?.title;
       let of = Mail {
         from: mail.to.clone(),
-        to: Party::Chat { chat, title },
+        to: Party::Chat {
+          chat,
+          title,
+          agent: String::new(),
+        },
+        entry: None,
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };
@@ -518,15 +609,38 @@ impl Rooms {
   }
 
   pub fn running(&self, chat: ChatId) -> u32 {
-    self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks))
+    let commands = self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks));
+    commands + self.terminals.running(chat)
   }
 
   pub fn running_below(&self, chat: ChatId, folder: &Path) -> u32 {
-    let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
-    let folder = small(folder);
-    let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
-    let tasks = self.commands.borrow().of(chat);
-    tasks.iter().filter(is_there).count() as u32
+    let commands = count_below(&self.commands.borrow().of(chat), folder);
+    commands + self.terminals.running_below(folder, |other| other == chat)
+  }
+
+  /// Whichever chat has started them, but for `without`.
+  pub fn all_running_below(&self, folder: &Path, without: &[ChatId]) -> u32 {
+    if folder.as_os_str().is_empty() {
+      return 0;
+    }
+    let commands = self.commands.borrow();
+    let others = commands.0.iter().filter(|(chat, _)| !without.contains(chat));
+    let commands: u32 = others.map(|(_, tasks)| count_below(tasks, folder)).sum();
+    commands + self.terminals.running_below(folder, |chat| !without.contains(&chat))
+  }
+
+  pub fn helper_in(&self, worktree: &Path, without: &[ChatId]) -> Option<(ChatId, u32)> {
+    if worktree.as_os_str().is_empty() {
+      return None;
+    }
+    let rooms = self.places().into_iter().filter_map(|place| place.room());
+    let rooms = rooms.filter(|room| !without.contains(&room.chat().id()));
+    let mut found = rooms.filter_map(|room| Some((room.chat().id(), room.helpers().one_that_works_in(worktree)?)));
+    found.next()
+  }
+
+  pub fn others_work_in(&self, worktree: &Path, chats: &[ChatId]) -> bool {
+    self.helper_in(worktree, chats).is_some() || self.all_running_below(worktree, chats) > 0
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
@@ -535,7 +649,13 @@ impl Rooms {
 
   pub fn works(&self) -> bool {
     let places = self.places();
-    places.iter().filter_map(|place| place.room()).any(|room| room.works())
+    places.iter().filter_map(|place| place.room()).any(|room| room.works()) || self.terminals.run()
+  }
+
+  /// For good, and not only what the agents do: with the terminals of the person.
+  pub async fn end_all(&self) {
+    self.stop_all().await;
+    self.terminals.ends_all().await;
   }
 
   pub async fn stop_all(&self) {
@@ -599,13 +719,42 @@ async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>, gate
   }
 }
 
-async fn hand_on(chat: ChatId, mut tasks: watch::Receiver<Vec<Task>>, to: watch::Sender<Commands>) {
+async fn hand_on(
+  chat: ChatId,
+  mut tasks: watch::Receiver<Vec<Task>>,
+  to: watch::Sender<Commands>,
+  servers: Arc<Servers>,
+) {
+  let mut hold = None;
   loop {
     let now = Arc::new(tasks.borrow_and_update().clone());
+    match running(&now) {
+      0 => hold = None,
+      _ => _ = hold.get_or_insert_with(|| servers.hold(chat)),
+    }
     to.send_modify(|all| _ = all.0.insert(chat, now));
     if tasks.changed().await.is_err() {
       break;
     }
   }
   to.send_modify(|all| _ = all.0.remove(&chat));
+}
+
+/// Nothing if only a cut title is known that can end with half a secret. The worktree then has the number of its chat.
+fn name_of_worktree(listed: String, next: Option<Message>, called: Option<&Message>, cover: &Cover) -> String {
+  let is_of_next = |message: &Message| listed.is_empty() || listed == title(message);
+  let covered = |message: Message| {
+    title(&Message {
+      text: cover(message.text),
+      ..message
+    })
+  };
+  if let Some(message) = next.filter(is_of_next) {
+    return covered(message);
+  }
+  match &*listed {
+    "" => called.cloned().map(covered).unwrap_or_default(),
+    cut if cut.ends_with('…') => String::new(),
+    _ => cover(listed),
+  }
 }

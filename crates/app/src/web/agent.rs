@@ -3,27 +3,32 @@ pub mod secrets;
 pub mod trace;
 pub mod words;
 
+use std::pin::pin;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::pages::{AllowedPage, Does, Happened, PageAnswer, PageNow, PersonHas, Refused, Said, WhyNot};
+use simpleharness_link::pages::{
+  AllowedPage, Does, Happened, PageAnswer, PageNow, PersonHas, Refused, Said, WhyNot, Within,
+};
 use simpleharness_link::question::Who;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::marks;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use self::hands::{Asks, Because, Free, Hands, REST, Using};
+use self::hands::{Asks, Because, Free, Hands, REST, Using, Way};
 use self::trace::site_of;
 use crate::known::{Known, lock};
 use crate::web::keyboard::{Keyboard, Part};
 use crate::web::pages::{Found, Inner, Pages};
 use crate::web::rules::{is_web, reachable};
-use crate::web::{Act, Aim, Missing, NotDone, Page, Read, Reading, Spot, Stands, What};
+use crate::web::{Act, Aim, Leaves, Missing, NotDone, Page, Read, Reading, Spot, Stands, What};
 
 const ACTING: Duration = Duration::from_secs(5);
+/// A server that builds its page only now needs longer than a press.
+const COMING: Duration = Duration::from_secs(30);
 const AGAIN: Duration = Duration::from_millis(100);
 const EMPTY: &str = "about:blank";
 
@@ -90,6 +95,7 @@ async fn answers(pages: Weak<Inner>, wanted: InPage) {
     until: None,
     waited_for_person: Duration::ZERO,
     happened: Vec::new(),
+    way: Arc::default(),
   };
   let answer = work.answer(page, does).await;
   known.tells(Ask::PageSays { call, answer });
@@ -112,6 +118,7 @@ struct Work {
   until: Option<PersonHas>,
   waited_for_person: Duration,
   happened: Vec<Happened>,
+  way: Arc<Way>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -132,45 +139,64 @@ struct Plan {
   aim: Option<Aim>,
   marks: fn(&Hands, (f32, f32)),
   takes: Takes,
+  within: Option<Within>,
+  acts: Acts,
+}
+
+enum Acts {
   /// One after the other. Before the last there is nothing that counts as done.
-  acts: Box<dyn Fn(Option<Spot>) -> Vec<Act> + Send + Sync>,
+  InThePage(Box<dyn Fn(Option<Spot>) -> Vec<Act> + Send + Sync>),
+  GoesBack,
+  GoesForward,
+  GoesTo(String),
 }
 
 impl Plan {
   fn of(does: &Does) -> Option<Self> {
     let types = |hands: &Hands, at| hands.does(marks::Does::Types, at);
+    let leaves = |acts, within| Self {
+      within,
+      aim: None,
+      marks: |_, _| {},
+      takes: Takes::ThePage,
+      acts,
+    };
     Some(match does.clone() {
-      Does::Click { on, twice } => Self {
+      Does::Click { on, twice, within } => Self {
+        within,
         aim: Some(Aim::Press(on)),
         marks: Hands::presses,
         takes: Takes::TheFocus,
-        acts: Box::new(move |spot| spot.map(|spot| Act::Press { spot, twice }).into_iter().collect()),
+        acts: Acts::in_the_page(move |spot| spot.map(|spot| Act::Press { spot, twice }).into_iter().collect()),
       },
-      Does::Fill { on, text } => Self {
+      Does::Fill { on, text, within } => Self {
+        within,
         aim: Some(Aim::Field(on)),
         marks: types,
         takes: Takes::TheFocus,
-        acts: Box::new(move |spot| {
+        acts: Acts::in_the_page(move |spot| {
           let Some(spot) = spot else { return Vec::new() };
           let presses = spot.is_pressed_before.then_some(Act::Press { spot, twice: false });
           let (number, text) = (spot.number, text.clone());
           presses.into_iter().chain([Act::Write { number, text }]).collect()
         }),
       },
-      Does::Press { on, keys } => Self {
+      Does::Press { on, keys, within } => Self {
+        within,
         aim: on.map(Aim::Focus),
         marks: types,
         takes: Takes::TheFocus,
-        acts: Box::new(move |spot| {
+        acts: Acts::in_the_page(move |spot| {
           let on = spot.map(|spot| spot.number);
           vec![Act::Key { on, keys: keys.clone() }]
         }),
       },
-      Does::Choose { on, choice } => Self {
+      Does::Choose { on, choice, within } => Self {
+        within,
         aim: Some(Aim::List(on)),
         marks: Hands::presses,
         takes: Takes::TheFocus,
-        acts: Box::new(move |spot| {
+        acts: Acts::in_the_page(move |spot| {
           let choose = |spot: Spot| Act::Choose {
             number: spot.number,
             choice: choice.clone(),
@@ -179,22 +205,65 @@ impl Plan {
         }),
       },
       Does::Scroll { right, down } => Self {
+        within: None,
         aim: Some(Aim::Middle),
         marks: |hands, at| hands.does(marks::Does::Scrolls, at),
         takes: Takes::Nothing,
-        acts: Box::new(move |spot| {
+        acts: Acts::in_the_page(move |spot| {
           let scroll = |spot| Act::Scroll { spot, right, down };
           spot.map(scroll).into_iter().collect()
         }),
       },
+      Does::GoBack { within } => leaves(Acts::GoesBack, within),
+      Does::GoForward { within } => leaves(Acts::GoesForward, within),
+      Does::GoTo { address, within } => leaves(Acts::GoesTo(address), within),
       _ => return None,
     })
   }
 }
 
+impl Acts {
+  fn in_the_page(acts: impl Fn(Option<Spot>) -> Vec<Act> + Send + Sync + 'static) -> Self {
+    Self::InThePage(Box::new(acts))
+  }
+
+  fn leaves(&self) -> bool {
+    !matches!(self, Self::InThePage(_))
+  }
+
+  fn of(&self, spot: Option<Spot>, is_at: &str) -> Result<Vec<Act>, &'static str> {
+    let leaves = match self {
+      Self::InThePage(acts) => return Ok(acts(spot)),
+      Self::GoesBack => Leaves::Back,
+      Self::GoesForward => Leaves::Forward,
+      Self::GoesTo(address) => {
+        let to = Url::parse(is_at).and_then(|is_at| is_at.join(address));
+        let to = to.map_err(|_| words::NO_ADDRESS)?;
+        if site_of(to.as_str()) != site_of(is_at) {
+          return Err(words::ONLY_ITS_SITE);
+        }
+        Leaves::To(to)
+      }
+    };
+    Ok(vec![Act::Leave(leaves)])
+  }
+}
+
+#[derive(Clone, Copy)]
+struct Since {
+  began: Duration,
+  waited_for_person: Duration,
+}
+
+struct Limit {
+  within: Duration,
+  since: Option<Since>,
+}
+
 enum Tried {
   Done,
   PersonCame,
+  TooLate,
   NotYet(String),
 }
 
@@ -422,16 +491,43 @@ impl Work {
     }
   }
 
+  fn begins_to_wait(&self) -> Since {
+    Since {
+      began: self.clock.passed(),
+      waited_for_person: self.waited_for_person,
+    }
+  }
+
+  fn left_of(&self, within: Duration, since: Since) -> Duration {
+    let waited = self.waited_for_person - since.waited_for_person;
+    let passed = (self.clock.passed() - since.began).saturating_sub(waited);
+    within.saturating_sub(passed)
+  }
+
+  fn is_over(&self, limit: &Limit) -> bool {
+    limit
+      .since
+      .is_some_and(|since| self.left_of(limit.within, since).is_zero())
+  }
+
+  fn with_what_is_left(&self, mut why: WhyNot, limit: &Limit) -> WhyNot {
+    if let (WhyNot::Elsewhere { left, .. }, Some(since)) = (&mut why, limit.since) {
+      *left = Some(self.left_of(limit.within, since).as_millis() as u32);
+    }
+    why
+  }
+
   async fn awaits(&mut self, at: &At, reading: Reading, within: u64, is_so: impl Fn(&Read) -> bool) -> PageAnswer {
-    let (began, waited_before) = (self.clock.passed(), self.waited_for_person);
+    let (within, since) = (Duration::from_millis(within), self.begins_to_wait());
     loop {
-      let read = self.reads(at, reading.clone()).await?;
+      let read = self.reads(at, reading.clone()).await.map_err(|why| {
+        let since = Some(since);
+        self.with_what_is_left(why, &Limit { within, since })
+      })?;
       if is_so(&read) {
         return Ok(Said::Done(self.now(at, &read)));
       }
-      let waited = self.waited_for_person - waited_before;
-      let passed = (self.clock.passed() - began).saturating_sub(waited);
-      let left = Duration::from_millis(within).saturating_sub(passed);
+      let left = self.left_of(within, since);
       if left.is_zero() {
         return Err(WhyNot::TooLate);
       }
@@ -440,26 +536,52 @@ impl Work {
   }
 
   async fn acts(&mut self, at: &At, plan: &Plan) -> PageAnswer {
-    let mut left = ACTING.as_millis() / AGAIN.as_millis();
-    loop {
-      match self.tries_to_act(at, plan).await? {
-        Tried::Done => break,
-        Tried::PersonCame => {}
-        Tried::NotYet(_) if left > 0 => {
-          left -= 1;
-          self.clock.after(AGAIN).await;
-        }
-        Tried::NotYet(why) => return Err(self.has_failed(at, &why).await),
-      }
+    let runs = plan.within.is_some_and(|within| within.runs);
+    let mut limit = Limit {
+      within: plan.within.map_or(ACTING, |within| Duration::from_millis(within.left)),
+      since: runs.then(|| self.begins_to_wait()),
+    };
+    if let Err(why) = self.acts_in_time(at, plan, &mut limit).await {
+      return Err(self.with_what_is_left(why, &limit));
     }
     // It is done, wherever the page is now. What is there now is for the agent only once the person has left it.
     self.has_it_for_itself(at, Takes::Nothing).await;
     let mut now = self.now(at, &where_it_is(at).await);
     now.happened = std::mem::take(&mut self.happened);
+    // Only now: a redirect can come while the person has the page, or after that.
+    now.happened.extend(self.way.refused().map(|other| Happened {
+      site: at.allowed_site.clone(),
+      what: Refused::Site(other.clone()),
+    }));
     Ok(Said::Done(now))
   }
 
-  async fn tries_to_act(&mut self, at: &At, plan: &Plan) -> Result<Tried, WhyNot> {
+  async fn acts_in_time(&mut self, at: &At, plan: &Plan, limit: &mut Limit) -> Result<(), WhyNot> {
+    let mut last: Option<String> = None;
+    loop {
+      match self.tries_to_act(at, plan, limit).await? {
+        Tried::Done => return Ok(()),
+        Tried::PersonCame => {}
+        Tried::TooLate => {
+          return Err(match last {
+            Some(why) => self.has_failed(at, &why).await,
+            None => WhyNot::TooLate,
+          });
+        }
+        Tried::NotYet(why) => {
+          let since = *limit.since.get_or_insert_with(|| self.begins_to_wait());
+          let left = self.left_of(limit.within, since);
+          if left.is_zero() {
+            return Err(self.has_failed(at, &why).await);
+          }
+          last = Some(why);
+          self.clock.after(AGAIN.min(left)).await;
+        }
+      }
+    }
+  }
+
+  async fn tries_to_act(&mut self, at: &At, plan: &Plan, limit: &Limit) -> Result<Tried, WhyNot> {
     let At {
       page,
       hands,
@@ -471,16 +593,33 @@ impl Work {
     if !hands.is_still_free(free) {
       return Ok(Tried::PersonCame);
     }
-    if let Some(why) = is_not_there(at) {
+    // One can go on from where nothing has come, as a person can.
+    let is_left_as_it_is = plan.acts.leaves() && is_missing(&**page).is_some();
+    if let Some(why) = is_not_there(at).filter(|_| !is_left_as_it_is || has_no_browser(&**page)) {
       return Err(why);
     }
-    match page.reads(Reading::WhereItIs).await {
-      Ok(read) if site_of(&read.address).as_ref() != Some(allowed_site) => return Err(elsewhere(at, &read.address)),
-      Ok(_) => {}
-      Err(why) => return self.not_done(at, why).await,
+    // Another agent can have had the page until now.
+    if self.is_over(limit) {
+      return Ok(Tried::TooLate);
     }
-    let acting = hands.begins_to_act(free);
-    let tried = self.tries_while_it_is_free(at, plan, free).await;
+    let is_at = match is_left_as_it_is {
+      true => page.address().get_untracked(),
+      false => match page.reads(Reading::WhereItIs).await {
+        Ok(read) => read.address,
+        Err(why) => return self.not_done(at, why).await,
+      },
+    };
+    if site_of(&is_at).as_ref() != Some(allowed_site) {
+      return Err(elsewhere(at, &is_at));
+    }
+    let acting = hands.begins_to_act(free, &self.way);
+    let within = match plan.within {
+      Some(_) => limit
+        .since
+        .map_or(limit.within, |since| self.left_of(limit.within, since)),
+      None => COMING,
+    };
+    let tried = self.tries_while_it_is_free(at, plan, free, (&is_at, within)).await;
     self.hears_what_happened(hands, allowed_site);
     drop(acting);
     tried
@@ -496,7 +635,13 @@ impl Work {
     }
   }
 
-  async fn tries_while_it_is_free(&mut self, at: &At, plan: &Plan, free: Free) -> Result<Tried, WhyNot> {
+  async fn tries_while_it_is_free(
+    &mut self,
+    at: &At,
+    plan: &Plan,
+    free: Free,
+    (is_at, within): (&str, Duration),
+  ) -> Result<Tried, WhyNot> {
     let At { page, hands, .. } = at;
     let is_still_free = || hands.is_still_free(free);
     let found = match plan.aim.clone() {
@@ -518,12 +663,13 @@ impl Work {
         () = hands.is_free_no_more(free) => return Ok(Tried::PersonCame),
       }
     }
-    if plan.takes == Takes::TheFocus {
+    if plan.takes != Takes::Nothing {
       // The page can have led it into a field since, such as one of a dialog that the person has opened.
       if self.would_take_it_from_the_person(at, plan.takes).await {
         return Ok(Tried::PersonCame);
       }
       if hands.has_the_focus_where_the_person_left_it()
+        && is_missing(&**page).is_none()
         && let Err(why) = page.remembers_the_focus().await
       {
         return self.not_done(at, why).await;
@@ -535,7 +681,12 @@ impl Work {
     if let Some(at) = spot.map(|spot| spot.at).or(hands.mark_is_at()) {
       (plan.marks)(hands, at);
     }
-    for act in (plan.acts)(spot) {
+    let acts = match plan.acts.of(spot, is_at) {
+      Ok(acts) => acts,
+      Err(why) => return Err(WhyNot::Failed(why.into())),
+    };
+    let sent_at = self.clock.passed();
+    for act in acts {
       if !is_still_free() {
         return Ok(Tried::PersonCame);
       }
@@ -550,10 +701,46 @@ impl Work {
       self.is_waiting(true, None);
       return Err(WhyNot::Unclear);
     }
-    if let Err(NotDone::Never(why)) = page.comes_to_rest().await {
+    if plan.acts.leaves() {
+      let passed = self.clock.passed().saturating_sub(sent_at);
+      self.arrives(at, free, within.saturating_sub(passed)).await?;
+    } else if let Err(NotDone::Never(why)) = page.comes_to_rest().await {
       return Err(WhyNot::Failed(why));
     }
+    // Such as after a file, or a step within the page: then nothing else says that it is over.
+    if is_still_free() && !page.loads().get_untracked() && is_missing(&**page).is_none() {
+      hands.leads_the_page_no_more();
+    }
     Ok(Tried::Done)
+  }
+
+  async fn arrives(&self, at: &At, free: Free, within: Duration) -> Result<(), WhyNot> {
+    let mut over = pin!(self.clock.after(within));
+    let still_comes = || at.page.loads().get_untracked() && at.hands.is_still_free(free);
+    let mut has_come = false;
+    loop {
+      tokio::select! {
+        biased;
+        rests = at.page.comes_to_rest() => if let Err(NotDone::Never(why)) = rests {
+          return Err(WhyNot::Failed(why));
+        },
+        () = &mut over => break,
+      }
+      // One that loads on and on, such as with a picture that never ends, is there all the same.
+      if has_come || !still_comes() {
+        return Ok(());
+      }
+      // Asked where it is, a page that is on its way says nothing before the next one is there.
+      has_come = !at.hands.is_led();
+      tokio::select! {
+        () = self.clock.after(AGAIN) => {}
+        () = &mut over => break,
+      }
+    }
+    match still_comes() && at.hands.is_led() {
+      true => Err(WhyNot::Failed(words::STILL_ON_ITS_WAY.into())),
+      false => Ok(()),
+    }
   }
 
   async fn not_done(&mut self, at: &At, why: NotDone) -> Result<Tried, WhyNot> {
@@ -652,7 +839,7 @@ impl Work {
     let hands = page.hands().clone();
     let site = address.origin().ascii_serialization();
     let using = self.uses(&hands);
-    let acting = hands.is_free().map(|free| hands.begins_to_act(free));
+    let acting = hands.is_free().map(|free| hands.begins_to_act(free, &self.way));
     loop {
       let _ = page.comes_to_rest().await;
       if let Some(why) = is_missing(&*page) {
@@ -754,6 +941,7 @@ fn elsewhere(at: &At, address: &str) -> WhyNot {
     by_way_of: at
       .hands
       .with_trace(|trace| trace.take_way_between(&at.allowed_site, &site)),
+    left: None,
   }
 }
 
@@ -776,6 +964,16 @@ fn is_not_there(at: &At) -> Option<WhyNot> {
     true => WhyNot::Failed(why),
     false => elsewhere(at, &address),
   })
+}
+
+fn has_no_browser(page: &dyn Page) -> bool {
+  let is_so = |stands: &Stands| {
+    matches!(
+      stands,
+      Stands::Missing(Missing::NoBrowser) | Stands::Covered(Missing::NoBrowser)
+    )
+  };
+  page.stands().with_untracked(is_so)
 }
 
 fn is_missing(page: &dyn Page) -> Option<String> {

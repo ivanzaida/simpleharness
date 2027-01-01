@@ -40,6 +40,7 @@ fn under(id: &str, under: Under, at: u64, acts: Vec<Act>) -> UnderMessage {
     acts,
     sum: None,
     shows: Shows::Always,
+    from: None,
   }
 }
 

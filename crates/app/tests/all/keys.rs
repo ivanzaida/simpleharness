@@ -68,6 +68,10 @@ fn dialogs() -> Vec<(&'static str, Dialog)> {
     trusted_by: Some(FERRY_TIMES.to_owned()),
     takes_draft: false,
   };
+  let there = Dialog::ChooseFolder {
+    trusted_by: None,
+    takes_draft: false,
+  };
   let project = FERRY_TIMES.to_owned();
   let picture = Dialog::Picture {
     pictures: [Seen::Attached(scene::attached())].into(),
@@ -86,6 +90,7 @@ fn dialogs() -> Vec<(&'static str, Dialog)> {
   vec![
     ("folder-question", becomes_a_project),
     ("folder-question", is_trusted),
+    ("choose-folder-dialog", there),
     ("remove-project", Dialog::RemoveProject { project }),
     ("search-chats", Dialog::Search),
     ("delete-chat", Dialog::DeleteChat { chat: CSV }),

@@ -11,14 +11,16 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, MOST_PICTURES, Message, Reply};
 use simpleharness_link::commands::Command;
+use simpleharness_link::install::{Install, Installed};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
 use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
@@ -27,6 +29,7 @@ use crate::commands::{Commands, OfProject, SoFar};
 use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten, size};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
+use crate::hidden::MARK;
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
@@ -36,12 +39,15 @@ use crate::tools::chats::{HoldFile, ListChats, Others, StartChat};
 use crate::tools::computer::Computer;
 use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
+use crate::tools::path::OwnData;
 use crate::tools::present_plan::PresentPlan;
 use crate::tools::schedule::Schedule;
 use crate::tools::send_message::SendMessage;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
+use crate::tools::worktree::{AddWorktree, DeleteWorktree, OwnWorktrees};
 use crate::tools::{Door, ToolDefinition, Toolbox};
+use crate::work::installing;
 use crate::work::limits::Limits;
 use crate::work::pages::Pages;
 use crate::work::project::Lists;
@@ -50,6 +56,7 @@ use crate::worktrees::Worktrees;
 use kit::Kit;
 use others::OfRoom;
 use refusal::{fault, of_chat, of_settings, refused};
+use worktrees::MadeHere;
 
 mod goal;
 pub(super) mod kit;
@@ -60,6 +67,7 @@ mod scripts;
 mod suggesting;
 mod system;
 mod waking;
+mod worktrees;
 #[cfg(feature = "testing")]
 pub use waking::Gathering;
 
@@ -70,6 +78,10 @@ const LONGEST_STANDING: Duration = Duration::from_secs(10);
 pub trait Agents: Send + Sync + 'static {
   fn claude_logins<'a>(&self, _data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
     Box::pin(async { Vec::new() })
+  }
+
+  fn installs(&self, _install: Install, _data: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    Box::pin(async { Err(refused(told!("install.not_here"))) })
   }
 
   fn agent<'a>(
@@ -85,6 +97,10 @@ pub struct OfSettings;
 impl Agents for OfSettings {
   fn claude_logins<'a>(&self, data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
     Box::pin(async move { agent::ClaudeCode::new(None, data).methods().await })
+  }
+
+  fn installs(&self, install: Install, data: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    Box::pin(async move { installing::on_this_computer(install, &data).await })
   }
 
   fn agent<'a>(
@@ -108,7 +124,7 @@ pub struct Parts {
   pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
-  pub data: PathBuf,
+  pub data: OwnData,
   pub logs: PathBuf,
   pub worktrees: Arc<Worktrees>,
   pub home: Option<PathBuf>,
@@ -122,11 +138,44 @@ pub struct Parts {
   pub computer: Arc<Computer>,
 }
 
+const BEFORE_SERVERS_ARE_TOLD_AGAIN: Duration = Duration::from_secs(1);
+
 impl Parts {
+  /// Has to be called whenever the servers in the settings have changed, or what is switched in a chat.
+  pub(super) async fn tell_servers(self: &Arc<Self>) -> Result<(), ChatError> {
+    // One after the other, and each with what is set by then. So the last one brings the newest.
+    let mut again = self.servers.telling().await;
+    let switched = match self.chats.switched().await {
+      Ok(switched) => switched,
+      Err(error) => {
+        self.servers.offer_nothing();
+        again.get_or_insert_with(|| AbortOnDropHandle::new(tokio::spawn(tell_servers_again(Arc::downgrade(self)))));
+        return Err(error);
+      }
+    };
+    let changed = self.servers.switch(self.settings.now().servers.clone(), switched);
+    changed.into_iter().for_each(|chat| self.chats.mark(chat));
+    // It can be the one that has come here, so nothing may wait after this.
+    *again = None;
+    Ok(())
+  }
+
   pub(super) async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let agent = self.agents.agent(&self.settings, account, browser).await?;
     Ok(self.limits.watched(account, self.usage.watched(account, agent)))
   }
+}
+
+fn tell_servers_again(parts: Weak<Parts>) -> BoxFuture<'static, ()> {
+  Box::pin(async move {
+    loop {
+      sleep(BEFORE_SERVERS_ARE_TOLD_AGAIN).await;
+      let Some(parts) = parts.upgrade() else { break };
+      if parts.tell_servers().await.is_ok() {
+        break;
+      }
+    }
+  })
 }
 
 #[derive(Clone, Copy)]
@@ -204,7 +253,10 @@ impl Around for AroundChat {
   fn tasks(&self) -> Vec<(u32, String)> {
     let list = self.tasks.watch();
     let all = list.borrow();
-    let running = all.iter().filter(|task| task.background && !task.state.is_over());
+    // What the person has typed in their terminal goes to a model only when it asks for it.
+    let running = all
+      .iter()
+      .filter(|task| task.background && !task.from_terminal && !task.state.is_over());
     running.map(|task| (task.id, task.command.clone())).collect()
   }
 
@@ -243,6 +295,8 @@ impl Room {
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
     chat.all_saved().await;
+    kit.covers.renew().await;
+    chat.hides(kit.covers.clone());
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
@@ -261,14 +315,17 @@ impl Room {
     let looked_at = join_all(cut_off.map(|helper| kit.looks_at_what_was_cut_off(helper, given_up))).await;
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
     let others: Arc<dyn Others> = Arc::new(OfRoom::new(kit.parts().clone(), &chat, &kit));
+    let worktrees: Arc<dyn OwnWorktrees> = Arc::new(MadeHere(kit.clone()));
     let not_for_helpers = Arc::new(NotForHelpers {
       chat_history: kit.chat_history.clone(),
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
-      schedule: Arc::new(Schedule::new(chat.plans(), clock)),
+      schedule: Arc::new(Schedule::new(chat.plans(), kit.chat_history.clone(), clock)),
       with_others: vec![
         Arc::new(ListChats(others.clone())),
         Arc::new(StartChat(others.clone())),
         Arc::new(HoldFile(others.clone())),
+        Arc::new(AddWorktree(worktrees.clone())),
+        Arc::new(DeleteWorktree(worktrees)),
       ],
       others,
       for_turn: RwLock::default(),
@@ -331,7 +388,7 @@ impl Room {
   ) -> Result<(), Refusal> {
     // No agent gets it, so it waits for none.
     if let Some(Command::Script { name, file }) = message.command.clone() {
-      takes_no_pictures(&message)?;
+      can_be_given(&message)?;
       prepare_message(&mut message, given_up).await?;
       self.runs(name, file, message, with).await?;
       place.iter().for_each(|place| self.chat.let_go(*place, None));
@@ -362,12 +419,12 @@ impl Room {
         return Ok(());
       }
       let said = match &message.command {
-        Some(Command::Compact) => self.compact(&message, with).await?,
+        Some(Command::Compact) => self.compact(&message, with, given_up).await?,
         command => {
-          let by = self.answerer(with).await?;
+          let by = self.answerer(with, given_up).await?;
           begun = by.begun();
           self.wants_plan_for(command).await.map_err(of_chat)?;
-          self.chat.say_at(message.clone(), by, thinking_since).await
+          self.chat.say_at(message.clone(), by, thinking_since, place).await
         }
       };
       match said {
@@ -383,9 +440,14 @@ impl Room {
     }
   }
 
-  async fn compact(&self, message: &Message, with: &With) -> Result<Result<(), ChatError>, Refusal> {
+  async fn compact(
+    &self,
+    message: &Message,
+    with: &With,
+    given_up: &CancellationToken,
+  ) -> Result<Result<(), ChatError>, Refusal> {
     self.chat.can_compact().await.map_err(of_chat)?;
-    let by = self.answerer(with).await?;
+    let by = self.answerer(with, given_up).await?;
     // Nobody works on a plan now, and one that was closed without a yes holds nobody up any more.
     self.wants_plan_as_before().await.map_err(of_chat)?;
     let keep = Command::Compact.words(&message.text).unwrap_or_default();
@@ -450,7 +512,7 @@ impl Room {
       let ready = async {
         can_begin.map_err(of_chat)?;
         self.can_be_used(&message).await?;
-        self.ready(&with).await
+        self.ready(&with, given_up).await
       };
       let ready = tokio::select! {
         biased;
@@ -491,8 +553,8 @@ impl Room {
   }
 
   /// Once it is in the chat it can only be tried again there. So it stays where it waits if its account is of no use.
-  async fn ready(&self, with: &With) -> Result<Answerer, Refusal> {
-    let by = self.answerer(with).await?;
+  async fn ready(&self, with: &With, given_up: &CancellationToken) -> Result<Answerer, Refusal> {
+    let by = self.answerer(with, given_up).await?;
     match timeout(LONGEST_STANDING, by.agent.standing()).await {
       Ok(Err(error)) => {
         let Failure { kind, told } = Failure::from(&error);
@@ -505,9 +567,9 @@ impl Room {
     }
   }
 
-  pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
+  pub async fn try_again(&self, with: &With, given_up: &CancellationToken) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
-    let by = self.answerer(with).await?;
+    let by = self.answerer(with, given_up).await?;
     self.wants_plan_as_before().await.map_err(of_chat)?;
     self.chat.try_again(by).await.map_err(of_chat)
   }
@@ -524,7 +586,7 @@ impl Room {
     self.settles().await?;
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
-    let by = self.answerer(with).await?;
+    let by = self.answerer(with, given_up).await?;
     let begun = by.begun();
     self.wants_plan_for(&message.command).await.map_err(of_chat)?;
     let is_goal = message.command == Some(Command::Goal);
@@ -589,13 +651,17 @@ impl Room {
     }
   }
 
-  async fn answerer(&self, with: &With) -> Result<Answerer, Refusal> {
+  async fn answerer(&self, with: &With, given_up: &CancellationToken) -> Result<Answerer, Refusal> {
     self.kit.chat_history.renew().await;
-    Ok(self.answerer_as_offered(with).await?.0)
+    Ok(self.answerer_as_offered(with, given_up).await?.0)
   }
 
   /// With the tools that its instructions tell of, for what the room offers can change at any time.
-  async fn answerer_as_offered(&self, with: &With) -> Result<(Answerer, Vec<ToolDefinition>), Refusal> {
+  async fn answerer_as_offered(
+    &self,
+    with: &With,
+    given_up: &CancellationToken,
+  ) -> Result<(Answerer, Vec<ToolDefinition>), Refusal> {
     let settings = self.kit.settings();
     let Begun {
       agent: name,
@@ -606,6 +672,7 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
+    self.kit.has_its_servers(given_up).await;
     let access = self.kit.computer.access();
     let send_message = SendMessage {
       helpers: Arc::downgrade(&self.helpers),
@@ -736,6 +803,7 @@ impl Room {
     }
     if !self.chat.is_answering() {
       self.kit.renew().await?;
+      self.kit.has_its_servers(given_up).await;
     }
     let programs = self.kit.computer.access();
     let again = self
@@ -817,10 +885,13 @@ pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> 
   Ok(by)
 }
 
-pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {
+pub(super) fn can_be_given(message: &Message) -> Result<(), Refusal> {
   match &message.command {
     Some(Command::Script { name, .. }) if !message.images.is_empty() => {
       Err(refused(told!("script.with_pictures", name)))
+    }
+    Some(Command::Script { name, .. }) if message.text.contains(MARK) => {
+      Err(refused(told!("script.value_missing", name)))
     }
     _ => Ok(()),
   }

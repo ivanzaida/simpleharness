@@ -67,15 +67,17 @@ mod tests {
   async fn web_clock_stands_still_while_somebody_is_asked() {
     let clock = Clock::start();
     let stopped = clock.stop();
-    let now = clock.now();
+    let (now, begun) = (clock.now(), Instant::now());
     let soon = now + Duration::from_millis(20);
-    let waits = timeout(Duration::from_millis(200), clock.reaches(soon)).await;
+    let stands_still = Duration::from_millis(200);
+    let waits = timeout(stands_still, clock.reaches(soon)).await;
     assert!(waits.is_err());
     assert_eq!(clock.now(), now);
     drop(stopped);
     timeout(Duration::from_secs(20), clock.reaches(soon))
       .await
       .expect("it goes on");
-    assert!(clock.now() >= soon && clock.now() < now + Duration::from_millis(200));
+    let passed = clock.now() - now;
+    assert!(passed >= soon - now && passed <= begun.elapsed() - stands_still);
   }
 }

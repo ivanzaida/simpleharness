@@ -1,6 +1,7 @@
 mod covered;
 mod locked;
 
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -12,6 +13,9 @@ use crate::told::Told;
 pub use covered::{is_shell, may_be_secret, names_a_secret};
 pub use locked::{exchange_marks, has_mark, mark};
 
+/// A server that is not in it is as the settings have it.
+pub type Switches = BTreeMap<String, bool>;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Server {
   pub name: String,
@@ -22,6 +26,10 @@ pub struct Server {
 
 impl Server {
   pub const TIMEOUTS: RangeInclusive<Duration> = Duration::from_secs(1)..=Duration::from_hours(24);
+
+  pub fn is_on_in(&self, switches: &Switches) -> bool {
+    switches.get(&self.name).copied().unwrap_or(self.on)
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

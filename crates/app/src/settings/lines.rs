@@ -61,14 +61,14 @@ impl Lines {
     &self,
     desk: &Desk,
     ids: impl Fn() -> Vec<String> + Send + Sync + 'static,
-    asks_about: impl Fn(&Dialog) -> Option<&String> + Send + Sync + 'static,
+    asks_about: impl Fn(&Dialog) -> Option<String> + Send + Sync + 'static,
   ) -> Effect {
     let (dialogs, lines, before) = (desk.dialogs.clone(), self.clone(), Mutex::new(Before::default()));
     Effect::new(move || {
       let ids = ids();
       let asked = dialogs
         .all()
-        .with(|all| all.iter().find_map(|opened| asks_about(opened.dialog()).cloned()));
+        .with(|all| all.iter().find_map(|opened| asks_about(opened.dialog())));
       let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
       let is_gone = |id: &String| !ids.contains(id);
       // While a dialog asks about a line, the focus is in there.

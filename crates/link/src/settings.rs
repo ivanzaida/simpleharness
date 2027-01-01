@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::approval::Mode;
+use crate::install::Program;
 use crate::messages::With;
+use crate::project::name_of;
 use crate::server::Server;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +17,7 @@ pub struct Settings {
   /// Their order counts: a new chat begins with the first if nothing else is set, a helper with the first of its agent.
   pub accounts: Vec<Account>,
   pub servers: Vec<Server>,
+  pub server_marks: BTreeMap<String, String>,
   pub projects: Vec<Project>,
   pub secrets: Vec<KeptSecret>,
 }
@@ -26,6 +29,12 @@ impl Settings {
 
   pub fn server(&self, name: &str) -> Option<&Server> {
     self.servers.iter().find(|server| server.name == name)
+  }
+
+  /// It goes along to another name of the server, and is a new one after each switch for all chats. So whoever kept it knows
+  /// whether a switch of their own still counts.
+  pub fn mark_of_server<'a>(&'a self, name: &'a str) -> &'a str {
+    self.server_marks.get(name).map_or(name, String::as_str)
   }
 
   pub fn project(&self, folder: &str) -> Option<&Project> {
@@ -197,6 +206,14 @@ impl AgentKind {
     }
   }
 
+  pub fn program(&self) -> Option<Program> {
+    match self {
+      Self::ClaudeCode { .. } => Some(Program::ClaudeCode),
+      Self::Codex { .. } => Some(Program::Codex),
+      Self::Api { .. } => None,
+    }
+  }
+
   pub fn can_search(&self) -> bool {
     matches!(self, Self::ClaudeCode { .. } | Self::Codex { .. })
   }
@@ -234,8 +251,7 @@ pub struct Project {
 
 impl Project {
   pub fn name(&self) -> &str {
-    let mut parts = self.folder.split(['\\', '/']);
-    parts.rfind(|part| !part.is_empty()).unwrap_or(&self.folder)
+    name_of(&self.folder)
   }
 }
 
