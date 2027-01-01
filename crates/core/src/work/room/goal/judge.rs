@@ -128,6 +128,7 @@ pub async fn asks(
     effort,
     session: None,
     leaves_no_trace: true,
+    covers: None,
     in_words: None,
     parts: Vec::new(),
   };

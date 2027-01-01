@@ -509,6 +509,14 @@ impl Hidden {
     covered.map_or(text, |bytes| String::from_utf8_lossy(&bytes).into_owned())
   }
 
+  /// As [`Covered`] gives it: the half of a value with which it ends goes too.
+  pub fn text_to_its_end(&self, text: &str) -> String {
+    let mut covered = Covered::new(self.clone());
+    let mut bytes = covered.add(text.as_bytes());
+    bytes.extend(covered.end());
+    String::from_utf8_lossy(&bytes).into_owned()
+  }
+
   pub fn finds_something(&self, text: &str) -> bool {
     self.cover(b"", text.as_bytes(), true).0.is_some()
   }

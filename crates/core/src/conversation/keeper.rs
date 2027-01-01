@@ -581,7 +581,10 @@ impl Keeper {
       .shared
       .change(|state| state.suggestion_hears_of_beginning(offers_history));
     self.spelled_out = spelled_out.or(self.spelled_out.take());
-    let turn = turn_of(&given.by, session.clone(), parts, in_words);
+    let turn = agent::Turn {
+      covers: self.shared.covers(),
+      ..turn_of(&given.by, session.clone(), parts, in_words)
+    };
     let mail = Mail::new(OfTurn {
       chat: Arc::downgrade(&self.shared),
       begun: given.begun,
@@ -1013,6 +1016,7 @@ fn turn_of(
     effort: by.effort,
     session,
     leaves_no_trace: false,
+    covers: None,
     in_words,
     parts,
   }

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use rusqlite::Transaction;
@@ -45,11 +45,11 @@ use super::woken::News;
 use super::woken::asking::Asks;
 use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, answers, fits};
+use crate::secrets::Covers;
 use crate::store::Store;
 use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
 use crate::tools::change::Meant;
-use crate::tools::chat_history::Covers;
 use crate::tools::log::hash;
 use crate::tools::send_message;
 use crate::tools::steered::{Steered, Steering};
@@ -69,7 +69,7 @@ pub(super) struct Shared {
   edited: watch::Sender<Arc<Vec<Edited>>>,
   to_save: Notify,
   lets_go: watch::Sender<Option<Steering>>,
-  covers: OnceLock<Arc<Covers>>,
+  covers: Mutex<Option<Arc<Covers>>>,
 }
 
 pub(super) struct State {
@@ -504,7 +504,7 @@ impl Shared {
       edited,
       to_save: Notify::new(),
       lets_go: watch::Sender::new(None),
-      covers: OnceLock::new(),
+      covers: Mutex::default(),
     }
   }
 
@@ -560,16 +560,17 @@ impl Shared {
   }
 
   pub fn hides(&self, covers: Arc<Covers>) {
-    let hidden = covers.hidden().clone();
-    // A room that is opened anew reads the same secrets.
-    if self.covers.set(covers).is_ok() {
-      self.state().masks.hides(hidden);
-    }
+    self.state().masks.hides(covers.whole().clone());
+    *self.covers.lock().unwrap_or_else(PoisonError::into_inner) = Some(covers);
+  }
+
+  pub fn covers(&self) -> Option<Arc<Covers>> {
+    self.covers.lock().unwrap_or_else(PoisonError::into_inner).clone()
   }
 
   /// To be called before something of an agent comes in: a secret can be added at any moment.
   pub async fn knows_secrets(&self) {
-    if let Some(covers) = self.covers.get() {
+    if let Some(covers) = self.covers() {
       covers.renew().await;
     }
   }
@@ -1170,7 +1171,7 @@ impl State {
   }
 
   pub fn append(&mut self, new: New) -> u64 {
-    let mut entries = self.masks.entries(new.what, new.planned_by.is_some());
+    let mut entries = self.masks.with_ends_before(new.what, new.planned_by.is_some());
     let Some(what) = entries.pop() else {
       return self.last;
     };

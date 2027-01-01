@@ -31,6 +31,7 @@ use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
+use crate::secrets::Covers;
 use crate::worktrees;
 
 const LONGEST_PATH: usize = 4096;
@@ -73,6 +74,7 @@ pub struct Desk {
   pub(crate) changes: Changes,
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
+  covers: Arc<OnceLock<Arc<Covers>>>,
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
   steered: OnceLock<Steered>,
@@ -103,6 +105,7 @@ impl Desk {
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
       hidden: Hidden::default(),
+      covers: Arc::default(),
       writer: Writer::default(),
       held_by_others: Arc::default(),
       steered: OnceLock::new(),
@@ -124,6 +127,7 @@ impl Desk {
       log: self.log.clone(),
       changes: self.changes.clone(),
       hidden: self.hidden.clone(),
+      covers: self.covers.clone(),
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
       steered: OnceLock::new(),
@@ -189,6 +193,14 @@ impl Desk {
 
   pub fn hidden(&self) -> &Hidden {
     &self.hidden
+  }
+
+  pub(crate) fn covers_its_log(&self, covers: Arc<Covers>) {
+    let _ = self.covers.set(covers);
+  }
+
+  pub(crate) fn covers(&self) -> Option<Arc<Covers>> {
+    self.covers.get().cloned()
   }
 
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
@@ -319,7 +331,7 @@ impl Desk {
   }
 
   fn write_down(&self, record: Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
-    let record = record.covered(&self.hidden);
+    let record = record.covered(self.covers.get().map_or(&self.hidden, |covers| covers.whole()));
     let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
     log.append(&record, act)
   }
@@ -500,6 +512,9 @@ impl Door {
     });
     async move {
       let _guard = given_up.drop_guard();
+      if let Some(covers) = visit.door.desk.covers() {
+        covers.renew().await;
+      }
       visit.run(call).await
     }
   }

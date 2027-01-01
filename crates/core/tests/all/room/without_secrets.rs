@@ -481,6 +481,7 @@ async fn is_nowhere_saved(office: &Office, room: &Room) {
     let bytes = std::fs::read(office.path(file)).unwrap_or_default();
     assert!(!String::from_utf8_lossy(&bytes).contains("made-up"), "{file}");
   }
+  is_hidden(&format!("{:?}", office.log(room.chat().id())));
 }
 
 #[tokio::test]
@@ -539,9 +540,10 @@ async fn no_secret_is_in_a_question_of_an_agent_and_its_answer_still_fits() {
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
   let asks = scene(async |stage: Stage| {
-    let options = json!([{"label": both("Take {1}")}, {"label": "Neither"}]);
-    let question = json!({"questions": [{"question": both("Is it {2}?"), "options": options}]});
-    has(&succeeds(stage.uses("ask_user", question).await), "Take [hidden]");
+    let options = json!([{"label": both("Take {1}")}, {"label": "Neither"}, {"label": both("Take {2}")}]);
+    let question = json!({"question": both("Is it {2}?"), "options": options, "multi_select": true});
+    let answer = succeeds(stage.uses("ask_user", json!({"questions": [question]})).await);
+    has(&answer, r#""Take [hidden]", "Take [hidden] (2)""#);
   });
   office.cast.plays(CLAUDE, asks);
   room
@@ -552,12 +554,112 @@ async fn no_secret_is_in_a_question_of_an_agent_and_its_answer_still_fits() {
     panic!("no choices")
   };
   assert_eq!(choices[0].question, "Is it [hidden]?");
-  assert_eq!(choices[0].options[0].label, "Take [hidden]");
+  let labels: Vec<_> = choices[0].options.iter().map(|option| option.label.clone()).collect();
+  assert_eq!(labels, ["Take [hidden]", "Neither", "Take [hidden] (2)"]);
   let picked = Picked {
-    labels: vec!["Take [hidden]".into()],
+    labels: vec![labels[0].clone(), labels[2].clone()],
     ..Picked::default()
   };
   room.answer(number, Reply::Picked(vec![picked])).await.unwrap();
   screen.done().await;
   is_nowhere_saved(&office, &room).await;
+}
+
+fn says_with_thoughts(thought: &str, text: &str) -> Say {
+  let said = |delta: Value, finish: Value| {
+    let line = json!({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]});
+    format!("data: {line}\n\n").into_bytes()
+  };
+  Say::Raw {
+    status: 200,
+    headers: vec![("content-type", "text/event-stream".into())],
+    pieces: vec![
+      said(json!({"reasoning_content": both(thought)}), Value::Null),
+      said(json!({"content": both(text)}), json!("stop")),
+      b"data: [DONE]\n\n".to_vec(),
+    ],
+  }
+}
+
+#[tokio::test]
+async fn no_secret_is_saved_in_the_session_of_an_agent_that_is_an_api() {
+  let breaks_off = CancellationToken::new();
+  let model = Model::start([
+    Say::call("read_file", json!({"path": FOR_ALL})),
+    says_with_thoughts("I think of {1}.", "I have read {1}."),
+    Say::half("Now made-up/Everywhere", &breaks_off),
+    Say::text("Done."),
+  ])
+  .await;
+  let office = Office::with(Arc::new(OfSettings), Cast::default(), &[]).await;
+  knows_both(&office).await;
+  let account = NewAccount {
+    name: "Main".into(),
+    agent: AgentKind::Api {
+      name: "Local".into(),
+      address: model.url.parse().unwrap(),
+      images: false,
+    },
+    key: Some(Typed::new("a-key")),
+    model: Some("small".into()),
+    effort: None,
+  };
+  let account = office.parts.settings.change(Change::AddAccount(account)).await;
+  let account = account.unwrap().unwrap();
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  screen.say(&room, "Use it.", &account).await;
+  is_nowhere_saved(&office, &room).await;
+
+  room
+    .say(message("Go on."), &with(&account), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  screen.until(|what| matches!(what, What::Step(Step::Text(_)))).await;
+  breaks_off.cancel();
+  screen.until(|what| matches!(what, What::Ended(_))).await;
+  is_nowhere_saved(&office, &room).await;
+  screen.say(&room, "Once more.", &account).await;
+  let asked = model.asked();
+  let told = asked.last().unwrap().body["messages"].to_string();
+  is_hidden(&told);
+  for part in ["I have read [hidden].", "I think of [hidden].", "Now [hidden]"] {
+    has(&told, part);
+  }
+}
+
+#[tokio::test]
+async fn secrets_that_could_not_be_read_are_hidden_as_soon_as_they_can() {
+  let office = Office::new(&[]).await;
+  knows_both(&office).await;
+  office.keys.lock(true);
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  let keys = office.keys.clone();
+  let uses = scene(async move |stage: Stage| {
+    stage.step(Step::Text(both("First {1}."))).await;
+    keys.lock(false);
+    let run = json!({"command": "echo done", "secrets": ["HERE"]});
+    succeeds(stage.uses("run_command", run).await);
+    keys.lock(true);
+    stage.step(Step::Text(both("Second {1}."))).await;
+  });
+  office.cast.plays(CLAUDE, uses);
+  room
+    .say(message("Use it."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  screen.allow(|_| true).await;
+  let seen = format!("{:?}", screen.done().await);
+  has(&seen, "Second [hidden].");
+
+  office.keys.lock(false);
+  let is_read_again = async {
+    loop {
+      office.cast.plays(CLAUDE, answers("Third {2}."));
+      let seen = format!("{:?}", screen.say(&room, "Again.", CLAUDE).await);
+      if seen.contains("Third [hidden].") {
+        return;
+      }
+    }
+  };
+  in_time(is_read_again).await;
 }

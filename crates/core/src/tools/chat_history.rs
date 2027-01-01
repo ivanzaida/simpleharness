@@ -1,10 +1,8 @@
-use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Deserialize;
 use serde_json::json;
-use tokio::task::spawn_blocking;
 
 use super::ToolDefinition;
 use super::text::arguments;
@@ -14,7 +12,7 @@ use crate::conversation::{ChatError, Cover, LookBack, SaidBefore, SearchBack, Wo
 use crate::helpers::words::local_time;
 use crate::hidden::Hidden;
 use crate::prompts;
-use crate::secrets::Secrets;
+use crate::secrets::Covers;
 
 pub(crate) const NAME: &str = "chat_history";
 pub(super) const ARGUMENTS: [&str; 6] = ["search", "before", "from", "to", "skip", "picture"];
@@ -50,28 +48,24 @@ pub(crate) struct ChatHistory {
 }
 
 impl ChatHistory {
-  pub fn new(chat: LookBack, secrets: Secrets, is_offered: bool) -> Self {
+  pub fn new(chat: LookBack, covers: Arc<Covers>, is_offered: bool) -> Self {
     Self {
       chat,
-      covers: Covers::of(secrets),
+      covers,
       is_offered: is_offered.into(),
     }
   }
 
   pub async fn cover(&self) -> Result<Cover, String> {
-    self.covers.clone().cover().await
+    self.covers.cover().await
   }
 
   pub fn hidden(&self) -> &Hidden {
-    self.covers.secrets.hidden()
-  }
-
-  pub fn covers(&self) -> Arc<Covers> {
-    self.covers.clone()
+    self.covers.whole()
   }
 
   pub fn count_of_hidden(&self) -> Option<u64> {
-    self.covers.secrets.count_of_hidden()
+    self.covers.count_of_hidden()
   }
 
   /// Only between two turns, for an agent is told of its tools when a turn begins.
@@ -212,62 +206,6 @@ impl Wanted {
           .into(),
       ),
     }
-  }
-}
-
-/// For a chat that has no room yet.
-pub(crate) async fn cover_with(secrets: Secrets) -> Result<Cover, String> {
-  Covers::of(secrets).cover().await
-}
-
-/// After a start the runner knows no secret until a command has used it, and one can be older in the chat than in the
-/// settings.
-pub(crate) struct Covers {
-  secrets: Secrets,
-  /// Apart from those of the desk: what no command has used yet does not hold up the changing of files.
-  hidden: Hidden,
-  known: Mutex<HashSet<String>>,
-  /// How often the values had changed when they were read last.
-  read_at: Mutex<Option<u64>>,
-}
-
-impl Covers {
-  fn of(secrets: Secrets) -> Arc<Self> {
-    Arc::new(Self {
-      secrets,
-      hidden: Hidden::default(),
-      known: Mutex::default(),
-      read_at: Mutex::default(),
-    })
-  }
-
-  pub fn hidden(&self) -> &Hidden {
-    &self.hidden
-  }
-
-  /// If one cannot be read, the others are hidden all the same.
-  pub async fn renew(self: &Arc<Self>) {
-    let read_at = || self.read_at.lock().unwrap_or_else(PoisonError::into_inner);
-    let now = self.secrets.count_of_hidden();
-    if now.is_none() || *read_at() == now {
-      return;
-    }
-    if let Err(why) = self.clone().cover().await {
-      tracing::warn!(why, "what an agent writes can show a secret");
-    }
-    *read_at() = now;
-  }
-
-  async fn cover(self: Arc<Self>) -> Result<Cover, String> {
-    let covers = self.clone();
-    let read = spawn_blocking(move || {
-      let mut known = covers.known.lock().unwrap_or_else(PoisonError::into_inner);
-      covers.secrets.hide_all_in(&covers.hidden, &mut known)
-    });
-    read.await.unwrap_or_else(|_| {
-      Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
-    })?;
-    Ok(Arc::new(move |text| self.hidden.text(self.secrets.hidden().text(text))))
   }
 }
 

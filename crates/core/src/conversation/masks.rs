@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::iter;
 use std::mem::take;
 use std::sync::Arc;
 
@@ -13,8 +14,7 @@ use crate::question::Question;
 #[derive(Default)]
 pub(super) struct Masks {
   hidden: Option<Hidden>,
-  /// By the helper that writes, or `None` for the agent of the chat.
-  writers: BTreeMap<Option<u32>, Writer>,
+  by_helper: BTreeMap<Option<u32>, Writer>,
 }
 
 struct Writer {
@@ -26,17 +26,13 @@ struct Writer {
 struct Stream {
   hidden: Hidden,
   covered: Covered,
-  /// The beginning of a letter that was cut.
-  half: Vec<u8>,
+  cut_letter: Vec<u8>,
   /// Something else came behind this end, so it was shown or hidden, and a secret can still go on from it.
-  end: Vec<u8>,
-  /// What of `end` comes out of `covered` once more.
-  again: VecDeque<u8>,
-  /// The `end` with which the text since the last call began.
-  before: Vec<u8>,
-  /// Since the last call, as the agent has written it and as it is shown: what it takes back is counted in its own bytes.
-  written: String,
-  shown: String,
+  last_end: Vec<u8>,
+  comes_again: VecDeque<u8>,
+  end_before_call: Vec<u8>,
+  written_since_call: String,
+  shown_since_call: String,
 }
 
 impl Stream {
@@ -48,12 +44,12 @@ impl Stream {
     let mut stream = Self {
       hidden: hidden.clone(),
       covered: Covered::new(hidden.clone()),
-      half: Vec::new(),
-      end: Vec::new(),
-      again: VecDeque::new(),
-      before: before.clone(),
-      written: String::new(),
-      shown: String::new(),
+      cut_letter: Vec::new(),
+      last_end: Vec::new(),
+      comes_again: VecDeque::new(),
+      end_before_call: before.clone(),
+      written_since_call: String::new(),
+      shown_since_call: String::new(),
     };
     stream.goes_on_behind(before);
     stream
@@ -61,18 +57,22 @@ impl Stream {
 
   fn goes_on_behind(&mut self, end: Vec<u8>) {
     self.covered = Covered::new(self.hidden.clone());
-    self.again = end.iter().copied().collect();
+    self.comes_again = end.iter().copied().collect();
     let out = self.covered.add(&end);
-    self.half = self.without_what_was_shown(out);
-    self.end = end;
+    self.cut_letter = self.without_what_was_shown(out);
+    self.last_end = end;
   }
 
   fn without_what_was_shown(&mut self, mut out: Vec<u8>) -> Vec<u8> {
-    let same = out.iter().zip(&self.again).take_while(|(new, old)| new == old).count();
-    self.again.drain(..same);
+    let same = out
+      .iter()
+      .zip(&self.comes_again)
+      .take_while(|(new, old)| new == old)
+      .count();
+    self.comes_again.drain(..same);
     out.drain(..same);
     if !out.is_empty() {
-      self.again.clear();
+      self.comes_again.clear();
     }
     out
   }
@@ -81,54 +81,57 @@ impl Stream {
     if piece.is_empty() {
       return String::new();
     }
-    self.end.clear();
-    self.written.push_str(piece);
+    self.last_end.clear();
+    self.written_since_call.push_str(piece);
     let out = self.covered.add(piece.as_bytes());
     let out = self.without_what_was_shown(out);
-    self.half.extend(out);
-    let whole = match std::str::from_utf8(&self.half) {
+    self.cut_letter.extend(out);
+    let whole = match std::str::from_utf8(&self.cut_letter) {
       Err(error) if error.error_len().is_none() => error.valid_up_to(),
-      _ => self.half.len(),
+      _ => self.cut_letter.len(),
     };
-    let half = self.half.split_off(whole);
+    let half = self.cut_letter.split_off(whole);
     self.show(half)
   }
 
   fn end(&mut self) -> String {
-    if self.covered.waiting() == self.end {
+    if self.covered.waiting() == self.last_end {
       return self.show(Vec::new());
     }
     let end = self.covered.waiting().to_vec();
     let out = self.covered.end();
     let out = self.without_what_was_shown(out);
-    self.half.extend(out);
+    self.cut_letter.extend(out);
     let text = self.show(Vec::new());
     self.goes_on_behind(end);
     text
   }
 
   fn show(&mut self, half: Vec<u8>) -> String {
-    let whole = std::mem::replace(&mut self.half, half);
+    let whole = std::mem::replace(&mut self.cut_letter, half);
     let text = String::from_utf8_lossy(&whole).into_owned();
-    self.shown.push_str(&text);
+    self.shown_since_call.push_str(&text);
     text
   }
 
   fn is_called(&mut self) {
-    *self = Self::behind(&self.hidden, take(&mut self.end));
+    *self = Self::behind(&self.hidden, take(&mut self.last_end));
   }
 
-  /// How much of what is shown goes, and what then stands there again.
+  /// Counted in the bytes that the agent has written, not in those that are shown.
   fn take_back(&mut self, mut bytes: u64) -> (u64, String) {
-    let new = Self::behind(&self.hidden, self.before.clone());
+    let new = Self::behind(&self.hidden, self.end_before_call.clone());
     let old = std::mem::replace(self, new);
-    let mut written = old.written;
+    let mut written = old.written_since_call;
     take_back(&mut written, &mut bytes);
     let shown = self.add(&written);
-    let letters = shown.chars().zip(old.shown.chars());
+    let letters = shown.chars().zip(old.shown_since_call.chars());
     let same = letters.take_while(|(new, old)| new == old);
     let same: usize = same.map(|(letter, _)| letter.len_utf8()).sum();
-    ((old.shown.len() - same) as u64 + bytes, shown[same..].to_owned())
+    (
+      (old.shown_since_call.len() - same) as u64 + bytes,
+      shown[same..].to_owned(),
+    )
   }
 }
 
@@ -178,6 +181,18 @@ impl Writer {
   }
 }
 
+/// Two that differ only in a secret would both be the answer, and none could be picked together with the other.
+fn tell_apart(label: &mut String, others: &mut HashSet<String>) {
+  let numbered = (2..).map(|number: u32| format!("{label} ({number})"));
+  if let Some(free) = iter::once(label.clone())
+    .chain(numbered)
+    .find(|label| !others.contains(label))
+  {
+    *label = free;
+  }
+  others.insert(label.clone());
+}
+
 fn is_nothing(step: &Step) -> bool {
   matches!(step, Step::Text(text) | Step::Thought(text) if text.is_empty())
 }
@@ -188,7 +203,7 @@ impl Masks {
   }
 
   pub fn forget_what_is_written(&mut self) {
-    self.writers.clear();
+    self.by_helper.clear();
   }
 
   fn cover(&self) -> Option<Cover> {
@@ -218,9 +233,11 @@ impl Masks {
       Question::Choices(asked) => {
         for choice in &mut asked.what {
           hide(&mut choice.question);
+          let mut labels = HashSet::new();
           for option in &mut choice.options {
             hide(&mut option.label);
             hide(&mut option.description);
+            tell_apart(&mut option.label, &mut labels);
           }
         }
       }
@@ -232,8 +249,7 @@ impl Masks {
     }
   }
 
-  /// The last of these is the one that was given, unless nothing of it can be shown yet.
-  pub fn entries(&mut self, mut what: What, is_of_agent: bool) -> Vec<What> {
+  pub fn with_ends_before(&mut self, mut what: What, is_of_agent: bool) -> Vec<What> {
     let Some((hidden, cover)) = self.hidden.clone().zip(self.cover()) else {
       return vec![what];
     };
@@ -261,7 +277,7 @@ impl Masks {
         return entries;
       }
     };
-    let writer = self.writers.entry(helper).or_insert_with(|| Writer::new(&hidden));
+    let writer = self.by_helper.entry(helper).or_insert_with(|| Writer::new(&hidden));
     let steps = writer.hear(step, &hidden).into_iter();
     steps
       .filter(|step| !is_nothing(step))
@@ -280,9 +296,9 @@ impl Masks {
       },
       _ => return Vec::new(),
     };
-    let rest = self.writers.get_mut(&helper).map(Writer::rest).unwrap_or_default();
+    let rest = self.by_helper.get_mut(&helper).map(Writer::rest).unwrap_or_default();
     if is_over {
-      self.writers.remove(&helper);
+      self.by_helper.remove(&helper);
     }
     let rest = rest.into_iter().filter(|step| !is_nothing(step));
     rest.map(|step| of(helper, step)).collect()
@@ -329,7 +345,6 @@ mod tests {
     })
   }
 
-  /// All that was ever shown of the texts and of the thoughts, and what is left of the texts at the end.
   fn shown(helper: Option<u32>, steps: impl IntoIterator<Item = Step>) -> (String, String, String) {
     let mut masks = masks();
     let ended = match helper {
@@ -341,7 +356,7 @@ mod tests {
     };
     let entries = steps.into_iter().map(|step| of(helper, step)).chain([ended]);
     let (mut texts, mut thoughts, mut left) = (String::new(), String::new(), String::new());
-    for what in entries.flat_map(|what| masks.entries(what, false)) {
+    for what in entries.flat_map(|what| masks.with_ends_before(what, false)) {
       let (of, step) = match what {
         What::Step(step) => (None, step),
         What::Helped(Helped {
@@ -401,7 +416,7 @@ mod tests {
   #[test]
   fn text_without_a_secret_waits_only_where_one_could_begin() {
     let mut masks = masks();
-    let mut shows = |piece: &str| masks.entries(What::Step(text(piece)), false);
+    let mut shows = |piece: &str| masks.with_ends_before(What::Step(text(piece)), false);
     assert_eq!(shows("I see a"), [What::Step(text("I see a"))]);
     assert_eq!(shows(" m"), [What::Step(text(" "))]);
     assert_eq!(shows("ap."), [What::Step(text("map."))]);

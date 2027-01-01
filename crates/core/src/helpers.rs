@@ -1592,6 +1592,7 @@ impl Helpers {
       effort: seat.effort,
       session,
       leaves_no_trace: false,
+      covers: self.desk.covers(),
       in_words: None,
       parts,
     };

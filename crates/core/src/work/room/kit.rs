@@ -35,7 +35,7 @@ use crate::mcp::servers::OfChat;
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
 use crate::scripts::trust::Trust;
-use crate::secrets::Secrets;
+use crate::secrets::{Covers, Secrets};
 use crate::settings::{Change, Settings, SettingsError};
 use crate::skills;
 use crate::skills::roles::{self, RoleFile, Roles};
@@ -118,6 +118,7 @@ pub struct Kit {
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
   pub secrets: Secrets,
+  pub covers: Arc<Covers>,
   shells: Shells,
   questions: Questions,
   pub browser: Arc<UseBrowser>,
@@ -171,6 +172,8 @@ impl Kit {
       }
       let tasks = Tasks::hiding(&parts.outputs, desk.hidden().clone());
       let secrets = Secrets::new(parts.settings.clone(), &chat.project, desk.hidden().clone());
+      let covers = Covers::of(secrets.clone());
+      desk.covers_its_log(covers.clone());
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());
@@ -194,9 +197,10 @@ impl Kit {
         worktree,
         desk,
         tasks,
-        chat_history: Arc::new(ChatHistory::new(look_back.clone(), secrets.clone(), false)),
-        history_of_helpers: Arc::new(ChatHistory::new(look_back, secrets.clone(), true)),
+        chat_history: Arc::new(ChatHistory::new(look_back.clone(), covers.clone(), false)),
+        history_of_helpers: Arc::new(ChatHistory::new(look_back, covers.clone(), true)),
         secrets,
+        covers,
         shells,
         questions,
         browser,
