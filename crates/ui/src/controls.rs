@@ -185,7 +185,6 @@ impl Scroll {
     Self(self.0.max_height(height))
   }
 
-  /// As high as its content, until it is given less.
   pub fn shrinks(self) -> Self {
     Self(self.0.flex_shrink(1.0).min_height(0.0))
   }

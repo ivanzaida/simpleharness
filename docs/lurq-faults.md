@@ -92,6 +92,18 @@ Row::new().child(Text::new("Ferry").selectable(true)).child(edge) // at the heig
 Mend: let an element that is pressed and can be dragged go before a text that only stands nearby. Until then the edge of the side pane
 keeps the press to itself and follows the pointer in a layer over the window, `crates/ui/src/held.rs`.
 
+### What moves away from a place that fades loses the components in it
+
+A component is mounted elsewhere, its old place leaves with an `exit_animation`, and it gets other props in the same render. The
+components that it holds and that have not changed are then missing in the new place, until they render again for another reason.
+Found with the details of a chat; the cause below is read from the code.
+
+Where: `replace_live_component_root` in `src/app/runtime.rs` lets the unchanged ones stand for themselves, and looks for their nodes
+in the old tree only after `preserve_ids_from` has moved what leaves out of it, so `take_held_components_from` finds nothing.
+
+Mend: take them from the old tree before what leaves goes over, or make them from their slots if they are not found. Until then the
+details beside the chat and over it are two mounts, `mount_details` in `crates/app/src/frame.rs`.
+
 ## What `lurq_browser` is missing for agents
 
 Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried

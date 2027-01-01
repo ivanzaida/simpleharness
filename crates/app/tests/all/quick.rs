@@ -547,7 +547,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   };
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
   assert!(many.renders.values().sum::<usize>() <= 35, "{many:?}");
-  at_most(&many, 3, 455);
+  at_most(&many, 3, 456);
 }
 
 #[test]

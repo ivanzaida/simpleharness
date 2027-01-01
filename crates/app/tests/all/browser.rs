@@ -51,6 +51,7 @@ fn says_an_address(chat: &mut Conversation) {
 
 fn screen_on(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
+  screen.desk.side.widen(520.0);
   screen.open(CSV);
   screen.settle();
   screen
