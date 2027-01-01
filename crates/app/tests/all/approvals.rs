@@ -1231,7 +1231,7 @@ fn approvals_keep_the_change_of_a_helper_that_works_on_after_the_turn() {
 fn approvals_leave_the_sidebar_over_the_page_when_only_the_change_is_another_one() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);
-  screen.resize(700, 900);
+  screen.resize(800, 900);
   let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
   screen.click("title-bar-sidebar");
   screen.settle();
@@ -1392,7 +1392,7 @@ fn approvals_lead_on_from_a_change_that_is_closed_before_another_tab() {
     (1440, "close-proposed", "Enter", "tab-changes"),
     (900, "close-proposed", "Enter", "tab-changes"),
     (900, "tab-proposed", "Delete", "tab-changes"),
-    (900, "enlarge-panes", "Esc", "message-text"),
+    (760, "enlarge-panes", "Esc", "message-text"),
   ] {
     let stage = stage();
     let mut screen = opened(&stage);

@@ -406,10 +406,10 @@ fn frame_lets_everything_go_in_its_order() {
   for (window, has_sidebar, panes, wide, fits) in [
     (1016.0, true, Panes::Closed, PANES, (true, true, None)),
     (1015.0, true, Panes::Closed, PANES, (true, false, None)),
-    (716.0, true, Panes::Closed, PANES, (true, false, None)),
-    (715.0, true, Panes::Closed, PANES, (false, false, None)),
-    (756.0, false, Panes::Closed, PANES, (true, true, None)),
-    (755.0, false, Panes::Closed, PANES, (true, false, None)),
+    (836.0, true, Panes::Closed, PANES, (true, false, None)),
+    (835.0, true, Panes::Closed, PANES, (false, true, None)),
+    (756.0, false, Panes::Closed, PANES, (false, true, None)),
+    (755.0, false, Panes::Closed, PANES, (false, false, None)),
     (1424.0, true, Panes::Open, PANES, (true, true, beside(400.0))),
     (1423.0, true, Panes::Open, PANES, (true, false, beside(400.0))),
     (1123.0, true, Panes::Open, PANES, (true, false, beside(399.0))),
@@ -434,10 +434,9 @@ fn frame_lets_everything_go_in_its_order() {
   }
   for (window, has_sidebar, sidebar, covers_details, panes) in [
     (784.0, true, false, false, beside(320.0)),
-    (783.0, true, true, false, over),
-    (783.0, false, true, true, over),
-    (755.0, false, true, false, over),
-    (715.0, true, false, false, over),
+    (783.0, true, false, true, over),
+    (756.0, false, false, true, over),
+    (755.0, false, false, false, over),
   ] {
     let expected = Fit {
       sidebar,
@@ -461,7 +460,7 @@ fn frame_lets_everything_go_in_its_order() {
     "a chat that has not begun has none"
   );
   for view in [View::NothingYet, View::Settings, View::NoProject] {
-    let fits = fit(716.0, view, true, Panes::Large, PANES);
+    let fits = fit(836.0, view, true, Panes::Large, PANES);
     assert_eq!((fits.sidebar, fits.panes), (true, None), "{view:?}");
   }
 }
@@ -543,8 +542,6 @@ fn frame_lays_a_pane_over_the_chat_and_a_proposed_change_over_the_lines() {
   }
   screen.click("title-bar-panes");
   screen.settle();
-  assert_eq!(at(&mut screen, "place-of-sidebar"), Some((0.0, 268.0)));
-  assert_eq!(now(&screen), Place::Chat(CSV), "nothing in the sidebar was pressed");
 
   let tabs = side.opened().get_untracked().tabs;
   let proposed = tabs.iter().find(|tab| matches!(tab, Pane::Proposed { .. }));

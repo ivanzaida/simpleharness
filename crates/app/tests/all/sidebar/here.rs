@@ -235,7 +235,7 @@ fn sidebar_scrolls_to_the_chat_once_there_is_room_for_it_again() {
     screen.click("title-bar-sidebar");
     screen.settle();
   };
-  screen.resize(700, 760);
+  screen.resize(800, 760);
   screen.open(OLDEST);
   screen.settle();
   opens(&mut screen);

@@ -117,7 +117,9 @@ impl Component for Drawn {
     match lies_over {
       true => frame
         .max_width(WIDTH_OVER)
-        .child(cards.max_height(ALL).bar_in(ctx, Space::Sm)),
+        .flex_shrink(1.0)
+        .min_height(0.0)
+        .child(cards.shrinks().bar_in(ctx, Space::Sm)),
       false => {
         let frame = frame.height(ALL).max_width(WIDTH);
         frame.child(cards.height(ALL).bar_in(ctx, Space::Md))

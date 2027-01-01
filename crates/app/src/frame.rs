@@ -23,7 +23,7 @@ use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
 use crate::frame::room::focus::way_in;
-use crate::frame::room::over::{DetailsBeside, LaidOver, PlaceOfPanes, PlaceOver};
+use crate::frame::room::over::{BelowDetails, LaidOver, PlaceOfPanes, PlaceOver};
 use crate::frame::room::sliding::{Beside, FROM_THE_LEFT, FROM_THE_RIGHT};
 use crate::frame::room::{GAP, Layout, Measure, Part, Stands, View};
 use crate::frame::shortcuts::Shortcuts;
@@ -131,7 +131,11 @@ impl Component for Middle {
     let is_shown = has_details || covers_details || are_laid_over;
     let details = mount_details(ctx, &chat, view, is_off, is_shown, lie_over);
     let (details, details_over) = beside_or_over(details, !lie_over);
-    let details = details.map(|details| ctx.mount_keyed_with::<DetailsBeside>("details-beside", (), vec![details]));
+    let details = details.map(|details| {
+      let details = Column::new().width(ALL).flex(1.0).min_height(0.0).child(details);
+      let below = ctx.mount_keyed::<BelowDetails>("below-details", ());
+      Column::new().size(ALL, ALL).child(details).child(below).into()
+    });
     let hears = {
       let (pages, chat) = (desk.pages.clone(), chat.clone());
       move |event: KeyboardEvent| {
@@ -309,12 +313,16 @@ fn mount_details(
     return None;
   }
   let is_shown = is_shown && view == View::Chat;
-  let key = format!("details-{}", chat.identity);
-  let props = DetailsProps {
-    chat: chat.clone(),
-    lie_over,
-  };
-  let details = ctx.mount_keyed_offstage::<Details>(&key, props, is_shown);
+  // One for each place: rendered anew while its old place still fades, lurq would draw it without its cards.
+  let [beside, over] = [false, true].map(|is_over| {
+    let key = format!("details-{}-{is_over}", chat.identity);
+    let props = DetailsProps {
+      chat: chat.clone(),
+      lie_over: is_over,
+    };
+    ctx.mount_keyed_offstage::<Details>(&key, props, is_shown && is_over == lie_over)
+  });
+  let details = if lie_over { over } else { beside };
   is_shown.then(|| {
     let details = dimmed(details, is_off);
     match lie_over {

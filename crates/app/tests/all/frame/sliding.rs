@@ -551,11 +551,10 @@ fn wants_to_edit(stage: &Stage) -> Pane {
   Pane::Proposed { question }
 }
 
-fn held_with_a_narrow_window(stage: &Stage, has_sidebar: bool) -> Screen<'_> {
+fn held_with_a_narrow_window(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.resize(760, 760);
   screen.open(CSV);
-  screen.desk.side.sidebar().set(has_sidebar);
   screen.settle();
   screen.hold_still();
   screen
@@ -563,74 +562,66 @@ fn held_with_a_narrow_window(stage: &Stage, has_sidebar: bool) -> Screen<'_> {
 
 #[test]
 fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
-  for (has_sidebar, has_details) in [(true, false), (false, true)] {
-    let stage = Stage::drawn();
-    let mut screen = held_with_a_narrow_window(&stage, has_sidebar);
-    let before = stands(&mut screen);
-    assert_eq!(before.1.map(|side| side.is_some()), [has_sidebar, has_details]);
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  let before = stands(&mut screen);
+  assert_eq!(before.1.map(|side| side.is_some()), [false, true]);
 
-    let change = wants_to_edit(&stage);
-    screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-    stays(&mut screen, before, "it opens");
-    assert!(screen.is_there("place-of-panes"));
-    let beside = if has_sidebar { "sidebar" } else { "details" };
-    screen.picture_of_a_moment(&format!("sliding-change-beside-{beside}"));
-    if has_details {
-      presses(&mut screen, DETAILS);
-      assert!(screen.is_there("details-over"), "one would not see them below the pane");
-      assert_eq!(page(&mut screen), before.0);
-      screen.rest();
-      presses(&mut screen, DETAILS);
-      screen.rest();
-    }
-    screen.desk.side.close(&change);
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "it closes");
-    assert!(!screen.is_there("place-of-panes"));
-  }
+  let change = wants_to_edit(&stage);
+  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
+  stays(&mut screen, before, "it opens");
+  assert!(screen.is_there("place-of-panes"));
+  screen.picture_of_a_moment("sliding-change-beside-details");
+  presses(&mut screen, DETAILS);
+  assert!(screen.is_there("details-over"), "one would not see them below the pane");
+  assert_eq!(page(&mut screen), before.0);
+  screen.rest();
+  presses(&mut screen, DETAILS);
+  screen.rest();
+  screen.desk.side.close(&change);
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "it closes");
+  assert!(!screen.is_there("place-of-panes"));
 }
 
 #[test]
 fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_chat() {
   let helpers = Pane::Helpers { helper: None };
-  for has_sidebar in [true, false] {
-    let stage = Stage::drawn();
-    let mut screen = held_with_a_narrow_window(&stage, has_sidebar);
-    let before = stands(&mut screen);
-    let change = wants_to_edit(&stage);
-    screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-    screen.rest();
-    presses(&mut screen, DETAILS);
-    screen.rest();
-    eprintln!("DBG {has_sidebar} {} {:?}", screen.is_there("details-over"), screen.outline().lines().filter(|l| l.contains('#')).map(|l| l.trim().to_owned()).collect::<Vec<_>>());
-    presses(&mut screen, "helpers");
-    assert!(screen.desk.side.is_open(&helpers) && !screen.desk.side.is_open(&change));
-    stays(&mut screen, before, "chosen in the details");
-    screen.desk.side.open(CHANGES);
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "one more");
-    screen.desk.side.close(&CHANGES);
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "the one from before");
-    screen.desk.side.put_away();
-    screen.after(Duration::ZERO);
-    stays(&mut screen, before, "all is put away");
-    assert!(!screen.is_there("place-of-panes"));
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  let before = stands(&mut screen);
+  let change = wants_to_edit(&stage);
+  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
+  screen.rest();
+  presses(&mut screen, DETAILS);
+  screen.rest();
+  presses(&mut screen, "helpers");
+  assert!(screen.desk.side.is_open(&helpers) && !screen.desk.side.is_open(&change));
+  stays(&mut screen, before, "chosen in the details");
+  screen.desk.side.open(CHANGES);
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "one more");
+  screen.desk.side.close(&CHANGES);
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "the one from before");
+  screen.desk.side.put_away();
+  screen.after(Duration::ZERO);
+  stays(&mut screen, before, "all is put away");
+  assert!(!screen.is_there("place-of-panes"));
 
-    let stage = Stage::drawn();
-    let mut screen = held_with_a_narrow_window(&stage, has_sidebar);
-    screen.desk.side.open(CHANGES);
-    screen.rest();
-    let opened = stands(&mut screen);
-    assert_eq!(opened.1, [None, None], "the person has opened it");
-    let change = wants_to_edit(&stage);
-    screen.until("the next is there", |screen| screen.desk.side.is_open(&change));
-    stays(&mut screen, opened, "a change takes its place");
-    screen.desk.side.close(&CHANGES);
-    screen.after(Duration::ZERO);
-    assert!(screen.desk.side.is_open(&change));
-    stays(&mut screen, opened, "what was there before is closed");
-  }
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  screen.desk.side.open(CHANGES);
+  screen.rest();
+  let opened = stands(&mut screen);
+  assert_eq!(opened.1, [None, None], "the person has opened it");
+  let change = wants_to_edit(&stage);
+  screen.until("the next is there", |screen| screen.desk.side.is_open(&change));
+  stays(&mut screen, opened, "a change takes its place");
+  screen.desk.side.close(&CHANGES);
+  screen.after(Duration::ZERO);
+  assert!(screen.desk.side.is_open(&change));
+  stays(&mut screen, opened, "what was there before is closed");
 }
 
 #[test]

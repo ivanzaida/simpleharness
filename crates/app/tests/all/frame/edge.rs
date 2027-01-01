@@ -63,15 +63,7 @@ fn edge_of_the_pane_follows_the_pointer_and_nothing_slides() {
   screen.hold_still();
   let (x, y) = screen.bounds(EDGE).center();
   screen.hold_down(EDGE);
-  for to in [
-    x - 30.0,
-    x - 200.0,
-    20.0,
-    x - 60.0,
-    x + 40.0,
-    x + 390.0,
-    x + 10.0,
-  ] {
+  for to in [x - 30.0, x - 200.0, 20.0, x - 60.0, x + 40.0, x + 390.0, x + 10.0] {
     screen.hover_at(to, y);
     let width = (RIGHT - to - 4.0).clamp(320.0, 812.0);
     assert_eq!(at(&mut screen, "place-of-panes"), Some((RIGHT - width, RIGHT)), "{to}");

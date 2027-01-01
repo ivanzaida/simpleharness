@@ -116,11 +116,11 @@ impl Component for EdgeOfPanes {
 }
 
 /// By itself, because it renders with each line that is written into the message box.
-pub struct DetailsBeside {
+pub struct BelowDetails {
   layout: Layout,
 }
 
-impl Component for DetailsBeside {
+impl Component for BelowDetails {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
@@ -129,12 +129,9 @@ impl Component for DetailsBeside {
     }
   }
 
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     let below = self.layout.0.around_lines.get().below;
-    Column::new()
-      .size(ALL, ALL)
-      .padding_bottom((below - GAP).max(0.0))
-      .with_children(ctx.children().to_vec())
+    Column::new().height((below - GAP).max(0.0)).flex_shrink(0.0)
   }
 }
 

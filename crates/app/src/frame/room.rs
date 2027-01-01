@@ -25,6 +25,7 @@ use crate::place::{Led, NARROWEST_PANES, PANES, Pane, Place, Room};
 pub const DETAILS: f32 = 300.0;
 pub const GAP: f32 = Space::Sm.px();
 const CHAT: f32 = 440.0;
+const CHAT_BESIDE_SIDEBAR: f32 = 560.0;
 const NEW_CHAT_BESIDE_LARGE: f32 = 560.0;
 const NARROWEST_LARGE: f32 = 480.0;
 
@@ -71,7 +72,7 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes, wide: f32) 
   let beside_sidebar = window - sidebar::WIDTH - GAP;
   let has_room = |panel: f32, beside: f32| panel - beside >= CHAT;
   let without_panes = {
-    let sidebar = has_room(beside_sidebar, 0.0);
+    let sidebar = beside_sidebar >= CHAT_BESIDE_SIDEBAR;
     let panel = if has_sidebar && sidebar { beside_sidebar } else { alone };
     Fit {
       sidebar,
@@ -108,7 +109,7 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes, wide: f32) 
       // Nobody has asked for it, so nothing moves for it.
       let stays = panes == Panes::OpenedByItself && !matches!(stands, Stands::Beside(_));
       Fit {
-        sidebar: if stays { without_panes.sidebar } else { sidebar },
+        sidebar,
         details,
         covers_details: stays && without_panes.details,
         panes: Some(stands),

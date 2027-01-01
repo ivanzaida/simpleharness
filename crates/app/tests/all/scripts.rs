@@ -1019,7 +1019,7 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
     let stage = stage();
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
-    screen.resize(716, 480);
+    screen.resize(836, 480);
     screen.desk.side.sidebar().set(true);
     screen.desk.side.details().set(false);
     screen.settle();
