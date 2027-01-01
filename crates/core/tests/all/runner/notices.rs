@@ -304,22 +304,22 @@ fn notice_comes_again_once_the_window_with_the_chat_is_gone() {
 }
 
 #[test]
-fn notice_of_what_is_done_outlives_the_runner_and_one_of_a_question_does_not() {
+fn notice_of_what_is_done_outlives_the_runner_and_one_that_needs_the_person_does_not() {
   let folder = tempfile::tempdir().unwrap();
   let windows = Arc::new(Played::default());
-  let mut chats = [0; 2];
+  let mut chats = [0; 3];
   near_in(folder.path(), with(&windows), async |near| {
     let script = [Say::text("Done."), writes("a.txt")];
     let (one, _model, account, project) = near.set_up(script).await;
-    for (chat, what) in chats.iter_mut().zip([DONE, NEEDS_YES]) {
+    for (chat, what) in chats.iter_mut().zip([DONE, NEEDS_YES, STOPPED]) {
       *chat = one.begin(&project, Some(Mode::Read)).await;
       one.say(*chat, &account, "go").await;
       windows.shows(*chat, what).await;
     }
   });
-  let [done, asked] = chats;
+  let [done, asked, stopped] = chats;
   assert!(windows.of(done).is_some());
-  assert_eq!(windows.of(asked), None);
+  assert_eq!([windows.of(asked), windows.of(stopped)], [None, None]);
 
   near_in(folder.path(), with(&windows), async |near| {
     let one = Screen::following(near).await;

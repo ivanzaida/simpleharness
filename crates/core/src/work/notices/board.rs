@@ -123,7 +123,7 @@ enum Shown {
   Unknown,
   Nothing,
   Question(u64),
-  End,
+  End(About),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -187,6 +187,13 @@ impl Board {
     };
     let is_wanted = |about: About| about.is_wanted(notify());
     self.chats.entry(chat).or_default().hear(chat, happened, now, is_wanted)
+  }
+
+  /// Of what needs the person, which would stay on the screen with no runner behind it.
+  pub fn takes_all_away(&mut self) -> Vec<Act> {
+    let needs = |own: &Own| matches!(own.shown, Shown::Question(_) | Shown::End(About::Needs));
+    let chats = self.chats.iter_mut().filter(|(_, own)| needs(own));
+    chats.filter_map(|(chat, own)| own.takes_away(*chat)).collect()
   }
 
   pub fn next_look(&self) -> Option<Instant> {
@@ -394,7 +401,7 @@ impl Own {
   fn shows_end(&mut self, chat: ChatId, what: Subject, is_told: impl Fn(About) -> bool) -> Option<Act> {
     let about = what.about();
     let is_pushed_back = about == About::Done && matches!(self.shown, Shown::Question(_));
-    (is_told(about) && !is_pushed_back).then(|| self.shows(chat, Shown::End, what))
+    (is_told(about) && !is_pushed_back).then(|| self.shows(chat, Shown::End(about), what))
   }
 
   fn shows(&mut self, chat: ChatId, shown: Shown, what: Subject) -> Act {

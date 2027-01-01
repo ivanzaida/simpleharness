@@ -145,6 +145,9 @@ impl Teller {
         self.act(act).await;
       }
     }
+    for act in self.board.takes_all_away() {
+      self.act(act).await;
+    }
   }
 
   async fn act(&mut self, act: Act) {
