@@ -816,28 +816,38 @@ mod tests {
     assert_eq!(taken(Some(&whole), &[&whole, &half]), (whole.clone(), 1));
     assert_eq!(taken(None, &[&whole, &whole, &half]), (whole.clone(), 1));
     assert_eq!(taken(Some(&whole), &[&half, &whole, &whole, &half]), (whole.clone(), 1));
-    let unsure_in = |shot: &Shot, part: std::ops::Range<usize>| Shot {
-      unsure: (0..64).map(|at| part.contains(&at)).collect(),
+    let unsure = |shot: &Shot, from: usize| Shot {
+      unsure: (0..64).map(|at| at >= from).collect(),
       ..shot.clone()
     };
-    let unsure = |shot: &Shot, from: usize| unsure_in(shot, from..64);
-    let moving = [0, 1, 2, 3].map(|at| {
-      let mut shot = whole.clone();
-      shot.pixels[..8].fill(if at == 0 { WHITE } else { RED });
-      shot.pixels[32 + at * 8..40 + at * 8].fill(BLACK);
-      shot
-    });
-    assert_eq!(
-      taken(None, &moving.each_ref()),
-      (unsure_in(&moving[3], 48..64), 0),
-      "what has come to rest is sure, whatever moves beside it"
-    );
     assert_eq!(
       taken(None, &[&whole, &half, &whole, &half, &half]),
       (unsure(&half, 32), 1)
     );
     assert_eq!(taken(None, &[&half]), (unsure(&half, 0), 0));
     assert_eq!(taken(None, &[&plain(RED, 4, 4), &half]), (unsure(&half, 0), 0));
+  }
+
+  #[test]
+  fn look_sees_a_button_change_beside_what_never_rests() {
+    let frame = |button: u32, moved: usize| {
+      let mut shot = plain(WHITE, 200, 200);
+      shot.pixels[moved * 16 * 200..][..16 * 200].fill(BLACK);
+      for row in shot.pixels.chunks_exact_mut(200).skip(160).take(32) {
+        row[40..120].fill(button);
+      }
+      shot
+    };
+    let (grey, blue, green) = (0xff80_8080, 0xff00_00ff, 0xff00_ff00);
+    let mut settles = [grey, blue, blue, blue].into_iter().zip(0..);
+    let before = same_twice(None, || settles.next().map(|(button, moved)| frame(button, moved)));
+    let before = scene(before.unwrap()).tiles();
+    let after = |button| {
+      let [last, now] = [4, 5].map(|moved| scene(unproven(|| Some(frame(button, moved))).unwrap()).tiles());
+      now.confirmed_by(&last)
+    };
+    assert!(before.surely_differ(&after(green)));
+    assert!(!before.surely_differ(&after(blue)));
   }
 
   #[test]

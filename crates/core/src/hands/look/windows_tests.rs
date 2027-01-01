@@ -537,19 +537,7 @@ fn look_takes_no_unfinished_picture_for_an_answer() {
   let black = |pixels: &mut [u32], width: usize, rows: std::ops::Range<usize>| {
     pixels[rows.start * width..rows.end * width].fill(0xff00_0000);
   };
-  #[derive(Clone, Copy, Debug, PartialEq)]
-  enum Prints {
-    UnfinishedBefore,
-    NeverAtRest,
-    NeverAtRestWithAnotherText,
-    NeverAtRestWithAnotherColour,
-  }
-  for (prints, answers) in [
-    (Prints::UnfinishedBefore, false),
-    (Prints::NeverAtRest, false),
-    (Prints::NeverAtRestWithAnotherText, true),
-    (Prints::NeverAtRestWithAnotherColour, true),
-  ] {
+  for (is_before, answers) in [(true, false), (false, false), (false, true)] {
     let desk = desk::MadeUpDesk::new(window.handle);
     desk.covers(window.handle);
     desk.turns_the_animations_off();
@@ -566,40 +554,27 @@ fn look_takes_no_unfinished_picture_for_an_answer() {
       }
     };
     let mut count = 0;
-    let mut count_after = 0;
     eyes.camera.spoils_each_print(Box::new(move |pixels, width| {
-      let is_after = has_scrolled();
-      count += 1;
-      count_after += usize::from(is_after);
-      if prints == Prints::UnfinishedBefore {
-        // The last one of those that are taken again is unfinished.
-        if !is_after && count % 2 == 0 {
-          black(pixels, width, 200..300);
-        }
+      if has_scrolled() == is_before {
         return;
       }
-      if is_after || prints == Prints::NeverAtRestWithAnotherColour {
-        // The time ends with a picture that none has confirmed.
+      count += 1;
+      if is_before {
+        // The last one of those that are taken again is unfinished.
+        if count % 2 == 0 {
+          black(pixels, width, 200..300);
+        }
+      } else {
+        // It is never at rest, so the time ends with a picture that none has confirmed.
         let top = 150 + count % 5 * 60;
         black(pixels, width, top..top + 50);
-      }
-      if prints == Prints::NeverAtRestWithAnotherColour {
-        // Four are taken for the picture before, and the button comes to rest after the first.
-        let colour = match (is_after, count % 4) {
-          (true, _) => 0xff00_ff00,
-          (false, 1) => 0xff80_8080,
-          (false, _) => 0xff00_00ff,
-        };
-        for row in pixels.chunks_exact_mut(width).skip(450).take(30) {
-          row[300..380].fill(colour);
+        if answers && count == 1 {
+          send(label, WM_SETTEXT, "Moved");
         }
-      }
-      if prints == Prints::NeverAtRestWithAnotherText && count_after == 1 {
-        send(label, WM_SETTEXT, "Moved");
       }
     }));
     let done = hand.act(&mut eyes, &window, &scroll).unwrap();
-    assert_eq!(done.arrived, answers, "{prints:?}");
+    assert_eq!(done.arrived, answers, "before: {is_before}");
   }
 }
 
