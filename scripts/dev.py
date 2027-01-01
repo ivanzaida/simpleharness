@@ -119,7 +119,7 @@ ALONE = {
     UI_TESTS: ("command_menu::command_menu_is_not_opened_by_what_is_pasted",),
 }
 # Those of them that fail beside each other.
-ONE_AT_A_TIME = {}
+ONE_AT_A_TIME = {CORE_TESTS: ("hands_look::look_compares_two_looks",)}
 AGENT_TESTS = {
     "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
     "codex": ("live_codex_", "live_changes_of_codex_"),
