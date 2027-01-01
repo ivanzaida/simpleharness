@@ -158,7 +158,6 @@ impl Component for Browser {
   }
 }
 
-/// Around the pane with its tabs, while a page is in front.
 pub struct KeysOfPane {
   of: Arc<OfChat>,
   places: Places,

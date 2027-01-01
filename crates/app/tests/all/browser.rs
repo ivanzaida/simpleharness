@@ -250,6 +250,7 @@ fn browser_keeps_one_page_for_one_address() {
 fn browser_has_a_tab_for_each_page() {
   let stage = stage();
   let mut screen = screen_on(&stage);
+  screen.desk.side.widen(700.0, true);
   for (address, title) in [
     (TIMES, "Ferry times"),
     (OFFICE, "Harbour office"),
@@ -386,14 +387,13 @@ fn browser_has_its_pages_among_the_other_tabs() {
 fn browser_that_was_opened_from_the_details_keeps_its_page_when_esc_leads_back() {
   let stage = stage();
   let mut screen = screen_on(&stage);
-  let button = screen.bounds("open-browser");
   for _ in 0..40 {
     if screen.focus().as_deref() == Some("open-browser") {
       break;
     }
     screen.key("Tab");
   }
-  assert_eq!(screen.focus().as_deref(), Some("open-browser"), "{button:?}");
+  assert_eq!(screen.focus().as_deref(), Some("open-browser"));
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("browser-address"));
@@ -401,7 +401,9 @@ fn browser_that_was_opened_from_the_details_keeps_its_page_when_esc_leads_back()
   screen.key("Enter");
   screen.settle();
   screen.key("F6");
+  screen.key("Shift+Tab");
   screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-reload"));
   screen.key("Esc");
   screen.settle();
   assert!(!screen.desk.side.is_open(&Pane::Browser));
@@ -992,7 +994,7 @@ fn browser_renders_only_what_shows_the_change() {
   expects(
     &mut screen,
     &|_| page.is_called("Berths"),
-    &["Panes", "Drawn", "OneTab", "TooltipHost"],
+    &["Panes", "Drawn", "OneTab", "Floats", "TooltipHost"],
   );
   expects(
     &mut screen,

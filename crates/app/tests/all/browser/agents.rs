@@ -1293,7 +1293,9 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
   );
   window.screen.open(CSV);
   window.screen.settle();
-  assert!(window.screen.is_there("browser-page"), "it is there when one comes");
+  assert!(!window.screen.is_there("browser-page"), "it stays put away");
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
   drop(other);
 }
@@ -1656,9 +1658,11 @@ fn browser_agent_box_is_about_the_page_of_the_cross_wherever_one_looks() {
   let (mut window, _, one) = Beside::with_a_page_of_codex(&stage, IMPORT);
   window.shows("http://localhost:3000/", &who("Codex"));
   let changes = Pane::Changes { file: None };
+  window.screen.desk.side.widen(700.0, true);
   window.screen.desk.side.open(changes.clone());
   window.screen.settle();
-  let crosses = window.screen.ids("close-page-");
+  let tabs = window.screen.ids("tab-page-");
+  let crosses: Vec<_> = tabs.iter().map(|tab| tab.replacen("tab-", "close-", 1)).collect();
   window.screen.click(&crosses[0]);
   window.screen.settle();
   assert!(window.screen.shows("Codex is using this page."));
@@ -1678,7 +1682,7 @@ fn browser_agent_box_is_about_the_page_of_the_cross_wherever_one_looks() {
   window.screen.click("browser-close-anyway");
   window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
-  assert_eq!(window.screen.ids("close-page-"), crosses[..1]);
+  assert_eq!(window.screen.ids("tab-page-"), tabs[..1]);
   assert!(window.does((one, IMPORT), click(3)).is_ok());
 }
 

@@ -573,6 +573,8 @@ fn browser_agent_that_waits_for_your_answer_to_a_page_says_so_wherever_you_are()
   );
   assert!(!window.screen.is_there("browser-page"));
   let question = window.is_told_that_it_waits_until(call, PersonHas::AnsweredThePage);
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
   assert!(window.screen.is_there("browser-page") && window.screen.shows("Session expired"));
   let texts = window.screen.texts();
   assert!(texts.contains(WAITS_FOR_ANSWER) && texts.contains(GOES_ON), "{texts}");

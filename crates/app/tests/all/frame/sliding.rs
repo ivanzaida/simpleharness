@@ -659,6 +659,24 @@ fn sliding_takes_a_page_of_the_browser_along() {
   assert_eq!(stage.web().pages().len(), 1, "the page goes on");
 }
 
+#[test]
+fn sliding_is_none_from_a_page_to_another_tab_and_back() {
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  let mut screen = held(&stage, EITHER);
+  screen.desk.show_beside(&Url::parse("http://localhost:8080/").unwrap());
+  screen.rest();
+  let there = screen.bounds("played-page");
+  for _ in 0..2 {
+    screen.desk.side.goes_to(CHANGES);
+    screen.after(Duration::ZERO);
+    assert!(paper_of_page(&screen).is_none(), "nothing of it shows through");
+    screen.desk.side.goes_to(Pane::Browser);
+    screen.after(Duration::ZERO);
+    assert!(paper_of_page(&screen).is_some());
+    assert_eq!(screen.bounds("played-page"), there, "it is there at once");
+  }
+}
+
 const LINE: &str = "changes-line";
 const HIGH: f32 = 28.0;
 

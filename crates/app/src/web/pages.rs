@@ -319,7 +319,6 @@ impl OfChat {
     &self.closing
   }
 
-  /// Whoever reads this in `render` renders again once nobody uses it any more.
   pub fn is_to_be_closed(&self) -> Option<Tab> {
     let closing = self.closing.get()?;
     let tabs = self.tabs.get();

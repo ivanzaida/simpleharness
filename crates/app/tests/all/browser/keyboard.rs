@@ -990,6 +990,7 @@ pub fn goes_into(screen: &mut Screen<'_>, folder: &str) {
 
 pub fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
+  screen.desk.side.widen(520.0, true);
   screen.desk.places.go(Place::NewChat {
     project: Some(FERRY_TIMES.to_owned()),
   });
