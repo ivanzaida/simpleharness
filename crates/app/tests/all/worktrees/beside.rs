@@ -3,7 +3,7 @@ use simpleharness_link::messages::{Ask, News};
 use simpleharness_link::worktree::{Stage as At, Stand, WorktreeId};
 use simpleharness_ui::presses::DOUBLE;
 
-use super::{SECOND, opened, restored, says};
+use super::{SECOND, opened, restored, says, shown};
 use crate::support::helping::{ROUTES, WINTER, folder_of, in_a_worktree, side_by_side};
 use crate::support::scene::{self, CSV};
 use crate::support::screen::Screen;
@@ -96,6 +96,33 @@ fn beside_the_chat_what_an_agent_does_there_is_seen_while_it_works() {
     screen.wait(SECOND);
     says(screen, "worktree-2").ends_with("2 commits")
   });
+}
+
+#[test]
+fn beside_the_chat_a_line_that_grows_is_no_reason_to_look_again() {
+  let stage = Stage::with(made_two());
+  let mut screen = opened(&stage);
+  screen.awaits("2 files");
+  let rests = |screen: &mut Screen<'_>| {
+    for _ in 0..12 {
+      screen.wait(SECOND);
+      screen.settle();
+    }
+  };
+  let lines = |screen: &Screen<'_>| shown(screen).lines.with_untracked(|lines| lines.len());
+  stage.chat(CSV, |chat| chat.text("The last row"));
+  screen.awaits("The last row");
+  rests(&mut screen);
+  let before = lines(&screen);
+  stage.forget_asked();
+  for word in [" is", " read", " now."] {
+    stage.chat(CSV, |chat| chat.text(word));
+    rests(&mut screen);
+  }
+  screen.awaits("The last row is read now.");
+  assert_eq!(lines(&screen), before, "the text has to go on in the same line");
+  let looks = stage.asked(|ask| matches!(ask, Ask::WorktreesOfChat(_) | Ask::LookAtWorktree(_)).then_some(()));
+  assert_eq!(looks.len(), 0);
 }
 
 #[test]
