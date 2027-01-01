@@ -23,6 +23,7 @@ pub enum Page {
   Agents,
   Usage,
   Servers,
+  Worktrees,
   Devices,
   /// By the folder of the project, for two can have the same name.
   Project(Arc<str>),
@@ -156,6 +157,13 @@ impl Component for Drawn {
         None,
         id("servers"),
         Page::Servers,
+      ))
+      .child(link(
+        "git-branch",
+        &words.t("common.worktrees"),
+        None,
+        id("worktrees"),
+        Page::Worktrees,
       ))
       .with_children(devices)
       .with_children((!shown.projects.is_empty()).then(|| heading("settings_sidebar.projects")))

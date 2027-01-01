@@ -86,6 +86,23 @@ and names it to its tools. `worktree_delete` deletes one. Both take only `branch
   deleting one of the two leaves it there.
 - Deleting the chat takes it along, with what is lost in it named first, as for those of helpers.
 
+## All of them
+
+"Worktrees" in the settings lists those of every project: of chats, of helpers, those that an agent has made, and those that were made
+with `git worktree add`. Each says whose it is and what is in it and nowhere else.
+
+- The newest stand first. Before them stand those whose folder is gone, with "Restore". One that you have removed is not in the list.
+- What the app has made is there at once. What git and the disk have to say comes for each project by itself, so one whose git does not
+  answer holds up none of the others. After 30 seconds the page says so, below the project or in the line of the worktree, and shows what
+  it knows.
+- The list follows what agents do. For what somebody does with git meanwhile it looks again every 10 seconds, behind another window once a
+  minute, and when you come back to it.
+- "Remove worktree" there does what it does in the chat. Where the folder is gone, nothing can be lost in it, so it only takes the line
+  away, without a question. Its branch stays, also if another one has all of it.
+- One that was made with git is only shown, with its folder and its path: the app neither removes it nor restores it, and no chat can
+  take it over. Its commits are counted from the beginning of its branch, as far back as git's log of the branch goes. A worktree that is
+  itself a project in the settings is no line here.
+
 ## When it is over
 
 Nothing goes by itself, also not when a chat is archived. "Remove worktree", and deleting the chat, first say what is lost.
