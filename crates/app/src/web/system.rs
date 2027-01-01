@@ -9,7 +9,7 @@ mod installed;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -17,9 +17,8 @@ use futures_util::future::BoxFuture;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
-  Area, Browser as Engine, Cookie, Data, Dialog, EngineOptions, JournalOptions, Life, Listening, OnRequest,
-  PageOptions, Part, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView,
-  What as Happens,
+  Area, Browser as Engine, Cookie, Dialog, EngineOptions, JournalOptions, Life, Listening, OnRequest, PageOptions,
+  Part, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView, What as Happens,
 };
 use serde_json::json;
 use simpleharness_link::pages::Refused;
@@ -51,10 +50,13 @@ const PATIENCE: Duration = Duration::from_secs(1);
 const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
 const INITIAL_VALUES: &str = include_str!("system/scripts/initial_values.js");
 
+/// `None` as long as nobody knows where the data are.
+type Folder = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+
 pub struct Browser(Arc<Inner>);
 
 struct Inner {
-  folder: PathBuf,
+  folder: Folder,
   clock: Clock,
   words: Words,
   runtime: Handle,
@@ -73,8 +75,7 @@ struct Running {
   of_agents: OfAgents,
 }
 
-/// With the last page of a profile the browser keeps an empty one for it until it ends itself. So a name is taken again once
-/// nothing is left of what was there.
+/// A name is taken again, for on the disk WebView2 keeps a folder for each that there ever was.
 #[derive(Default)]
 struct OfAgents {
   names: HashMap<Whose, Named>,
@@ -84,8 +85,6 @@ struct OfAgents {
 struct Named {
   name: String,
   pages: usize,
-  /// Who a site of HTTP knows by it the browser keeps until it ends, whatever else is cleared.
-  has_signed_in_by_http: bool,
 }
 
 impl OfAgents {
@@ -94,32 +93,30 @@ impl OfAgents {
     let named = self.names.entry(whose.clone()).or_insert_with(|| Named {
       name: free.pop().unwrap_or_else(|| whose.profile()),
       pages: 0,
-      has_signed_in_by_http: false,
     });
     named.pages += 1;
     named.name.clone()
   }
 
-  fn signs_in_by_http(&mut self, whose: &Whose) {
-    if let Some(named) = self.names.get_mut(whose) {
-      named.has_signed_in_by_http = true;
-    }
-  }
-
-  fn closes_the_last(&mut self, whose: &Whose) -> Option<Named> {
+  fn closes(&mut self, whose: &Whose) -> Option<String> {
     let named = self.names.get_mut(whose)?;
     named.pages -= 1;
     match named.pages {
-      0 => self.names.remove(whose),
+      0 => self.names.remove(whose).map(|named| named.name),
       _ => None,
     }
   }
 }
 
 impl Browser {
-  pub fn new(folder: PathBuf, clock: Clock, words: Words, runtime: Handle) -> Self {
+  pub fn new(
+    folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+    clock: Clock,
+    words: Words,
+    runtime: Handle,
+  ) -> Self {
     Self(Arc::new(Inner {
-      folder,
+      folder: Box::new(folder),
       clock,
       words,
       runtime,
@@ -161,6 +158,10 @@ impl Web for Browser {
     };
     drop(engine);
   }
+
+  fn begins_again(&self) {
+    lock(&self.0.running).is_over = false;
+  }
 }
 
 impl Inner {
@@ -191,7 +192,7 @@ impl Inner {
       false => Profile::temporary(lock(&self.running).of_agents.opens(whose)),
     };
     let options = PageOptions {
-      profile: profile.clone(),
+      profile,
       on_request: self.answers(own, (&heard, &asks, &arrivals), whose, on_window),
       start_scripts,
       journal: JournalOptions {
@@ -204,7 +205,7 @@ impl Inner {
     let page = engine.blank(options);
     let inside = Inside::new(&page, &hands, &arrivals, self.runtime.clone());
     let listening = page.journal().listen({
-      let (heard, asks) = (heard.clone(), asks.clone());
+      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
       move |entry| {
         let Happens::Crashed(crash) = &entry.what else {
           heard.has_failed(&entry.what);
@@ -213,6 +214,9 @@ impl Inner {
         // Of a page that it loads again by itself after a fall, lurq_browser says it nowhere else.
         if crash.of != Part::Frame {
           asks.is_over();
+          if let Some(page) = own.upgrade() {
+            page.inside.has_fallen();
+          }
         }
       }
     });
@@ -229,7 +233,6 @@ impl Inner {
           // The browser can have fallen, and then the page is made anew and knows none of it.
           if let Some(page) = own.upgrade() {
             page.is_typed_in.store(false, Ordering::Relaxed);
-            set(page.led.page.close_wanted(), false);
             engine::tell_the_theme(&page.led.page, page.theme.get_untracked());
             page.inside.has_another_document();
           }
@@ -245,25 +248,16 @@ impl Inner {
       }),
     };
     let hears_arrivals = arrivals.listen(&page, hears);
-    follows_documents(
-      &page,
-      {
-        let own = own.clone();
-        move || own.upgrade().map(|page| page.led.page.clone())
-      },
-      {
-        let own = own.clone();
-        move || {
-          if let Some(page) = own.upgrade() {
-            page.is_made_anew();
-          }
-        }
-      },
-    );
+    follows_documents(&page, {
+      let own = own.clone();
+      move || own.upgrade().map(|page| page.led.page.clone())
+    });
     let follows = [
       follows_loading(&page, &heard, &asks, &arrivals),
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
+      follows_touches(&page, &hands),
+      follows_what_is_made(&page, own),
     ];
     let complaints = complaints::are_heard(&page, &hands);
     Shown {
@@ -277,7 +271,6 @@ impl Inner {
       _counted: Counted {
         inner: Arc::downgrade(self),
         whose: whose.clone(),
-        data: engine.data(&profile),
       },
     }
   }
@@ -290,7 +283,7 @@ impl Inner {
     if running.engine.is_none() {
       // Every window has to ask for the same, or WebView2 lets only the first one into the folder.
       let options = EngineOptions {
-        folder: self.folder.clone(),
+        folder: (self.folder)()?,
         ..EngineOptions::default()
       };
       match Engine::start(options) {
@@ -326,8 +319,12 @@ impl Inner {
           }
           return None;
         }
-        Request::Navigate { address, reply } => {
-          if hands.may_go_to(&address) {
+        Request::Navigate {
+          address,
+          by_person,
+          reply,
+        } => {
+          if hands.may_go_to(&address, heard.is_led_by_the_person(by_person)) {
             heard.goes_to(&address);
             arrivals.goes_to(&address);
             asks.goes_somewhere();
@@ -337,16 +334,11 @@ impl Inner {
         }
         Request::SignIn { address, realm, reply } => {
           heard.asks_who_it_is();
-          let (heard, inner, whose) = (heard.clone(), inner.clone(), whose.clone());
+          let heard = heard.clone();
           let reply = Reply::new(move |given: Option<SignIn>| {
             heard.is_told_who_it_is();
             match given {
-              Some(given) => {
-                if let Some(inner) = inner.upgrade() {
-                  lock(&inner.running).of_agents.signs_in_by_http(&whose);
-                }
-                reply.give(given);
-              }
+              Some(given) => reply.give(given),
               None => reply.refuse(),
             }
           });
@@ -438,27 +430,18 @@ impl Inner {
     Arc::new(answer)
   }
 
-  /// Of an agent's page nothing is to be left, and its name is for another one only then.
-  fn ends_with_its_page(self: &Arc<Self>, whose: &Whose, data: &ProfileData) {
-    let last = lock(&self.running).of_agents.closes_the_last(whose);
-    let Some(Named {
-      name,
-      has_signed_in_by_http,
-      ..
-    }) = last
-    else {
-      return;
+  /// Of an agent's page nothing is to be left for the next one, which may get its name.
+  fn ends_with_its_page(&self, whose: &Whose) {
+    let (last, engine) = {
+      let mut running = lock(&self.running);
+      (running.of_agents.closes(whose), running.engine.clone())
     };
+    let Some(name) = last else { return };
     lock(&self.allowed).remove(&whose.profile());
-    let own = Arc::downgrade(self);
-    data.clear(&[Data::All], None).then(move |cleared| {
-      if cleared.is_ok()
-        && !has_signed_in_by_http
-        && let Some(own) = own.upgrade()
-      {
-        lock(&own.running).of_agents.free.push(name);
-      }
-    });
+    let forgotten = engine.map(|engine| engine.forget(&Profile::temporary(&name)));
+    if matches!(forgotten, Some(Ok(()))) {
+      lock(&self.running).of_agents.free.push(name);
+    }
   }
 
   fn rules(&self, whose: &Whose) -> Rules {
@@ -503,14 +486,13 @@ fn once_given<T: Send + 'static>(reply: Reply<T>, tells: impl FnOnce(&T) + Send 
 struct Counted {
   inner: Weak<Inner>,
   whose: Whose,
-  data: ProfileData,
 }
 
 impl Drop for Counted {
   fn drop(&mut self) {
     if let Some(inner) = self.inner.upgrade() {
       if !self.whose.is_kept() {
-        inner.ends_with_its_page(&self.whose, &self.data);
+        inner.ends_with_its_page(&self.whose);
       }
       inner.has_one_page_less();
     }
@@ -588,6 +570,29 @@ fn follows_theme(page: &WebPage, theme: &Signal<Theme>) -> Effect {
   Effect::new(move || engine::tell_the_theme(&page, theme.get()))
 }
 
+fn follows_touches(page: &WebPage, hands: &Arc<Hands>) -> Effect {
+  let (touched, hands) = (page.touched().clone(), hands.clone());
+  let known = AtomicU64::new(0);
+  Effect::new(move || {
+    let touched = touched.get();
+    if known.swap(touched, Ordering::Relaxed) != touched {
+      hands.is_touched();
+    }
+  })
+}
+
+fn follows_what_is_made(page: &WebPage, own: &Weak<Shown>) -> Effect {
+  let (made, life, own) = (page.made().clone(), page.life().clone(), own.clone());
+  Effect::new(move || {
+    let made = made.get();
+    // What was asked of the first one waits for it, unless it could not be made at once.
+    let knows_nothing = made > 1 || (made == 1 && life.get_untracked() != Life::Awake);
+    if let Some(page) = own.upgrade().filter(|_| knows_nothing) {
+      page.is_made_anew();
+    }
+  })
+}
+
 #[derive(Clone)]
 struct Led {
   page: WebPage,
@@ -615,6 +620,7 @@ impl Led {
 
   fn goes(&self, way: Way, goes: impl FnOnce(&WebPage)) {
     let is_a_step = way == Way::ThroughHistory;
+    // lurq_browser takes it back only once another document is there, and until then the tab could still be closed.
     set(self.page.close_wanted(), false);
     self.heard.is_sent(way);
     self.asks.is_left();
@@ -639,13 +645,11 @@ struct Shown {
   is_typed_in: AtomicBool,
   runtime: Handle,
   _listening: (Listening, Listens, complaints::Listens),
-  _follows: [Effect; 3],
+  _follows: [Effect; 5],
   _counted: Counted,
 }
 
 impl Shown {
-  /// Not only after a fall of the whole browser: a page that does not come back in the view that it had gets another one, and
-  /// lurq_browser tells nobody.
   fn is_made_anew(&self) {
     self.inside.watches_from_the_start();
     if self.hands().is_shared() {
@@ -903,17 +907,13 @@ mod tests {
   use super::*;
 
   #[test]
-  fn browser_profile_of_an_agent_with_a_sign_in_of_http_is_for_nobody_else() {
+  fn browser_profile_of_an_agent_lasts_as_long_as_the_last_of_its_pages() {
     let mut of_agents = OfAgents::default();
     let (one, other) = (Whose::an_agents(), Whose::an_agents());
     let name = of_agents.opens(&one);
     assert_eq!(of_agents.opens(&one), name, "a tab that this page has opened");
-    of_agents.signs_in_by_http(&one);
-    // The tab in which they have signed in is closed first.
-    assert!(of_agents.closes_the_last(&one).is_none());
-    let last = of_agents.closes_the_last(&one).unwrap();
-    assert!(last.has_signed_in_by_http);
     assert_ne!(of_agents.opens(&other), name);
-    assert!(!of_agents.closes_the_last(&other).unwrap().has_signed_in_by_http);
+    assert_eq!(of_agents.closes(&one), None);
+    assert_eq!(of_agents.closes(&one), Some(name));
   }
 }

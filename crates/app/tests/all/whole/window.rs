@@ -39,6 +39,8 @@ pub struct Window {
   pub(super) backstage: Arc<Backstage>,
   hands: Hands,
   counted: window::Window,
+  #[cfg(windows)]
+  web: Arc<dyn Web>,
   browsed: usize,
   moved: Instant,
   spoke: Instant,
@@ -62,7 +64,13 @@ impl Window {
   pub fn browsing(computer: &Computer, folder: &Path) -> Self {
     let clock = Self::clock();
     let mut own = Self::with(computer, Hands::Mouse, clock.clone(), |runtime| {
-      Arc::new(Browser::new(folder.to_owned(), clock, words().clone(), runtime))
+      let folder = folder.to_owned();
+      Arc::new(Browser::new(
+        move || Some(folder.clone()),
+        clock,
+        words().clone(),
+        runtime,
+      ))
     });
     // A real browser draws nowhere else.
     own.screen.has_a_window();
@@ -104,9 +112,10 @@ impl Window {
     let web = web(runtime.clone());
     let desk = Desk::new(
       computer.runner(),
+      None,
       clock,
       outside.clone(),
-      web,
+      web.clone(),
       counted.handle(),
       runtime,
     );
@@ -118,6 +127,8 @@ impl Window {
       backstage,
       hands,
       counted,
+      #[cfg(windows)]
+      web,
       browsed: 0,
       moved: Instant::now(),
       spoke: Instant::now(),
@@ -141,6 +152,22 @@ impl Window {
     answers(&mut self);
     self.until("the window is closed", |own| own.counted.asked() > 0);
     self.leaves();
+  }
+
+  #[track_caller]
+  #[cfg(windows)]
+  pub fn closes_for_the_move(self) {
+    self.closes_before_its_browser().ends();
+  }
+
+  /// As a program whose window is gone, while the browser that it has started still runs.
+  #[track_caller]
+  #[cfg(windows)]
+  pub fn closes_before_its_browser(mut self) -> StillRuns {
+    self.until("the window is closed", |own| own.counted.asked() > 0);
+    let web = self.web.clone();
+    self.leaves();
+    StillRuns(web)
   }
 
   #[track_caller]
@@ -199,6 +226,14 @@ impl Window {
       }
       own.focus().as_deref() == Some(id)
     });
+  }
+
+  #[track_caller]
+  pub fn closes_the_file(&mut self) {
+    let crosses = self.ids("close-file-");
+    // What is drawn in it is named after it.
+    let cross = crosses.into_iter().min_by_key(String::len).expect("a file has a tab");
+    self.press(&cross);
   }
 
   #[track_caller]
@@ -330,7 +365,10 @@ impl Window {
     self.reads("approval");
     let asked = self.asked();
     answers(self);
-    self.until("the question is answered", |own| own.asked() != asked);
+    self.until("the question is answered", |own| {
+      let next = own.asked();
+      next != asked && (next.is_some() || !own.is_there("approval"))
+    });
   }
 
   fn asked(&self) -> Option<u64> {
@@ -419,6 +457,16 @@ impl Window {
       // Not with `println`, which is kept back until the test is over.
       let _ = writeln!(stdout().lock(), "A test of the whole still waits: {what}");
     }
+  }
+}
+
+#[cfg(windows)]
+pub struct StillRuns(Arc<dyn Web>);
+
+#[cfg(windows)]
+impl StillRuns {
+  pub fn ends(self) {
+    self.0.ends();
   }
 }
 

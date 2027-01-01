@@ -70,7 +70,7 @@ impl Room {
   pub(super) async fn wake_next(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
     while let Some(by) = self.chat.next_to_wake() {
       let ready = async {
-        let ready = self.ready(&with(&by)).await?;
+        let ready = self.ready(&with(&by), given_up).await?;
         // Only now, for an account that says that it has money again is no longer at its limit.
         self.has_room_for(&by).map(|()| ready)
       };
@@ -99,7 +99,7 @@ impl Room {
     let other = with_other.map(|with| begun(&self.kit.settings(), with)).transpose()?;
     if let Some(by) = self.chat.wants_told(untold, other).map_err(of_chat)? {
       let with = with(&by);
-      let ready = self.ready(&with);
+      let ready = self.ready(&with, given_up);
       self.wake(&by, ready, Reason::Person, given_up).await?;
     }
     Ok(())

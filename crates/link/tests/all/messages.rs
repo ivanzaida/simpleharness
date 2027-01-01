@@ -7,9 +7,10 @@ use simpleharness_link::chat::{Listed, Message, Now, Question, Reply as Answer, 
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::pages::{
-  AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot,
+  AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot, Within,
 };
 use simpleharness_link::question::{AskedInPage, Who};
+use simpleharness_link::server::Switches;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image, Step, ToolAnswer};
 use url::Url;
@@ -112,14 +113,17 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     title: "Last CSV row missing 2".into(),
     begun: 1,
     changed: 2,
+    written: 2,
     put_away: false,
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    agent_at_work: None,
     over_before: 0,
     still_open: Vec::new(),
     next_planned: None,
     agent_has_planned: false,
+    servers: Default::default(),
     missed: None,
     worktree: None,
   };
@@ -230,12 +234,14 @@ fn of_waiting() -> [Ask; 11] {
       waiting: 8,
       message: message(),
       with: with(),
+      once: Some(5),
     },
     Ask::PutBackChanged {
       chat: 3,
       waiting: 8,
       message: message(),
       with: with(),
+      once: Some(5),
     },
     Ask::SendNow { chat: 3, waiting: 8 },
     Ask::SendFirst { chat: 3 },
@@ -380,22 +386,27 @@ fn all_that_is_done_in_a_page() -> Vec<Does> {
     Does::Click {
       on: words(),
       twice: true,
+      within: None,
     },
     Does::Fill {
       on: number(),
       text: "Ada \u{202e}\n".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Control+a".into(),
+      within: None,
     },
     Does::Press {
       on: Some(number()),
       keys: "Enter".into(),
+      within: None,
     },
     Does::Choose {
       on: number(),
       choice: "Blue".into(),
+      within: Some(Within { left: 900, runs: true }),
     },
     Does::Scroll {
       right: 0.0,
@@ -502,6 +513,7 @@ fn message_from_a_page_arrives_whole() {
     Err(WhyNot::Elsewhere {
       address: there,
       by_way_of: vec!["https://login.example".into()],
+      left: Some(1_200),
     }),
     Err(WhyNot::Unclear),
     Err(WhyNot::TooLate),
@@ -542,5 +554,23 @@ fn message_that_asks_the_person_in_a_page_and_its_answer_arrive_whole() {
     let sent = serde_json::to_value(Answer::InPage { done }).unwrap();
     assert_eq!(sent, json!({"in_page": {"done": done}}));
     assert_eq!(serde_json::from_value::<Answer>(sent).unwrap(), Answer::InPage { done });
+  }
+}
+
+#[test]
+fn message_that_begins_a_chat_says_only_what_was_switched_for_it() {
+  let begin = |servers: Switches| Ask::Begin {
+    project: "app".into(),
+    mode: None,
+    servers,
+  };
+  let old = json!({"begin": {"project": "app", "mode": null}});
+  let new = json!({"begin": {"project": "app", "mode": null, "servers": {"GitHub": false}}});
+  for (servers, sent) in [(Switches::new(), old), ([("GitHub".to_owned(), false)].into(), new)] {
+    assert_eq!(serde_json::to_value(begin(servers.clone())).unwrap(), sent);
+    match serde_json::from_value::<Ask>(sent).unwrap() {
+      Ask::Begin { servers: arrived, .. } => assert_eq!(arrived, servers),
+      other => panic!("{other:?}"),
+    }
   }
 }

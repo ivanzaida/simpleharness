@@ -14,9 +14,8 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
-use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Stroke;
-use simpleharness_ui::pane::{Heading, pane};
+use simpleharness_ui::pane::{Sum, pane};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
 use url::Url;
@@ -26,7 +25,7 @@ use self::over::{Beside, Downloads, Over};
 use crate::desk::Desk;
 use crate::known::{OpenChat, lock};
 use crate::place::Pane;
-use crate::side::panes::{OnePaneProps, Top};
+use crate::side::panes::OnePaneProps;
 use crate::web::agent::hands::Hands;
 use crate::web::keyboard::Part;
 use crate::web::pages::{OfChat, SignInLasts, Tab};
@@ -55,7 +54,6 @@ pub fn who_is_in(page: &dyn Page) -> Who {
 
 pub struct Browser {
   desk: Desk,
-  top: Top,
   of: Arc<OfChat>,
   shown: Ref<Option<u64>>,
   opens: Arc<dyn Fn(Arc<str>) + Send + Sync>,
@@ -73,7 +71,6 @@ impl Component for Browser {
       move |address: Arc<str>| _ = desk.pages.go(&chat, of.front().get_untracked(), &address)
     };
     Self {
-      top: Top::new(&desk, &Pane::Browser),
       desk,
       of,
       shown: ctx.create_ref(None),
@@ -84,7 +81,6 @@ impl Component for Browser {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<OnePaneProps>().clone();
-    let words = Words::of(ctx);
     let (tabs, front) = (self.of.tabs().get(), self.of.front().get());
     let tab = tabs.iter().find(|tab| tab.number == front).cloned();
     let keyboard = self.of.keyboard();
@@ -105,10 +101,6 @@ impl Component for Browser {
     }
     // Only this once, or the address would take the focus again whenever somebody comes back to its tab.
     let asks_for_focus = asks_for_focus.unwrap_or_default();
-    let heading = Heading {
-      adds: Some(words.t("browser.new_page")),
-      ..self.top.heading(&props, &words.t("browser.title"), None, None)
-    };
     let of_chat = OfChatProps {
       chat: props.chat.clone(),
       of: self.of.clone(),
@@ -192,7 +184,7 @@ impl Component for Browser {
       .size(ALL, ALL)
       .ref_element(keyboard.pane().clone())
       .on_key_down(begins)
-      .child(pane(heading).below(holds))
+      .child(pane(Sum::default()).below(holds))
       .child(ends)
   }
 }
@@ -329,9 +321,7 @@ impl Component for Address {
         }
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
         (Press::Close, _) => {
-          let is_pinned = desk.side.pinned().iter().any(|open| open.pane == Pane::Browser);
-          let is_closed = desk.pages.closes_unless_it_is_used(&of_chat.chat, number, !is_pinned);
-          if is_closed && !is_pinned {
+          if desk.pages.closes_unless_it_is_used(&of_chat.chat, number, true) {
             desk.side.close(&Pane::Browser);
             desk.places.to_message_box();
           }
@@ -601,11 +591,6 @@ impl Component for Sight {
       let hands = page.hands().clone();
       move || of_what(&hands)
     };
-    let (turns, touches, drops) = (
-      hears(Hands::is_touched),
-      hears(Hands::is_touched),
-      hears(Hands::is_touched),
-    );
     let (presses, begins_to_touch) = (
       hears(Hands::is_pressed_or_written_in),
       hears(Hands::is_pressed_or_written_in),
@@ -614,13 +599,10 @@ impl Component for Sight {
       hears(Hands::is_pressed_or_written_in),
       hears(Hands::is_pressed_or_written_in),
     );
-    // lurq_browser knows by itself when somebody does something in the page, but tells nobody.
+    // lurq_browser says that somebody does something in the page, and not whether it leads the focus elsewhere.
     let heard = Row::new()
       .size(ALL, ALL)
       .on_mouse_down(move |_: MouseEvent| presses())
-      .on_wheel(move |_| turns())
-      .on_touch_move(move |_| touches())
-      .on_file_drop(move |_| drops())
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within {
           types();

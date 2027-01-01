@@ -154,6 +154,7 @@ impl Row {
       number: self.number,
       name: self.name.clone(),
       agent: self.agent.clone(),
+      worktree: None,
       lines: self.lines,
       stands: match &self.stands {
         Stands::WaitsForYou => pane::Stands::WaitsForYou,

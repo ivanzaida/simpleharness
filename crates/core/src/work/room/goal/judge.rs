@@ -10,7 +10,7 @@ use simpleharness_link::told;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
-use crate::conversation::{Due, why_of};
+use crate::conversation::{Cover, Due, why_of};
 use crate::event::{End, Event, Failure, FailureKind, Step};
 use crate::prompts;
 use crate::tools::web_fetch::from_outside;
@@ -91,9 +91,10 @@ fn written(answer: &str) -> Option<Verdict> {
   serde_json::from_str(answer.get(from..=to)?).ok()
 }
 
-fn prompt(due: &Due, transcript: &str) -> Result<String, String> {
+fn prompt(due: &Due, transcript: &str, cover: &Cover) -> Result<String, String> {
   let chat = from_outside("the chat that you judge", transcript)?;
-  let before = due.said_last.as_ref().map(|before| {
+  let before = due.said_last.clone().map(|before| {
+    let before = cover(before);
     format!(
       "\n\nThe last time you said that this was missing:\n\n{before}\n\nIf nothing of that has changed, say it again in the same words: \
        by that the app sees that the agent gets no further."
@@ -101,18 +102,24 @@ fn prompt(due: &Due, transcript: &str) -> Result<String, String> {
   });
   Ok(format!(
     "This is the goal:\n\n{}\n\n{chat}{}\n\nIs the goal reached?",
-    due.condition,
+    cover(due.condition.clone()),
     before.unwrap_or_default()
   ))
 }
 
-pub async fn asks(agent: Arc<dyn Agent>, due: &Due, transcript: &str, workspace: &Path) -> Result<Checked, Why> {
+pub async fn asks(
+  agent: Arc<dyn Agent>,
+  due: &Due,
+  transcript: &str,
+  cover: &Cover,
+  workspace: &Path,
+) -> Result<Checked, Why> {
   let begun = Instant::now();
   let Judge { model, effort, name } = who_judges(&*agent, due).await;
   let cannot = |why: String| Why::CannotCheck(told!("goal.not_judged", model = &name, why));
   let bench = Arc::new(Bench::default());
   let turn = Turn {
-    prompt: prompt(due, transcript).map_err(cannot)?,
+    prompt: prompt(due, transcript, cover).map_err(cannot)?,
     images: Vec::new(),
     instructions: INSTRUCTIONS.into(),
     workspace: workspace.into(),
@@ -121,6 +128,7 @@ pub async fn asks(agent: Arc<dyn Agent>, due: &Due, transcript: &str, workspace:
     effort,
     session: None,
     leaves_no_trace: true,
+    covers: None,
     in_words: None,
     parts: Vec::new(),
   };
@@ -152,7 +160,7 @@ pub async fn asks(agent: Arc<dyn Agent>, due: &Due, transcript: &str, workspace:
     condition: due.condition.clone(),
     by: By::Model { name, tokens },
     holds,
-    said: why.trim().chars().take(LONGEST_WHY).collect(),
+    said: cover(why).trim().chars().take(LONGEST_WHY).collect(),
     took: begun.elapsed().as_millis() as u64,
   })
 }

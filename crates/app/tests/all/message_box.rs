@@ -9,7 +9,7 @@ use lurq::node::color::Color;
 use serde_json::json;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::known::{Attached, OpenChat, Opening, Said};
-use simpleharness::place::{Dialog, Page, Pane, Place, Room, Seen};
+use simpleharness::place::{Dialog, Page, Pane, Place, Seen};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Message, Question};
 use simpleharness_link::messages::{Ask, With};
@@ -26,7 +26,7 @@ use crate::support::scene::{
   self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, NOTES_SITE, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
   codex, csv, now,
 };
-use crate::support::screen::Screen;
+use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::{World, refusal};
 
@@ -173,7 +173,7 @@ fn thought_time_survives_reopening_during_and_after_a_delayed_first_send() {
   let begin = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
   screen.write("Read the timetable");
   screen.key("Enter");
-  screen.awaits("Thinking");
+  screen.awaits_id(TAKE_BACK);
   screen.wait(Duration::from_secs(5));
   begin.go();
   screen.awaits_id(STOP);
@@ -207,10 +207,12 @@ fn thought_counts_from_send_through_begin_say_and_the_first_news() {
     screen.write("Read the winter timetable");
     screen.key("Enter");
     screen.awaits_id(TAKE_BACK);
-    assert!(screen.shows("Thinking"), "{}", screen.texts());
+    assert_eq!(screen.shows("Thinking"), !first, "{}", screen.texts());
     screen.wait(Duration::from_secs(4));
-    screen.awaits("Thinking 4 s");
-    assert!(screen.in_view("at-work"), "first message: {first}");
+    if !first {
+      screen.awaits("Thinking 4 s");
+      assert!(screen.in_view("at-work"));
+    }
     begin.go();
     screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
     screen.wait(Duration::from_secs(1));
@@ -1279,13 +1281,10 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   side.details().set(true);
   screen.settle();
   assert!(!screen.is_there(CHANGES));
-  side.room().set(Room {
-    details: false,
-    ..Room::default()
-  });
+  screen.resize(900, SIZE.1);
   screen.settle();
   assert!(screen.is_there(CHANGES), "there is no room for the details");
-  side.room().set(Room::default());
+  screen.resize(SIZE.0, SIZE.1);
   let file = Pane::File {
     path: "src/import/csv.rs".to_owned(),
   };
@@ -1305,7 +1304,7 @@ fn message_box_of_a_new_chat_stands_in_the_middle() {
   let stage = Stage::drawn();
   let mut screen = new_chat(&stage);
   let (page, message) = (screen.bounds("page"), screen.bounds("message"));
-  assert_eq!(message.width, 680.0);
+  assert_eq!(message.width, 760.0);
   let middle = |x: f32, width: f32| x + width / 2.0;
   assert_eq!(middle(message.x, message.width), middle(page.x, page.width));
   assert!(screen.shows("What should we work on in ferry-times?"));

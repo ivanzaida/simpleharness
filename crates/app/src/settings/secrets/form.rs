@@ -11,7 +11,9 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, field, input, main, secret, segments, working};
 use simpleharness_ui::dialog::{buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{Grows, come_and_go, grows};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -92,10 +94,10 @@ impl Component for SecretForm {
       }
       _ => (words.t("secrets.add"), words.t("secrets.add")),
     };
-    let mut form = dialog(ctx, &inner.opened, &title).id("secret-form").width(WIDTH);
+    let mut form = come_and_go("fields").gap(Space::Lg);
     if let SecretIs::Wanted { command, .. } = &inner.is {
       let command = written_out(command);
-      form = form.child(says(&words.t_args("secrets.wanted", [("command", command)])));
+      form = form.row("wanted", says(&words.t_args("secrets.wanted", [("command", command)])));
     }
     let is_new = !matches!(inner.is, SecretIs::Kept { .. });
     let is_wanted = matches!(inner.is, SecretIs::Wanted { .. });
@@ -108,20 +110,20 @@ impl Component for SecretForm {
         .focusable(!is_wanted)
         .on_input(inner.hears());
       let name = field(&label, name.id("secret-name"));
-      form = form.child(noted(&words, name, "secrets.name_note", of(&OF_THE_NAME)));
+      form = form.row("name", noted(&words, name, "secrets.name_note", of(&OF_THE_NAME)));
     }
     let label_of_value = words.t("secrets.value");
     let value = secret(&label_of_value, &inner.value)
       .read_only(is_busy)
       .on_input(inner.hears());
     let value = field(&label_of_value, value.id("secret-value"));
-    form = form.child(noted(&words, value, "secrets.value_note", of(&OF_THE_VALUE)));
+    form = form.row("value", noted(&words, value, "secrets.value_note", of(&OF_THE_VALUE)));
     if is_new {
       let label = words.t("secrets.purpose");
       let purpose = input(&label, &inner.purpose).read_only(is_busy).on_input(inner.hears());
       let purpose = field(&label, purpose.id("secret-purpose"));
-      form = form.child(noted(&words, purpose, "secrets.purpose_note", None));
-      form = form.children(self.places(ctx, &words, is_busy));
+      form = form.row("purpose", noted(&words, purpose, "secrets.purpose_note", None));
+      form = form.row_if("where", self.places(ctx, &words, is_busy));
     }
     let elsewhere = why
       .as_ref()
@@ -136,8 +138,14 @@ impl Component for SecretForm {
         .disabled(!is_busy && inner.desk.known.is_away())
         .on_click(saves)
     };
-    form
-      .children(elsewhere.map(|why| refused(&words.told(why)).id("secret-refused")))
+    let form = form.row_if(
+      "refused",
+      elsewhere.map(|why| refused(&words.told(why)).id("secret-refused")),
+    );
+    dialog(ctx, &inner.opened, &title)
+      .id("secret-form")
+      .width(WIDTH)
+      .child(form)
       .footer(buttons([
         cancel("secret-cancel", &words, &inner.desk, &inner.opened),
         save,
@@ -145,11 +153,12 @@ impl Component for SecretForm {
   }
 }
 
-fn noted(words: &Words, field: Field, note: &str, wrong: Option<&Told>) -> Field {
-  match wrong {
+fn noted(words: &Words, field: Field, note: &str, wrong: Option<&Told>) -> Grows {
+  let field = match wrong {
     Some(why) => field.error(&words.told(why)),
     None => field.description(&words.t(note)),
-  }
+  };
+  grows("field", field)
 }
 
 impl SecretForm {

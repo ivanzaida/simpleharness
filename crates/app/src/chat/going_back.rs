@@ -73,7 +73,7 @@ impl Component for GoBack {
       }
     });
     let ask = move || Some(Ask::FilesOfGoingBack { chat: id, before });
-    let following = Following::begin(ctx, &desk, &chat, ask, |reply| match reply {
+    let following = Following::begin(ctx, &desk, &chat, None, ask, |reply| match reply {
       Reply::FilesOfGoingBack(files) => Some(files.into()),
       _ => None,
     });

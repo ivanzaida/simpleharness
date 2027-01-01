@@ -211,6 +211,7 @@ fn need(need: &Need) -> String {
     Need::Message { title, text, .. } => format!("writes to {title}: {}", short(text)),
     Need::App { name, file, .. } => format!("uses {} ({})", short(name), short(file)),
     Need::MouseAndKeyboard { .. } => "uses the mouse and the keyboard".into(),
+    Need::DeleteWorktree(look) => format!("deletes the worktree {}", look.worktree.branch),
   }
 }
 

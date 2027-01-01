@@ -8,7 +8,7 @@ use simpleharness_link::chat::{ChatId, Listed, Now};
 use simpleharness_link::messages::Shown;
 use simpleharness_ui::signals::set;
 
-use super::Unsent;
+use super::{Marked, Unsent};
 use crate::known::changing::Changing;
 use crate::known::{Draft, Known, OpenChat};
 
@@ -24,6 +24,7 @@ pub enum OfList {
 
 pub struct List {
   all: HashMap<ChatId, Arc<Shown>>,
+  told_anew: HashMap<ChatId, u64>,
   chats: Arc<[Arc<Shown>]>,
   /// Has begun here, but its first message is not taken yet: nobody sees it in a list.
   hidden: BTreeSet<ChatId>,
@@ -47,17 +48,18 @@ fn is_empty(shown: &Shown) -> bool {
 }
 
 pub struct Listing {
-  open: Vec<(OpenChat, Option<Arc<Shown>>)>,
+  open: Vec<(OpenChat, Option<Arc<Shown>>, u64)>,
   chats: Arc<[Arc<Shown>]>,
 }
 
 impl Listing {
   pub fn show(self, chats: &Signal<Arc<[Arc<Shown>]>>) {
-    for (chat, listed) in self.open {
+    for (chat, listed, told_anew) in self.open {
       if let Some(listed) = &listed {
         set(&chat.project, Some(listed.chat.project.clone()));
       }
       chat.is_listed(listed);
+      set(&chat.told_anew, told_anew);
     }
     set(chats, self.chats);
   }
@@ -67,6 +69,7 @@ impl List {
   pub fn new(new: OpenChat) -> Self {
     Self {
       all: HashMap::new(),
+      told_anew: HashMap::new(),
       chats: Arc::default(),
       hidden: BTreeSet::new(),
       taken_back: BTreeSet::new(),
@@ -84,10 +87,13 @@ impl List {
   pub fn says(&self) -> Listing {
     let open = self.open.iter();
     let mut open: Vec<_> = open
-      .map(|(id, chat)| (chat.clone(), self.all.get(id).cloned()))
+      .map(|(id, chat)| {
+        let told_anew = self.told_anew.get(id).copied().unwrap_or(0);
+        (chat.clone(), self.all.get(id).cloned(), told_anew)
+      })
       .collect();
-    if !open.iter().any(|(chat, _)| *chat == self.new) {
-      open.push((self.new.clone(), None));
+    if !open.iter().any(|(chat, ..)| *chat == self.new) {
+      open.push((self.new.clone(), None, 0));
     }
     Listing {
       open,
@@ -104,7 +110,7 @@ impl List {
       .filter(is_seen)
       .map(|(_, shown)| shown.clone())
       .collect();
-    chats.sort_by_key(|shown| Reverse((shown.chat.changed, shown.chat.id)));
+    chats.sort_by_key(|shown| Reverse((shown.chat.written.max(shown.chat.begun), shown.chat.id)));
     self.chats = chats.into();
   }
 
@@ -121,6 +127,9 @@ impl List {
     if let Some(listed) = self.all.get(&id) {
       chat.project.set(Some(listed.chat.project.clone()));
       chat.is_listed(Some(listed.clone()));
+    }
+    if let Some(told_anew) = self.told_anew.get(&id) {
+      chat.told_anew.set(*told_anew);
     }
     if let Some(unsent) = self.unsent.remove(&id) {
       chat.draft.becomes(&unsent);
@@ -210,13 +219,15 @@ impl List {
     if before.is_none() && self.beginning > 0 {
       self.unknown.insert(id);
     }
-    if before.is_none_or(|before| **before != shown) {
-      self.all.insert(id, Arc::new(shown));
+    match before.is_some_and(|before| **before == shown) {
+      true => *self.told_anew.entry(id).or_default() += 1,
+      false => _ = self.all.insert(id, Arc::new(shown)),
     }
   }
 
   fn forget(&mut self, id: ChatId) {
     self.all.remove(&id);
+    self.told_anew.remove(&id);
     self.left.retain(|left| *left != id);
     self.hidden.remove(&id);
     self.taken_back.remove(&id);
@@ -337,6 +348,7 @@ impl List {
     Unsent {
       project_of_new: self.new.project.get_untracked().filter(|_| !in_new.is_empty()),
       in_new,
+      servers_of_new: Marked::default(),
       in_begun: begun.collect(),
       changing,
     }

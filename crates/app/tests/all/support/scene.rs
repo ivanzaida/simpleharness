@@ -223,6 +223,7 @@ fn settings() -> Settings {
     ..Project::default()
   };
   Settings {
+    server_marks: Default::default(),
     general: General {
       start_with: Some(CLAUDE.to_owned()),
       mode: Mode::Write,

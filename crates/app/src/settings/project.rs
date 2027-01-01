@@ -16,6 +16,7 @@ use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::dialog::says;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, Handle, Menu, item};
+use simpleharness_ui::motion::come_and_go;
 use simpleharness_ui::notice;
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::signals::set;
@@ -27,7 +28,7 @@ use tokio_util::task::AbortOnDropHandle;
 use self::trusted::{Trusted, TrustedProps};
 use crate::desk::Desk;
 use crate::place::Dialog;
-use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::choice::{Choice, closes_without_a_runner, with_menu, with_refusal};
 use crate::settings::general::{MODES, id_of};
 use crate::settings::secrets::{Secrets, SecretsProps};
 use crate::settings::start_with::StartWith;
@@ -67,11 +68,10 @@ impl Component for ProjectPage {
       ..Project::default()
     };
     let name = written_out(project.name());
-    let page = Column::new()
-      .spacing(Space::Xl)
-      .child(heading(&name, &written_out(&folder), None));
+    let heading = heading(&name, &written_out(&folder), None);
+    let page = Column::new().spacing(Space::Xl);
     if !self.is_there.get() {
-      return page.child(says(&words.t("general.no_project")));
+      return page.child(heading).child(says(&words.t("general.no_project")));
     }
     let remove = {
       let (dialogs, project) = (self.desk.dialogs.clone(), folder.clone());
@@ -92,7 +92,12 @@ impl Component for ProjectPage {
     );
     let why = self.why_not_opened.get();
     page
-      .with_children(why.map(|why| notice::failed(ctx, &words.told(&why.told), [])))
+      .child(
+        come_and_go("heading")
+          .gap(Space::Xl)
+          .row("heading", heading)
+          .row_if("failed", why.map(|why| notice::failed(ctx, &words.told(&why.told), []))),
+      )
       .child(ctx.mount::<Trusted>(TrustedProps {
         project: folder.clone(),
       }))
@@ -181,9 +186,8 @@ impl Component for NewChats {
     let words = Words::of(ctx);
     let project = ctx.props::<NewChatsProps>().project.clone();
     let rows = settings([self.start_with.setting(&words), self.mode(&words, &project)]);
-    section(&words.t("general.new_chats_in_project"), None, rows)
-      .with_children(self.start_with.refused(&words))
-      .with_children(self.choice.refused(&words))
+    let section = section(&words.t("general.new_chats_in_project"), None, rows);
+    with_refusal(section, self.start_with.refused(&words)).row_if("mode-refused", self.choice.refused(&words))
   }
 }
 

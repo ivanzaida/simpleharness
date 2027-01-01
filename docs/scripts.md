@@ -1,6 +1,6 @@
 # Scripts in JavaScript
 
-Commands of your own, workflows, extensions and the short scripts of agents all run JavaScript. This page is the one API for all
+Commands of your own, pipelines, extensions and the short scripts of agents all run JavaScript. This page is the one API for all
 of them. The user agreed to it on 25 December 2026. What is marked v2 is only written down, so that nothing of v1 has to be
 changed for it, and is built when the user asks for it.
 
@@ -20,12 +20,12 @@ changed for it, and is built when the user asks for it.
 | | Started by | Lives in | Where it runs |
 |---|---|---|---|
 | **Command** | you with `/name`, or an agent if the command allows it | `.simpleharness/commands/name.js` | runner |
-| **Workflow** (v2) | you or an agent | `.simpleharness/workflows/name.js` | runner |
+| **Pipeline** (v2) | you or an agent | `.simpleharness/pipelines/name.js` | runner |
 | **Script of an agent** | an agent: `browser`, `computer`, later `run_script` | nowhere, it is thrown away | runner |
 | **Extension** (v2) | the app | a folder with `extension.json`: `actions.ts`, `window.tsx` | runner, and the window for its UI |
 
-A command, a workflow and an agent's script are the same thing for the engine: a file with an async function. A workflow is a
-command that starts agents and shows its steps. So a workflow can be started with `/fix-bug` too, and an extension can bring
+A command, a pipeline and an agent's script are the same thing for the engine: a file with an async function. A pipeline is a
+command that starts agents and shows its steps. So a pipeline can be started with `/fix-bug` too, and an extension can bring
 commands.
 
 ## A command
@@ -63,7 +63,7 @@ export default async function () {
 |---|---|
 | `api` | the version of this API that the script is written for |
 | `description` | stands in the slash menu |
-| `input` | what one writes after the name, shown in grey. For a workflow or an action one line for each value: `{ bug: "What goes wrong" }` |
+| `input` | what one writes after the name, shown in grey. For a pipeline or an action one line for each value: `{ bug: "What goes wrong" }` |
 | `uses` | all that it can do, see below. What is not there fails |
 | `when` | `{ agents: true }` lets agents call it as a tool. In v2, `{ hidden: true }` keeps it out of the menu |
 
@@ -105,6 +105,9 @@ uses: {
   [secrets](tools/commands.md#secrets) and what that cannot do. The question before the first run names them, in orange. It names the
   secret of the project in which the command runs, and only then one for every project. That a file of the project names a secret gives
   nobody a right to it: nothing happens before your yes.
+- **What the script reads of the chat** has `[hidden]` for each of your secrets, also for one that no program was given yet: what an agent
+  has answered, as `chat.send` and `chat.last` give it, `chat.name`, and the paths of `chat.changes`. If the secrets cannot be read, the
+  call fails, and a script that may read the chat does not begin.
 - **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
   question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
   for the chat keeps the names of files.
@@ -121,7 +124,7 @@ uses: {
   in another chat without having asked for it.
 - **Names** have small letters, digits and hyphens only, so that no two look alike. A name that Windows keeps for itself, such as
   `con`, cannot be one, and a skill or a command of ours of the same name is another entry in the menu.
-- **An extension has the same manifest**, as `extension.json`, for it is a whole folder. A workflow has it too; one copied from
+- **An extension has the same manifest**, as `extension.json`, for it is a whole folder. A pipeline has it too; one copied from
   Claude Code, which has `meta`, is read as well.
 
 What you see before the first run is made from it, in our words, with what could do harm first and in orange. It is drawn as
@@ -236,7 +239,8 @@ One you start can wait for an agent, which can call a second command while the f
   it. Once it has its line in the chat, that says what became of it, also that you have not allowed it.
 - **In the chat.** A command you start stands there as your message, with all that you wrote, also while it waits for its first question.
   It is no turn. Below it is one line, folded: "Running /name 10 s", then "Ran /name 14 s". Opened, it shows whose command it is and each of
-  its steps, and of a fault the file and the line. The reason of a fault stands under the line, in the words of the command.
+  its steps, and of a fault the file and the line. The reason of a fault stands below all that it has shown, in the words of the command.
+  One that was stopped before it began says "Run /name" with "not started".
   No agent is told of any of it: else a command could give it orders without having asked for that. What it says with `chat.send` the
   agent gets with a line that names the command and says that you have not written it yourself.
 - **What it shows** stands below that line, one after the other.
@@ -286,7 +290,7 @@ One you start can wait for an agent, which can call a second command while the f
 
 ## Who gets which part
 
-| | Command | Workflow | Agent's script | Extension: `actions.ts` | Extension: `window.tsx` |
+| | Command | Pipeline | Agent's script | Extension: `actions.ts` | Extension: `window.tsx` |
 |---|---|---|---|---|---|
 | `args`, `show`, `store` | yes | yes | yes | yes | yes |
 | `you` | yes | yes | in the browser pane | no, it has a UI | no, it has a UI |
@@ -356,6 +360,6 @@ or your project's, and ask.
 
 | v1 | v2 |
 |---|---|
-| the module `"app"` with `args`, `chat`, `chats`, `you`, `project`, `store`, `show` | `agent`, `parallel`, `pipeline`, `phase` with workflows |
+| the module `"app"` with `args`, `chat`, `chats`, `you`, `project`, `store`, `show` | `agent`, `parallel`, `pipeline`, `phase` with pipelines |
 | commands in the slash menu and through `use_command`, the manifest, trust | extensions with `secrets`, `web.fetch`, UI on `lurq_js`, TypeScript |
 | `computer` as it is | `browser` and `computer` inside commands, `run_script` for agents |

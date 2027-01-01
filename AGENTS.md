@@ -2,7 +2,7 @@
 
 One small desktop app where Claude Code, Codex, DeepSeek and other models work on a project with the same tools.
 What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; the tools that agents get are in
-`docs/tools.md`; what a workflow of the app is, and why unrelated tasks never share one, is in `docs/workflows.md`. Read the part
+`docs/tools.md`; what a pipeline of the app is, and why unrelated tasks never share one, is in `docs/pipelines.md`. Read the part
 that your work touches before you start.
 
 ## How work is done
@@ -64,18 +64,19 @@ Everything goes through one script, in a checkout or a worktree alike:
 |---|---|
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
-| `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the four files; the next build puts ours back |
-| `python scripts/dev.py release` | builds the four programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development, a path of this computer or a need for a DLL of the C runtime |
+| `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the five files; the next build puts ours back |
+| `python scripts/dev.py release` | builds the five programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development, a path of this computer or a need for a DLL of the C runtime |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
-| `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
+| `python scripts/dev.py picture <filter>` | the same as `test`, with those that hold nothing but a picture as well, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
-| `python installer/build.py` | after `release`: packs the four programs into `target/installer/simpleharness-<version>-x64.msi`, and installs nothing. Its tests install and remove the app, so they run only on GitHub, in `installer.yml` |
+| `python installer/build.py` | after `release`: packs the five programs into `target/installer/simpleharness-<version>-x64.msi`, and installs nothing. Its tests install and remove the app, so they run only on GitHub, in `installer.yml` |
 | `python3 scripts/mac_app.py` | on a Mac: builds a release, puts it together as `target/release/simpleharness.app` and signs it |
 | `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
 | `python3 scripts/mac_app.py package` | on a Mac: builds and signs it and packs it as `target/installer/simpleharness-<version>-<arch>.zip`, and installs nothing. Apple notarizes it only if `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` are in the environment, and without them it says that it is not |
+| `python3 scripts/ios_app.py`, `run` | on a Mac: builds the app for the iPhone simulator as `target/ios/simpleharness.app`; `run` puts it into the simulator that is started and opens it there |
 | `.\scripts\install.ps1 -Folder D:\apps` | for a person, never for an agent: builds a release into `target/release` and installs or updates the app in `D:\apps\simpleharness` |
 
 On a Mac the command is `python3`, and `prove computer` is not there yet. Nor is `notice`: macOS takes notices only from
@@ -110,7 +111,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - A new dependency goes into `[workspace.dependencies]`, in an issue that the others are blocked by, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Never build the test crates as a release, not even one by hand: all of them at once took the memory of the whole PC and ended other
-  programs. `test --release` runs those of a debug build with the four programs of a release:
+  programs. `test --release` runs those of a debug build with the five programs of a release:
   the window in them, `simpleharness-practice` and the runner of most tests of `core` stay debug, and `on_screen::whole` is left out.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
@@ -119,6 +120,23 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   `python scripts/stacks.py <process number>`.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
+
+## Tests
+
+There are about 7,000, and those that draw a whole window cost a hundred times what one of a function does. So the aim is not more of
+them but that each rule is held once, where it costs least.
+
+- A test holds a rule of ours: what a person sees, or what a module decides. Before you write one, look for the test that holds this
+  rule and add a case to it. That goes for a finding of a review and for a mended fault as well.
+- What is shown is decided by a function and tested there without a screen, as `story_` is. A test with a screen is for what only a
+  window can do: a press, the focus, a movement.
+- A rule is tested at one level. `app` does not repeat what `ui` holds, and a `whole_` test goes a way once, from end to end.
+- lurq, Rust, serde, SQLite, git and Windows are not tested here. A fault of lurq is reported, and its test belongs there.
+- A value or an agent gets a test of its own only where our code goes another way for it.
+- Pixels stand in the one test that says how a component is drawn, and in no test of what it does. That a long chat renders no more is
+  shown by comparing it with a short one, not by a number.
+- No test fails because the computer is slow. One that needs real windows or a limit of real time runs in the group that has the
+  computer to itself, `ALONE` in `scripts/dev.py`.
 
 ## The code
 
@@ -137,6 +155,10 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   runner's computer. `src/pages/inside.js`, by which both look into a page and press there, is in it as well, so that an agent finds the
   same in both. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
+  `src/remote/` is a program of its own, `simpleharness-remote`: it keeps this computer connected to the person's relay, gives the
+  runner here to their other computers and lets a window here work with the runner of another one.
+- `crates/sealed`: the encryption between two devices, X25519 and ML-KEM-768 together, and what goes to the relay beside it.
+- `crates/relay`: the relay, a small server that passes on what it cannot read. `pack.py` there builds it for Linux.
 - `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
   of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.
   Skill: `lurq-app-code`, copied from lurq (commit ac2d841) but for what it says about comments; change the rest there and copy
@@ -145,15 +167,21 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Three exceptions. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks
+  another computer: `simpleharness.exe --computer <id> <name>` is a window for one, and `known.elsewhere()` names it. Five exceptions.
+  It starts `simpleharness-remote` and asks it for the devices, `src/devices.rs`, and starts itself for the window of another
+  computer. On Windows it finds the folder of the data, `src/data.rs`, for no runner can start
+  without it: it reads and writes the small file that names it, `data-folder.json`, and makes the first folder. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks
   there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/`
   with `lurq_browser`, keeps a folder of its own and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
   its own that draws over the programs of a person: it may ask the system where their windows are and be told when one changes, never
   for a title or for what is in one, and it has Explorer open a chat. On a Mac, where it is `simpleharness --on-screen`, it asks for the
   titles of its own windows alone, by which the hands know them, and all is in points there, with a scale of 1. In its tests, but for those named `live_...`, it stands on
   made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
-- What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
-  screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
+- `crates/ios`: the app on an iPhone, on `ui`. So far it is only what the page `iPhone - Screens` shows, with made-up chats and no
+  runner. What does nothing yet or only pretends calls `Stub::....stands_in()` and has its line in `docs/ios-stubs.md`; a test holds
+  the two together, so a stub that is built goes from both. Skill: `lurq-app-code`.
+- What a person reads or hears comes from `crates/ui/i18n/en/`, `crates/app/i18n/en/` or `crates/ios/i18n/en/`, a file for each
+  file of components or screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
   where a part is drawn in its own way. A text is a whole sentence and is not put together. In the code stays what is for a log,
   a panic, a model or a test, ids, what somebody else has said, and the labels of the handbook. The test `i18n` finds the rest.

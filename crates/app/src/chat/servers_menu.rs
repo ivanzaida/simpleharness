@@ -8,9 +8,8 @@ use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::MenuEntry;
-use simpleharness_link::messages::Ask;
-use simpleharness_link::server::{Server, ServerState, ServerStatus};
-use simpleharness_link::settings::{Change, Settings};
+use simpleharness_link::messages::{Ask, Shown};
+use simpleharness_link::server::{Server, ServerState, ServerStatus, Switches};
 use simpleharness_link::tools;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::tipped;
@@ -71,10 +70,11 @@ impl Component for ServersMenu {
       .symbol("wrench")
       .detail(words.number(tools::on(&settings.general).count()))
       .note(&*words.t("under_box.always_on"));
+    let switches = chat.switches();
     let lines: Vec<MenuEntry> = settings
       .servers
       .iter()
-      .flat_map(|server| self.lines(ctx, &chat, server))
+      .flat_map(|server| self.lines(ctx, &chat, server, &switches))
       .collect();
     let places = self.desk.places.clone();
     let control = self.desk.keys.presses().control("manage-servers");
@@ -97,9 +97,9 @@ impl Component for ServersMenu {
 }
 
 impl ServersMenu {
-  fn lines(&self, ctx: &mut Ctx, chat: &OpenChat, server: &Server) -> Vec<MenuEntry> {
+  fn lines(&self, ctx: &mut Ctx, chat: &OpenChat, server: &Server, switches: &Switches) -> Vec<MenuEntry> {
     let is_on = self.turned.with(|turned| turned.get(&server.name).copied());
-    let is_on = is_on.unwrap_or(server.on);
+    let is_on = is_on.unwrap_or_else(|| server.is_on_in(switches));
     let name = written_out(&server.name);
     let id = format!("switch-server-{}", server.name);
     let turns = {
@@ -210,6 +210,12 @@ fn reconnect(desk: &Desk, reconnecting: &Reconnecting, chat: &OpenChat, server: 
 }
 
 fn turn(desk: &Desk, turned: &Turned, chat: &OpenChat, server: &str, on: bool) {
+  let Some(number) = chat.number.get_untracked() else {
+    chat.chosen_servers.update(|chosen| {
+      chosen.insert(server.to_owned(), on);
+    });
+    return;
+  };
   if turned.with_untracked(|turned| turned.contains_key(server)) {
     return;
   }
@@ -219,18 +225,22 @@ fn turn(desk: &Desk, turned: &Turned, chat: &OpenChat, server: &str, on: bool) {
   let (known, clock) = (desk.known.clone(), desk.clock.clone());
   let (turned, chat, server) = (turned.clone(), chat.clone(), server.to_owned());
   desk.spawn(async move {
-    let change = Change::SwitchServer {
+    let switch = Ask::SwitchServer {
+      chat: number,
       server: server.clone(),
       on,
     };
-    let taken = known.ask(Ask::Change(change)).await.map(|_| ());
+    let taken = known.ask(switch).await.map(|_| ());
     chat.chose(Choosing::Server, taken.clone());
     if taken.is_ok() {
       // The news of it can come after the answer.
       let own = server.clone();
-      let is_so = move |settings: &Arc<Settings>| settings.server(&own).is_none_or(|own| own.on == on);
+      let is_so = move |listed: &Option<Arc<Shown>>| {
+        let listed = listed.as_ref();
+        listed.is_none_or(|listed| listed.chat.servers.get(&own) == Some(&on))
+      };
       tokio::select! {
-        () = until(known.settings(), is_so) => {}
+        () = until(&chat.listed, is_so) => {}
         () = clock.after(UNTIL_TOLD) => {}
       }
     }

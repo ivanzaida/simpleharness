@@ -32,10 +32,10 @@ impl Trace {
     self.is_heard = is_heard;
   }
 
-  pub fn goes_to(&mut self, address: &str) {
+  pub fn goes_to(&mut self, address: &str, by_the_person: bool) {
     let Some(site) = site_of(address) else { return };
     let before = std::mem::replace(&mut self.newest_site, site.clone());
-    if !self.is_heard {
+    if !self.is_heard && by_the_person {
       self.has_come_there_unheard |= before != site;
       return;
     }
@@ -136,25 +136,35 @@ mod tests {
     trace.is_heard(true);
     trace.is_at(HOME);
     trace.is_heard(false);
-    trace.goes_to(LOGIN);
+    trace.goes_to(LOGIN, true);
     trace.is_heard(true);
     assert!(trace.take_way_between(HOME, LOGIN).is_empty());
-    trace.goes_to(&format!("{LOGIN}/next"));
-    trace.goes_to(OTHER);
+    trace.goes_to(&format!("{LOGIN}/next"), true);
+    trace.goes_to(OTHER, true);
     assert_eq!(trace.take_way_between(HOME, OTHER), [LOGIN]);
 
     trace.is_heard(false);
-    trace.goes_to(LOGIN);
-    trace.goes_to(HOME);
+    trace.goes_to(LOGIN, true);
+    trace.goes_to(HOME, true);
     trace.is_heard(true);
-    trace.goes_to(OTHER);
+    trace.goes_to(OTHER, true);
     assert!(trace.take_way_between(HOME, OTHER).is_empty());
+  }
+
+  #[test]
+  fn browser_way_has_where_the_page_goes_by_itself_while_the_person_is_at_it() {
+    let mut trace = Trace::default();
+    trace.is_at(HOME);
+    trace.is_heard(false);
+    trace.goes_to(LOGIN, false);
+    trace.goes_to(OTHER, false);
+    assert_eq!(trace.take_way_between(HOME, OTHER), [LOGIN]);
   }
 
   fn way(over: &[&str]) -> Vec<String> {
     let mut trace = Trace::default();
     trace.is_heard(true);
-    over.iter().for_each(|address| trace.goes_to(address));
+    over.iter().for_each(|address| trace.goes_to(address, true));
     trace.way
   }
 

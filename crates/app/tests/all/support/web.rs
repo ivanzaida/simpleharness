@@ -44,6 +44,7 @@ pub struct Played {
   new_ones_pause: AtomicBool,
   new_ones_stir: AtomicBool,
   ends: AtomicUsize,
+  begins_again: AtomicUsize,
   theme: Mutex<Option<Theme>>,
 }
 
@@ -97,6 +98,7 @@ impl Played {
       new_ones_pause: AtomicBool::new(false),
       new_ones_stir: AtomicBool::new(false),
       ends: AtomicUsize::new(0),
+      begins_again: AtomicUsize::new(0),
       theme: Mutex::default(),
     }
   }
@@ -138,6 +140,10 @@ impl Played {
 
   pub fn ends(&self) -> usize {
     self.ends.load(Ordering::Relaxed)
+  }
+
+  pub fn begins_again(&self) -> usize {
+    self.begins_again.load(Ordering::Relaxed)
   }
 
   /// Says whether somebody took it.
@@ -204,7 +210,13 @@ impl PlayedPage {
   }
 
   pub fn goes_by_itself_to(&self, address: &str) {
-    if self.hands.may_go_to(address) {
+    if self.hands.may_go_to(address, false) {
+      set(&self.address, address.to_owned());
+    }
+  }
+
+  pub fn is_led_by_the_person_to(&self, address: &str) {
+    if self.hands.may_go_to(address, true) {
       set(&self.address, address.to_owned());
     }
   }
@@ -357,6 +369,10 @@ impl Web for Played {
   fn ends(&self) {
     self.ends.fetch_add(1, Ordering::Relaxed);
   }
+
+  fn begins_again(&self) {
+    self.begins_again.fetch_add(1, Ordering::Relaxed);
+  }
 }
 
 impl Page for PlayedPage {
@@ -442,7 +458,7 @@ impl Page for PlayedPage {
 
   fn go(&self, address: &Url) {
     self.is_sent(format!("go {address}"));
-    self.goes_by_itself_to(address.as_str());
+    self.is_led_by_the_person_to(address.as_str());
   }
 
   fn back(&self) {
@@ -477,8 +493,10 @@ impl Page for PlayedPage {
   fn view(&self) -> Element {
     let says = format!("The page {}", self.address.get_untracked());
     let asked = self.asked.clone();
+    let turns = self.hands.clone();
     Column::new()
       .id("played-page")
+      .on_wheel(move |_| turns.is_touched())
       .size(ALL, ALL)
       .padding(16.0)
       .background(Color::new(252, 252, 250, 255))
