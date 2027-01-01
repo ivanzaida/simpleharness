@@ -59,6 +59,9 @@ pub enum TaskError {
   Closed,
   #[error("the task does not read any more: {0}")]
   Deaf(io::Error),
+  /// Only for a terminal. The names are empty if they are not known.
+  #[error("not everything in the task has ended: {0}")]
+  NotEnded(String),
 }
 
 pub struct Order {
@@ -282,19 +285,34 @@ impl Tasks {
   }
 
   pub async fn stop(&self, id: u32) -> Result<Task, TaskError> {
-    let (stop, is_terminal) = {
+    let (stop, not_ended) = {
       let known = self.known();
       let entry = known.entries.get(&id).ok_or(TaskError::Unknown)?;
-      (entry.stop.clone(), entry.live.is_some())
+      (entry.stop.clone(), entry.live.as_deref().map(Live::not_ended))
     };
     stop.cancel();
     let is_over = self.settled(id, TaskState::is_over);
-    match is_terminal {
-      // Something in it may not end, and then it is not said to be over.
-      true => _ = timeout(LONGEST_END_OF_TERMINAL, is_over).await,
-      false => is_over.await,
+    match not_ended {
+      Some(mut not_ended) => tokio::select! {
+        biased;
+        () = is_over => {}
+        Ok(()) = not_ended.changed() => {
+          return Err(TaskError::NotEnded(not_ended.borrow().clone().unwrap_or_default()));
+        }
+        () = sleep(LONGEST_END_OF_TERMINAL) => {
+          return Err(TaskError::NotEnded(not_ended.borrow().clone().unwrap_or_default()));
+        }
+      },
+      None => is_over.await,
     }
     self.get(id).ok_or(TaskError::Unknown)
+  }
+
+  /// Once all were stopped, for until then a terminal that only works is taken for one that does not end.
+  pub(crate) fn terminal_not_ended(&self) -> Option<String> {
+    let known = self.known();
+    let left = known.entries.values().find_map(|entry| entry.live.as_ref())?;
+    Some(left.not_ended().borrow().clone().unwrap_or_default())
   }
 
   pub(crate) async fn stop_let_go(&self, turn: u64) {

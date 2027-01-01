@@ -253,7 +253,10 @@ impl Around for AroundChat {
   fn tasks(&self) -> Vec<(u32, String)> {
     let list = self.tasks.watch();
     let all = list.borrow();
-    let running = all.iter().filter(|task| task.background && !task.state.is_over());
+    // What the person has typed in their terminal goes to a model only when it asks for it.
+    let running = all
+      .iter()
+      .filter(|task| task.background && !task.from_terminal && !task.state.is_over());
     running.map(|task| (task.id, task.command.clone())).collect()
   }
 

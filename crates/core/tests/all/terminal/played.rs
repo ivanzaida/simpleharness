@@ -1,5 +1,3 @@
-//! The shell of these tests and the programs in it. Each holds a line to its test, and ends with it at the latest.
-
 use std::io::{Write, stdin, stdout};
 use std::process::{Child, Command, Stdio, exit};
 use std::thread::sleep;
@@ -49,6 +47,11 @@ fn terminal_helper_that_plays() {
     "launches" => drop(starts(port, "waits")),
     "counts" => counts(),
     "hears" => hears(),
+    #[cfg(windows)]
+    "stays" => {
+      system::cannot_be_ended();
+      println!("stays is here");
+    }
     _ => println!("{role} is here"),
   }
   if !["launches", "hears"].contains(&role) {
@@ -81,7 +84,6 @@ fn plays_shell(port: u16) {
   }
 }
 
-/// After each line comes the prompt.
 fn words() -> impl Iterator<Item = String> {
   let next = || {
     print!("{PROMPT} ");
@@ -125,12 +127,15 @@ mod system {
   use std::os::windows::process::CommandExt;
   use std::process::Command;
 
+  use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+  };
+  use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, SetKernelObjectSecurity};
   use windows_sys::Win32::System::Console::{
     CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
   };
-  use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
+  use windows_sys::Win32::System::Threading::{DETACHED_PROCESS, GetCurrentProcess};
 
-  /// Columns and rows.
   pub fn size() -> (i16, i16) {
     let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
     // SAFETY: `info` lives until the call is over.
@@ -154,6 +159,33 @@ mod system {
   pub fn without_console(program: &mut Command) {
     program.creation_flags(DETACHED_PROCESS);
   }
+
+  /// Not by the console that closes either, for it waits until this has answered.
+  pub fn cannot_be_ended() {
+    unsafe extern "system" fn answers_never(_: u32) -> i32 {
+      loop {
+        std::thread::park();
+      }
+    }
+    // To look at it and to wait for it, and nothing else.
+    let rights: Vec<u16> = "D:(A;;0x101000;;;WD)\0".encode_utf16().collect();
+    let mut descriptor = std::ptr::null_mut();
+    // SAFETY: the function is there for as long as the program, the text ends with a zero, and the descriptor is never freed.
+    unsafe {
+      assert_ne!(SetConsoleCtrlHandler(Some(answers_never), 1), 0);
+      let made = ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        rights.as_ptr(),
+        SDDL_REVISION_1,
+        &raw mut descriptor,
+        std::ptr::null_mut(),
+      );
+      assert_ne!(made, 0);
+      assert_ne!(
+        SetKernelObjectSecurity(GetCurrentProcess(), DACL_SECURITY_INFORMATION, descriptor),
+        0
+      );
+    }
+  }
 }
 
 #[cfg(not(windows))]
@@ -161,7 +193,6 @@ mod system {
   use std::os::unix::process::CommandExt;
   use std::process::Command;
 
-  /// Columns and rows.
   pub fn size() -> (i16, i16) {
     let mut size = libc::winsize {
       ws_row: 0,

@@ -259,7 +259,6 @@ fn terminal_gives_nothing_of_ours_to_the_shell() {
   assert!(names.into_iter().all(|name| !name.starts_with("SIMPLEHARNESS_")));
 }
 
-/// The one test with the shell of this computer.
 #[tokio::test(flavor = "multi_thread")]
 async fn terminal_starts_the_shell_of_the_person_in_its_folder() {
   let folder = tempfile::tempdir().unwrap();

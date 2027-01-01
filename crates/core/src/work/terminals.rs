@@ -24,12 +24,11 @@ use super::worktrees::is_to_be_made;
 use crate::store::Store;
 use crate::tasks::Tasks;
 use crate::terminal::live::{Leaves, Live, names};
-use crate::terminal::{self, Program, StartError, end_left, is_possible};
+use crate::terminal::{self, StartError, end_left, is_possible};
 
 const LEFT: &str = "left by terminals";
 const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
-/// Those that did not end, each with its number and when it began.
 type Left = Vec<(u32, u64)>;
 
 pub type All = BTreeMap<ChatId, Terminal>;
@@ -127,7 +126,7 @@ impl Terminals {
           answer = self.to_background(chat, terminal, closes, room.tasks()).await?;
           Ok(())
         };
-        rooms.enter(chat, moves).await?;
+        rooms.enter_from_terminal(chat, moves).await?;
         Ok(answer)
       }
       Wish::BringBack { task, size } => {
@@ -195,7 +194,6 @@ impl Terminals {
     self.last.fetch_add(1, Ordering::Relaxed) + 1
   }
 
-  /// One without a shell.
   fn stands(&self, chat: ChatId, id: TerminalId, project: &str, folder: String, shell: Shell) -> Terminal {
     let terminal = Terminal {
       id,
@@ -217,7 +215,7 @@ impl Terminals {
       id: live.id,
       folder: live.folder.clone(),
       shell: Shell::Works(live.runs().borrow().clone()),
-      types: Types::default(),
+      types: live.who_types(),
     };
     let follower = tokio::spawn(follow(self.all.clone(), chat, live.clone()));
     let slot = Slot {
@@ -277,7 +275,7 @@ impl Terminals {
       return Ok(Answer::InBackground(None));
     }
     let project = self.project(chat);
-    let task = moves_to(tasks, &live, &runs)?;
+    let task = moves_to(tasks, &live, &runs).await?;
     // From here on the task has it, and nobody follows it here any more.
     self.leaves_to_task(chat, closes);
     if !closes && let Err(why) = self.begin(chat, &project, live.folder.clone(), live.size()).await {
@@ -302,7 +300,7 @@ impl Terminals {
     if let Some(goes) = goes {
       let runs = goes.looks().await;
       if goes_on.is_some() && runs != Runs::Nothing {
-        moves_to(tasks, &goes, &runs)?;
+        moves_to(tasks, &goes, &runs).await?;
       } else {
         drop(goes_on.take());
         self.ends(chat, &goes).await?;
@@ -329,11 +327,10 @@ impl Terminals {
   async fn ends(&self, chat: ChatId, live: &Live) -> Result<(), Refusal> {
     live.ends().await.map_err(|left| {
       tracing::warn!(chat, "a terminal is still there, for something in it does not end");
-      not_ended(&left)
+      not_ended(&names(&left))
     })
   }
 
-  /// For good, with all that runs in it.
   pub async fn ends_of(&self, chat: ChatId) -> Result<(), Refusal> {
     let _turn = self.turn(chat).await;
     if let Some(live) = self.any_live(chat) {
@@ -416,17 +413,23 @@ impl Terminals {
   }
 
   fn lets(&self, chat: ChatId, terminal: TerminalId, types: Types) -> Answer {
-    let mut answer = Answer::Gone;
+    // Held to the end, or the terminal could go to the background between the two and come back without it.
+    let slots = self.slots();
+    let Some(slot) = slots.get(&chat).filter(|slot| slot.id == terminal) else {
+      return Answer::Gone;
+    };
+    if let Some(live) = &slot.live {
+      live.lets(&types);
+    }
     self.all.send_if_modified(|all| {
-      let Some(there) = all.get_mut(&chat).filter(|there| there.id == terminal) else {
+      let there = all.get_mut(&chat).filter(|there| there.id == terminal);
+      let Some(there) = there.filter(|there| there.types != types) else {
         return false;
       };
-      answer = Answer::Done;
-      let is_new = there.types != types;
       there.types = types;
-      is_new
+      true
     });
-    answer
+    Answer::Done
   }
 
   async fn turn(&self, chat: ChatId) -> tokio::sync::OwnedMutexGuard<()> {
@@ -467,8 +470,8 @@ impl Terminals {
   }
 }
 
-fn moves_to(tasks: &Tasks, live: &Arc<Live>, runs: &Runs) -> Result<u32, Refusal> {
-  let task = tasks.takes_in(live.clone(), runs);
+async fn moves_to(tasks: &Tasks, live: &Arc<Live>, runs: &Runs) -> Result<u32, Refusal> {
+  let task = tasks.takes_in(live.clone(), runs).await;
   task.map_err(|why| refused(told!("terminal.no_output", why = &why)))
 }
 
@@ -484,14 +487,13 @@ fn running(terminal: &Terminal) -> u32 {
   }
 }
 
-fn not_ended(left: &[Program]) -> Refusal {
-  refused(match left.is_empty() {
+pub(super) fn not_ended(names: &str) -> Refusal {
+  refused(match names.is_empty() {
     true => told!("terminal.not_ended_unknown"),
-    false => told!("terminal.not_ended", programs = names(left)),
+    false => told!("terminal.not_ended", programs = names),
   })
 }
 
-/// Says what runs in it, and ends what is left once its shell has ended by itself.
 async fn follow(all: watch::Sender<All>, chat: ChatId, live: Arc<Live>) {
   let says = |shell: Shell| {
     all.send_if_modified(|all| {
@@ -519,7 +521,6 @@ async fn follow(all: watch::Sender<All>, chat: ChatId, live: Arc<Live>) {
   says(Shell::Ended(code));
 }
 
-/// What a terminal of an earlier runner could not end.
 pub async fn ends_what_was_left(store: Arc<Store>) {
   let left = match remembered::find::<Left>(&store, LEFT).await {
     Ok(Some(left)) if !left.is_empty() => left,

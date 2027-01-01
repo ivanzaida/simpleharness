@@ -44,7 +44,7 @@ use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
 use crate::storage;
 use crate::store::Store;
-use crate::tasks::Outputs;
+use crate::tasks::{Outputs, TaskError};
 use crate::terminal;
 use crate::times::Rule;
 use crate::tools::computer::{self, Computer};
@@ -71,7 +71,7 @@ use searching::Searching;
 use sign_ins::{SignIns, Way};
 use standstill::Standstill;
 use storing::{Storing, worked_in};
-use terminals::Terminals;
+use terminals::{Terminals, not_ended};
 use timekeeper::Timekeeper;
 use updating::{Around, Updating, Wanted};
 use usage::Usage;
@@ -891,8 +891,10 @@ impl Work {
       }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {
-          // It fails only if there is no such task, and then nothing of it runs.
-          let _ = room.tasks().stop(task).await;
+          // Otherwise it fails only if there is no such task, and then nothing of it runs.
+          if let Err(TaskError::NotEnded(names)) = room.tasks().stop(task).await {
+            return Err(not_ended(&names));
+          }
         }
       }
       Ask::Terminal { chat, wish } => {

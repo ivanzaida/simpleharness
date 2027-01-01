@@ -21,7 +21,6 @@ pub use self::system::{Console, Ending, Held, end_left, is_possible, start};
 pub struct Shell {
   pub program: PathBuf,
   pub arguments: Vec<OsString>,
-  /// As the person calls it.
   pub name: String,
 }
 
@@ -57,7 +56,6 @@ impl From<io::Error> for StartError {
   }
 }
 
-/// That of the person, without what is only for our own programs.
 pub fn environment() -> Vec<(OsString, OsString)> {
   let is_ours = |name: &OsStr| {
     let name = name.to_string_lossy().to_uppercase();
@@ -69,7 +67,6 @@ pub fn environment() -> Vec<(OsString, OsString)> {
   theirs.chain(more).collect()
 }
 
-/// Those that no other one here has started. The one that began first comes first.
 fn counted(programs: &[Program]) -> Vec<&Program> {
   let is_there = |number: u32| programs.iter().any(|program| program.number == number);
   let counts = programs.iter().filter(|program| !program.starter.is_some_and(is_there));

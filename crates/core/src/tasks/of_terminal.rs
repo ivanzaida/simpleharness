@@ -23,9 +23,13 @@ const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
 impl Tasks {
   /// Whoever calls it has seen to it that the terminal does not end meanwhile. Has to be called inside tokio.
-  pub(crate) fn takes_in(&self, live: Arc<Live>, runs: &Runs) -> io::Result<u32> {
+  pub(crate) async fn takes_in(&self, live: Arc<Live>, runs: &Runs) -> io::Result<u32> {
     let output = Arc::new(Output::new(self.0.hidden.clone())?);
-    let transcript = live.begins_transcript();
+    let begins = {
+      let live = live.clone();
+      spawn_blocking(move || live.begins_transcript())
+    };
+    let transcript = begins.await.map_err(io::Error::other)?;
     self.make_room();
     let mut known = self.known();
     known.last += 1;
@@ -88,9 +92,16 @@ impl Tasks {
 
   /// The task is gone, and its terminal goes on. It has to be kept from ending meanwhile, as in [`Tasks::takes_in`].
   pub(crate) fn gives_back(&self, id: u32) {
-    if let Some(live) = self.terminal_of(id) {
+    let entry = {
+      let known = self.known();
+      let entry = known.entries.get(&id);
+      entry.and_then(|entry| Some((entry.live.clone()?, entry.output.clone())))
+    };
+    if let Some((live, output)) = entry {
       self.0.forget(&[id]);
       live.ends_transcript();
+      // Or else whoever waits for more of it would wait for ever.
+      output.close();
     }
   }
 }
@@ -148,7 +159,6 @@ impl Keeper {
     }
   }
 
-  /// The first time it can be all the lines that are kept.
   async fn adds(&self, everything: bool) {
     let (live, output, transcript) = (self.live.clone(), self.output.clone(), self.transcript);
     let adds = move || {

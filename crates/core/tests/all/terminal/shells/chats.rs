@@ -6,7 +6,7 @@ use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, What};
+use simpleharness_link::chat::{ChatId, Command, Compacted, Message, What};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::settings::Change;
 use simpleharness_link::task::{Task, TaskState};
@@ -17,7 +17,7 @@ use tokio::time::sleep;
 
 use super::{PAUSE, started};
 use crate::runner::near::{Near, near_in};
-use crate::runner::screen::{Screen, soon};
+use crate::runner::screen::{Screen, soon, with};
 use crate::runner::stage::Stage;
 use crate::runner::{WITH_PLAYED_SHELL, means, project};
 use crate::support::model::{Model, Say};
@@ -30,7 +30,7 @@ struct Set {
   chat: ChatId,
   account: String,
   project: String,
-  _model: Model,
+  model: Model,
 }
 
 fn with_shell(test: impl AsyncFnOnce(&Near, &Stage)) {
@@ -53,7 +53,7 @@ impl Set {
       chat,
       account,
       project,
-      _model: model,
+      model,
     }
   }
 
@@ -132,7 +132,6 @@ impl Set {
     self.screen.until(is_so).await;
   }
 
-  /// All of it, once it has `until` in it or is over.
   async fn output(&self, task: u32, until: &str) -> String {
     let (mut all, mut from) = (String::new(), 0);
     loop {
@@ -165,7 +164,6 @@ fn opened(answer: Answer) -> Terminal {
   }
 }
 
-/// Each number that stands there, in this order.
 fn numbers<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<u32> {
   let numbers = lines.filter_map(|line| line.strip_prefix("number ")?.strip_suffix('.')?.parse().ok());
   numbers.collect()
@@ -259,6 +257,11 @@ fn terminal_ends_with_its_chat_its_project_and_the_runner() {
       let input = Input::Typed("start ignores\r".into());
       wishes(&set.screen, *chat, Wish::Type { terminal, input }).await;
       started(stage, 2 * place + 1).await;
+      if place == 3 {
+        let closes = Wish::ToBackground { terminal, closes: true };
+        let moved = wishes(&set.screen, *chat, closes).await;
+        assert!(matches!(moved, Answer::InBackground(Some(_))), "{moved:?}");
+      }
     }
     let started = stage.started();
     set.screen.done(Ask::Delete(chats[0])).await;
@@ -391,6 +394,7 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
     set.types(first, "say before\r").await;
     set.types(first, "run hears\r").await;
     set.says(first, "hears is here").await;
+    set.wishes(Wish::TakeOver(first)).await;
     let task = set.to_background(first, false).await;
     set
       .until_tasks(|tasks| tasks.len() == 1 && tasks[0].from_terminal)
@@ -408,10 +412,27 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
     assert!(second > first);
     set.types(second, "say new\r").await;
     set.says(second, "new").await;
-    set.output(task, "hears is here").await;
+    assert_eq!(set.screen.terminals[&chat].types, Types::All);
+    let printed = set.output(task, "hears is here").await;
 
     // Something runs in neither of the two, so the second one just ends.
-    assert_eq!(opened(set.back(task).await).id, first);
+    let more = Ask::Output {
+      chat,
+      task,
+      from: printed.len() as u64,
+    };
+    let (back, more) = soon(async { tokio::join!(set.back(task), set.screen.ask(more)) }).await;
+    let back = opened(back);
+    assert_eq!((back.id, back.types), (first, Types::OnlyThePerson));
+    // Nothing if it was asked only once the task was gone.
+    assert!(
+      match &more {
+        Ok(Reply::Output(printed)) => printed.as_ref().is_none_or(|printed| printed.over),
+        _ => false,
+      },
+      "{more:?}"
+    );
+    assert_eq!(set.wishes(Wish::GiveBack(first)).await, Answer::Done);
     set.types(first, "harbour\r").await;
     set.says(first, "heard harbour.").await;
     let task = set.to_background(first, true).await;
@@ -488,5 +509,69 @@ fn terminal_task_ends_with_its_program_and_has_all_of_its_output() {
     let lines: Vec<_> = lines.collect();
     assert_eq!(lines.iter().filter(|line| **line == "before").count(), 1, "{output}");
     is_whole(&numbers(lines.into_iter()));
+  });
+}
+
+#[test]
+fn terminal_in_the_background_is_named_to_no_model_that_did_not_ask() {
+  with_shell(async |near, _| {
+    let script = ["Hello.", "1. All is well.", "Done."].map(Say::text);
+    let mut set = Set::up(near, script).await;
+    set.screen.say(set.chat, &set.account, "Go.").await;
+    set.screen.until_ended(set.chat, 1).await;
+    let id = set.opens().await.id;
+    set.types(id, "start waits\r").await;
+    set.until_runs().await;
+    set.to_background(id, true).await;
+    let compact = Ask::Say {
+      thinking_since: None,
+      chat: set.chat,
+      message: Message {
+        text: "/compact".into(),
+        images: Vec::new(),
+        command: Some(Command::Compact),
+        device: None,
+      },
+      with: with(&set.account),
+      place: None,
+    };
+    set.screen.done(compact).await;
+    let chat = set.chat;
+    let is_memory = |what: &What| matches!(what, What::Compacted(Compacted::Memory(_)));
+    let has_memory = |screen: &Screen| screen.open[&chat].entries.iter().any(|entry| is_memory(&entry.what));
+    set.screen.until(has_memory).await;
+    set.screen.say(chat, &set.account, "Go on.").await;
+    set.screen.until(|screen| screen.open[&chat].ends().len() == 2).await;
+    let asked: Vec<_> = set.model.asked().iter().map(|asked| asked.body.to_string()).collect();
+    assert!(asked.last().unwrap().contains("All is well."), "{asked:?}");
+    assert!(
+      !asked.iter().any(|body| body.contains("terminal_helper_that_plays")),
+      "{asked:?}"
+    );
+  });
+}
+
+/// Only here one of our own programs can forbid us to end it.
+#[cfg(windows)]
+#[test]
+fn terminal_task_that_does_not_end_is_named_and_keeps_its_chat() {
+  with_shell(async |near, stage| {
+    let mut set = Set::up(near, []).await;
+    let chat = set.chat;
+    let id = set.opens().await.id;
+    set.types(id, "start stays\r").await;
+    set.says(id, "stays is here").await;
+    let task = set.to_background(id, true).await;
+    let stays = started(stage, 1).await;
+    for ask in [Ask::StopTask { chat, task }, Ask::Delete(chat)] {
+      let why = set.screen.refused(ask).await.told.sentence;
+      assert!(why.contains(&format!("({stays})")), "{why}");
+    }
+    set.until_tasks(|tasks| tasks[0].state == TaskState::Running).await;
+    stage.kill(stays);
+    set
+      .until_tasks(|tasks| matches!(tasks[0].state, TaskState::Stopped { .. }))
+      .await;
+    set.screen.done(Ask::Delete(chat)).await;
   });
 }

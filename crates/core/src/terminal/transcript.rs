@@ -3,7 +3,6 @@ use std::mem;
 
 use super::screen::Screen;
 
-/// To the beginning of the line, and nothing is left of it.
 const AGAIN: &str = "\r\x1b[K";
 
 /// What a console prints as one text, as if it had come through a pipe. It is made of what stands on the screen in the end, so a

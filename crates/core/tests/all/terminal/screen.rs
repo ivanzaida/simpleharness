@@ -375,6 +375,12 @@ fn terminal_keeps_ten_thousand_lines_and_their_numbers() {
   assert_eq!(view.first_kept, view.screen - KEPT_LINES as u64);
   assert_eq!(reads(&mut screen, 45_000), (45_000, "45000".into()));
   assert_eq!(reads(&mut screen, 30), (view.first_kept, view.first_kept.to_string()));
+
+  let transcript = screen.begins_transcript();
+  screen.print(b"one more\r\n");
+  let told = screen.told(transcript, false);
+  let kept = (view.first_kept..50_000).map(|number| number.to_string());
+  assert!(told.lines().eq(kept.chain(["one more".into()]).collect::<Vec<_>>().iter()));
 }
 
 #[test]
@@ -422,4 +428,13 @@ fn terminal_tells_a_task_what_stays_of_a_line_and_nothing_of_the_second_screen()
   assert_eq!(screen.told(transcript, false), "before\n");
   screen.print(b"\x1b[?1049lafter");
   assert_eq!(screen.told(transcript, true), "after");
+
+  let mut screen = Screen::new(SIZE);
+  screen.print("token \x1b[8mse\u{301}cr港🚢et\x1b[28m.\r\n\x1b[8mharbour\x1b[0m\r\n\x1b[8;41mred".as_bytes());
+  let transcript = screen.begins_transcript();
+  let red = "\x1b[0;48;5;1m   \x1b[0m";
+  assert_eq!(
+    screen.told(transcript, true),
+    format!("token {}.\n\n{red}", " ".repeat(10))
+  );
 }

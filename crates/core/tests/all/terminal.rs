@@ -15,7 +15,6 @@ fn text(row: &Row) -> String {
   letters.collect()
 }
 
-/// Each line in one piece, however it is wrapped.
 fn lines(views: &[View]) -> Vec<String> {
   let mut lines = vec![String::new()];
   for (_, row) in views.iter().flat_map(|view| &view.rows) {

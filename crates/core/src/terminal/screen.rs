@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::mem;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -77,7 +78,6 @@ pub struct Screen {
   heard: Heard,
   size: Size,
   title: String,
-  /// The number of the first line that is kept.
   first: u64,
   state: u64,
   /// Nothing was printed yet. The console clears the screen first, and that would leave an empty line above it.
@@ -183,7 +183,6 @@ impl Screen {
     self.answers()
   }
 
-  /// The pasted text as the program that runs at this moment wants it.
   pub fn marks_pasted(&self) -> bool {
     self.term.mode().contains(TermMode::BRACKETED_PASTE)
   }
@@ -241,13 +240,17 @@ impl Screen {
   /// From here on [`Screen::told`] gives to whoever has its number all that is printed, and first what stands here already.
   pub fn begins_transcript(&mut self) -> u64 {
     self.transcript = Some(Transcript::from(self.first));
-    if self.has_second_screen() {
-      // The change to the second screen empties it.
-      let second = self.term.grid().clone();
-      self.term.swap_alt();
-      self.with_transcript(Transcript::goes_away);
-      self.term.swap_alt();
-      *self.term.grid_mut() = second;
+    match self.has_second_screen() {
+      true => {
+        // The change to the second screen empties it.
+        let second = self.term.grid().clone();
+        self.term.swap_alt();
+        self.with_transcript(Transcript::goes_away);
+        self.term.swap_alt();
+        *self.term.grid_mut() = second;
+      }
+      // At once, for the next line that is printed can be one too many for the first that is kept.
+      false => self.with_transcript(Transcript::goes_up_to_screen),
     }
     self.transcripts += 1;
     self.transcripts
@@ -456,7 +459,6 @@ impl Screen {
     }
   }
 
-  /// By how much ours has to move, and which of its rows it keeps then.
   fn best_fit(&self, theirs: &Self, scrolled: i32) -> (i32, Vec<i32>) {
     let rows = i32::from(self.size.rows);
     let above = -(self.term.grid().history_size() as i32);
@@ -592,7 +594,6 @@ impl Screen {
     screen + u64::from(last.unwrap_or(0))
   }
 
-  /// The row in which the line begins that this one is a part of.
   pub(super) fn line_with(&self, mut row: u64) -> u64 {
     while row > self.first && self.wraps(self.line_of(row - 1)) {
       row -= 1;
@@ -610,7 +611,10 @@ impl Screen {
       after += 1;
     }
     let cells = (first..after).flat_map(|row| self.cells(self.line_of(row)).unwrap_or_default());
-    let cells: Vec<_> = cells.filter(|cell| !cell.flags.intersects(SPACERS)).collect();
+    let cells: Vec<_> = cells
+      .map(without_hidden)
+      .filter(|cell| !cell.flags.intersects(SPACERS))
+      .collect();
     let shown = cells
       .iter()
       .rposition(|cell| !is_empty(cell))
@@ -703,6 +707,21 @@ impl Screen {
 
 const SPACERS: Flags = Flags::WIDE_CHAR_SPACER.union(Flags::LEADING_WIDE_CHAR_SPACER);
 
+/// Whoever reads the text takes the codes away, and with them the mark that it is not to be seen.
+fn without_hidden(cell: &Cell) -> Cow<'_, Cell> {
+  if !cell.flags.contains(Flags::HIDDEN) {
+    return Cow::Borrowed(cell);
+  }
+  let wide = Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER;
+  Cow::Owned(Cell {
+    c: ' ',
+    fg: cell.fg,
+    bg: cell.bg,
+    flags: cell.flags - Flags::HIDDEN - wide,
+    extra: None,
+  })
+}
+
 fn is_empty(cell: &Cell) -> bool {
   let shows = Flags::INVERSE | Flags::ALL_UNDERLINES | Flags::STRIKEOUT | Flags::WIDE_CHAR | SPACERS;
   matches!(cell.c, ' ' | '\t')
@@ -737,7 +756,6 @@ fn code(ink: &Ink) -> String {
     (ink.italic, 3),
     (ink.underlined, 4),
     (ink.reversed, 7),
-    (ink.hidden, 8),
     (ink.struck, 9),
   ];
   for (_, mark) in marks.into_iter().filter(|(has, _)| *has) {

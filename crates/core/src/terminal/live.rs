@@ -1,12 +1,13 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::terminal::{Input, Look, Runs, Size, TerminalId, View, marked};
+use simpleharness_link::terminal::{Input, Look, Runs, Size, TerminalId, Types, View, marked};
 use tokio::sync::{Notify, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
@@ -16,18 +17,15 @@ use super::screen::Screen;
 use super::{Console, Ending, Held, Program, Shell, StartError, Started, counted, environment, runs, start};
 
 const LOOKS_EVERY: Duration = Duration::from_millis(500);
-/// For as long as nobody types and nothing is printed.
 const LOOKS_AT_REST: Duration = Duration::from_secs(5);
 /// A program that prints nothing is seen only if somebody still looks a while after the last key.
 const IS_ACTIVE: Duration = Duration::from_secs(3);
 const SETTLES_EVERY: Duration = Duration::from_millis(10);
-/// For what was printed last, once the console is gone.
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
-/// Gets the number of each program that did not end, and when it began.
 pub type Leaves = Arc<dyn Fn(Vec<(u32, u64)>) -> BoxFuture<'static, ()> + Send + Sync>;
 
-/// A console with its shell and its screen, whoever has it: the tab of a chat or a task. Dropping it ends it.
+/// Dropping it ends it.
 pub struct Live {
   pub id: TerminalId,
   pub shell: String,
@@ -38,10 +36,12 @@ pub struct Live {
   resizing: tokio::sync::Mutex<()>,
   looking: tokio::sync::Mutex<()>,
   runs: watch::Sender<Runs>,
-  /// The program that was shown last, for how it has ended.
   shown: Mutex<Option<Held>>,
   stands: watch::Sender<Stands>,
   leaves: Leaves,
+  /// The names of what did not end at the last try. It is sent after each try that fails, also with the same names.
+  not_ended: watch::Sender<Option<String>>,
+  is_only_for_the_person: AtomicBool,
   tasks: Mutex<Vec<AbortOnDropHandle<()>>>,
 }
 
@@ -113,6 +113,8 @@ impl Live {
       shown: Mutex::default(),
       stands: watch::Sender::new(Stands::Free),
       leaves,
+      not_ended: watch::Sender::default(),
+      is_only_for_the_person: AtomicBool::new(false),
       tasks: Mutex::default(),
     });
     let (reads, waits) = (shared.clone(), shared.clone());
@@ -157,7 +159,6 @@ impl Live {
     }
   }
 
-  /// In the order of the calls.
   pub fn types(&self, input: Input) {
     let text = match input {
       Input::Typed(text) => text,
@@ -208,7 +209,6 @@ impl Live {
     now
   }
 
-  /// Of the program that was shown last, if it has ended and the system says it.
   pub fn code(&self) -> Option<i32> {
     locked(&self.shown).as_ref()?.code()
   }
@@ -217,7 +217,6 @@ impl Live {
     self.shared.ended.borrow().is_some()
   }
 
-  /// With the code of the shell.
   pub async fn shell_ended(&self) -> Option<i32> {
     let mut ended = self.shared.ended.subscribe();
     // As above.
@@ -247,22 +246,41 @@ impl Live {
         let mut is_closed = self.shared.is_closed.subscribe();
         let _ = timeout(LAST_WORDS, is_closed.wait_for(|closed| *closed)).await;
         self.runs.send_replace(Runs::Nothing);
+        self.not_ended.send_replace(None);
       }
       Err(left) => {
-        tracing::error!(left = names(left), "programs of a terminal do not end");
+        let names = names(left);
+        tracing::error!(left = names, "programs of a terminal do not end");
         (self.leaves)(left.iter().map(|program| (program.number, program.since)).collect()).await;
         self.stands.send_replace(Stands::Free);
+        self.not_ended.send_replace(Some(names));
       }
     }
     ended
   }
 
-  /// See [`Screen::begins_transcript`].
+  pub fn not_ended(&self) -> watch::Receiver<Option<String>> {
+    self.not_ended.subscribe()
+  }
+
+  pub fn who_types(&self) -> Types {
+    match self.is_only_for_the_person.load(Ordering::Relaxed) {
+      true => Types::OnlyThePerson,
+      false => Types::All,
+    }
+  }
+
+  pub fn lets(&self, types: &Types) {
+    let is_only_for_the_person = *types == Types::OnlyThePerson;
+    self
+      .is_only_for_the_person
+      .store(is_only_for_the_person, Ordering::Relaxed);
+  }
+
   pub fn begins_transcript(&self) -> u64 {
     self.shared.screen().begins_transcript()
   }
 
-  /// See [`Screen::told`].
   pub fn told(&self, transcript: u64, everything: bool) -> String {
     self.shared.screen().told(transcript, everything)
   }

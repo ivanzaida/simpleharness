@@ -73,7 +73,6 @@ unsafe impl Send for Pseudo {}
 pub struct Ending(Arc<Process>);
 
 impl Ending {
-  /// Blocks until the shell has ended.
   pub fn wait(self) -> Option<i32> {
     self.0.wait(None);
     self.0.code()
@@ -207,7 +206,6 @@ impl Console {
     }
   }
 
-  /// Whether none was left.
   fn ends_those_left(&self) -> bool {
     self.shell.end();
     if self.host.get().is_none() {
@@ -239,7 +237,6 @@ impl Console {
     Ok(self.host.get_or_init(|| (number, host)).0)
   }
 
-  /// With the shell.
   fn attached(&self) -> io::Result<Vec<Program>> {
     let host = self.host()?;
     let listed = list()?;

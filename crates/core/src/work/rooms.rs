@@ -22,7 +22,7 @@ use super::gate::{Gate, Pass, Shut};
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
-use super::terminals::Terminals;
+use super::terminals::{Terminals, not_ended};
 use super::worktrees::will_have;
 use crate::conversation::{Chat, Cover, since_1970, stopped, title};
 use crate::hidden::Hidden;
@@ -235,6 +235,18 @@ impl Rooms {
     let door = self.at_door(chat, Some(pass)).await;
     self.has_project(chat, &door.place).await?;
     Ok(door)
+  }
+
+  /// For what makes a task of a terminal: it works there as what an agent has begun does, so it has to be found when the project goes.
+  pub async fn enter_from_terminal(
+    self: &Arc<Self>,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    let can = async |_: &Place| Ok(());
+    self
+      .enter_at(&self.door_of_terminal(chat).await?, false, can, work)
+      .await
   }
 
   pub fn terminals(&self) -> &Arc<Terminals> {
@@ -453,6 +465,9 @@ impl Rooms {
     let place = self.place(chat);
     let nobody = place.stop(What::Everything).await;
     let done = async {
+      if let Some(names) = place.room().and_then(|room| room.tasks().terminal_not_ended()) {
+        return Err(not_ended(&names));
+      }
       self.terminals.ends_of(chat).await?;
       end().await
     };
