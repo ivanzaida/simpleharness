@@ -26,6 +26,7 @@ use crate::support::world::World;
 const GROUPS: &str = "1 waits for you, 2 running, 1 done";
 
 fn helpers(screen: &mut Screen<'_>, helper: Option<u32>) {
+  screen.desk.side.widen(520.0, true);
   screen.desk.side.open(Pane::Helpers { helper });
   screen.awaits_id("close-helpers");
   screen.settle();

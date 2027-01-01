@@ -1,5 +1,6 @@
 {
   "close": "Close side pane",
+  "edge": "Width of the side pane",
   "failed": "Failed",
   "file": {
     "also": "{{before}}, {{after}}",

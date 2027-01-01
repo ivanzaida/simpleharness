@@ -12,7 +12,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
   Changes, Context, Environment, Held, HeldFile, HeldFiles, Helpers, OnPress, OwnWorktree, Server, ServerState,
-  Servers, Tasks,
+  Servers, Tasks, WIDTH_OVER, card_if_any, column_over,
 };
 use simpleharness_ui::pane::{GoesOn, Helper, Room, Stands, Task};
 use simpleharness_ui::step::State;
@@ -37,6 +37,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
   all([
     component("details::column").within(COLUMN, "All cards, to be tried", ToTry::shown()),
+    lies_over(),
     component("details::card_if_any").within(COLUMN, "It opens and folds with its distance", Comes::shown()),
     environments(),
     changes(),
@@ -179,6 +180,19 @@ fn with_worktrees(card: Environment, is_open: bool) -> Element {
     });
     card.clone().with_worktrees(&shows_all, made.into())
   })
+}
+
+fn lies_over() -> Shown {
+  let of = |added, removed| Changes {
+    lines: Lines { added, removed },
+    on_press: nothing(),
+  };
+  let cards = [of(23, 1), of(12_412, 9_096)];
+  component("details::column_over").within(
+    WIDTH_OVER,
+    "Over the chat it is as high as its cards",
+    column_over(cards.map(Some).map(card_if_any)),
+  )
 }
 
 fn changes() -> Shown {
