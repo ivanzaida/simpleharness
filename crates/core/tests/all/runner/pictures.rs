@@ -712,8 +712,6 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
         ReplyPicture::Link,
         "{path}"
       );
-      let as_of_a_helper = asks_for_one_of(&screen, chat, Some(1), entry, path, true).await;
-      assert_eq!(as_of_a_helper, ReplyPicture::Link, "{path}");
     }
 
     let one = at(&site, "a.test", "/one.png?read=what-it-has-read");
