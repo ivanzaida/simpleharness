@@ -365,6 +365,7 @@ fn message_box_lets_a_word_of_an_input_method_end_before_the_message_goes_out_of
     screen.settle();
     assert_eq!(shown(&screen).draft.text.get_untracked(), "goabcdef");
     screen.compose(ends);
+    screen.wait(Duration::from_millis(100));
     screen.until("it is out of the box", |s| !shown(s).sending.get_untracked());
     screen.settle();
     assert_eq!(screen.value(TEXT), left);
