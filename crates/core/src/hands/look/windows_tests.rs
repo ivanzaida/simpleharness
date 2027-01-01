@@ -511,7 +511,7 @@ fn look_takes_no_picture_of_a_popup_that_is_not_drawn_yet() {
     side: 1000,
     pixels: 1_000_000,
   };
-  let picture = first.unwrap().picture(largest).unwrap();
+  let (picture, _) = first.unwrap().picture(largest, None).unwrap();
   let image = image::load_from_memory(&picture.image.bytes).unwrap().into_rgb8();
   assert_eq!(image.get_pixel(20, 60).0, [0, 0, 255]);
 }
