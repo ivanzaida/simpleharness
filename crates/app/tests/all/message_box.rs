@@ -301,6 +301,10 @@ fn message_box_sends_what_stood_there_at_enter_although_it_still_waits() {
   screen.settle();
   assert!(said(&stage).is_empty());
   screen.write(" and that");
+  screen.key("Ctrl+A");
+  screen.key("Backspace");
+  screen.key("Ctrl+Z");
+  assert_eq!(screen.value(TEXT), "Look at this and that");
   drop(read);
   screen.awaits_id(STOP);
   screen.settle();
