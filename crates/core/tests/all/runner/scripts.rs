@@ -53,6 +53,7 @@ pub async fn starts(screen: &Screen, set: &(ChatId, String, String), text: &str)
     text: text.into(),
     images: Vec::new(),
     command: Some(command(screen, project, name).await),
+    device: None,
   };
   screen
     .done(Ask::Say {
@@ -252,6 +253,7 @@ fn runner_brings_a_command_and_the_person_together_in_a_window() {
     let open = ForWindow::OpenChat {
       project,
       text: "And at that".into(),
+      servers: Default::default(),
     };
     let expected = [
       (chat, script.clone(), ForWindow::Fill("Look at it".into())),
@@ -415,6 +417,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       text: "/tidy".into(),
       images: Vec::new(),
       command: Some(command(&one, &project, "tidy").await),
+      device: None,
     };
     let picture = Image {
       media_type: "image/png".into(),

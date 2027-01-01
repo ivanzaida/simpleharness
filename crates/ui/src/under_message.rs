@@ -1,8 +1,6 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use jiff::tz::TimeZone;
-use lurq::animation::Transition;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::theme::IconSize;
@@ -13,15 +11,17 @@ use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::{Element, Style};
 use lurq::ui::{Button, ButtonPart};
 use simpleharness_link::changes::Lines;
+use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{icon_button, tip};
 use crate::copy::copy_under_message;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion;
 use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
 use crate::rows::changed_in;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, height};
 use crate::words::{MONTHS, local, whole};
 
 pub const HIGH: f32 = height::PANE_BUTTON;
@@ -29,8 +29,6 @@ pub const HIGH: f32 = height::PANE_BUTTON;
 /// Its symbol stands below the first letter of a reply, and the button around it reaches so much further to the left. What
 /// holds the row begins there.
 pub const LEFT_OF_WORDS: f32 = BUTTON_EDGE_TO_SYMBOL;
-
-const AS_A_MENU_OPENS: Duration = Duration::from_millis(160);
 
 const MINUTE: u64 = 60_000;
 const HOUR: u64 = 60 * MINUTE;
@@ -69,6 +67,8 @@ pub struct UnderMessage {
   pub at: u64,
   pub acts: Vec<Act>,
   pub sum: Option<Sum>,
+  /// The phone on which your message was written. It is always seen.
+  pub from: Option<Arc<str>>,
   pub shows: Shows,
 }
 
@@ -124,6 +124,7 @@ impl From<UnderMessage> for Element {
       at,
       acts,
       sum,
+      from,
       shows,
     } = row;
     let when = WhenProps {
@@ -136,6 +137,10 @@ impl From<UnderMessage> for Element {
       let id = format!("{id}-sum").into();
       let sum = Element::component_keyed::<Summed>("sum", SummedProps { id, sum });
       Row::new().flex_shrink(1.0).shrink_limit(ShrinkLimit::Drop).child(sum)
+    });
+    let from = from.map(|device| {
+      let id = format!("{id}-from").into();
+      Element::component_keyed::<FromDevice>("from", FromProps { id, device })
     });
     let has_acts = !acts.is_empty();
     let acts = acts.into_iter().map(|act| match act {
@@ -153,7 +158,7 @@ impl From<UnderMessage> for Element {
       .align_items(Alignment::Center)
       .interaction_group(true)
       .opacity(if shows == Shows::Always { 1.0 } else { 0.0 })
-      .transition(Transition::opacity().duration(AS_A_MENU_OPENS));
+      .transition(motion::fades());
     let row = row.within_style(Style::new().opacity(1.0));
     let row = match shows {
       Shows::WithTheFocus => row.within_hovered_style(Style::new().opacity(0.0)),
@@ -163,7 +168,16 @@ impl From<UnderMessage> for Element {
       Under::YourMessage => {
         let right = if has_acts { Space::Xs.px() } else { 0.0 };
         let when = Row::new().padding_right(right).child(when);
-        row.child(when).with_children(acts)
+        let row = row.child(when).with_children(acts);
+        match from {
+          None => row,
+          Some(from) => Row::new()
+            .height(HIGH)
+            .spacing(Space::Xs)
+            .align_items(Alignment::Center)
+            .child(row)
+            .child(from),
+        }
       }
       Under::Reply => {
         let left = if has_acts { Space::Xs.px() } else { LEFT_OF_WORDS };
@@ -258,6 +272,32 @@ impl Component for When {
 }
 
 #[derive(Clone, PartialEq)]
+struct FromProps {
+  id: Arc<str>,
+  device: Arc<str>,
+}
+
+struct FromDevice;
+
+impl Component for FromDevice {
+  type Props = FromProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (words, FromProps { id, device }) = (Words::of(ctx), ctx.props::<FromProps>().clone());
+    let says = words.t_args("under_message.from", [("device", &*written_out(&device))]);
+    Text::new(&says)
+      .id(id)
+      .variant(Type::Caption)
+      .color(Shade::Soft)
+      .nowrap()
+  }
+}
+
+#[derive(Clone, PartialEq)]
 struct SummedProps {
   id: Arc<str>,
   sum: Sum,
@@ -274,7 +314,7 @@ impl Component for Summed {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (words, SummedProps { id, sum }) = (Words::of(ctx), ctx.props::<SummedProps>().clone());
-    let says = |says: Arc<str>| Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap();
+    let says = |says: Arc<str>| even_digits(Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap());
     let lines = sum.lines.filter(|lines| lines.added + lines.removed > 0);
     Row::new()
       .id(id)

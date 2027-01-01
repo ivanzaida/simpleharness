@@ -1,0 +1,40 @@
+{
+  "title": "Chats",
+  "needs_you": "Needs You",
+  "search": "Search",
+  "close_search": "Close the search",
+  "settings": "Settings",
+  "new": "New Chat",
+  "nothing": "No chat or project has these words in its name. What was said in chats isn’t searched.",
+  "archived": "{{project}}, archived",
+  "place": "{{project}} · {{computer}}",
+  "computers": {
+    "one": "{{count}} computer",
+    "other": "{{count}} computers"
+  },
+  "loading": "Loading Chats",
+  "from_one": "From {{computer}}.",
+  "from_two": "From {{first}} and {{second}}.",
+  "from_many": {
+    "one": "From {{count}} computer.",
+    "other": "From {{count}} computers."
+  },
+  "no_chats": "No Chats Yet",
+  "no_chats_text": "Begin one here with the button below, or at your computer.",
+  "no_projects": "No Projects Yet",
+  "no_projects_text": "Add a project at your computer first. Then you can begin a chat here.",
+  "wants_command": "Wants to run a command",
+  "wants_change": "Wants to change a file",
+  "has_question": "Has a question",
+  "has_plan": "Has a plan",
+  "new_answer": "New answer",
+  "stopped": "Stopped",
+  "from_yours": "From your computers.",
+  "loads": "The chats of {{computer}} are loading.",
+  "all_offline": "No Computer Is Online",
+  "all_offline_text": "They connect by themselves once they’re back.",
+  "relay_is_silent": "{{relay}} doesn’t answer. This iPhone tries again by itself.",
+  "not_in_the_relay": "{{relay}} no longer knows this iPhone. Disconnect it in Settings, and connect it anew.",
+  "wants": "Wants your permission",
+  "failed": "Gave up"
+}

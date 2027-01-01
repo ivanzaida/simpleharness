@@ -10,6 +10,14 @@
     "one": "{{count}} tool, always on",
     "other": "{{count}} tools, always on"
   },
+  "built_in_tools_on_every": {
+    "one": "{{count}} tool on every computer, always on",
+    "other": "{{count}} tools on every computer, always on"
+  },
+  "built_in_tools_on_one": {
+    "one": "{{count}} tool on {{computer}}, always on",
+    "other": "{{count}} tools on {{computer}}, always on"
+  },
   "none_yet": "No servers yet. A server gives every agent more tools, such as your issues, a database or a browser.",
   "on": "On",
   "said": "What the server said",

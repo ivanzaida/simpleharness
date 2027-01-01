@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::panic::resume_unwind;
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -11,16 +12,19 @@ use simpleharness_link::chat::{ChatId, Entry, Next, Suggestion, Waiting};
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
+use simpleharness_link::project::Origin;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::Update;
 use simpleharness_link::woken::Untold;
+use simpleharness_link::worktree::Worktree;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
@@ -172,7 +176,7 @@ impl Queue {
           .entered
           .iter()
           .copied()
-          .filter(|(_, entry)| *entry > point)
+          .filter(|(_, entry)| known.is_none() || *entry > point)
           .collect(),
         takes_messages: true,
         entries: entries.pop().unwrap_or_default(),
@@ -212,9 +216,13 @@ struct Before {
   settings: Settings,
   servers: Vec<ServerStatus>,
   held: Vec<HeldFile>,
+  not_read: Vec<NotRead>,
+  origins: BTreeMap<String, Option<Origin>>,
+  trees: Vec<Worktree>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
   update: Update,
+  storage: Option<Storage>,
   crash: Option<Box<Crash>>,
   chats: BTreeMap<ChatId, Known>,
 }
@@ -230,6 +238,10 @@ struct Known {
   entered: usize,
   goal: Option<Goal>,
   suggestion: Option<Suggestion>,
+}
+
+fn trees(world: &World) -> Vec<Worktree> {
+  world.trees.iter().map(|tree| tree.worktree.clone()).collect()
 }
 
 impl Before {
@@ -250,9 +262,13 @@ impl Before {
       settings: world.settings.clone(),
       servers: world.servers.clone(),
       held: world.held.clone(),
+      not_read: world.not_read.clone(),
+      origins: world.origins.clone(),
+      trees: trees(world),
       limits: world.limits.clone(),
       usage: world.usage.clone(),
       update: world.update.clone(),
+      storage: world.storage.clone(),
       crash: world.crash.clone(),
       chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
     }
@@ -305,6 +321,15 @@ impl Inside {
     if world.held != before.held {
       queue.put_for_all(follow, &News::Held(world.held.clone()));
     }
+    if world.not_read != before.not_read {
+      queue.put_for_all(follow, &News::NotRead(world.not_read.clone()));
+    }
+    if world.origins != before.origins {
+      queue.put_for_all(follow, &News::Origins(world.origins.clone()));
+    }
+    if trees(world) != before.trees {
+      queue.put_for_all(follow, &News::WorktreesChanged);
+    }
     if world.limits != before.limits {
       queue.put_for_all(follow, &News::Limits(world.limits.clone()));
     }
@@ -313,6 +338,11 @@ impl Inside {
     }
     if world.update != before.update {
       queue.put_for_all(follow, &News::Update(world.update.clone()));
+    }
+    if let Some(storage) = &world.storage
+      && world.storage != before.storage
+    {
+      queue.put_for_all(follow, &News::Storage(storage.clone()));
     }
     if world.crash != before.crash {
       queue.put_for_all(follow, &News::Crash(world.crash.clone()));
@@ -371,10 +401,17 @@ impl Inside {
     self.follow.retain(|other| !other.is(window));
     self.follow.push(window.clone());
     let world = &self.world;
+    if let Some(storage) = &world.storage {
+      self
+        .queue
+        .put(To::Window(window.clone()), News::Storage(storage.clone()));
+    }
     for news in [
       News::Settings(world.settings.clone()),
       News::Servers(world.servers.clone()),
       News::Held(world.held.clone()),
+      News::NotRead(world.not_read.clone()),
+      News::Origins(world.origins.clone()),
       News::Limits(world.limits.clone()),
       News::Usage(world.usage.clone()),
       News::Update(world.update.clone()),
@@ -795,9 +832,12 @@ impl Here {
     let (done, wait) = oneshot::channel();
     self.does(life, |inside| {
       inside.world.has_sign_in(&to)?;
-      inside.sign_ins.insert(to, done);
-      let page = Url::parse(SIGN_IN_PAGE).expect("it is an address");
-      inside.queue.put(To::Window(window.clone()), News::Show(page));
+      inside.sign_ins.insert(to.clone(), done);
+      let usual = || Url::parse(SIGN_IN_PAGE).expect("it is an address");
+      let page = inside.world.sign_in_page.clone().unwrap_or_else(usual);
+      inside
+        .queue
+        .put(To::Window(window.clone()), News::SignInAt { page, to });
       Ok(())
     })??;
     tokio::select! {
@@ -874,16 +914,39 @@ impl Service for Served {
   }
 }
 
-pub(super) struct Door(pub Arc<Here>);
+pub(super) struct Door {
+  pub here: Arc<Here>,
+  /// The name of the other computer, if the runner is on one.
+  pub elsewhere: Option<&'static str>,
+}
 
 impl Runner for Door {
+  fn works_in(&self, folder: PathBuf) -> BoxFuture<'_, Result<(), Told>> {
+    let is_the_one = |reach: &mut Reach| {
+      let is_named = matches!(reach, Reach::NoData(why) if why.sentence.contains(&*folder.to_string_lossy()));
+      if is_named {
+        *reach = Reach::Works;
+      }
+      is_named
+    };
+    let found = match self.here.reach.send_if_modified(is_the_one) {
+      true => Ok(()),
+      false => Err(Told::said("No data here.")),
+    };
+    Box::pin(async { found })
+  }
+
   fn name(&self) -> &str {
-    "This PC"
+    self.elsewhere.unwrap_or("This PC")
+  }
+
+  fn is_on_this_computer(&self) -> bool {
+    self.elsewhere.is_none()
   }
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
     Box::pin(async move {
-      let mut reach = self.0.reach.subscribe();
+      let mut reach = self.here.reach.subscribe();
       let how = reach.wait_for(|reach| *reach != Reach::Waits).await;
       let name = self.name().to_owned();
       match how.as_deref() {
@@ -891,17 +954,22 @@ impl Runner for Door {
           let why = Told::said(why);
           return Err(RunnerError::NotStarted { name, why });
         }
+        Ok(Reach::NoData(why)) => return Err(RunnerError::NoData { why: why.clone() }),
         Ok(Reach::Older(version)) => {
           let version = version.clone();
           return Err(RunnerError::OtherVersion { name, version });
+        }
+        Ok(Reach::Newer(version)) => {
+          let version = version.clone();
+          return Err(RunnerError::NewerVersion { name, version });
         }
         _ => {}
       }
       drop(how);
       let (window, runner) = tokio::io::duplex(1 << 16);
-      let mut inside = self.0.inside();
+      let mut inside = self.here.inside();
       let served = Served {
-        here: self.0.clone(),
+        here: self.here.clone(),
         life: inside.life,
       };
       let serving = tokio::spawn(serve_one(way(runner), Arc::new(served)));
@@ -912,7 +980,7 @@ impl Runner for Door {
   }
 }
 
-fn way(end: tokio::io::DuplexStream) -> Way {
+pub(super) fn way(end: tokio::io::DuplexStream) -> Way {
   let (incoming, outgoing) = tokio::io::split(end);
   Way {
     incoming: Box::new(incoming),

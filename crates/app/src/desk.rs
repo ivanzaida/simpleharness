@@ -1,11 +1,13 @@
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::runner::Runner;
+use simpleharness_link::settings::Settings;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::window::Around;
@@ -15,19 +17,30 @@ use url::Url;
 
 use crate::chat::asking;
 use crate::crashed::Faults;
-use crate::known::{Connection, Known, Mend, SignInTo};
+use crate::devices::Devices;
+use crate::known::{Connection, KeptWith, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
+use crate::projects;
 use crate::settings::choice::Choices;
+use crate::way::Computer;
 use crate::web::Web;
 use crate::web::pages::Pages;
 use crate::web::rules::is_web;
+
+/// The window is not to leave by itself what somebody writes by then.
+const WAITS_FOR: u64 = Duration::from_secs(60).as_millis() as u64;
 
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
 
 pub struct Inner {
+  pub computer: Computer,
+  /// As the relay names it. `None` for this one.
+  pub device: Option<Arc<str>>,
   pub known: Known,
+  /// `None` in a window that works with another computer: the devices are those of this one.
+  pub devices: Option<Devices>,
   pub places: Places,
   pub side: Side,
   pub dialogs: Dialogs,
@@ -38,10 +51,36 @@ pub struct Inner {
   pub outside: Arc<dyn Outside>,
   pub pages: Pages,
   pub window: WindowHandle,
-  wanted: Signal<Option<ChatId>>,
+  /// Of the projects in its settings, and the same while anything else in there changes.
+  pub folders: Memo<Arc<[String]>>,
+  wanted: Signal<Option<Wanted<ChatId>>>,
   runtime: Handle,
-  _ticking: AbortOnDropHandle<()>,
+  all: All,
+  _ticking: Option<AbortOnDropHandle<()>>,
   _rules: Vec<Effect>,
+}
+
+type All = Arc<OnceLock<Box<dyn Fn() -> Vec<Desk> + Send + Sync>>>;
+
+struct Parts {
+  all: All,
+  computer: Computer,
+  device: Option<Arc<str>>,
+  kept_with: KeptWith,
+  runner: Arc<dyn Runner>,
+  web: Arc<dyn Web>,
+  devices: Option<Devices>,
+  places: Places,
+  side: Side,
+  dialogs: Dialogs,
+  keys: Keys,
+  choices: Choices,
+  faults: Faults,
+  clock: Clock,
+  outside: Arc<dyn Outside>,
+  window: WindowHandle,
+  runtime: Handle,
+  ticking: Option<AbortOnDropHandle<()>>,
 }
 
 impl Deref for Desk {
@@ -61,6 +100,7 @@ impl PartialEq for Desk {
 impl Desk {
   pub fn new(
     runner: Arc<dyn Runner>,
+    devices: Option<Devices>,
     clock: Clock,
     outside: Arc<dyn Outside>,
     web: Arc<dyn Web>,
@@ -68,7 +108,97 @@ impl Desk {
     runtime: Handle,
   ) -> Self {
     let places = Places::new(Place::NewChat { project: None });
-    let (side, dialogs) = (Side::default(), Dialogs::default());
+    let dialogs = Dialogs::default();
+    let ticking = {
+      let clock = clock.clone();
+      runtime.spawn(async move { clock.tick().await })
+    };
+    let kept_with = match runner.is_on_this_computer() {
+      true => KeptWith::ItsRunner,
+      false => KeptWith::Nobody,
+    };
+    Self::with(Parts {
+      all: All::default(),
+      computer: Computer::THIS,
+      device: None,
+      kept_with,
+      runner,
+      web,
+      devices,
+      keys: Keys::new(dialogs.clone(), places.way().is_window_in_front().clone()),
+      places,
+      side: Side::default(),
+      dialogs,
+      choices: Choices::default(),
+      faults: Faults::default(),
+      clock,
+      outside,
+      window,
+      runtime,
+      ticking: Some(AbortOnDropHandle::new(ticking)),
+    })
+  }
+
+  /// For another computer in the same window.
+  pub(crate) fn beside(&self, computer: Computer, device: &str, runner: Arc<dyn Runner>, web: Arc<dyn Web>) -> Self {
+    let own: Arc<OnceLock<Weak<Inner>>> = Arc::default();
+    let dialogs = {
+      let own = own.clone();
+      let provides = move |ctx: &mut Ctx| {
+        if let Some(desk) = own.get().and_then(Weak::upgrade) {
+          ctx.provide(Self(desk));
+        }
+      };
+      self.dialogs.within(computer.0.into(), provides)
+    };
+    let desk = Self::with(Parts {
+      all: self.all.clone(),
+      computer,
+      device: Some(device.into()),
+      kept_with: KeptWith::RunnerHere {
+        here: self.known.clone(),
+        computer: device.into(),
+      },
+      runner,
+      web,
+      devices: None,
+      places: self.places.beside(computer),
+      side: self.side.beside(),
+      dialogs,
+      keys: self.keys.clone(),
+      choices: Choices::default(),
+      faults: Faults::default(),
+      clock: self.clock.clone(),
+      outside: self.outside.clone(),
+      window: self.window.clone(),
+      runtime: self.runtime.clone(),
+      ticking: None,
+    });
+    let _ = own.set(Arc::downgrade(&desk.0));
+    desk
+  }
+
+  fn with(parts: Parts) -> Self {
+    let Parts {
+      all,
+      computer,
+      device,
+      kept_with,
+      runner,
+      web,
+      devices,
+      places,
+      side,
+      dialogs,
+      keys,
+      choices,
+      faults,
+      clock,
+      outside,
+      window,
+      runtime,
+      ticking,
+    } = parts;
     let known = Known::new(
       runner,
       clock.clone(),
@@ -76,39 +206,41 @@ impl Desk {
       places.clone(),
       side.clone(),
       runtime.clone(),
+      kept_with,
     );
-    let ticking = {
-      let clock = clock.clone();
-      runtime.spawn(async move { clock.tick().await })
-    };
-    let answered = {
-      let (known, side) = (known.clone(), side.clone());
-      Effect::new(move || {
-        let asked = known.shown().get().asked.get();
-        side.asked(|question| asked.iter().any(|asked| asked.number == question));
-      })
-    };
-    let proposed = asking::opens_what_is_proposed(known.clone(), side.clone());
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
-    let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
+    let pages = Pages::new(web, &known, (&side, &places), &keys, clock.clone(), runtime.clone());
+    let folders = {
+      let settings = known.settings().clone();
+      Memo::new(move || {
+        let of = |settings: &Settings| settings.projects.iter().map(|own| own.folder.clone()).collect();
+        settings.with(|settings| of(settings))
+      })
+    };
+    let proposed = asking::follows_what_is_proposed(known.clone(), side.clone(), pages.clone());
     Self(Arc::new(Inner {
+      all,
+      computer,
+      device,
       known,
-      keys: Keys::new(dialogs.clone(), places.in_front().clone()),
+      devices,
+      keys,
       places,
       side,
       dialogs,
-      choices: Choices::default(),
-      faults: Faults::default(),
+      choices,
+      faults,
       clock,
       outside,
       pages,
       window,
+      folders,
       wanted,
       runtime,
-      _ticking: AbortOnDropHandle::new(ticking),
-      _rules: vec![answered, proposed, opened],
+      _ticking: ticking,
+      _rules: vec![proposed, opened],
     }))
   }
 
@@ -128,28 +260,32 @@ impl Desk {
     }
   }
 
-  /// Also from the settings: the chat that was shown last is still known there.
   pub fn new_chat(&self) {
-    let settings = self.known.settings().get_untracked();
-    let last = || self.known.shown().get_untracked().project.get_untracked();
-    let project = self.known.project_of_draft().or_else(last);
-    let project = project.filter(|folder| settings.project(folder).is_some());
-    let first = || settings.projects.first().map(|first| first.folder.clone());
-    let Some(project) = project.or_else(first) else {
-      return;
-    };
-    let new = Place::NewChat { project: Some(project) };
-    let now = self.places.now().get_untracked();
-    // The page that the window begins with shows this one already, so there would be a step back to the same.
-    if now == (Place::NewChat { project: None }) {
-      self.places.becomes(&now, &new);
-    }
-    self.places.go(new);
+    projects::new_chat(self);
+  }
+
+  /// With those of the other computers in the same window. This computer is the first.
+  pub fn all(&self) -> Vec<Self> {
+    let all = self.all.get().map(|all| all()).unwrap_or_default();
+    if all.is_empty() { vec![self.clone()] } else { all }
+  }
+
+  pub(crate) fn stands_among(&self, all: impl Fn() -> Vec<Self> + Send + Sync + 'static) {
+    let _ = self.all.set(Box::new(all));
   }
 
   /// As soon as the runner has told which chats there are. If it is not among them, the window stays as it is.
   pub fn opens(&self, chat: ChatId) {
-    self.wanted.set(Some(chat));
+    self.opens_what_is(self.wants(chat));
+  }
+
+  pub(crate) fn opens_what_is(&self, wanted: Wanted<ChatId>) {
+    self.wanted.set(Some(wanted));
+  }
+
+  pub(crate) fn wants<T>(&self, what: T) -> Wanted<T> {
+    let since = self.known.clock().now();
+    Wanted { what, since }
   }
 
   pub fn comes_to_front(&self) {
@@ -202,15 +338,32 @@ impl Desk {
   }
 }
 
-fn opens_what_is_wanted(known: Known, places: Places, wanted: Signal<Option<ChatId>>) -> Effect {
+/// By a press of the person, who does something else if nothing comes of it for long.
+#[derive(Clone)]
+pub(crate) struct Wanted<T> {
+  pub what: T,
+  since: u64,
+}
+
+impl<T> Wanted<T> {
+  pub fn map<U>(self, other: impl FnOnce(T) -> U) -> Wanted<U> {
+    Wanted {
+      what: other(self.what),
+      since: self.since,
+    }
+  }
+}
+
+fn opens_what_is_wanted(known: Known, places: Places, wanted: Signal<Option<Wanted<ChatId>>>) -> Effect {
   Effect::new(move || {
     let is_there = known.connection().with(|connection| *connection == Connection::There);
-    let Some(chat) = wanted.get().filter(|_| is_there) else {
+    let Some(Wanted { what, since }) = wanted.get().filter(|_| is_there) else {
       return;
     };
     wanted.set(None);
-    let place = Place::Chat(chat);
-    if known.has(&place) {
+    let place = Place::Chat(what);
+    let is_still_wanted = known.clock().now().saturating_sub(since) < WAITS_FOR;
+    if is_still_wanted && known.has(&place) {
       places.go(place);
     }
   })

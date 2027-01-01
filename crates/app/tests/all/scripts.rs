@@ -8,6 +8,7 @@ use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Ask, Reply as Answer};
 use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::*;
+use simpleharness_link::server::Switches;
 use simpleharness_link::turn::{Step, ToolAnswer, ToolCall};
 
 use crate::support::conversation::who;
@@ -545,7 +546,7 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
     file: Some("lib/tidy.js".into()),
     line: Some(12),
     kind: FaultKind::Threw,
-    words: "timetable.png cannot be read.".into(),
+    words: "`timetable.png` cannot be read.".into(),
   };
   tells(&stage, run, ScriptNews::Ended(ScriptEnded::Failed(fault)));
   let picture = format!("script-{picture}-picture-1");
@@ -564,8 +565,8 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
     assert!(!all.contains(hidden), "{hidden}: {all}");
   }
   let link = format!("script-{file}-file");
-  let mut last = screen.bounds(&reason);
-  for id in [&picture, &link, &format!("script-{markdown}-reply")] {
+  let mut last = screen.bounds(&line);
+  for id in [&picture, &link, &format!("script-{markdown}-reply"), &reason] {
     let now = screen.bounds(id);
     assert!(
       now.y >= last.y + last.height && now.x == below.x,
@@ -596,6 +597,44 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
   assert!(screen.desk.side.shows(&pane));
   screen.click(&picture);
   screen.awaits_id("picture-over");
+}
+
+#[test]
+fn script_that_never_began_does_not_say_that_it_ran() {
+  for (began, how, says, never) in [
+    (false, ScriptEnded::Stopped, "not started", "Ran"),
+    (false, ScriptEnded::Interrupted, "interrupted", "Ran"),
+    (true, ScriptEnded::Stopped, "stopped", "not started"),
+    (true, ScriptEnded::Interrupted, "interrupted", "not started"),
+  ] {
+    let stage = stage();
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let run = starts(&stage, "/tidy");
+    if began {
+      tells(&stage, run, ScriptNews::Starts);
+    }
+    tells(&stage, run, ScriptNews::Ended(how));
+    let line = format!("script-{run}");
+    screen.until("it is over", |s| s.is_there(&line) && s.text(&line).contains(says));
+    let text = screen.text(&line);
+    let verb = if began { "Ran" } else { "Run" };
+    assert!(text.contains(verb) && !text.contains(never), "{text}");
+  }
+}
+
+#[test]
+fn script_that_cannot_be_used_says_why_without_backticks() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let run = starts(&stage, "/tidy");
+  let why = simpleharness_link::told::Told::said("`lib/tidy.js` was removed.");
+  tells(&stage, run, ScriptNews::Ended(ScriptEnded::Unusable(why)));
+  let reason = format!("script-{run}-reason");
+  screen.awaits_id(&reason);
+  assert_eq!(screen.text(&reason), "lib/tidy.js was removed.");
+  assert!(screen.text(&format!("script-{run}")).contains("failed"));
 }
 
 #[test]
@@ -740,6 +779,7 @@ fn script_drafts_remain_unsent_and_preserve_what_is_written() {
   stage.tells(&fill(ForWindow::OpenChat {
     project: FERRY_TIMES.into(),
     text: "another".into(),
+    servers: Switches::new(),
   }));
   screen.until("new draft", |s| s.value("message-text") == "another");
   assert!(
@@ -787,12 +827,17 @@ fn script_approval_says_when_the_mode_will_ask_again() {
 }
 
 fn open_from_script(stage: &Stage, project: &str) {
+  open_with(stage, project, Switches::new());
+}
+
+fn open_with(stage: &Stage, project: &str, servers: Switches) {
   stage.tells(&simpleharness_link::messages::News::FromScript {
     chat: CSV,
     script: script(),
     what: ForWindow::OpenChat {
       project: project.into(),
       text: "another".into(),
+      servers,
     },
   });
 }
@@ -861,6 +906,40 @@ fn script_open_chat_keeps_an_occupied_box_in_its_own_project() {
 }
 
 #[test]
+fn script_open_chat_takes_along_what_is_switched_in_the_chat_it_came_from() {
+  for is_occupied in [false, true] {
+    let stage = stage();
+    let switches = Switches::from([("GitHub".to_owned(), false)]);
+    let mut screen = Screen::on(&stage);
+    screen.key("Ctrl+N");
+    screen.settle();
+    let first = screen.desk.known.shown().get_untracked();
+    first.chosen_servers.set([("Postgres".to_owned(), false)].into());
+    if is_occupied {
+      first.draft.text.set("mine".into());
+    }
+    screen.open(CSV);
+    open_with(&stage, scene::NOTES_SITE, switches.clone());
+    screen.until("the draft", |s| s.value("message-text") == "another");
+    let draft = screen.desk.known.shown().get_untracked();
+    screen.until("it is told", |_| draft.switches() == switches);
+    draft.send();
+    screen.until("it has begun", |_| {
+      draft.listed.get_untracked().is_some() && draft.draft.is_empty()
+    });
+    assert_eq!(draft.switches(), switches);
+    let id = draft.number.get_untracked().unwrap();
+    assert_eq!(
+      stage.world(|world| world.chat(id).unwrap().listed.servers.clone()),
+      switches
+    );
+    if is_occupied {
+      assert_eq!(first.switches(), [("Postgres".to_owned(), false)].into());
+    }
+  }
+}
+
+#[test]
 fn script_open_chat_preserves_the_target_projects_worktree_choice() {
   use simpleharness_link::worktree::{Obstacle, Worktrees};
 
@@ -904,7 +983,9 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
     assert_eq!(draft.project.get_untracked().as_deref(), Some(FERRY_TIMES));
     assert_eq!(
       stage.asked(|ask| match ask {
-        Ask::BeginDraft { project, in_worktree } if project == FERRY_TIMES => Some(*in_worktree),
+        Ask::BeginDraft {
+          project, in_worktree, ..
+        } if project == FERRY_TIMES => Some(*in_worktree),
         _ => None,
       }),
       [in_worktree]

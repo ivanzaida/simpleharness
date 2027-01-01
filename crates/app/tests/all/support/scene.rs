@@ -223,6 +223,7 @@ fn settings() -> Settings {
     ..Project::default()
   };
   Settings {
+    server_marks: Default::default(),
     general: General {
       start_with: Some(CLAUDE.to_owned()),
       mode: Mode::Write,
@@ -868,6 +869,7 @@ fn runs_the_tests(chat: &mut Conversation, until: Far) {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   chat.prints(1, "   Compiling ferry-times v0.4.0\n");
   chat.wait(4);
@@ -984,6 +986,7 @@ pub fn csv_server_runs() -> Conversation {
     background: true,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   chat.prints(2, SERVER_PRINTED);
   chat.gives(

@@ -9,7 +9,7 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, DefinedClass, class, define_class, msg_send};
 
 use super::comes_with;
-use crate::desk::Desk;
+use crate::computers::Computers;
 
 const WITH_SOUND: usize = 1 << 1;
 const IN_THE_LIST: usize = 1 << 3;
@@ -22,7 +22,7 @@ define_class!(
   // SAFETY: `NSObject` asks nothing of what is made from it, and there is no `Drop`.
   #[unsafe(super(NSObject))]
   #[name = "SimpleharnessHearsNotices"]
-  #[ivars = Desk]
+  #[ivars = Computers]
   struct Hears;
 
   impl Hears {
@@ -43,9 +43,9 @@ define_class!(
 );
 
 /// Before the window runs, for macOS tells what it was started with only once.
-pub fn hears(desk: &Desk) {
-  let own = desk.clone();
-  desk.window.on_app_event(move |event| {
+pub fn hears(computers: &Computers) {
+  let own = computers.clone();
+  computers.here().window.on_app_event(move |event| {
     if let AppEvent::OpenUrl(address) = event {
       comes_with(&own, address);
     }
@@ -57,7 +57,7 @@ pub fn hears(desk: &Desk) {
     if name.is_none() {
       return;
     }
-    let hears: Retained<Hears> = msg_send![super(Hears::alloc().set_ivars(desk.clone())), init];
+    let hears: Retained<Hears> = msg_send![super(Hears::alloc().set_ivars(computers.clone())), init];
     let center: Retained<AnyObject> = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
     let _: () = msg_send![&*center, setDelegate: &*hears];
     // The center does not keep it.

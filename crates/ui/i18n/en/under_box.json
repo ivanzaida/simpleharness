@@ -11,6 +11,12 @@
   "in_new_worktree": "In a new worktree",
   "in_project": "In the project",
   "new_worktree": "New worktree",
+  "not_committed": {
+    "one": "{{count}} file not committed",
+    "other": "{{count}} files not committed"
+  },
+  "offline": "offline",
+  "own_copies": "Each has its own copy. What is committed and pushed on one can be pulled on the other.",
   "plan_first": "Plan first, then {{mode}}",
   "tools_on": {
     "one": "{{count}} tool on",

@@ -12,14 +12,14 @@ use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::code::{self, Stands};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{nothing, pane};
+use simpleharness_ui::pane::{Sum, nothing, pane};
 use simpleharness_ui::picture::{self, OpenPicture};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::{is_absolute, split_path};
 
 use crate::desk::Desk;
 use crate::place::Pane;
-use crate::side::panes::{Following, Got, OnePaneProps, Top};
+use crate::side::panes::{Following, Got, OnePaneProps};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -54,7 +54,6 @@ fn read(reply: Reply) -> Option<Read> {
 }
 
 pub struct File {
-  top: Top,
   following: Following<Read>,
   on_beside: Arc<dyn Fn() + Send + Sync>,
 }
@@ -63,9 +62,9 @@ impl Component for File {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, open, .. }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
     let ask = {
-      let (chat, pane) = (chat.clone(), open.pane.clone());
+      let (chat, pane) = (chat.clone(), pane.clone());
       move || match &pane {
         Pane::File { path } => Some(Ask::File {
           // The worktrees lie in the project, so from there each whole path of a file in one is found.
@@ -78,7 +77,7 @@ impl Component for File {
         _ => None,
       }
     };
-    let following = Following::begin(ctx, &desk, &chat, ask, read);
+    let following = Following::begin(ctx, &desk, &chat, Some(pane), ask, read);
     ctx.on_effect({
       let (in_front, again) = (desk.places.in_front().clone(), following.again());
       let was_in_front = AtomicBool::new(true);
@@ -91,7 +90,6 @@ impl Component for File {
       }
     });
     Self {
-      top: Top::new(&desk, &open.pane),
       following,
       on_beside: Arc::new(|| {}),
     }
@@ -100,13 +98,16 @@ impl Component for File {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<OnePaneProps>().clone();
     let got = self.following.got.get();
-    let path: Arc<str> = match (&got, &props.open.pane) {
+    let path: Arc<str> = match (&got, &props.pane) {
       (Got::Is(read), _) => read.path.clone(),
       (_, Pane::File { path }) => path.as_str().into(),
       _ => Arc::default(),
     };
     let (name, folder) = split_path(&path);
-    let pane = pane(self.top.heading(&props, name, Some(folder.to_owned()), None));
+    let pane = pane(Sum {
+      note: Some(folder.into()),
+      lines: None,
+    });
     let words = Words::of(ctx);
     let holds = match got {
       Got::NotYet => return pane,

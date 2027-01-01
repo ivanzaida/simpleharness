@@ -361,7 +361,12 @@ impl Component for WhatChanged {
   }
 }
 
-fn closes_if(ctx: &mut Ctx, desk: &Desk, opened: Opened, is_over: impl Fn() -> bool + Send + Sync + 'static) {
+pub(crate) fn closes_if(
+  ctx: &mut Ctx,
+  desk: &Desk,
+  opened: Opened,
+  is_over: impl Fn() -> bool + Send + Sync + 'static,
+) {
   let dialogs = desk.dialogs.clone();
   ctx.on_effect(move || {
     if is_over() {

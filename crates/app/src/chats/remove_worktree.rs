@@ -7,7 +7,7 @@ use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
-use simpleharness_link::worktree::{Look, WorktreeId};
+use simpleharness_link::worktree::{Look, Stand, WorktreeId};
 use simpleharness_ui::controls::{main, quiet, spinner};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
@@ -15,10 +15,12 @@ use simpleharness_ui::rows::{card, row};
 
 use super::losses::{Asked, Losses, Told, commits, has_grown, is_at_a_branch, unmerged};
 use super::menu::{Elsewhere, listed};
+use crate::apart::Apart;
+use crate::chat::mail::title_or_new;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Again;
-use crate::place::Opened;
+use crate::place::{Opened, Place};
 use crate::side::worktree::{branch_or_commit, busy, name, whole};
 
 #[derive(Clone, PartialEq)]
@@ -32,6 +34,8 @@ pub struct RemoveWorktree {
   desk: Desk,
   asked: Asked<Arc<Look>>,
   errand: Errand,
+  /// There nothing else says which chat it is.
+  is_in_settings: bool,
   _is_there: Memo<bool>,
 }
 
@@ -78,10 +82,12 @@ impl Component for RemoveWorktree {
         }
       }
     });
+    let is_in_settings = matches!(desk.places.now().get_untracked(), Place::Settings(_));
     Self {
       desk,
       asked,
       errand,
+      is_in_settings,
       _is_there: is_there,
     }
   }
@@ -103,26 +109,35 @@ impl Component for RemoveWorktree {
       .as_ref()
       .and_then(|losses| losses.seen.get(&worktree).cloned())
       .unwrap_or_default();
+    let is_gone = look
+      .as_ref()
+      .is_some_and(|look| matches!(look.stand, Stand::Gone | Stand::Replaced));
+    // There it only leaves the list, also if the folder was lost after this was opened.
+    let ask = match is_gone && self.is_in_settings {
+      true => Ask::ForgetWorktree(worktree),
+      false => Ask::RemoveWorktree { worktree, seen },
+    };
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_removing)
       .disabled(is_away || !self.asked.is_there() || !is_free || is_in_the_way)
       .on_click(presses.once(
         &format!("remove-{}", self.asked.number_of_answer()),
-        self.removes(chat, worktree, seen, opened.clone()),
+        self.removes(chat, worktree, ask, opened.clone()),
       ));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
     };
+    let of = self.is_in_settings.then(|| Of::chat(&words, &self.desk, chat));
     let card_of_branch = match &look {
-      Some(look) => Some(branch(&words, look)),
+      Some(look) => Some(branch(&words, look, of.as_ref())),
       None if cannot_look.is_some() => None,
       None => Some(row(&words.t("worktrees.looks")).leading(spinner()).into()),
     };
     let what_goes = look.as_deref().map(|look| {
       let loses_it_too = loses_it_too(&words, look, chat);
-      let what_goes = [Some(what_stays(&words, look)), loses_it_too];
+      let what_goes = [Some(what_stays(&words, look, of.as_ref())), loses_it_too];
       says(&what_goes.into_iter().flatten().collect::<Vec<_>>().join(" "))
     });
     let why = self.errand.refused().or(cannot_look);
@@ -142,13 +157,7 @@ impl Component for RemoveWorktree {
 }
 
 impl RemoveWorktree {
-  fn removes(
-    &self,
-    chat: ChatId,
-    worktree: WorktreeId,
-    seen: String,
-    opened: Opened,
-  ) -> impl Fn() + Send + Sync + use<> {
+  fn removes(&self, chat: ChatId, worktree: WorktreeId, ask: Ask, opened: Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, errand) = (self.desk.clone(), self.errand.clone());
     move || {
       let (dialogs, known, asks) = (desk.dialogs.clone(), desk.known.clone(), opened.clone());
@@ -156,8 +165,8 @@ impl RemoveWorktree {
         let (all, opened) = (desk.dialogs.all().clone(), opened.clone());
         move || all.with_untracked(|all| all.contains(&opened))
       };
-      let seen = seen.clone();
-      Elsewhere::of(&desk, chat).ask(&errand, Ask::RemoveWorktree { worktree, seen }, is_seen, move || {
+      Elsewhere::of(&desk, chat).ask(&errand, ask.clone(), is_seen, move || {
+        known.has_removed_worktree(worktree);
         dialogs.close(&asks);
         known.looks_at_worktree(worktree, Again::AtOnce);
       });
@@ -165,11 +174,36 @@ impl RemoveWorktree {
   }
 }
 
-fn branch(words: &Words, look: &Look) -> Element {
+struct Of {
+  title: String,
+  project: String,
+}
+
+impl Of {
+  fn chat(words: &Words, desk: &Desk, chat: ChatId) -> Self {
+    let shown = desk.known.chats().with(|chats| listed(chats, chat));
+    let (title, project) = match &shown {
+      Some(shown) => (&*shown.chat.title, &*shown.chat.project),
+      None => ("", ""),
+    };
+    let settings = desk.known.settings().get();
+    Self {
+      title: written_out(&title_or_new(words, title)).into_owned(),
+      project: written_out(&Apart::of(&settings.projects).name(project)).into_owned(),
+    }
+  }
+}
+
+fn branch(words: &Words, look: &Look, of: Option<&Of>) -> Element {
   let row = row(&written_out(&name(&look.worktree, Some(look)))).symbol("git-branch");
-  let from = branch_or_commit(&look.worktree.from);
-  let from = from.map(|from| words.t_args("under_box.from", [("branch", written_out(&from))]));
-  let row = match look.busy.map(|own| busy(words, own)).or(from) {
+  let detail = match of {
+    Some(of) => Some(of.project.as_str().into()),
+    None => {
+      let from = branch_or_commit(&look.worktree.from);
+      from.map(|from| words.t_args("under_box.from", [("branch", written_out(&from))]))
+    }
+  };
+  let row = match look.busy.map(|own| busy(words, own)).or(detail) {
     Some(says) => row.detail(&*says),
     None => row,
   };
@@ -179,15 +213,19 @@ fn branch(words: &Words, look: &Look) -> Element {
   }
 }
 
-fn what_stays(words: &Words, look: &Look) -> Arc<str> {
+fn what_stays(words: &Words, look: &Look, of: Option<&Of>) -> Arc<str> {
   let branch = name(&look.worktree, Some(look));
-  match unmerged(look) {
-    0 => words.t("worktrees.remove.nothing_stays"),
-    many if is_at_a_branch(look) => {
-      let branch = [("branch", written_out(&branch))];
-      words.t_count_args("worktrees.remove.commits_stay", whole(many), branch)
+  let many = whole(unmerged(look));
+  let branch = ("branch", written_out(&branch));
+  match (of.map(|of| ("chat", of.title.as_str().into())), many) {
+    (None, 0) => words.t("worktrees.remove.nothing_stays"),
+    (None, many) if is_at_a_branch(look) => words.t_count_args("worktrees.remove.commits_stay", many, [branch]),
+    (None, many) => words.t_count("worktrees.remove.commits_get_a_branch", many),
+    (Some(chat), 0) => words.t_args("worktrees.remove.of_chat.nothing_stays", [chat]),
+    (Some(chat), many) if is_at_a_branch(look) => {
+      words.t_count_args("worktrees.remove.of_chat.commits_stay", many, [chat, branch])
     }
-    many => words.t_count("worktrees.remove.commits_get_a_branch", whole(many)),
+    (Some(chat), many) => words.t_count_args("worktrees.remove.of_chat.commits_get_a_branch", many, [chat]),
   }
 }
 

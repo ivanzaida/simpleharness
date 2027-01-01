@@ -16,6 +16,19 @@ fn steps(arguments: &Value) -> &[Value] {
     .map_or(&[], Vec::as_slice)
 }
 
+impl Plan {
+  pub(super) fn last_seen(mut self) -> Self {
+    let steps = self.steps.iter().cloned().map(|mut step| {
+      if step.state == PlanState::AtWork {
+        step.state = PlanState::LastSeen;
+      }
+      step
+    });
+    self.steps = steps.collect();
+    self
+  }
+}
+
 pub fn shown(arguments: &Value, over: Option<&Ended>) -> Plan {
   let steps = steps(arguments).iter().map(|step| {
     let text = |name: &str| step.get(name).and_then(Value::as_str).unwrap_or_default();

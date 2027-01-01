@@ -10,6 +10,9 @@ pub enum Party {
   Chat {
     chat: ChatId,
     title: String,
+    /// The one that has written from there. Empty in what an older runner has kept, and for the chat that is written to.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    agent: String,
   },
   /// The agent of the chat in which this stands, by the name that the person knows.
   Agent(String),
@@ -41,6 +44,10 @@ pub struct Mail {
   pub to: Party,
   /// The [`ToolCall::id`](crate::turn::ToolCall::id) with which it was written.
   pub written_by: String,
+  /// The number of the entry with that call, for agents use the ID of a call more than once. `None` in older chats, for a message to
+  /// or from another chat, and if the call came before its entry: then its ID is the only one of its kind.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub entry: Option<u64>,
   /// In milliseconds since 1970.
   pub at: u64,
   pub text: String,
@@ -52,6 +59,15 @@ pub struct Mail {
   /// Then it is back with whoever has written it, and nobody has read it.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub unread: Option<Told>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotRead {
+  pub from: ChatId,
+  pub to: ChatId,
+  /// As in [`Mail`], like `at`.
+  pub written_by: String,
+  pub at: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

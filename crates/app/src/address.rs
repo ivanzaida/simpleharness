@@ -4,25 +4,24 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use simpleharness_link::address::chat_in;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::address::Address;
 use simpleharness_link::local::door::Door;
 
-use crate::desk::Desk;
+use crate::computers::Computers;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
 
 pub enum Started {
   HandedOver,
-  AsWindow { door: Option<Door>, chat: Option<ChatId> },
+  AsWindow { door: Option<Door>, chat: Option<Address> },
 }
 
 pub async fn started(data: &Path, argument: Option<OsString>) -> Started {
   let is_from_outside = argument.is_some();
-  let chat = argument.and_then(|argument| chat_in(argument.to_str()?));
+  let chat = argument.and_then(|argument| Address::read(argument.to_str()?));
   let door = match is_from_outside {
-    true => Door::or_hand_over(data, chat).await,
+    true => Door::or_hand_over(data, chat.clone()).await,
     false => Door::beside_others(data).await.map(Some),
   };
   match door {
@@ -35,18 +34,18 @@ pub async fn started(data: &Path, argument: Option<OsString>) -> Started {
   }
 }
 
-pub async fn listens(mut door: Door, desk: Desk) {
+pub async fn listens(mut door: Door, computers: Computers) {
   loop {
     if let Some(chat) = door.next().await {
-      desk.opens(chat);
+      computers.opens(chat);
     }
-    desk.comes_to_front();
+    computers.here().comes_to_front();
   }
 }
 
-pub fn comes_with(desk: &Desk, address: &str) {
-  if let Some(chat) = chat_in(address) {
-    desk.opens(chat);
+pub fn comes_with(computers: &Computers, address: &str) {
+  if let Some(chat) = Address::read(address) {
+    computers.opens(chat);
   }
-  desk.comes_to_front();
+  computers.here().comes_to_front();
 }

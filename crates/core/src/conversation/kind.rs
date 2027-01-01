@@ -245,6 +245,7 @@ mod tests {
         }),
         was_planned: true,
         command: None,
+        device: None,
       };
       let entry = serde_json::to_string(&entry).unwrap();
       assert_eq!(Kind::of(&entry), kind, "{entry}");

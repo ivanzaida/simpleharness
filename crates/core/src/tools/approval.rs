@@ -14,6 +14,7 @@ use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
+use simpleharness_link::worktree::{Look, Stand};
 use tokio::sync::watch;
 use url::Url;
 
@@ -99,6 +100,7 @@ pub enum Need {
   MouseAndKeyboard {
     script: String,
   },
+  DeleteWorktree(Box<Look>),
 }
 
 /// Compared whole: by the name alone, what is allowed for one would hold for whatever is called so later.
@@ -154,6 +156,7 @@ impl Need {
         Program::File(program) | Program::AppId(program) => program.clone(),
       },
       Self::MouseAndKeyboard { .. } => "mouse and keyboard".into(),
+      Self::DeleteWorktree(look) => format!("the worktree {}", look.worktree.branch),
     }
   }
 
@@ -170,10 +173,19 @@ impl Need {
     }
   }
 
+  pub(crate) fn path(&self) -> Option<&Path> {
+    match self {
+      Self::Read(place) | Self::Change(place) | Self::Program { folder: place, .. } => Some(&place.full),
+      Self::Command { folder, .. } => Some(folder),
+      _ => None,
+    }
+  }
+
   fn asks_in_every_mode(&self) -> bool {
     matches!(
       self,
       Self::Secret(_)
+        | Self::DeleteWorktree(_)
         | Self::Message {
           may_do_more: Some(_),
           ..
@@ -193,7 +205,7 @@ impl Need {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
       Self::Program { .. } | Self::Secret(_) | Self::Input { .. } | Self::Later { .. } => Vec::new(),
-      Self::App { .. } | Self::MouseAndKeyboard { .. } => Vec::new(),
+      Self::App { .. } | Self::MouseAndKeyboard { .. } | Self::DeleteWorktree(_) => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -332,8 +344,21 @@ impl Need {
       Self::MouseAndKeyboard { script } => shown::Need::MouseAndKeyboard {
         script: room.part(visible(script), script.len()),
       },
+      Self::DeleteWorktree(look) => shown::Need::DeleteWorktree(Box::new(without_secrets(look, hidden))),
     })
   }
+}
+
+fn without_secrets(look: &Look, hidden: &Hidden) -> Look {
+  let mut look = look.clone();
+  if let Stand::There(contents) = &mut look.stand {
+    for names in [&mut contents.uncommitted, &mut contents.ignored] {
+      for name in &mut names.first {
+        *name = hidden.text(std::mem::take(name));
+      }
+    }
+  }
+  look
 }
 
 /// It gives itself its name, and could begin a line of ours with it.
@@ -463,6 +488,10 @@ impl Request {
   pub fn with_hidden(mut self, hidden: Hidden) -> Self {
     self.hidden = hidden;
     self
+  }
+
+  pub fn hides(&mut self, hidden: Hidden) {
+    self.hidden = hidden;
   }
 
   pub fn with_keys(mut self, keys: BTreeSet<String>) -> Self {
@@ -749,8 +778,8 @@ pub struct Kept {
 }
 
 impl Kept {
-  /// In the worktree of a helper a yes holds at the same place, or the person would be asked for each of them. It does not lead back
-  /// from there into the folder of the chat: they have said it about a copy.
+  /// In the worktree of a helper, and in one that the chat has made, a yes holds at the same place, or the person would be asked for
+  /// each of them. It does not lead back from there into the folder of the chat: they have said it about a copy.
   fn covers(&self, called: &str, looked: &Looked, workspace: &Workspace) -> bool {
     let leads_back = self.was_asked_beside && !workspace.is_beside();
     let here = |folder: &Path| Some(workspace.root().join(folder.strip_prefix(&self.asked_in).ok()?));
@@ -758,10 +787,26 @@ impl Kept {
       Grant::Tool(_) if leads_back && matches!(looked.need, Need::Change(_)) => false,
       Grant::Command { command, shell, folder } if !leads_back && let Some(folder) = here(folder) => {
         let (command, shell) = (command.clone(), shell.clone());
-        self.grant.covers(called, looked) || Grant::Command { command, shell, folder }.covers(called, looked)
+        self.grant.covers(called, looked)
+          || Grant::Command { command, shell, folder }.covers(called, looked)
+          || self.covers_in_made(looked, workspace)
       }
       grant => grant.covers(called, looked),
     }
+  }
+
+  fn covers_in_made(&self, looked: &Looked, workspace: &Workspace) -> bool {
+    let Need::Command {
+      command, shell, folder, ..
+    } = looked.need
+    else {
+      return false;
+    };
+    let as_in_the_root = workspace.as_in_the_root(folder);
+    as_in_the_root.is_some_and(|folder| {
+      let (command, shell) = (command.clone(), shell.clone());
+      self.grant == Grant::Command { command, shell, folder }
+    })
   }
 }
 
@@ -819,10 +864,13 @@ impl Approval {
 
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
+    self.verdict_in(self.mode(), workspace, call, needs)
+  }
+
+  pub(crate) fn verdict_in(&self, mode: Mode, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
     if self.wants_plan() && !plan_first::only_reads(call, needs) {
       return Verdict::Refuses(plan_first::REFUSED);
     }
-    let mode = self.mode();
     if mode == Mode::Autopilot && !needs.iter().any(Need::asks_in_every_mode) {
       return Verdict::Runs(Decided::Mode(mode));
     }

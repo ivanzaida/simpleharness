@@ -6,7 +6,21 @@
     "other": "{{count}} commits"
   },
   "copy_path": "Copy path",
+  "deleted_too": {
+    "one": "Its worktree is deleted too:",
+    "other": "Its {{count}} worktrees are deleted too:"
+  },
+  "file_of": "{{branch}}: {{file}}",
+  "files": {
+    "one": "{{count}} file",
+    "other": "{{count}} files"
+  },
+  "ignored_goes_too": {
+    "one": "{{count}} file that git ignores goes too:",
+    "other": "{{count}} files that git ignores go too:"
+  },
   "merged": "merged",
+  "more": "More for this worktree",
   "more_files": {
     "one": "{{count}} more file",
     "other": "{{count}} more files"
@@ -17,6 +31,7 @@
     "other": "{{count}} files not committed"
   },
   "not_merged": "not merged",
+  "open_chat": "Open chat",
   "open_folder": "Open folder",
   "read_as": "Branch {{branch}}",
   "remove": "Remove worktree",

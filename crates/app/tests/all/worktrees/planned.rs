@@ -70,6 +70,7 @@ fn worktrees_a_message_that_was_missed_waits_in_its_row() {
           text: LOG.to_owned(),
           images: Vec::new(),
           command: None,
+          device: None,
         },
         with: with(&claude()),
         times: None,

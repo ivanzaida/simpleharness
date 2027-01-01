@@ -1,5 +1,7 @@
+mod beside;
 mod drawn;
 mod helping;
+mod in_settings;
 mod lost;
 mod planned;
 
@@ -701,6 +703,7 @@ fn worktrees_a_window_that_is_back_looks_again() {
   stage.change(|world| world.holds(TREE, contents("last-csv-row", 3, 3, &[])));
   finds_the_runner(&mut screen);
   screen.until("it is looked at again", |screen| {
+    screen.wait(SECOND);
     says(screen, "branch").ends_with("3 commits")
   });
 

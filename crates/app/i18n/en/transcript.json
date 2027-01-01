@@ -14,6 +14,17 @@
   "go_back_before_own_message": "Go back to before the message that {{agent}} has planned: {{begins}}",
   "lines": "What was said and done",
   "lines_of_helper": "What the helper did",
+  "message": {
+    "broke_off": "This broke off before it was delivered.",
+    "denied": "Not delivered. You denied it.",
+    "failed_unread": "The helper failed before it read this.",
+    "not_delivered": "Not delivered. {{why}}",
+    "not_read_yet": "Not read yet",
+    "stopped": "Stopped before it was delivered.",
+    "stopped_unanswered": "Stopped before it was answered.",
+    "stopped_unread": "The helper was stopped before it read this.",
+    "went_on_alone": "Nobody could answer, so it went on alone."
+  },
   "new_chat": "New chat from here",
   "new_chat_after_reply": "New chat from here, after the reply of {{agent}}: {{begins}}",
   "new_chat_before_message": "New chat from here, before your message: {{begins}}",

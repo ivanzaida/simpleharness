@@ -1,13 +1,13 @@
 mod words;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::approval::{Decision, Need, Offer, Part};
+use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Question, Reply};
 use simpleharness_link::commands::Whose;
@@ -19,7 +19,8 @@ use simpleharness_ui::approval::Permissions;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
 
-use crate::chat::asking::{asked_by, first};
+use crate::chat::asking::{asked_by, first, is_asked, stays_for_the_next, stays_no_more};
+use crate::chat::title::{LeadsNow, TitleNow};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::{Pane, Place};
@@ -62,6 +63,9 @@ pub struct ApprovalRow {
   on_press: OnPress,
   on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
   of_task: Memo<Option<(Who, String)>>,
+  last: Mutex<Option<approval::Approval>>,
+  title: TitleNow,
+  leads: LeadsNow,
 }
 
 impl Component for ApprovalRow {
@@ -103,6 +107,9 @@ impl Component for ApprovalRow {
       on_press,
       on_lost_focus,
       of_task,
+      last: Mutex::default(),
+      title: TitleNow::default(),
+      leads: LeadsNow::default(),
     }
   }
 
@@ -114,6 +121,12 @@ impl Component for ApprovalRow {
     } = ctx.props::<ApprovalRowProps>().clone();
 
     let Answer { press, refused } = answer(&chat, asked.number).get();
+    let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+    // What is said of it has gone with the question, and the card stays as it was.
+    let as_it_was = last.as_ref().filter(|last| last.number == asked.number);
+    if let Some(last) = as_it_was.filter(|_| !is_asked(&chat, asked.number)) {
+      return last.clone().into();
+    }
     let has_pane = can_be_compared(&asked.question);
     let shown = has_pane.then(|| self.desk.side.shown().get()).flatten();
     let shown = shown.filter(|shown| shown.question == asked.number);
@@ -167,10 +180,15 @@ impl Component for ApprovalRow {
       Question::Approval(asks) => {
         // The question can come before the command that it is about.
         let of_task = self.of_task.get();
+        let known = &self.desk.known;
+        let reader = written_to(asks).map(|to| words::Reader {
+          title: self.title.get(known, to),
+          leads: self.leads.get(known, to),
+        });
         let said = words::Said::of(asks, &asked.who, of_task.as_ref());
         (
           None,
-          words::wants(&words, asks, &said, shown.as_ref(), &self.desk.clock),
+          words::wants(&words, asks, &said, shown.as_ref(), reader, &self.desk.clock),
           words::offers(&words, asks),
         )
       }
@@ -216,6 +234,7 @@ impl Component for ApprovalRow {
       on_press: self.on_press.clone(),
       on_lost_focus: self.on_lost_focus.clone(),
     };
+    *last = Some(row.clone());
     row.into()
   }
 }
@@ -230,7 +249,12 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
     all.any(|asked| asked.number == question && allows_the_answer(&asked.question))
   });
   let decision = match press {
-    Press::Link { .. } if let Some(chat) = writes_to(chat, question) => return desk.places.go(Place::Chat(chat)),
+    Press::Link { .. } if let Some(chat) = writes_to(chat, question) => {
+      if desk.known.leads_to(chat) {
+        desk.places.go(Place::Chat(chat));
+      }
+      return;
+    }
     Press::Link { .. } => {
       let pane = Pane::Proposed { question };
       return match link {
@@ -250,13 +274,14 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
     return;
   };
   let answer = answer(chat, question);
-  if answer.with_untracked(|answer| answer.press.is_some()) {
+  if answer.with_untracked(|answer| answer.press.is_some()) || !is_asked(chat, question) {
     return;
   }
   answer.set(Answer {
     press: Some(press),
     refused: None,
   });
+  stays_for_the_next(desk, chat, question);
   let script = chat.asked.with_untracked(|all| {
     all
       .iter()
@@ -277,9 +302,10 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
     question,
     reply,
   };
-  let known = desk.known.clone();
+  let (known, chat) = (desk.known.clone(), chat.clone());
   desk.spawn(async move {
     if let Err(refusal) = known.ask(ask).await {
+      stays_no_more(&chat);
       answer.set(Answer {
         press: None,
         refused: Some(refusal.told),
@@ -294,10 +320,14 @@ fn writes_to(chat: &OpenChat, question: u64) -> Option<ChatId> {
     let Question::Approval(approval) = &own.question else {
       return None;
     };
-    approval.needs.iter().find_map(|need| match need {
-      Need::Message { to, .. } => Some(*to),
-      _ => None,
-    })
+    written_to(approval)
+  })
+}
+
+fn written_to(approval: &Approval) -> Option<ChatId> {
+  approval.needs.iter().find_map(|need| match need {
+    Need::Message { to, .. } => Some(*to),
+    _ => None,
   })
 }
 

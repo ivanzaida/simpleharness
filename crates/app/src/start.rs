@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,8 +8,11 @@ use std::{env, fs, panic};
 use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree, Window};
+use simpleharness_link::data_folder::{BROWSER, Home};
+use simpleharness_link::devices::door_to;
 use simpleharness_link::fault;
-use simpleharness_link::local::Local;
+use simpleharness_link::local::{Local, Through};
+use simpleharness_link::runner::Runner;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::{signals, texts, theme};
@@ -21,7 +25,10 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::address::mac;
 use crate::address::{Started, listens, started};
 use crate::closing;
+use crate::computers::{Computers, Reaches};
+use crate::data::{Data, OnThisComputer, has_a_relay, keeper, keeps_in};
 use crate::desk::Desk;
+use crate::devices::{Another, Devices};
 #[cfg(windows)]
 use crate::ended;
 use crate::frame::{Frame, size};
@@ -29,16 +36,18 @@ use crate::icon;
 use crate::outside::{Outside, System};
 #[cfg(windows)]
 use crate::registered;
+use crate::web::Web;
+use crate::web::profiles::THIS_COMPUTER;
 use crate::web::system::Browser;
 
 const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "crashed", "details", "ends", "frame",
-  "general", "goal", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
-  "scripts", "secrets", "sidebar", "slash", "steps", "transcript", "under_box", "updates", "usage", "woken_tasks",
-  "worktrees",
+  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "computers", "crashed", "details", "devices", "ends",
+  "frame", "general", "goal", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form",
+  "servers", "scripts", "secrets", "sidebar", "slash", "steps", "storage", "transcript", "under_box", "updates", "usage",
+  "woken_tasks", "worktrees",
 );
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -58,7 +67,14 @@ pub fn window() -> ExitCode {
     .expect("a program can have threads");
   let data = data(is_driven);
   reports_faults_in(data.clone());
-  let started = runtime.block_on(started(&data, env::args_os().nth(1)));
+  let another = Another::told(env::args_os().skip(1));
+  let started = runtime.block_on(async {
+    match &another {
+      // As if from outside, so that a window that is open for this computer comes to the front.
+      Some(another) => started(&door_to(&keeps_in(&data), &another.id), Some(OsString::new())).await,
+      None => started(data.home(), env::args_os().nth(1)).await,
+    }
+  });
   let Started::AsWindow { door, chat } = started else {
     return ExitCode::SUCCESS;
   };
@@ -77,42 +93,86 @@ pub fn window() -> ExitCode {
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 
   // Beside the runner's own, and of this program alone: no other browser of the person has its profiles there.
-  let web = Browser::new(
-    data.join("web"),
-    Clock::real(),
-    Words::of_app(&app),
-    runtime.handle().clone(),
-  );
+  let browser = {
+    let (data, words, runtime) = (data.clone(), Words::of_app(&app), runtime.handle().clone());
+    move |computer: &str| {
+      let data = data.clone();
+      let folder = move || Some(data.folder().ok()?.join(BROWSER));
+      Arc::new(Browser::new(
+        folder,
+        computer,
+        Clock::real(),
+        words.clone(),
+        runtime.clone(),
+      ))
+    }
+  };
+  let web = browser(another.as_ref().map_or(THIS_COMPUTER, |another| &another.id));
+  let runner = runner(is_driven);
+  let keeper = keeper(&runner, &data, is_driven);
+  let has_a_relay = has_a_relay(&data);
+  let (runner, devices): (Arc<dyn Runner>, _) = match &another {
+    Some(Another { id, name }) => {
+      let through = Through::new(keeper, door_to(&keeps_in(&data), id), name.clone());
+      (Arc::new(through), None)
+    }
+    None => {
+      let keeper = Arc::new(keeper);
+      if has_a_relay {
+        runtime.spawn(keeps_connected(keeper.clone()));
+      }
+      let here = OnThisComputer::new(runner, data.clone());
+      (Arc::new(here), Some(Devices::new(keeper, Clock::real())))
+    }
+  };
   let desk = Desk::new(
-    Arc::new(Local::new(runner(is_driven), &data)),
+    runner,
+    devices,
     Clock::real(),
-    outside(is_driven, &data),
-    Arc::new(web),
+    outside(is_driven, data.home()),
+    web,
     tree.window().handle(),
     runtime.handle().clone(),
   );
-  #[cfg(windows)]
-  ended::report_in(&data);
-  desk.faults.look_in(&data);
-  tree.mount_root::<Frame>(&mut app, desk.clone());
+  if let Ok(folder) = data.folder() {
+    #[cfg(windows)]
+    ended::report_in(&folder);
+    desk.faults.look_in(&folder);
+  }
+  let computers = match another.is_none() {
+    true => Computers::with_others(
+      desk.clone(),
+      has_a_relay,
+      OverTheRelay {
+        keeper: self::keeper(&self::runner(is_driven), &data, is_driven),
+        keeps_in: keeps_in(&data),
+        browser,
+      },
+    ),
+    false => desk.clone().into(),
+  };
+  tree.mount_root::<Frame>(&mut app, computers.clone());
   closing::watch(&desk);
   #[cfg(target_os = "macos")]
-  mac::hears(&desk);
-  if let Some(chat) = chat {
-    desk.opens(chat);
+  if another.is_none() {
+    mac::hears(&computers);
   }
-  let listening = door.map(|door| AbortOnDropHandle::new(runtime.spawn(listens(door, desk.clone()))));
+  if let Some(chat) = chat {
+    computers.opens(chat);
+  }
+  let listening = door.map(|door| AbortOnDropHandle::new(runtime.spawn(listens(door, computers.clone()))));
   #[cfg(feature = "driven")]
   let _driven = is_driven.then(|| driven::by_mcp(&mut tree, &desk));
 
   let is_made = Arc::new(Notify::new());
   let clock = desk.clock.clone();
   desk.spawn(show(desk.clone(), tree.window().clone(), is_made.clone()));
+  let named = another.map(|another| Words::of_app(&app).t_args("devices.window", [("name", &another.name)]));
   WinitWindow::new(app, tree)
-    .with_title(if is_driven {
-      "simpleharness (practice)"
-    } else {
-      "simpleharness"
+    .with_title(match &named {
+      Some(named) => named,
+      None if is_driven => "simpleharness (practice)",
+      None => "simpleharness",
     })
     .with_size(SIZE.0, SIZE.1)
     .with_min_size(LEAST.0, LEAST.1)
@@ -125,22 +185,46 @@ pub fn window() -> ExitCode {
     .run();
   // Whoever comes now finds another window, or becomes one.
   drop(listening);
-  let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
-  desk.pages.end();
-  desk.pages.end_the_browser();
-  drop(desk);
+  let _ = runtime.block_on(async { timeout(FAREWELL, computers.leave()).await });
+  for desk in computers.all() {
+    desk.pages.end();
+    desk.pages.end_the_browser();
+  }
+  drop((desk, computers));
   runtime.shutdown_background();
   ExitCode::SUCCESS
 }
 
-fn reports_faults_in(data: PathBuf) {
+struct OverTheRelay<B> {
+  keeper: Local,
+  keeps_in: PathBuf,
+  browser: B,
+}
+
+impl<B: Fn(&str) -> Arc<Browser> + Send + Sync> Reaches for OverTheRelay<B> {
+  fn reach(&self, another: &Another) -> (Arc<dyn Runner>, Arc<dyn Web>) {
+    let door = door_to(&self.keeps_in, &another.id);
+    let through = Through::new(self.keeper.clone(), door, another.name.clone());
+    (Arc::new(through), (self.browser)(&another.id))
+  }
+}
+
+fn reports_faults_in(data: Data) {
   let before = panic::take_hook();
   panic::set_hook(Box::new(move |panic| {
     before(panic);
+    let Ok(folder) = data.folder() else { return };
     // The first start of all may break before the runner has made the folder.
-    let _ = fs::create_dir_all(&data);
-    let _ = fault::report(&data, fault::Program::Window, panic.location());
+    let _ = fs::create_dir_all(&folder);
+    let _ = fault::report(&folder, fault::Program::Window, panic.location());
   }));
+}
+
+/// It is started at the sign-in, but nobody would start it again after an update before the next one.
+async fn keeps_connected(keeper: Arc<dyn Runner>) {
+  if let Err(error) = keeper.reach().await {
+    tracing::warn!("this computer is not connected to its relay: {error}");
+  }
 }
 
 async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
@@ -152,13 +236,24 @@ async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
   icon::give_to(&window);
   size::restore(&desk);
   desk.window.set_visible(true);
+  desk.window.set_minimized(false);
 }
 
 fn told(is_driven: bool, name: &str) -> Option<PathBuf> {
   is_driven.then(|| env::var_os(name).map(PathBuf::from)).flatten()
 }
 
-pub(crate) fn data(is_driven: bool) -> PathBuf {
+pub(crate) fn data(is_driven: bool) -> Data {
+  let program = env::current_exe().ok();
+  // What `dev.py` builds lies in a folder that it deletes later.
+  let program = program
+    .as_deref()
+    .and_then(Path::parent)
+    .filter(|_| !cfg!(feature = "driven"));
+  Data::new(Home::new(home(is_driven), program))
+}
+
+fn home(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_DATA").unwrap_or_else(|| {
     folder_for_data()
       .expect("the system knows the folder of the person")
@@ -185,7 +280,7 @@ fn runner(is_driven: bool) -> PathBuf {
   })
 }
 
-pub(crate) fn outside(is_driven: bool, data: &std::path::Path) -> Arc<dyn Outside> {
+pub(crate) fn outside(is_driven: bool, data: &Path) -> Arc<dyn Outside> {
   #[cfg(feature = "driven")]
   if is_driven {
     return Arc::new(driven::Outside::new(data));
@@ -211,6 +306,7 @@ mod driven {
   use url::Url;
 
   use crate::desk::Desk;
+  use crate::devices::Another;
   use crate::known::WindowPlace;
   use crate::outside::{self, System};
 
@@ -286,6 +382,10 @@ mod driven {
     fn open_folder(&self, folder: &str) {
       self.shows(folder);
     }
+
+    fn open_computer(&self, another: &Another) {
+      System.open_computer(another);
+    }
   }
 }
 
@@ -301,7 +401,7 @@ mod tests {
   #[ignore = "started by another test"]
   fn start_helper_that_breaks() {
     let Some(folder) = env::var_os(FOLDER) else { return };
-    reports_faults_in(PathBuf::from(folder));
+    reports_faults_in(Data::new(Home::new(folder, None)));
     panic!("the words of Jane");
   }
 

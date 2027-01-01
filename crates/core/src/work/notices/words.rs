@@ -102,7 +102,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     }
   };
   Notice {
-    chat: chat.id,
+    at: chat.id.into(),
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
@@ -195,6 +195,7 @@ fn wants(approval: &Approval) -> Told {
     Need::Message { title, .. } => told!("notice.write_to", title),
     Need::App { name, .. } => told!("notice.use", tool = name),
     Need::MouseAndKeyboard { .. } => told!("notice.use_mouse"),
+    Need::DeleteWorktree(look) => told!("notice.delete_worktree", branch = &look.worktree.branch),
   }
 }
 
@@ -260,14 +261,18 @@ mod tests {
       title: title.into(),
       begun: 0,
       changed: 0,
+      written: 0,
       put_away: false,
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      agent_at_work: None,
+      last_agent: None,
       over_before: 0,
       still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
+      servers: Default::default(),
       missed: None,
       worktree: None,
     }
@@ -295,8 +300,9 @@ mod tests {
   }
 
   fn of(title: &str, about: &Subject) -> [String; 3] {
-    let Notice { chat, what, of, words } = notice(&listed(title), about, &settings(), &at(13));
-    assert_eq!(chat, 12);
+    let notice = notice(&listed(title), about, &settings(), &at(13));
+    assert_eq!(notice.at, 12.into());
+    let Notice { what, of, words, .. } = notice;
     [what, of, words.unwrap_or_default()]
   }
 
