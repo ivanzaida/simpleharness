@@ -8,15 +8,19 @@ use lurq::layout::quad::QuadContent;
 use serde_json::json;
 use simpleharness::chat::attached::Read;
 use simpleharness::known::OpenChat;
+use simpleharness::place::Place;
 use simpleharness_link::chat::{Begun, Entry, Message, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, First, Times, When};
+use simpleharness_link::mail::Mail;
 use simpleharness_link::messages::{Ask, TakenOut, With};
-use simpleharness_link::turn::Ended;
+use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::woken::{Held, Untold};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::screen::PATIENCE;
 
+use crate::mail::{of_docs, of_the_parser};
 use crate::message_box::{both, looks_up_slowly, reads_slowly};
 use crate::sidebar::mark;
 use crate::support::conversation::Conversation;
@@ -25,6 +29,7 @@ use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, ROUTES, claude,
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::refusal;
+use crate::woken::{tests_failed, untold};
 
 const TEXT: &str = "message-text";
 const LATER: &str = "message-later";
@@ -41,6 +46,9 @@ const NOT_SENT: &str = "not sent";
 /// `start.rs` lets a window be no smaller.
 const LEAST: (u32, u32) = (720, 480);
 const REST: Duration = Duration::from_millis(600);
+const MOMENT: Duration = Duration::from_millis(20);
+const BETWEEN_PARTS: f32 = 12.0;
+const BETWEEN_BLOCKS: f32 = 40.0;
 
 fn stage_of(until: Far) -> Stage {
   Stage::with(scene::world_with(scene::csv(until)))
@@ -647,9 +655,7 @@ fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
     }),
     ("", |screen| {
       screen.stage.crash();
-      screen.settle();
-      let known = screen.desk.known.clone();
-      screen.until("the next runner is there", |_| !known.is_away());
+      reaches_the_next_runner(screen);
     }),
   ];
   for (left, meanwhile) in all {
@@ -1167,6 +1173,12 @@ fn is_changing(screen: &mut Screen<'_>, number: u64, more: &str) {
   screen.settle();
 }
 
+/// Right after a crash the window does not know of it yet, and the runner before still seems to be there.
+fn reaches_the_next_runner(screen: &mut Screen<'_>) {
+  screen.stage.settle();
+  screen.until("the next runner is there", |screen| !screen.desk.known.is_away());
+}
+
 fn is_planned_as_it_was(stage: &Stage, number: u64, words: &str) {
   let planned = stage.world(|world| world.chat(CSV).unwrap().is_planned_as(number));
   assert_eq!(planned.as_deref(), Some(words), "for all others it is as it was");
@@ -1270,10 +1282,9 @@ fn later_message_is_still_being_changed_after_its_chat_was_left_or_the_runner_or
       screen.open(ROUTES);
       closes(screen);
     }),
-    ("the runner has ended first", |screen| {
+    ("the runner has ended first", |mut screen| {
       screen.stage.crash();
-      let known = screen.desk.known.clone();
-      screen.stage.until("the next one is there", || !known.is_away());
+      reaches_the_next_runner(&mut screen);
       closes(screen);
     }),
     ("the runner has ended after it", |screen| {
@@ -1422,8 +1433,7 @@ fn later_message_that_somebody_else_has_changed_while_its_chat_was_left_leaves_i
     chat.lets_go_planned(evening);
     chat.has_other_words(evening, FILES);
   });
-  let known = screen.desk.known.clone();
-  screen.until("the next runner is there", |_| !known.is_away());
+  reaches_the_next_runner(&mut screen);
   screen.open(CSV);
   has_rows(&mut screen, &[&format!("{FILES} today at 18:30")]);
   assert!(!screen.is_there(BANNER));
@@ -1460,8 +1470,7 @@ fn later_message_that_somebody_else_has_changed_leaves_the_picture_that_was_on_i
         chat.lets_go_planned(evening);
         chat.has_other_words(evening, FILES);
       });
-      let known = screen.desk.known.clone();
-      screen.until("the next runner is there", |_| !known.is_away());
+      reaches_the_next_runner(&mut screen);
       let mut holds_up = None;
       match comes {
         Comes::WhileTheChatIsLeft => {
@@ -1484,6 +1493,10 @@ fn later_message_that_somebody_else_has_changed_leaves_the_picture_that_was_on_i
         }
         Comes::Afterwards => {}
       }
+      // The runner answers before the box is drawn, so the words go over in the thread of the window. In that of the runtime
+      // what holds them up would hold up the picture as well.
+      screen.desk.places.go(Place::Chat(CSV));
+      stage.settle();
       screen.open(CSV);
       screen.settle();
       drop(reads);
@@ -1984,6 +1997,480 @@ fn later_message_that_an_agent_has_planned_is_a_line_and_not_a_bubble() {
   presses(&mut screen, &line(third));
   screen.settle();
   assert!(!screen.is_there(&words));
+}
+
+#[track_caller]
+fn room_above(screen: &mut Screen<'_>, line: &str) -> f32 {
+  let top = screen.bounds(line).y;
+  let ids: Vec<String> = ["step-", "reply-"].iter().flat_map(|begin| screen.ids(begin)).collect();
+  let ends = ids.iter().map(|id| {
+    let own = screen.bounds(id);
+    own.y + own.height
+  });
+  let last = ends.filter(|end| *end <= top).max_by(f32::total_cmp);
+  top - last.expect("something stands above it")
+}
+
+fn with_turns(turns: u32) -> Conversation {
+  let mut chat = scene::csv(Far::Fixed);
+  for turn in 1..=turns {
+    chat.said(&format!("Question {turn}"));
+    chat.begins(&claude());
+    chat.text(&format!("Answer {turn}"));
+    chat.ends(Ended::Done);
+  }
+  chat
+}
+
+type Joins = fn(&mut Conversation) -> String;
+
+fn comes_planned(chat: &mut Conversation) -> String {
+  let number = chat.has_planned_by_itself(What::SaidMeanwhile(FILES.to_owned()), "Claude Code", None);
+  format!("own-message-{number}-line")
+}
+
+fn comes_from_the_person(chat: &mut Conversation) -> String {
+  format!("message-{}", chat.add(What::SaidMeanwhile(FILES.to_owned())))
+}
+
+fn comes_from_a_task(chat: &mut Conversation) -> String {
+  chat.untold.clear();
+  let number = chat.add(What::WokenMeanwhile(vec![tests_failed().into()]));
+  format!("woken-{number}-0-line")
+}
+
+fn comes_untold(chat: &mut Conversation) -> String {
+  chat.untold = vec![untold(70, tests_failed(), None)];
+  "woken-70-untold-0-line".to_owned()
+}
+
+/// Mail that nothing holds stands above the message box until it is told.
+fn held_mail() -> Untold {
+  Untold {
+    number: 70,
+    of: of_the_parser(FILES).into(),
+    by: claude(),
+    held: Some(Held::UntilAWord),
+  }
+}
+
+fn comes_as_mail(chat: &mut Conversation, mail: Mail) -> String {
+  chat.untold.clear();
+  format!("woken-{}-0", chat.add(What::WokenMeanwhile(vec![mail.into()])))
+}
+
+fn comes_from_another_chat(chat: &mut Conversation) -> String {
+  comes_as_mail(chat, of_the_parser(FILES))
+}
+
+fn comes_from_a_helper(chat: &mut Conversation) -> String {
+  comes_as_mail(chat, of_docs(FILES))
+}
+
+#[test]
+fn later_message_in_a_turn_stands_as_close_to_what_is_above_as_two_steps() {
+  let (chat, [third, meanwhile]) = said_by_an_agent();
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  assert_eq!(
+    room_above(&mut screen, &format!("own-message-{meanwhile}-line")),
+    BETWEEN_PARTS
+  );
+  let begins = format!("own-message-{third}-line");
+  assert_eq!(
+    room_above(&mut screen, &begins),
+    BETWEEN_BLOCKS,
+    "the row of the reply is there"
+  );
+
+  let mut chat = scene::csv(Far::Fixed);
+  chat.said("Look at all of them.");
+  chat.begins(&claude());
+  chat.text("I look at the files.");
+  let task = comes_from_a_task(&mut chat);
+  chat.text("One test fails.");
+  let own = comes_from_the_person(&mut chat);
+  chat.text("They are there.");
+  let of_a_chat = comes_from_another_chat(&mut chat);
+  chat.text("I tell the other chat.");
+  let of_a_helper = comes_from_a_helper(&mut chat);
+  chat.text("The helper is right.");
+  chat.ends(Ended::Done);
+  let number = chat.add(What::Woken(vec![tests_failed().into()]));
+  let begins = format!("woken-{number}-0-line");
+  chat.begins(&claude());
+  chat.text("It fails again.");
+  chat.ends(Ended::Done);
+  let number = chat.add(What::Woken(vec![of_the_parser(FILES).into()]));
+  let begins_with_mail = format!("woken-{number}-0");
+  chat.begins(&claude());
+  chat.text("They are still there.");
+  chat.ends(Ended::Done);
+  chat.ends_at(scene::now());
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.leave();
+  screen.picture("in-a-turn");
+  let in_the_turn = [task, own, of_a_chat, of_a_helper].map(|line| room_above(&mut screen, &line));
+  assert_eq!(in_the_turn, [BETWEEN_PARTS; 4]);
+  let at_its_begin = [begins, begins_with_mail].map(|line| room_above(&mut screen, &line));
+  assert_eq!(at_its_begin, [BETWEEN_BLOCKS; 2]);
+}
+
+#[test]
+fn later_messages_in_a_turn_keep_their_space_to_each_other() {
+  let mut chat = scene::csv(Far::Fixed);
+  chat.said("Look at all of them.");
+  chat.begins(&claude());
+  chat.text("I look at the files.");
+  let kinds: [Joins; 8] = [
+    comes_from_a_task,
+    comes_from_a_task,
+    comes_from_the_person,
+    comes_from_the_person,
+    comes_from_a_task,
+    comes_from_another_chat,
+    comes_from_a_helper,
+    comes_from_a_task,
+  ];
+  let lines = kinds.map(|comes| comes(&mut chat));
+  chat.text("They are there.");
+  chat.ends_at(scene::now());
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.leave();
+  screen.picture("in-a-turn-in-a-row");
+  let bounds = lines.map(|line| screen.bounds(&line));
+  let rooms: Vec<f32> = bounds
+    .windows(2)
+    .map(|two| two[1].y - two[0].y - two[0].height)
+    .collect();
+  assert_eq!(rooms[0], 8.0);
+  assert_eq!(rooms[1..], [BETWEEN_BLOCKS; 6]);
+}
+
+#[test]
+fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_on() {
+  let looks: fn(&mut Conversation) = |chat| chat.uses("look", "run_command", json!({"command": "ls"}), "import.csv");
+  let says: fn(&mut Conversation) = |chat| chat.text("I look at the files.");
+  let (step, text) = (("a step", looks), ("a text", says));
+  let cases: [(&str, _, &[Joins]); 10] = [
+    ("a planned message", step, &[comes_planned]),
+    ("a planned message", text, &[comes_planned]),
+    ("a message of the person", step, &[comes_from_the_person]),
+    ("a message of the person", text, &[comes_from_the_person]),
+    ("a task", step, &[comes_from_a_task]),
+    ("a task", text, &[comes_untold, comes_from_a_task]),
+    ("a message of a chat", step, &[comes_from_another_chat]),
+    ("a message of a chat", text, &[comes_from_another_chat]),
+    ("a message of a helper", step, &[comes_from_a_helper]),
+    ("a message of a helper", text, &[comes_from_a_helper]),
+  ];
+  for (what, (above, does), comes) in cases {
+    let mut chat = with_turns(10);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    does(&mut chat);
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let work = ("at-work", screen.bounds("at-work").y);
+    let changes = |screen: &mut Screen<'_>, does: &dyn Fn(&mut Conversation)| {
+      stage.chat(CSV, does);
+      stage.backstage.settle();
+      screen.turn();
+      screen.after(Duration::ZERO);
+    };
+    let stays = |screen: &mut Screen<'_>, line: &str, (id, y): (&str, f32), when: &str| {
+      for moment in [MOMENT; 10].into_iter().chain([REST]) {
+        assert_eq!(room_above(screen, line), BETWEEN_PARTS, "{what} below {above}, {when}");
+        assert_eq!(screen.bounds(id).y, y, "{id} with {what} below {above}, {when}");
+        screen.after(moment);
+      }
+      assert_eq!(room_above(screen, line), BETWEEN_PARTS, "{what} below {above}, {when}");
+      assert_eq!(screen.bounds(id).y, y, "{id} with {what} below {above}, {when}");
+    };
+
+    let came = Mutex::new(String::new());
+    for comes in comes {
+      changes(&mut screen, &|chat| *came.lock().unwrap() = comes(chat));
+      stays(&mut screen, &came.lock().unwrap(), work, "when it comes");
+    }
+    let line = came.into_inner().unwrap();
+    changes(&mut screen, &|chat| chat.text("They are there."));
+    stays(&mut screen, &line, work, "when the agent goes on");
+    let stood = screen.bounds(&line).y;
+    changes(&mut screen, &|chat| {
+      chat.ends(Ended::Done);
+      chat.ends_at(scene::now());
+    });
+    stays(&mut screen, &line, (&line, stood), "when the turn ends");
+
+    let mut again = opened(&stage);
+    assert_eq!(
+      room_above(&mut again, &line),
+      BETWEEN_PARTS,
+      "{what} below {above}, opened anew"
+    );
+    again.leave();
+    again.picture(&format!("{what} below {above}").replace(' ', "-"));
+  }
+}
+
+#[test]
+fn later_what_waits_to_be_told_leaves_no_jump_when_it_is_told_and_when_the_turn_ends() {
+  let is_told: fn(&mut Conversation) = |chat| {
+    comes_from_a_task(chat);
+  };
+  let ends: fn(&mut Conversation) = |chat| {
+    chat.ends(Ended::Done);
+    chat.ends_at(scene::now());
+  };
+  let ends_and_begins: fn(&mut Conversation) = |chat| {
+    chat.ends(Ended::Done);
+    chat.untold.clear();
+    chat.add(What::Woken(vec![tests_failed().into()]));
+    chat.begins(&claude());
+    chat.ends_at(scene::now());
+  };
+  let mail_is_told: fn(&mut Conversation) = |chat| {
+    comes_from_another_chat(chat);
+  };
+  let ends_and_begins_with_mail: fn(&mut Conversation) = |chat| {
+    chat.ends(Ended::Done);
+    chat.untold.clear();
+    chat.add(What::Woken(vec![of_the_parser(FILES).into()]));
+    chat.begins(&claude());
+    chat.ends_at(scene::now());
+  };
+  let task = || untold(70, tests_failed(), None);
+  let (near, apart) = (BETWEEN_PARTS, BETWEEN_BLOCKS);
+  for (what, waits, of, then, before, after) in [
+    ("told in the turn", task(), claude(), is_told, near, near),
+    ("its agent is told next", task(), claude(), ends_and_begins, near, apart),
+    ("nobody is told", task(), claude(), ends, near, apart),
+    ("of another agent", task(), codex(), ends, apart, apart),
+    (
+      "mail, told in the turn",
+      held_mail(),
+      claude(),
+      mail_is_told,
+      near,
+      near,
+    ),
+    (
+      "mail, its agent is told next",
+      held_mail(),
+      claude(),
+      ends_and_begins_with_mail,
+      near,
+      apart,
+    ),
+    ("mail, nobody is told", held_mail(), claude(), ends, near, apart),
+    ("mail, of another agent", held_mail(), codex(), ends, apart, apart),
+  ] {
+    let mut chat = scene::csv(Far::Fixed);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    chat.text("I look at the files.");
+    chat.untold = vec![Untold { by: of, ..waits }];
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let line = |screen: &Screen<'_>| {
+      let mut ids = screen.ids("woken-").into_iter();
+      ids
+        .rfind(|id| id.ends_with("-line") || id.ends_with("-0"))
+        .expect("its line is there")
+    };
+    let own = line(&screen);
+    let stood = screen.bounds(&own).y;
+    assert_eq!(room_above(&mut screen, &own), before, "{what}, before");
+
+    stage.chat(CSV, then);
+    stage.backstage.settle();
+    screen.turn();
+    screen.after(Duration::ZERO);
+    let own = line(&screen);
+    let mut room = room_above(&mut screen, &own);
+    assert_eq!(room, before, "{what}, in the first frame");
+    for _ in 0..10 {
+      screen.after(MOMENT);
+      let now = room_above(&mut screen, &own);
+      assert!((room..=after).contains(&now), "{what}: from {room} to {now}");
+      assert!(
+        now - room < (apart - near) / 2.0,
+        "{what}: from {room} to {now} at once"
+      );
+      room = now;
+    }
+    screen.after(REST);
+    assert_eq!(room_above(&mut screen, &own), after, "{what}, at the end");
+    if before == after && before == near {
+      assert_eq!(screen.bounds(&own).y, stood, "{what}");
+    }
+  }
+}
+
+#[test]
+fn later_what_waits_to_be_told_moves_nothing_below_it() {
+  let plans: fn(&mut Conversation) = |chat| {
+    let steps = json!([{ "step": "Find the files", "status": "in_progress" }]);
+    chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+  };
+  let thinks: fn(&mut Conversation) = |chat| {
+    chat.step(Step::Thought("A clue says that a row is lost.\n".repeat(3)));
+  };
+  let task = || untold(70, tests_failed(), None);
+  let cases: [(&str, &str, _, _, _, Option<Joins>); 5] = [
+    ("a plan", "plan-", plans, task(), claude(), Some(comes_from_a_task)),
+    ("a plan", "plan-", plans, task(), codex(), None),
+    // They are over once something is told.
+    ("open thoughts", "-words-0", thinks, task(), claude(), None),
+    (
+      "a plan below mail",
+      "plan-",
+      plans,
+      held_mail(),
+      claude(),
+      Some(comes_from_another_chat),
+    ),
+    ("a plan below mail", "plan-", plans, held_mail(), codex(), None),
+  ];
+  for (what, part, does, waits, of, is_told) in cases {
+    let what = format!("{what}, of {}", of.agent);
+    let is_held = waits.held.is_some();
+    let mut chat = with_turns(10);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    chat.text("I look at the files.");
+    does(&mut chat);
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let below = screen
+      .ids("")
+      .into_iter()
+      .find(|id| id.contains(part))
+      .expect("it stands below");
+    let stand = |screen: &mut Screen<'_>| [&*below, "at-work"].map(|id| screen.bounds(id).y);
+    let stood = stand(&mut screen);
+    let changes = |screen: &mut Screen<'_>, does: &dyn Fn(&mut Conversation)| {
+      stage.chat(CSV, does);
+      stage.backstage.settle();
+      screen.turn();
+      screen.after(Duration::ZERO);
+      for _ in 0..10 {
+        assert_eq!(stand(screen), stood, "{what}");
+        screen.after(MOMENT);
+      }
+    };
+    changes(&mut screen, &|chat| {
+      chat.untold = vec![Untold {
+        by: of.clone(),
+        ..waits.clone()
+      }];
+    });
+    let line = match is_held {
+      true => "woken-70-untold-0",
+      false => "woken-70-untold-0-line",
+    };
+    let at = screen.bounds(line).y;
+    assert!(at < stood[0], "{what}");
+    if let Some(is_told) = is_told {
+      let told = Mutex::new(String::new());
+      changes(&mut screen, &|chat| *told.lock().unwrap() = is_told(chat));
+      let told = told.into_inner().unwrap();
+      if !is_held {
+        assert_eq!(screen.bounds(&told).y, at, "{what}, once it is told");
+      }
+      assert_eq!(room_above(&mut screen, &told), BETWEEN_PARTS, "{what}");
+    }
+  }
+}
+
+#[test]
+fn later_mail_in_a_turn_moves_no_plan_card() {
+  let kinds: [(&str, Joins); 2] = [("a chat", comes_from_another_chat), ("a helper", comes_from_a_helper)];
+  for (of, comes) in kinds {
+    let mut chat = with_turns(10);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    chat.text("I look at the files.");
+    let steps = json!([{ "step": "Find the files", "status": "in_progress" }]);
+    chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let plan = screen.ids("plan-").into_iter().next().expect("the plan is there");
+    let stand = |screen: &mut Screen<'_>| [&*plan, "at-work"].map(|id| screen.bounds(id).y);
+    let stood = stand(&mut screen);
+    let changes = |screen: &mut Screen<'_>, does: &dyn Fn(&mut Conversation)| {
+      stage.chat(CSV, does);
+      stage.backstage.settle();
+      screen.turn();
+      screen.after(Duration::ZERO);
+    };
+    let came = Mutex::new(String::new());
+    changes(&mut screen, &|chat| *came.lock().unwrap() = comes(chat));
+    let line = came.into_inner().unwrap();
+    let stays = |screen: &mut Screen<'_>, when: &str| {
+      for moment in [MOMENT; 10].into_iter().chain([REST]) {
+        assert_eq!(stand(screen), stood, "mail of {of}, {when}");
+        assert_eq!(room_above(screen, &line), BETWEEN_PARTS, "mail of {of}, {when}");
+        screen.after(moment);
+      }
+    };
+    stays(&mut screen, "when it comes");
+    changes(&mut screen, &|chat| chat.text("They are there."));
+    stays(&mut screen, "when the agent goes on");
+    changes(&mut screen, &|chat| {
+      chat.ends(Ended::Done);
+      chat.ends_at(scene::now());
+    });
+    // The line of the plan opens between the text and the mail.
+    let mut room = BETWEEN_PARTS;
+    for moment in [MOMENT; 10].into_iter().chain([REST]) {
+      let now = room_above(&mut screen, &line);
+      assert!(now >= room, "mail of {of}, when the turn ends: from {room} to {now}");
+      room = now;
+      screen.after(moment);
+    }
+    let (plan, mail) = (screen.bounds(&plan), screen.bounds(&line));
+    assert_eq!(mail.y - plan.y - plan.height, BETWEEN_PARTS, "mail of {of}, at the end");
+  }
+}
+
+#[test]
+fn later_row_of_a_reply_opens_only_once_above_what_was_told_later() {
+  let mut chat = with_turns(30);
+  chat.untold = vec![untold(70, tests_failed(), None)];
+  chat.ends_at(scene::now());
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let told = Mutex::new(0);
+  stage.chat(CSV, |chat| {
+    chat.untold.clear();
+    *told.lock().unwrap() = chat.add(What::Woken(vec![tests_failed().into()]));
+    chat.begins(&claude());
+    chat.text("One test fails.");
+  });
+  screen.settle();
+  let line = format!("woken-{}-0-line", told.into_inner().unwrap());
+  assert_eq!(room_above(&mut screen, &line), BETWEEN_BLOCKS);
+  screen.scroll("lines", -3000.0);
+  screen.settle();
+  assert!(!screen.is_there(&line), "it is no longer built");
+  screen.hold_still();
+  screen.scroll("lines", 9000.0);
+  for _ in 0..10 {
+    assert_eq!(room_above(&mut screen, &line), BETWEEN_BLOCKS);
+    screen.after(MOMENT);
+  }
 }
 
 #[test]

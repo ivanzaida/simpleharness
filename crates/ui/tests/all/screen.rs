@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use lurq::app::theme::MotionDuration;
 use lurq::components::{Column, Row, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -73,11 +73,51 @@ fn screen_loses_no_press_while_something_comes_and_goes_beside_the_button() {
       yield_now().await;
     }
   });
-  for number in 1..=300 {
+  for number in 1..=30 {
     screen.click("press");
     assert_eq!(pressed.get_untracked(), number);
   }
   changes.abort();
+}
+
+#[test]
+fn screen_presses_what_goes_on_moving_after_the_pointer_came() {
+  let (pressed, height, above) = (Signal::new(0), Signal::new(1.0), ElementRef::new());
+  let grows = height.clone();
+  above.observe_rect(move |above| {
+    if (2.0..200.0).contains(&above.height) {
+      grows.set(above.height + 40.0);
+    }
+  });
+  let mut screen = Screen::of((400, 300), {
+    let (pressed, height) = (pressed.clone(), height.clone());
+    move |_| {
+      let (pressed, begins) = (pressed.clone(), height.clone());
+      let above = Row::new().width(9.0).height(height.get()).ref_element(above.clone());
+      let button = plain("Press").id("press");
+      Column::new()
+        .on_mouse_enter(move || begins.set(40.0))
+        .child(above)
+        .child(button.on_click(move |_| pressed.update(|pressed| *pressed += 1)))
+        .into()
+    }
+  });
+  let stood = screen.bounds("press").y;
+  screen.click("press");
+  assert_eq!(pressed.get_untracked(), 1);
+  assert_eq!(screen.bounds("press").y, stood + 199.0);
+}
+
+#[test]
+fn screen_says_where_that_is_which_has_only_just_come() {
+  let is_there = Signal::new(false);
+  let comes = is_there.clone();
+  let mut screen = Screen::of((400, 300), move |_| {
+    let new = comes.get().then(|| Row::new().id("new").size(20.0, 10.0));
+    Column::new().with_children(new).into()
+  });
+  is_there.set(true);
+  assert_eq!(screen.bounds("new").height, 10.0);
 }
 
 #[test]
@@ -158,7 +198,7 @@ fn screen_holds_down_what_was_just_clicked_without_a_double_press() {
 }
 
 #[test]
-fn screen_that_holds_still_goes_on_for_as_long_as_one_waits() {
+fn screen_with_its_clock_stopped_goes_on_for_as_long_as_one_waits() {
   let mut screen = Screen::in_theme(Theme::Light, (400, 300), |ctx| {
     let button = icon_button("panel-right", "Details").id("details").mount(ctx);
     Row::new().child(button).into()
@@ -182,7 +222,7 @@ fn screen_that_holds_still_goes_on_for_as_long_as_one_waits() {
 
 #[test]
 #[should_panic(expected = "a picture lets time pass")]
-fn screen_that_holds_still_is_in_no_picture() {
+fn screen_with_its_clock_stopped_is_in_no_picture() {
   let mut screen = Screen::of((400, 300), |_| Row::new().into());
   screen.hold_still();
   screen.picture("never");

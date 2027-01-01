@@ -23,6 +23,11 @@
       const [x, y] = [rect.left + left, rect.top + top];
       return x < innerWidth && y < innerHeight && x + rect.width > 0 && y + rect.height > 0;
     };
+    // Where the field in a closed shadow stands cannot be told by an element that has no size of its own.
+    const isAnywhere = (element) => {
+      const { width, height } = of.rectOf(element);
+      return of.isRendered(element) && (of.isBoxless(element) || width === 0 || height === 0);
+    };
     const heard = (element) => {
       const init = { bubbles: true };
       element.dispatchEvent(new Event("input", { ...init, composed: true }));
@@ -62,7 +67,7 @@
       wouldShow(values, isWhole) {
         for (const root of of.roots()) {
           const closed = root.defaultView?.secrets?.closed() ?? [];
-          if (closed.some((element) => isInSight(element, isWhole))) return true;
+          if (closed.some((element) => isAnywhere(element) || isInSight(element, isWhole))) return true;
           for (const field of of.allIn(root, "input")) {
             if (field.value && of.isSecret(field) && !secretsOf(field)?.isGiven(field) && isInSight(field, isWhole)) return true;
           }
@@ -102,6 +107,8 @@
       chooses(number, wanted) {
         const list = of.elementOf(number);
         if (!list) return gone;
+        const isOff = of.faultOfDisabledList(list);
+        if (isOff) return isOff;
         const fits = (option) => [option.value, option.label || option.text].some((said) => of.seen(said) === of.flat(wanted));
         const option = [...list.options].find(fits);
         if (!option) return of.fault("The list has no such option.", of.optionsOf(list), true);

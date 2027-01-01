@@ -176,7 +176,8 @@ impl Tab {
           self.mouse("mouseReleased", place, release).await?;
         }
         // Without an answer the page is being left, and that is what the press has set off.
-        if let Some(said) = self.ran("disarm()").await? {
+        if let Some(mut said) = self.ran("disarm()").await? {
+          self.keeps_numbers(&mut said);
           let pressing = Pressing::deserialize(said).map_err(|_| not_understood())?;
           if pressing.is_into_frame {
             self.notes().note(

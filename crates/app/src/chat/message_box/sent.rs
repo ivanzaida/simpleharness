@@ -1,12 +1,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::core::Signal;
 use simpleharness_link::chat::Now;
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::When;
 use simpleharness_link::turn::FailureKind;
-use simpleharness_ui::signals::until;
+use simpleharness_ui::message_box::TypedSince;
+use simpleharness_ui::signals::{set, until};
+use simpleharness_ui::words::slash;
 
 use super::just_put::comes_back;
+use super::through::forgets_presses;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::attached::{Attaching, Read};
 use crate::chat::goal::changes;
@@ -26,6 +31,81 @@ impl RefusedPicture {
   pub fn is(&self, bytes: &Arc<[u8]>) -> bool {
     self.0.as_ref().is_some_and(|refused| Arc::ptr_eq(refused, bytes))
   }
+}
+
+/// Of the message that went last, and not while it is on its way.
+#[derive(Clone, Copy, Default)]
+struct WasTaken(bool);
+
+pub fn typed_since(chat: &OpenChat) -> TypedSince {
+  chat.own::<TypedSince>(Key::Entry(0)).get_untracked()
+}
+
+/// What is typed while the message is on its way changes the one of the draft.
+#[derive(Clone, Default)]
+struct PickedWhenSent(Option<Command>);
+
+pub fn begins(chat: &OpenChat) {
+  let draft = chat.in_box_untracked();
+  chat.own(Key::Entry(0)).set(WasTaken(false));
+  chat
+    .own(Key::Entry(0))
+    .set(PickedWhenSent(draft.picked.get_untracked()));
+  typed_since(chat).begins(&draft.text);
+}
+
+pub fn as_it_was_sent(chat: &OpenChat) -> Draft {
+  let draft = chat.in_box_untracked();
+  let Some(text) = typed_since(chat).sent() else {
+    return draft;
+  };
+  let PickedWhenSent(picked) = chat.own(Key::Entry(0)).get_untracked();
+  Draft {
+    text: Signal::new(text),
+    picked: Signal::new(picked),
+    ..draft
+  }
+}
+
+pub fn forgets_picked_when_sent(chat: &OpenChat, stays: impl Fn(&Command) -> bool) {
+  let picked = chat.own::<PickedWhenSent>(Key::Entry(0));
+  picked.update(|PickedWhenSent(picked)| _ = picked.take_if(|picked| !stays(picked)));
+}
+
+/// Only between two inputs.
+pub fn leaves_the_box(chat: &OpenChat, edited: bool) {
+  let (since, sent) = (typed_since(chat), chat.in_box_untracked());
+  let is_typed = |picked: &Command| {
+    let at = sent.text.with_untracked(|text| slash::written(text, picked.name()));
+    at.is_some_and(|at| since.is_new(&at))
+  };
+  let picked = sent.picked.get_untracked().filter(is_typed);
+  let rest = since.ends();
+  chat.own(Key::Entry(0)).set(WasTaken(true));
+  if !edited {
+    set(&sent.pictures, Arc::default());
+    set(&sent.picked, picked);
+    return since.puts(&sent.text, &rest);
+  }
+  chat.stops_editing();
+  forgets_presses(chat);
+  chat.caret_goes_where_the_up_key_left_it();
+  if rest.text.is_empty() {
+    return;
+  }
+  let below = chat.in_box_untracked();
+  let is_blank = rest.text.trim().is_empty();
+  below.text.update(|below| {
+    let between = match is_blank || below.trim().is_empty() {
+      true => "",
+      false => "\n\n",
+    };
+    *below = format!("{}{between}{below}", rest.text);
+  });
+  if !is_blank {
+    set(&below.picked, picked);
+  }
+  chat.caret.set(Some(rest.caret));
 }
 
 pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
@@ -79,8 +159,9 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   let queue = Queue::of(chat);
   let draft = chat.in_box_untracked();
   let pictures = draft.pictures.get_untracked();
-  let is_empty = pictures.is_empty() && draft.text.with_untracked(|text| text.trim().is_empty());
-  let refusal = cannot_go(chat);
+  let sent = as_it_was_sent(chat);
+  let is_empty = pictures.is_empty() && sent.text.with_untracked(|text| text.trim().is_empty());
+  let refusal = cannot_go(chat, &sent);
   if is_empty || refusal.is_some() {
     change(&queue, |queue| queue.becomes(Message::Written));
     chat.waits_no_more();
@@ -102,7 +183,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
       let refused = pictures.get(at).map(|picture| picture.image.bytes.clone());
       chat.own(Key::Entry(0)).set(RefusedPicture(refused));
     }
-    let is_taken = is_taken(&chat, &draft);
+    let is_taken = is_taken(&chat);
     if is_taken && lies_over_another {
       comes_back(&clock, &chat);
     }
@@ -144,10 +225,7 @@ pub fn takes_back(chat: &OpenChat) -> bool {
   has_waited
 }
 
-pub(super) fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {
-  let is_over = match chat.draft == *sent {
-    true => sent.is_empty(),
-    false => chat.in_box_untracked() != *sent,
-  };
-  is_over && chat.refused.with_untracked(Option::is_none)
+pub(super) fn is_taken(chat: &OpenChat) -> bool {
+  let WasTaken(was_taken) = chat.own(Key::Entry(0)).get_untracked();
+  was_taken
 }

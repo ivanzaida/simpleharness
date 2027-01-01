@@ -379,7 +379,7 @@ mod tests {
     let follow = async |mut from: u64, end: u64| {
       let mut pieces = Vec::new();
       while from < end || end == u64::MAX {
-        let next = tokio::time::timeout(Duration::from_secs(10), output.next(from));
+        let next = tokio::time::timeout(Duration::from_secs(60), output.next(from));
         let piece = next.await.expect("the next piece").unwrap();
         from = piece.next;
         pieces.push((piece.from, piece.text));

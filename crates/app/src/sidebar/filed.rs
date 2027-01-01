@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use lurq::core::Memo;
@@ -16,6 +16,8 @@ pub type Files = Memo<Arc<Filed>>;
 pub struct Filed {
   pub projects: Vec<OfProject>,
   chats: HashMap<ChatId, Arc<Shown>>,
+  /// In no project until the pointer leaves the list, for each would move what is below it.
+  held_back: HashSet<ChatId>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -45,7 +47,22 @@ impl Filed {
     Self {
       projects: projects.collect(),
       chats: chats.iter().map(|shown| (shown.chat.id, shown.clone())).collect(),
+      held_back: HashSet::new(),
     }
+  }
+
+  pub fn with_the_places_of(mut self, before: &Self, open: Option<ChatId>) -> Self {
+    let is_new = |chat: &ChatId| !before.chats.contains_key(chat) || before.held_back.contains(chat);
+    let held_back = self.chats.keys().filter(|chat| is_new(chat) && open != Some(**chat));
+    self.held_back = held_back.copied().collect();
+    for is in &mut self.projects {
+      let Some(was) = before.projects.iter().find(|own| own.folder == is.folder) else {
+        continue;
+      };
+      is.chats = in_the_places_of(&was.chats, &is.chats, &self.held_back);
+      is.archived = in_the_places_of(&was.archived, &is.archived, &self.held_back);
+    }
+    self
   }
 
   pub fn chat(&self, id: ChatId) -> Option<&Arc<Shown>> {
@@ -62,6 +79,19 @@ impl OfProject {
   pub fn listed(&self, is_archive: bool) -> &Arc<[ChatId]> {
     if is_archive { &self.archived } else { &self.chats }
   }
+}
+
+fn in_the_places_of(before: &[ChatId], now: &[ChatId], held_back: &HashSet<ChatId>) -> Arc<[ChatId]> {
+  let order: HashMap<ChatId, usize> = now.iter().enumerate().map(|(place, chat)| (*chat, place)).collect();
+  let known: HashSet<ChatId> = before.iter().copied().collect();
+  let mut places: Vec<ChatId> = before.iter().copied().filter(|chat| order.contains_key(chat)).collect();
+  for chat in now {
+    if !known.contains(chat) && !held_back.contains(chat) {
+      let below = places.iter().position(|other| order[other] > order[chat]);
+      places.insert(below.unwrap_or(places.len()), *chat);
+    }
+  }
+  places.into()
 }
 
 pub fn most_urgent<'c>(known: &Known, chats: impl Iterator<Item = &'c Arc<Shown>>) -> Option<Mark> {

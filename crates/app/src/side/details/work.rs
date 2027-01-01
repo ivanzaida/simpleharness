@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -8,13 +9,15 @@ use simpleharness_link::changes::{Edited, Lines};
 use simpleharness_link::task::{self, TaskState};
 use simpleharness_ui::details::{Changes, Helpers, Tasks};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::Task;
+use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::signals::set;
 use simpleharness_ui::step::State;
 
 use super::{CardProps, Kept, card_if_any};
 use crate::desk::Desk;
 use crate::side::helpers::row::{Row, followed};
 use crate::side::stops::Rows;
+use crate::side::worktree::branches_of_helpers;
 
 pub struct ChangesOfChat {
   lines: Memo<Option<Lines>>,
@@ -49,6 +52,7 @@ fn lines_of(files: &[Arc<Edited>]) -> Option<Lines> {
 pub struct HelpersOfChat {
   desk: Desk,
   rows: Signal<Rows<Row>>,
+  branches: Signal<BTreeMap<u32, Arc<str>>>,
   is_open: Signal<bool>,
 }
 
@@ -58,20 +62,29 @@ impl Component for HelpersOfChat {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<CardProps>().chat.clone());
     let shown = followed(ctx, &desk, &chat);
+    let branches = ctx.signal(BTreeMap::new());
+    ctx.on_effect({
+      let (desk, chat, branches) = (desk.clone(), chat.clone(), branches.clone());
+      move || set(&branches, branches_of_helpers(&desk, &chat))
+    });
     Self {
       desk,
+      branches,
       rows: shown,
       is_open: Kept::with(&chat).shows_all_helpers,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (rows, words) = (self.rows.get(), Words::of(ctx));
+    let (rows, branches, words) = (self.rows.get(), self.branches.get(), Words::of(ctx));
     let card = (!rows.shown.is_empty()).then(|| Helpers {
       helpers: rows
         .shown
         .iter()
-        .map(|row| row.says(&words, &self.desk.clock))
+        .map(|row| Helper {
+          worktree: branches.get(&row.number).cloned(),
+          ..row.says(&words, &self.desk.clock)
+        })
         .collect(),
       is_open: self.is_open.clone(),
       on_press: ctx.props::<CardProps>().on_press.clone(),

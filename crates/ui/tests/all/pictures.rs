@@ -14,6 +14,7 @@ use simpleharness_ui::controls::{plain, quiet, scroll};
 use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
 use simpleharness_ui::keys::{Listening, on_page};
+use simpleharness_ui::motion::{GOES, LINE_GROWS};
 use simpleharness_ui::picture::{Got, Large, over};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
@@ -206,23 +207,6 @@ fn assert_stands(is: ElementRect, (x, y, width, height): (f32, f32, f32, f32)) {
   assert!(pairs.iter().all(|(is, should_be)| is_near(*is, *should_be)), "{is:?}");
 }
 
-fn scrims(list: &RenderList) -> Vec<(f32, f32, f32)> {
-  let shade = Shade::Scrim.value(Theme::Dark);
-  let mut all: Vec<_> = list
-    .rects
-    .iter()
-    .filter(|rect| rect.color == shade)
-    .map(|rect| {
-      let layers = list.layers.iter();
-      let around = layers.filter(|layer| (layer.start_order..layer.end_order).contains(&rect.order));
-      let opacity = around.map(|layer| layer.opacity).product();
-      (rect.y, rect.height, opacity)
-    })
-    .collect();
-  all.sort_by(|one, other| one.0.total_cmp(&other.0));
-  all
-}
-
 /// Without those of the page, which lie below its shade.
 fn thumbs(list: &RenderList) -> usize {
   let [scrim, thumb] = [Shade::Scrim, Shade::Edge].map(|shade| shade.value(Theme::Dark));
@@ -310,23 +294,39 @@ fn pictures_are_never_larger_than_they_are() {
 }
 
 #[test]
-fn pictures_come_and_go_at_once_and_dim_all_of_the_window() {
+fn pictures_come_and_go_at_once_and_only_the_dark_around_them_fades() {
   let _alone = alone();
+  let whole = [(0.0, TITLE_BAR, 1.0), (TITLE_BAR, 900.0 - TITLE_BAR, 1.0)];
   for is_reduced in [false, true] {
     let mut screen = Message::of([there(1280, 800)], 0).window(SIZE);
     screen.hold_still();
     if is_reduced {
       screen.reduce_motion();
     }
-    assert_eq!(scrims(&screen.drawn()), []);
+    assert_eq!(screen.scrims(), []);
     screen.click("open");
-    assert_eq!(
-      scrims(&screen.drawn()),
-      [(0.0, TITLE_BAR, 1.0), (TITLE_BAR, 900.0 - TITLE_BAR, 1.0)]
-    );
+    assert!(is_open(&screen));
+    if !is_reduced {
+      screen.after(Duration::ZERO);
+      screen.after(LINE_GROWS / 2);
+      screen.after(Duration::ZERO);
+      let seen: Vec<_> = screen.scrims().into_iter().map(|(.., seen)| seen).collect();
+      assert!(
+        matches!(*seen, [bar, page] if bar == page && page > 0.0 && page < 1.0),
+        "{seen:?}"
+      );
+      screen.after(LINE_GROWS / 2);
+      screen.after(Duration::ZERO);
+    }
+    assert_eq!(screen.scrims(), whole);
     screen.key("Esc");
-    assert_eq!(scrims(&screen.drawn()), []);
     assert!(!is_open(&screen));
+    if !is_reduced {
+      screen.after(Duration::ZERO);
+      screen.after(GOES);
+      screen.after(Duration::ZERO);
+    }
+    assert_eq!(screen.scrims(), []);
   }
 }
 

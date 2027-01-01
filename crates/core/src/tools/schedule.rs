@@ -9,6 +9,7 @@ use simpleharness_link::visible::written_out;
 
 use super::ToolDefinition;
 use super::approval::Need;
+use super::chat_history::ChatHistory;
 use super::path::shortened;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
@@ -51,12 +52,13 @@ enum Action {
 
 pub struct Schedule {
   plans: Plans,
+  history: Arc<ChatHistory>,
   clock: Arc<dyn Clock>,
 }
 
 impl Schedule {
-  pub fn new(plans: Plans, clock: Arc<dyn Clock>) -> Self {
-    Self { plans, clock }
+  pub(crate) fn new(plans: Plans, history: Arc<ChatHistory>, clock: Arc<dyn Clock>) -> Self {
+    Self { plans, history, clock }
   }
 }
 
@@ -102,10 +104,16 @@ impl Tool for Schedule {
     let given: Arguments = arguments(call.arguments)?;
     let (plans, clock) = (self.plans.clone(), self.clock.clone());
     match given.action {
-      Action::List => Ok(Plan {
-        needs: Vec::new(),
-        act: Act::look(move |_| Ok(listed(&plans.all(), &clock.now()))),
-      }),
+      Action::List => {
+        let history = self.history.clone();
+        Ok(Plan {
+          needs: Vec::new(),
+          act: Act::run(async move {
+            let cover = history.cover().await?;
+            Ok(listed(&plans.covered(&cover), &clock.now()))
+          }),
+        })
+      }
       Action::TakeBack => {
         let number = given
           .number
@@ -131,16 +139,22 @@ impl Tool for Schedule {
             message: message.clone(),
             times,
           }],
-          act: Act::run(plan(plans, clock, message, rule)),
+          act: Act::asking(move |asks| plan(plans, clock, message, rule, asks.has_said_yes())),
         })
       }
     }
   }
 }
 
-async fn plan(plans: Plans, clock: Arc<dyn Clock>, message: String, rule: Rule) -> Result<Answer, String> {
+async fn plan(
+  plans: Plans,
+  clock: Arc<dyn Clock>,
+  message: String,
+  rule: Rule,
+  said_yes: bool,
+) -> Result<Answer, String> {
   let now = clock.now();
-  match plans.plan(message, rule, &now).await {
+  match plans.plan(message, rule, said_yes, &now).await {
     Ok(planned) => {
       let Planned { number, times, .. } = planned;
       Ok(

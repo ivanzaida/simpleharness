@@ -105,6 +105,20 @@ impl<'s> Screen<'s> {
     });
   }
 
+  pub fn dot(&mut self, id: &str) -> Option<String> {
+    let says = self.said(id, "a11y_description");
+    says.filter(|says| ["New", "Needs you"].contains(&says.as_str()))
+  }
+
+  /// An answered card stays for a moment, so that the next one can come in its place.
+  #[track_caller]
+  pub fn until_gone(&mut self, card: &str) {
+    self.until(&format!("`{card}` is gone"), |screen| {
+      screen.wait(Duration::from_millis(100));
+      !screen.is_there(card)
+    });
+  }
+
   pub fn hears_a_key_on_the_page(&mut self) -> bool {
     let has_heard = Arc::new(AtomicBool::new(false));
     let hears = has_heard.clone();

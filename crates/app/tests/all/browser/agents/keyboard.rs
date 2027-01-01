@@ -1,4 +1,3 @@
-use simpleharness::place::Pane;
 use simpleharness_link::turn::HelperNews;
 use simpleharness_ui::browser::Opens;
 
@@ -136,14 +135,17 @@ fn browser_agent_leaves_the_keyboard_in_your_message() {
     Does::Fill {
       on: On::Number(4),
       text: "Ada".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Enter".into(),
+      within: None,
     },
     Does::Choose {
       on: On::Number(5),
       choice: "Skerry".into(),
+      within: None,
     },
     Does::Scroll {
       right: 0.0,
@@ -237,18 +239,22 @@ fn that_move_the_focus() -> [Does; 5] {
     Does::Fill {
       on: on.clone(),
       text: "Ada".into(),
+      within: None,
     },
     Does::Press {
       on: Some(on.clone()),
       keys: "a".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Backspace".into(),
+      within: None,
     },
     Does::Choose {
       on,
       choice: "Skerry".into(),
+      within: None,
     },
   ]
 }
@@ -550,7 +556,7 @@ fn browser_agent_that_waits_for_your_answer_to_a_page_says_so_wherever_you_are()
   screen.open(CSV);
   let mut window = Beside::of(screen);
   let (page, number) = window.shows(IMPORT, &who("Codex"));
-  window.screen.desk.side.close(&Pane::Browser);
+  window.screen.desk.side.put_away();
   window.screen.settle();
   assert!(!window.screen.is_there("browser-page"));
   let alert = Asks::Says {
@@ -567,6 +573,8 @@ fn browser_agent_that_waits_for_your_answer_to_a_page_says_so_wherever_you_are()
   );
   assert!(!window.screen.is_there("browser-page"));
   let question = window.is_told_that_it_waits_until(call, PersonHas::AnsweredThePage);
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
   assert!(window.screen.is_there("browser-page") && window.screen.shows("Session expired"));
   let texts = window.screen.texts();
   assert!(texts.contains(WAITS_FOR_ANSWER) && texts.contains(GOES_ON), "{texts}");
@@ -613,8 +621,7 @@ fn browser_agent_box_lies_over_that_of_the_page() {
   window.waits_for_the_person(call);
   window.screen.settle();
   window.screen.picture("browser-agent-waits-for-an-answer");
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   assert_eq!(window.screen.focus().as_deref(), Some("browser-keep-open"));
   window.screen.click(TEXT);
   window.screen.key("F6");
@@ -628,7 +635,7 @@ fn browser_agent_box_lies_over_that_of_the_page() {
   assert_eq!(window.screen.focus().as_deref(), Some("browser-asks-main"));
   window.has_no_answer(call);
 
-  window.screen.click("close-browser");
+  presses_the_cross_of_the_page(&mut window.screen);
   window.screen.click("browser-close-anyway");
   assert_eq!(window.answers(call), Err(WhyNot::Closed));
   window.screen.settle();
@@ -666,7 +673,7 @@ fn browser_page_that_nobody_sees_any_more_has_no_keyboard() {
   let stage = codex_works_with(IMPORT);
   type Leaves<'t> = &'t dyn Fn(&mut Screen<'_>);
   let leaves: [(&str, Leaves<'_>); 3] = [
-    ("the pane is closed", &|screen| screen.click("close-browser")),
+    ("the pane is closed", &|screen| screen.click("close-panes")),
     ("another chat", &|screen| screen.desk.places.go(Place::Chat(HEIC))),
     ("another page", &|screen| {
       let chat = screen.desk.known.shown().get_untracked();
@@ -700,6 +707,7 @@ fn browser_page_that_nobody_sees_any_more_has_no_keyboard() {
 fn browser_agent_is_not_let_into_a_page_by_another_project() {
   let stage = codex_works_with(IMPORT);
   let mut screen = with_a_new_chat(&stage);
+  screen.desk.side.widen(520.0, true);
   beside(&mut screen, IMPORT);
   assert!(screen.shows("You and agents"));
   screen.click("browser-who");
@@ -707,10 +715,6 @@ fn browser_agent_is_not_let_into_a_page_by_another_project() {
   screen.settle();
   assert!(screen.shows("Only you"));
   goes_into(&mut screen, PHOTO_SORTER);
-  screen.until("it is loaded anew", |_| {
-    stage.web().last().whose == Whose::OfProject(PHOTO_SORTER.to_owned())
-  });
-  screen.settle();
   assert!(screen.shows("Only you"), "{}", screen.texts());
   assert!(!stage.web().last().hands().is_shared());
 }
@@ -757,8 +761,7 @@ fn browser_agent_keeps_a_page_in_use_with_a_helper_that_goes_on_after_the_turn()
   });
   window.does((number, IMPORT), click(4)).unwrap();
   assert_eq!(uses(&window), 2);
-  window.screen.click("close-browser");
-  window.screen.settle();
+  presses_the_cross_of_the_page(&mut window.screen);
   assert!(window.screen.shows("Codex is using this page."));
   window.screen.click("browser-keep-open");
   stage.chat(CSV, |chat| _ = chat.add(What::Ended(Ended::Done)));

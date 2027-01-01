@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -12,6 +12,7 @@ use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::proposed_plan::{Press, ProposedPlan};
 
+use crate::chat::asking::{is_asked, stays_for_the_next, stays_no_more};
 use crate::chat::picture::replies;
 use crate::chat::transcript::{OnPress, leads_there};
 use crate::desk::Desk;
@@ -49,6 +50,7 @@ impl Default for Different {
 pub struct PlanCard {
   desk: Desk,
   asks_before_edits: Memo<bool>,
+  asked_before_edits: Mutex<Option<bool>>,
   answer: Signal<Answer>,
   different: Signal<String>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
@@ -89,6 +91,7 @@ impl Component for PlanCard {
     Self {
       on_link,
       desk,
+      asked_before_edits: Mutex::default(),
       asks_before_edits,
       answer,
       different,
@@ -106,13 +109,20 @@ impl Component for PlanCard {
     };
     let Answer { press, refused } = self.answer.get();
     let words = Words::of(ctx);
+    let (now, mut before) = (
+      self.asks_before_edits.get(),
+      self.asked_before_edits.lock().unwrap_or_else(PoisonError::into_inner),
+    );
+    // The answer can change the mode, and the card would lose a button while it is still there.
+    let asks_before_edits = before.filter(|_| press.is_some()).unwrap_or(now);
+    *before = Some(asks_before_edits);
     let card = ProposedPlan {
       id: "proposed-plan".into(),
       agent: asked.who.agent.clone(),
       title: plan.title.clone(),
       plan: plan.plan.as_str().into(),
       waiting_behind,
-      can_allow_edits: self.asks_before_edits.get(),
+      can_allow_edits: asks_before_edits,
       different: self.different.clone(),
       can_be_answered: !self.desk.known.is_away(),
       answering: press,
@@ -125,11 +135,11 @@ impl Component for PlanCard {
   }
 }
 
-fn pressed(desk: &Desk, chat: &OpenChat, question: u64, answer: &Signal<Answer>, press: Press) {
-  if answer.with_untracked(|answer| answer.press.is_some()) {
+fn pressed(desk: &Desk, open: &OpenChat, question: u64, answer: &Signal<Answer>, press: Press) {
+  if answer.with_untracked(|answer| answer.press.is_some()) || !is_asked(open, question) {
     return;
   }
-  let Some(chat) = chat.number.get_untracked() else {
+  let Some(chat) = open.number.get_untracked() else {
     return;
   };
   let reply = match &press {
@@ -140,9 +150,11 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, answer: &Signal<Answer>,
     press: Some(press),
     refused: None,
   });
-  let (known, answer) = (desk.known.clone(), answer.clone());
+  stays_for_the_next(desk, open, question);
+  let (known, answer, open) = (desk.known.clone(), answer.clone(), open.clone());
   desk.spawn(async move {
     if let Err(refusal) = known.ask(Ask::Answer { chat, question, reply }).await {
+      stays_no_more(&open);
       answer.set(Answer {
         press: None,
         refused: Some(refusal.told),

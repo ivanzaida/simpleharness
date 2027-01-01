@@ -14,15 +14,17 @@ use simpleharness_link::chat::Question;
 use simpleharness_link::visible::name_read_back;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, Item, List, Picked, Room, Says, nothing, pane};
+use simpleharness_ui::pane::{File, Item, List, NotApplied, Picked, Room, Says, Sum, nothing, pane};
 use simpleharness_ui::signals::set;
 
 use super::all_lines;
 use crate::chat::approval::is_answered;
+use crate::chat::asking::asked_by;
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::{Pane, Places, Proposal, Proposing, Side};
-use crate::side::panes::{OnePaneProps, Top};
+use crate::side::panes::OnePaneProps;
+use crate::story::{Asked, Edit};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 /// Most changes are compared before anybody sees that they are awaited.
@@ -88,6 +90,25 @@ struct Placed {
   place: usize,
   file: File,
   preview: Preview,
+  is_not_applied: bool,
+}
+
+impl Placed {
+  fn became(&self, became: &Became) -> Self {
+    let mut row = self.clone();
+    match became {
+      Became::Unknown => {}
+      Became::AppliedBy(agent) => row.file.applied_by = Some(agent.clone()),
+      Became::NotApplied => row.is_not_applied = true,
+    }
+    row
+  }
+}
+
+enum Became {
+  Unknown,
+  AppliedBy(Arc<str>),
+  NotApplied,
 }
 
 impl Item for Placed {
@@ -99,6 +120,7 @@ impl Item for Placed {
 
   fn says(&self, room: Room, words: &Words) -> Says {
     match self.preview {
+      Preview::Edit if self.is_not_applied => NotApplied(self.file.clone()).says(room, words),
       Preview::Edit => self.file.says(room, words),
       Preview::Code | Preview::CodeChanges => self.file.without_status(words),
     }
@@ -119,6 +141,7 @@ impl All {
       place,
       file: part.file(),
       preview,
+      is_not_applied: false,
     });
     let rows: Arc<[Placed]> = rows.collect();
     Self {
@@ -160,7 +183,6 @@ impl Watched {
 }
 
 pub struct Proposed {
-  top: Top,
   of: OpenChat,
   question: u64,
   preview: Preview,
@@ -171,10 +193,44 @@ pub struct Proposed {
   on_press: Arc<dyn Fn(Picked<usize>) + Send + Sync>,
   proposing: Arc<Proposing>,
   places: Places,
+  side: Side,
   has_focus: Arc<AtomicBool>,
 }
 
+/// Also of one that was answered while another chat was shown.
+fn asked_in(chat: &OpenChat, question: u64) -> Option<Arc<Asked>> {
+  let waits = chat.asked.get_untracked();
+  let waits = waits.iter().find(|asked| asked.number == question);
+  waits.cloned().or_else(|| {
+    let decided = chat.decided.get_untracked()?;
+    (decided.asked.number == question).then(|| decided.asked.clone())
+  })
+}
+
+pub fn title_of(chat: &OpenChat, question: u64) -> &'static str {
+  let asked = asked_in(chat, question);
+  match asked.as_ref().map(|asked| &asked.question) {
+    Some(Question::ToRun(request)) if request.since.is_none() => "approval.code",
+    _ => "panes.changes",
+  }
+}
+
 impl Proposed {
+  fn became(&self, words: &Words) -> Became {
+    let decided = self.of.decided.get();
+    let Some(decided) = decided.filter(|decided| decided.asked.number == self.question) else {
+      return Became::Unknown;
+    };
+    let who = &decided.asked.who;
+    match decided.edit {
+      Edit::Allowed => Became::Unknown,
+      Edit::Applied => {
+        Became::AppliedBy(asked_by(words, &self.of, who).map_or_else(|| who.agent.as_str().into(), Into::into))
+      }
+      Edit::NotApplied => Became::NotApplied,
+    }
+  }
+
   /// A change is compared only by the one that shows it, so all of them stand in the pane once, without room.
   fn comparing(&self) -> Row {
     let all = self.parts.iter().map(|part| Element::from(part.diff()));
@@ -199,14 +255,13 @@ impl Component for Proposed {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, open, .. }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
-    let question = match open.pane {
+    let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let question = match pane {
       Pane::Proposed { question } => question,
       _ => unreachable!("the other panes have a component of their own"),
     };
-    let asked = chat.asked.get_untracked();
-    let asked = asked.iter().find(|asked| asked.number == question);
-    let (preview, parts): (_, Arc<[Part]>) = match asked.map(|asked| &asked.question) {
+    let asked = asked_in(&chat, question);
+    let (preview, parts): (_, Arc<[Part]>) = match asked.as_ref().map(|asked| &asked.question) {
       Some(Question::Approval(asks)) => (Preview::Edit, Part::all_of(asks).into()),
       Some(Question::ToRun(request)) => {
         let preview = if request.since.is_none() {
@@ -246,8 +301,24 @@ impl Component for Proposed {
       let proposing = proposing.clone();
       move || proposing.shows(watched.proposal())
     });
+    let has_focus = Arc::<AtomicBool>::default();
+    ctx.on_effect({
+      let (chat, places, has_focus) = (chat.clone(), desk.places.clone(), has_focus.clone());
+      let waited = AtomicBool::new(true);
+      move || {
+        let waits = chat
+          .asked
+          .with(|asked| asked.iter().any(|asked| asked.number == question));
+        // The pane stays, and nothing in it hears what they type next.
+        if !waits && waited.swap(false, Ordering::Relaxed) && is_answered(&chat, question) {
+          let had_focus = has_focus.swap(false, Ordering::Relaxed);
+          if had_focus {
+            places.to_message_box();
+          }
+        }
+      }
+    });
     Self {
-      top: Top::new(&desk, &open.pane),
       of: chat,
       question,
       preview,
@@ -274,31 +345,36 @@ impl Component for Proposed {
       chosen,
       proposing,
       places: desk.places.clone(),
-      has_focus: Arc::default(),
+      side: desk.side.clone(),
+      has_focus,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let props = ctx.props::<OnePaneProps>().clone();
     let words = Words::of(ctx);
     let (all, chosen) = (self.all.get(), self.chosen.get());
-    let note = words.t_count("panes.files", self.parts.len()).to_string();
+    let note = words.t_count("panes.files", self.parts.len());
     let lines = all.as_ref().map(|all| all.lines);
-    let (title, waiting, files) = match self.preview {
-      Preview::Edit => ("panes.changes", "panes.comparing", "panes.proposed_files"),
-      Preview::Code => ("approval.code", "panes.opening_code", "approval.code"),
-      Preview::CodeChanges => ("panes.changes", "panes.comparing", "approval.code"),
+    let (waiting, files) = match self.preview {
+      Preview::Edit => ("panes.comparing", "panes.proposed_files"),
+      Preview::Code => ("panes.opening_code", "approval.code"),
+      Preview::CodeChanges => ("panes.comparing", "approval.code"),
     };
-    let heading = self.top.heading(&props, &words.t(title), Some(note), lines);
+    let sum = Sum {
+      note: Some(note),
+      lines,
+    };
     let Some(All { rows, .. }) = all else {
       let is_long = self.waiting.state().with(|state| state.is_fulfilled());
       let says = is_long.then(|| nothing(&words.t(waiting)));
       let below = Column::new().size(ALL, ALL).child(self.comparing()).with_children(says);
-      return self.around(pane(heading).below(below));
+      return self.around(pane(sum).below(below));
     };
+    let became = self.became(&words);
+    let rows: Arc<[Placed]> = rows.iter().map(|row| row.became(&became)).collect();
     let chosen = chosen.or_else(|| rows.first().map(|row| row.place));
     let below = chosen.and_then(|place| self.parts.get(place));
-    let pane = pane(heading).list(List {
+    let pane = pane(sum).list(List {
       id: "proposed-file".into(),
       label: words.t(files),
       items: rows,
@@ -315,7 +391,13 @@ impl Component for Proposed {
   fn on_unmounted(&self) {
     self.proposing.ends();
     // Of a question that was withdrawn somebody may only be reading, and their Enter would send what is written.
-    if self.has_focus.load(Ordering::Relaxed) && is_answered(&self.of, self.question) {
+    // The next change takes the focus over with the place.
+    let another = |shown: &Pane| matches!(shown, Pane::Proposed { .. });
+    let goes_on = self
+      .side
+      .opened()
+      .with_untracked(|opened| opened.shown().is_some_and(another));
+    if self.has_focus.load(Ordering::Relaxed) && !goes_on && is_answered(&self.of, self.question) {
       self.places.to_message_box();
     }
   }

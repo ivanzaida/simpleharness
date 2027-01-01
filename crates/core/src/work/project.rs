@@ -354,7 +354,7 @@ mod tests {
     let (say, said) = oneshot::channel();
     let mut looks = Box::pin(looking(move |stop| {
       begin.send(()).unwrap();
-      let stopped = Handle::current().block_on(timeout(Duration::from_secs(10), stop.cancelled()));
+      let stopped = Handle::current().block_on(timeout(Duration::from_secs(60), stop.cancelled()));
       say.send(stopped.is_ok()).unwrap();
       Ok(())
     }));

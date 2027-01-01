@@ -5,6 +5,7 @@ use url::Url;
 use crate::chat::ChatId;
 use crate::later::Times;
 use crate::turn::ToolCall;
+use crate::worktree::Look;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -109,6 +110,8 @@ pub enum Need {
   MouseAndKeyboard {
     script: Part<String>,
   },
+  /// It is asked about in every mode, and only if something would be lost. The names in it are as on the disk, as in every [`Look`].
+  DeleteWorktree(Box<Look>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
