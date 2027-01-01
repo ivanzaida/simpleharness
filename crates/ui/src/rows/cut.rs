@@ -15,6 +15,9 @@ use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, even_digits};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
+/// Of a branch and of a title these parts still tell one from another.
+const LEAST_OF_A_BRANCH: f32 = 160.0;
+pub(super) const LEAST_OF_A_TITLE: f32 = 140.0;
 const LEAST_BEFORE_A_NAME: f32 = 32.0;
 /// A tooltip with more letters than this is higher than most windows.
 pub(crate) const MOST_IN_A_TIP: usize = 600;
@@ -58,6 +61,7 @@ enum Gives {
   Alone,
   BeforeAName,
   First,
+  Shares,
   Second,
   Last,
 }
@@ -81,6 +85,11 @@ impl Cut {
   /// It gives way first, but not to nothing, or a long folder would take the room of the file's name.
   pub(crate) fn name(mut self) -> Self {
     self.gives = Gives::First;
+    self
+  }
+
+  pub(crate) fn shares(mut self) -> Self {
+    self.gives = Gives::Shares;
     self
   }
 
@@ -131,6 +140,9 @@ impl Cut {
         .shrink_then(3, ShrinkLimit::MinSize),
       Gives::First => text
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      Gives::Shares => text
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_BRANCH))
         .shrink_then(2, ShrinkLimit::MinSize),
       Gives::Second => text.shrink_order(1),
       Gives::Last => text.shrink_order(2),

@@ -89,30 +89,38 @@ pub fn why_not(words: &Words, obstacle: &Obstacle) -> Arc<str> {
     Obstacle::ImpossibleName { name } => {
       words.t_args("worktrees.obstacle.impossible_name", [("name", written_out(name))])
     }
+    Obstacle::DoesNotAnswer => words.t("worktrees.obstacle.does_not_answer"),
     Obstacle::Fault { said } => words.t_args("worktrees.obstacle.fault", [("said", written_out(said.trim()))]),
   }
 }
 
-fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool) -> (Stands, Option<Arc<str>>) {
+pub fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool) -> (Stands, Option<Arc<str>>) {
+  match worktree.stage {
+    Stage::Making => (Stands::BeingMade, None),
+    Stage::Wanted => (Stands::NotKnown, None),
+    Stage::Removed => (Stands::Removed, None),
+    Stage::Made => look.map_or((Stands::NotKnown, None), |look| {
+      stands_made(words, &look.stand, is_over)
+    }),
+  }
+}
+
+pub fn stands_made(words: &Words, stand: &Stand, is_over: bool) -> (Stands, Option<Arc<str>>) {
   let lost = |key, can_be_restored| Stands::Lost {
     why: words.t(key),
     can_be_restored,
   };
-  match (worktree.stage, look.map(|look| &look.stand)) {
-    (Stage::Making, _) => (Stands::BeingMade, None),
-    (Stage::Wanted, _) | (Stage::Made, None | Some(Stand::NotMade)) => (Stands::NotKnown, None),
-    (Stage::Removed, _) => (Stands::Removed, None),
-    (_, Some(Stand::Gone)) => (lost("worktrees.gone", true), None),
-    (_, Some(Stand::Replaced)) => (lost("worktrees.replaced", true), None),
-    (_, Some(Stand::Forgotten { unseen: None })) => (lost("worktrees.forgotten", true), None),
-    (_, Some(Stand::Forgotten { unseen: Some(_) })) => {
+  match stand {
+    Stand::NotMade => (Stands::NotKnown, None),
+    Stand::Gone => (lost("worktrees.gone", true), None),
+    Stand::Replaced => (lost("worktrees.replaced", true), None),
+    Stand::Forgotten { unseen: None } => (lost("worktrees.forgotten", true), None),
+    Stand::Forgotten { unseen: Some(_) } => {
       let why = words.t("worktrees.lost_its_repository");
       (lost("worktrees.forgotten", false), Some(why))
     }
-    (_, Some(Stand::Unseen { why, .. } | Stand::Unknown(why))) => {
-      (lost("worktrees.unseen", false), Some(why_not(words, why)))
-    }
-    (_, Some(Stand::There(contents))) => (holds(contents, is_over), None),
+    Stand::Unseen { why, .. } | Stand::Unknown(why) => (lost("worktrees.unseen", false), Some(why_not(words, why))),
+    Stand::There(contents) => (holds(contents, is_over), None),
   }
 }
 

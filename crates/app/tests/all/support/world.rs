@@ -28,7 +28,7 @@ use simpleharness_link::worktree::{Stage, Worktrees};
 
 use super::conversation::{Conversation, MOST_WAIT, fits, one_line};
 use super::settings::sign_in_of;
-use super::worktrees::Tree;
+use super::worktrees::{BesideGit, Tree};
 
 pub type Answer = Result<Reply, Refusal>;
 
@@ -58,6 +58,7 @@ pub struct World {
   pub crash: Option<Box<Crash>>,
   pub chats: Vec<Conversation>,
   pub trees: Vec<Tree>,
+  pub beside_git: BTreeMap<String, BesideGit>,
   /// One that is not in it has what its branch says.
   pub can_have: BTreeMap<String, Worktrees>,
   pub standings: BTreeMap<String, Result<Standing, Refusal>>,
@@ -601,8 +602,15 @@ impl World {
         return Ok(Reply::Worktrees(self.can_have_worktrees(project)));
       }
       Ask::LookAtWorktree(id) => return self.look(*id).map(Box::new).map(Reply::Worktree),
+      Ask::AllWorktrees => return Ok(Reply::AllWorktrees(self.all_worktrees())),
+      Ask::WorktreesInProject(project) => {
+        self.has_project(project)?;
+        return Ok(Reply::WorktreesInProject(self.worktrees_in(project)));
+      }
+      Ask::LookAtMadeWithGit { project, folder } => return self.look_at_made_with_git(project, folder),
       Ask::WorktreesOfChat(chat) => return self.worktrees_of_chat(*chat).map(Reply::WorktreesOfChat),
       Ask::RemoveWorktree { worktree, seen } => return self.removes(*worktree, seen),
+      Ask::ForgetWorktree(id) => return self.forgets(*id),
       Ask::RestoreWorktree(id) => return self.restores(*id),
       Ask::DeleteWithWorktrees { chat, seen } => return self.deletes(*chat, seen),
       Ask::GoOnHelper { chat, helper, with } => return self.lets_helper_go_on(*chat, *helper, with.as_ref()),

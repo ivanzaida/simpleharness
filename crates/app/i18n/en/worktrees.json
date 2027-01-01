@@ -45,6 +45,7 @@
   "new": "New worktree",
   "obstacle": {
     "bare": "This repository has no files of its own, so no worktree can be made of it.",
+    "does_not_answer": "Git does not answer.",
     "fault": "Git could not do it and says: {{said}}",
     "impossible_name": "Git knows a file “{{name}}” in this repository, and no file on Windows can be called so.",
     "no_commit": "A worktree needs a first commit.",
@@ -52,6 +53,13 @@
     "no_repository": "A worktree needs git, and this project has no repository.",
     "of_somebody_else": "The folder {{folder}} belongs to another account of this computer, and git leaves its repository alone.",
     "on_the_network": "{{file}} leads git to a network share outside this project, or nowhere."
+  },
+  "page": {
+    "looks": "Looking for worktrees",
+    "made_with_git": "made with git, no chat works in it",
+    "none": "No worktrees. Choose “New worktree” under the message box of a new chat, and it works in a folder of its own. Agents can make some as well.",
+    "note": "Extra folders of a project, each with a branch of its own. They stay until they are removed or their chat is deleted.",
+    "of_helper": "helper “{{name}}” in {{chat}}"
   },
   "remove": {
     "commits_get_a_branch": {
@@ -63,6 +71,17 @@
       "other": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the {{count}} commits stay on the branch {{branch}}."
     },
     "nothing_stays": "Its folder is deleted, also what git ignores there, such as .env. The chat stays.",
+    "of_chat": {
+      "commits_get_a_branch": {
+        "one": "Its folder is deleted, also what git ignores there, such as .env. The chat “{{chat}}” stays, and the commit gets a branch of its own.",
+        "other": "Its folder is deleted, also what git ignores there, such as .env. The chat “{{chat}}” stays, and the {{count}} commits get a branch of their own."
+      },
+      "commits_stay": {
+        "one": "Its folder is deleted, also what git ignores there, such as .env. The chat “{{chat}}” stays, and the commit stays on the branch {{branch}}.",
+        "other": "Its folder is deleted, also what git ignores there, such as .env. The chat “{{chat}}” stays, and the {{count}} commits stay on the branch {{branch}}."
+      },
+      "nothing_stays": "Its folder is deleted, also what git ignores there, such as .env. The chat “{{chat}}” stays."
+    },
     "others_lose_it": {
       "one": "{{count}} other chat works in it and loses the folder as well.",
       "other": "{{count}} other chats work in it and lose the folder as well."
