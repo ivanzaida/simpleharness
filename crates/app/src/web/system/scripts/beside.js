@@ -1,4 +1,4 @@
-((typed = [], numberIn = (digits) => new RegExp([...digits].join("(?:[\\s.+\\u2010-\\u2015-]|%20|%C2%A0)*"), "gi")) => ({
+((typed = [], numberIn = (digits) => new RegExp([...digits].join("(?:[^\\p{L}\\p{N}%]|%(?:25)*[0-9a-fA-F]{2}|%)*"), "gu")) => ({
   // Without what watches from the start on nobody knows what a field has been.
   isSecret: (field) => field.ownerDocument.defaultView?.secrets?.knows(field) ?? true,
   knows: (all) => (typed = all),
@@ -33,6 +33,61 @@
       const { width, height } = of.rectOf(element);
       return of.isRendered(element) && (of.isBoxless(element) || width === 0 || height === 0);
     };
+    let masks = null;
+    // A page can show each group of a number in an element of its own, and one alone is not known for a part of it.
+    const masked = () => {
+      if (masks) return masks;
+      masks = { texts: new Map(), around: new Set() };
+      // The page can change as soon as we let go.
+      queueMicrotask(() => (masks = null));
+      const numbers = typed.flatMap(({ number }) => (number ? [numberIn(number)] : []));
+      if (!numbers.length) return masks;
+      const nodes = [];
+      let whole = "";
+      const waiting = [of.bodyOf(document) ?? document.documentElement];
+      while (waiting.length) {
+        const node = waiting.pop();
+        if (node.nodeType === Node.TEXT_NODE) {
+          nodes.push([whole.length, node]);
+          whole += of.data(node);
+        } else if (node.nodeType === Node.ELEMENT_NODE && !of.DROPPED.has(of.localName(node))) {
+          const within = /^i?frame$/.test(of.localName(node)) ? of.documentIn(node) : null;
+          const children = within ? [of.bodyOf(within)].filter(Boolean) : [...of.childrenOf(node)];
+          for (const child of children.reverse()) waiting.push(child);
+        }
+      }
+      const places = [];
+      const found = numbers.flatMap((number) => [...whole.matchAll(number)].map(({ 0: { length }, index }) => [index, index + length]));
+      for (const [start, end] of found.sort(([one], [other]) => one - other)) {
+        const last = places.at(-1);
+        if (last && start < last[1]) last[1] = Math.max(last[1], end);
+        else places.push([start, end]);
+      }
+      let first = 0;
+      for (const [from, node] of nodes) {
+        const to = from + of.data(node).length;
+        while (first < places.length && places[first][1] <= from) first += 1;
+        let [shown, at] = ["", from];
+        for (let next = first; next < places.length && places[next][0] < to; next += 1) {
+          const [start, end] = places[next];
+          if (start >= from) shown += `${whole.slice(at, start)}***`;
+          at = Math.min(end, to);
+        }
+        if (at === from) continue;
+        masks.texts.set(node, shown + whole.slice(at, to));
+        for (const element of of.upFrom(node)) masks.around.add(element);
+      }
+      return masks;
+    };
+    const dataOf = (node) => masked().texts.get(node) ?? of.data(node);
+    const textOf = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return dataOf(node);
+      if (!masked().around.has(node)) return of.textContent(node);
+      const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let all = "";
+      while (texts.nextNode()) all += dataOf(texts.currentNode);
+      return all;
+    };
     const heard = (element) => {
       const init = { bubbles: true };
       element.dispatchEvent(new Event("input", { ...init, composed: true }));
@@ -49,6 +104,8 @@
     };
     let leftAt = null;
     return {
+      dataOf,
+      textOf,
       isUsedByKeys() {
         const front = of.whatHasFocus();
         return front !== null && (takesLetters(front) || of.matches(front, ":focus-visible"));
@@ -87,7 +144,9 @@
           }
         }
         if (!values.length) return false;
+        masks = { texts: new Map(), around: new Set() };
         const { out } = of.look(of.bodyOf(document) ?? document.documentElement);
+        masks = null;
         const words = out.map((piece) => (typeof piece === "string" ? piece : ` ${piece.name} `)).join("");
         return hasNumber(words) || values.some((value) => words.includes(of.flat(value)));
       },

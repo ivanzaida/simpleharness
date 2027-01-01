@@ -618,7 +618,15 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   for digits in ["4929", "5678"] {
     assert!(!all.contains(digits), "{digits}: {all}");
   }
-  for guess in ["4929123456787301", "Pays 4929", "4929-1234"] {
+  for (words, shown) in [("By card", "By card ***"), (", last", ", last 7301")] {
+    let of = Some(text(words));
+    let part = other.does(Does::Look { of });
+    assert!(
+      matches!(&part, Ok(Said::Text { text, .. }) if text == shown),
+      "{words}: {part:?}"
+    );
+  }
+  for guess in ["4929123456787301", "Pays 4929", "4929-1234", "4929", "By card 4", "\"5678\""] {
     let is_so = other.does(Does::WaitForText {
       text: guess.into(),
       is_there: true,
@@ -632,6 +640,17 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
 
   let stage = super::super::stage();
   let mut other = Real::shows(&stage, &folder, &site.page("/import"));
+  other.look();
+  other.is_done(Does::Fill {
+    on: On::Number(2),
+    text: "246813579024".into(),
+    within: None,
+  });
+  other.presses(60.0, 86.0);
+  other.own.screen.key("Ctrl+A");
+  other.types("246813-579024");
+  let all = is_hidden(&mut other, "a password that differs by a dash from that of the agent");
+  assert!(all.contains("You typed ***") && !all.contains("579024"), "{all}");
   other.presses(300.0, 186.0);
   other.types("737");
   let all = is_hidden(&mut other, "the security code of a card");

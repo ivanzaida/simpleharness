@@ -120,6 +120,8 @@ async fn live_browser_never_shows_a_code_however_the_page_writes_its_kind() {
 async fn live_browser_never_shows_a_password_that_it_has_not_seen_as_one() {
   let field = "<input id=word aria-label=Word type=password value=hidden-words>";
   let button = "<button id=show onclick=\"word.type = 'text'\">Show</button>";
+  let card = "<input id=word aria-label=Word autocomplete=cc-number value=hidden-words>";
+  let renamed = format!("place.innerHTML = `{card}`; word.autocomplete = 'off'");
   let later = "setTimeout(() => { place.innerHTML = `FIELD`; show.focus(); }, 500)".replace("FIELD", field);
   let site = Site::of(&[
     ("/", &format!("{field}{button}")),
@@ -127,11 +129,16 @@ async fn live_browser_never_shows_a_password_that_it_has_not_seen_as_one() {
       "/later",
       &format!("<div id=place></div>{button}<script>{later}</script>"),
     ),
+    (
+      "/renamed",
+      &format!("<div id=place></div><button onclick=\"{renamed}\">Show</button>"),
+    ),
   ])
   .await;
   let chat = Chat::new(Mode::Write);
   for (path, reveals) in [
     ("/", "await page.click('text=Show');"),
+    ("/renamed", "await page.click('text=Show');"),
     ("/later", "await page.waitForTimeout(1000); await page.press('Enter');"),
   ] {
     let code = goto(&site, path) + reveals + "show(await page.evaluate(() => word.type)); show(await page.look());";

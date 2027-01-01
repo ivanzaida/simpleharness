@@ -16,7 +16,6 @@ const SHORTEST_IN_A_TEXT: usize = 4;
 const TELLING: usize = 24;
 const MOST: usize = 200;
 /// The first eight digits of a card only name who has issued it, and fewer stand in many a date or price.
-/// A longer one than that of a card can be cut in a text, so it is found by its beginning.
 const NUMBER: RangeInclusive<usize> = 9..=19;
 const INSTEAD: &str = "***";
 
@@ -77,14 +76,10 @@ impl Secrets {
     let mut values: Vec<_> = values.map(|value| (number_of(&value), value)).collect();
     // One can be a part of another.
     values.sort_by_key(|(number, value)| Reverse(number.as_ref().unwrap_or(value).len()));
-    let sought = values.into_iter().flat_map(|(number, value)| match number {
-      Some(number) => vec![Sought::Number(number)],
-      None => {
-        let written = ways_to_write(&value).into_iter();
-        written
-          .map(|written| Sought::Text(beginning(&written).to_owned(), written))
-          .collect()
-      }
+    let sought = values.into_iter().flat_map(|(number, value)| {
+      let written = ways_to_write(&value).into_iter();
+      let texts = written.map(|written| Sought::Text(beginning(&written).to_owned(), written));
+      number.map(Sought::Number).into_iter().chain(texts)
     });
     sought.collect()
   }
@@ -152,29 +147,27 @@ impl Secrets {
 
 /// As `numberIn` of `beside.js`.
 fn behind_what_groups(text: &str) -> &str {
-  let is_between = |letter: char| letter.is_whitespace() || matches!(letter, '-' | '.' | '+' | '\u{2010}'..='\u{2015}');
   let mut left = text;
   loop {
-    let written = ["%20", "%C2%A0", "%c2%a0"];
-    let behind = written.iter().find_map(|space| left.strip_prefix(space));
-    match behind.or_else(|| left.strip_prefix(is_between)) {
-      Some(behind) => left = behind,
-      None => return left,
+    if let Some(behind) = left.strip_prefix('%') {
+      // In an address within an address `%20` is `%2520`.
+      let behind = behind.trim_start_matches("25");
+      let byte = behind.get(..2);
+      let is_byte = byte.is_some_and(|byte| byte.bytes().all(|digit| digit.is_ascii_hexdigit()));
+      left = if is_byte { &behind[2..] } else { behind };
+    } else if let Some(behind) = left.strip_prefix(|letter: char| !letter.is_alphanumeric()) {
+      left = behind;
+    } else {
+      return left;
     }
   }
 }
 
 fn number_of(value: &str) -> Option<String> {
-  let mut digits = String::new();
-  let mut left = behind_what_groups(value);
-  while let Some(digit) = left.chars().next() {
-    if !digit.is_ascii_digit() {
-      return None;
-    }
-    digits.push(digit);
-    left = behind_what_groups(&left[1..]);
-  }
-  NUMBER.contains(&digits.len()).then_some(digits)
+  let is_between = |letter: char| letter.is_whitespace() || matches!(letter, '-' | '.' | '\u{2010}'..='\u{2015}');
+  let digits: String = value.chars().filter(|letter| !is_between(*letter)).collect();
+  let is_number = NUMBER.contains(&digits.len()) && digits.bytes().all(|digit| digit.is_ascii_digit());
+  is_number.then_some(digits)
 }
 
 fn without_number(text: &str, number: &str) -> String {
@@ -293,6 +286,8 @@ mod tests {
     ] {
       assert_eq!(secrets.hide(text), shown);
     }
+    secrets.holds("2", "123456+654321");
+    assert_eq!(secrets.hide("word=123456%2B654321"), "word=***");
     let address = "http://localhost:8080/enter?who=kim&word=F%C3%A4hre+%2277%22+%26+31%21#in";
     assert_eq!(
       secrets.hide_in_address(address),
@@ -320,6 +315,9 @@ mod tests {
       ("492912 3456787301", "***"),
       ("3782 822463 10005 or 3782-822463-10005", "*** or ***"),
       ("card=4929+1234+5678+7301&b=4929%201234%205678%207301", "card=***&b=***"),
+      ("4929%E2%80%911234%e2%80%915678%E2%80%917301", "***"),
+      ("next=%2Fpay%3Fcard%3D4929%252012345678%25207301", "next=%2Fpay%3Fcard%3D***"),
+      ("4929\u{200b}1234 / 5678_7301", "***"),
       ("ending in 7301, 737 berths", "ending in 7301, 737 berths"),
       ("5029 1234 5678 7301", "5029 1234 5678 7301"),
     ] {
@@ -329,6 +327,8 @@ mod tests {
       secrets.hide_in_address("http://localhost/a?card=4929-1234-5678-7301&cvc=737"),
       "http://localhost/a?card=***&cvc=***"
     );
+    let address = "http://localhost/a?card=4929\u{2011}1234\u{2011}5678\u{2011}7301";
+    assert_eq!(secrets.hide_in_address(address), "http://localhost/a?card=***");
   }
 
   #[test]
