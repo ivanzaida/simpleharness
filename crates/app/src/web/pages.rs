@@ -347,6 +347,15 @@ impl OfChat {
     }
   }
 
+  /// The question itself goes with the browser, which knows whether it had the focus.
+  fn lets_wait_what_came_during_the_question(&self) {
+    self.change(|open| {
+      if open.closing.is_some() {
+        open.waits = None;
+      }
+    });
+  }
+
   pub fn asks_no_more(&self) {
     self.change(|open| open.closing = None);
   }
@@ -517,6 +526,17 @@ impl Pages {
         }
       })
     };
+    let stays_behind = {
+      let (pages, turned) = (Arc::downgrade(&pages.0), side.turned_from_pages().clone());
+      Effect::new(move || {
+        let chat = turned.get();
+        if let Some(pages) = pages.upgrade().map(Self)
+          && let Some(own) = chat.and_then(|chat| lock(&pages.0.of_chats).get(&chat).cloned())
+        {
+          own.lets_wait_what_came_during_the_question();
+        }
+      })
+    };
     let are_seen = {
       let (pages, shown, opened) = (Arc::downgrade(&pages.0), known.shown().clone(), side.opened().clone());
       Effect::new(move || {
@@ -535,6 +555,7 @@ impl Pages {
     };
     lock(&pages.0.rules).extend([
       come_to_the_front,
+      stays_behind,
       are_seen,
       go_with_their_chat,
       profiles_go_with_their_chat,
