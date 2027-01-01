@@ -754,9 +754,10 @@ fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_ane
     let is_there_again = has_to_be_made_anew(what, folder.path(), &page, &runtime);
     real.until(what, |real| is_there_again(&*real.page()));
     real.rests();
-    real.look();
+    let looked = real.look();
+    let name = looked.split('[').find(|line| line.contains("\"Name\"")).unwrap();
     let now = real.is_done(Does::Fill {
-      on: On::Number(2),
+      on: On::Number(name.split(' ').next().unwrap().parse().unwrap()),
       text: "test".into(),
       within: None,
     });
