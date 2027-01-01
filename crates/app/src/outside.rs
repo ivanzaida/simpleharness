@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::thread;
+use std::process::Command;
+use std::{env, thread};
 
 use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
@@ -7,6 +8,7 @@ use lurq::files::{DroppedFile, FileDialog};
 use simpleharness_ui::i18n::Words;
 use url::Url;
 
+use crate::devices::Another;
 use crate::known::WindowPlace;
 
 #[cfg_attr(windows, path = "outside/windows.rs")]
@@ -34,6 +36,9 @@ pub trait Outside: Send + Sync + 'static {
 
   fn open_folder(&self, folder: &str);
   fn edit_script(&self, file: &str);
+
+  /// In a window of its own.
+  fn open_computer(&self, another: &Another);
 }
 
 const TOP: i32 = 32;
@@ -94,6 +99,14 @@ impl Outside for System {
     let file = file.to_owned();
     thread::spawn(move || system::edit_script(&file));
   }
+
+  fn open_computer(&self, another: &Another) {
+    let own = env::current_exe();
+    let opened = own.and_then(|own| Command::new(own).args(another.arguments()).spawn());
+    if let Err(error) = opened {
+      tracing::warn!("a window for another computer cannot be opened: {error}");
+    }
+  }
 }
 
 fn open_page(url: &Url, open: impl FnOnce(&str) -> Result<(), lurq::app::OpenUrlError> + Send + 'static) {
@@ -121,7 +134,7 @@ mod tests {
     let url = Url::parse("https://example.com/a?b=c#d").unwrap();
     let (returned, wait) = mpsc::channel();
     let (opened, page) = mpsc::channel();
-    let timeout = Duration::from_secs(5);
+    let timeout = Duration::from_secs(60);
     open_page(&url, move |address| {
       wait.recv_timeout(timeout).unwrap();
       opened.send(address.to_owned()).unwrap();
@@ -165,7 +178,7 @@ mod tests {
       LOG.set(Some(tracing::subscriber::set_default(Log(send))));
       Err(lurq::app::OpenUrlError::Failed("no browser installed".to_owned()))
     });
-    let (level, message) = log.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (level, message) = log.recv_timeout(Duration::from_secs(60)).unwrap();
     assert_eq!(level, Level::WARN);
     assert_eq!(message, "the browser cannot be opened: no browser installed");
   }

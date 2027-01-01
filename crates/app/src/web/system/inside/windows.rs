@@ -113,32 +113,20 @@ pub fn listens(page: &WebPage, hands: &Arc<Hands>) {
   });
 }
 
-/// It says so where nothing of ours has run in another document of the page. What a page hears may not hold the page, or it would
-/// never end, so it is asked for each time.
-pub fn follows_documents(
-  page: &WebPage,
-  if_it_is_there: impl Fn() -> Option<WebPage> + Clone + Send + 'static,
-  nothing_watches: impl Fn() + Clone + Send + 'static,
-) {
+/// What a page hears may not hold the page, or it would never end, so it is asked for each time.
+pub fn follows_documents(page: &WebPage, if_it_is_there: impl Fn() -> Option<WebPage> + Clone + Send + 'static) {
   for event in ["Page.frameNavigated", "Page.frameAttached"] {
-    let (if_it_is_there, nothing_watches) = (if_it_is_there.clone(), nothing_watches.clone());
+    let if_it_is_there = if_it_is_there.clone();
     page.on_cdp(event, move |said| {
-      let is_another_page = said["frame"].is_object() && !said["frame"]["parentId"].is_string();
       let frame = said["frame"]["id"].as_str().or(said["frameId"].as_str());
       if let (Some(frame), Some(page)) = (frame, if_it_is_there()) {
-        let nothing_watches = nothing_watches.clone();
-        hears_what_is_typed(&page, frame, move || {
-          // In a frame that is still empty nothing has run yet.
-          if is_another_page {
-            nothing_watches();
-          }
-        });
+        hears_what_is_typed(&page, frame);
       }
     });
   }
 }
 
-fn hears_what_is_typed(page: &WebPage, frame: &str, nothing_watches: impl FnOnce() + Send + 'static) {
+fn hears_what_is_typed(page: &WebPage, frame: &str) {
   let (of, world) = (page.clone(), json!({"frameId": frame, "worldName": WORLD}));
   page.cdp("Page.createIsolatedWorld", world).then(move |made| {
     let Ok(mut made) = made else { return };
@@ -147,15 +135,7 @@ fn hears_what_is_typed(page: &WebPage, frame: &str, nothing_watches: impl FnOnce
       "Runtime.addBinding",
       json!({"name": HEARS, "executionContextId": context}),
     ));
-    let again = json!({
-      "expression": "globalThis.secrets?.tellsAgain(), !globalThis.secrets",
-      "contextId": context,
-      "returnByValue": true,
-    });
-    of.cdp("Runtime.evaluate", again).then(move |said| {
-      if said.is_ok_and(|said| said["result"]["value"] == true) {
-        nothing_watches();
-      }
-    });
+    let again = json!({"expression": "globalThis.secrets?.tellsAgain()", "contextId": context});
+    drop(of.cdp("Runtime.evaluate", again));
   });
 }

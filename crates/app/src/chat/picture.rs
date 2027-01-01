@@ -199,7 +199,9 @@ impl Component for PictureOver {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let pictures = ctx.props::<PictureOverProps>().pictures.clone();
-    if let [Seen::Local { folder, .. }] = pictures.as_ref() {
+    if let [Seen::Local { folder, .. }] = pictures.as_ref()
+      && desk.known.elsewhere().is_none()
+    {
       let outside = desk.outside.clone();
       let folder = folder.clone();
       ctx.provide(drawn::PictureFolder(Arc::new(move || outside.open_folder(&folder))));

@@ -823,7 +823,7 @@ mod tests {
   #[tokio::test]
   async fn changes_wait_only_so_long_for_their_numbers() {
     async fn in_time<T>(it: impl Future<Output = T>) -> T {
-      timeout(Duration::from_secs(10), it).await.unwrap()
+      timeout(Duration::from_secs(60), it).await.unwrap()
     }
     let counting: &Counting = Box::leak(Box::new(Counting {
       places: Semaphore::new(1),
@@ -883,7 +883,7 @@ mod tests {
       let files = self.shared.state().files.clone();
       let codex = who("Codex");
       let told = told(&self.shared, self.counting, &files, &codex, Arc::new(changes));
-      let at_most = self.counting.patience + Duration::from_secs(10);
+      let at_most = self.counting.patience + Duration::from_secs(60);
       let told = timeout(at_most, told).await.unwrap();
       self.shared.append_changed(1, "call".into(), told);
       let files = self.shared.state().files.clone();

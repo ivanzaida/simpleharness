@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::{How, Lines};
-use simpleharness_ui::pane::{File, OnDisk};
+use simpleharness_ui::pane::{File, NotApplied, OnDisk};
 
 pub struct Edited {
   pub path: String,
@@ -194,6 +194,25 @@ pub fn changed_by_somebody_else() -> Vec<OnDisk> {
     file("src/import/legacy.rs", How::Deleted),
     file("src/import/csv.rs", How::Changed),
   ]
+}
+
+pub fn proposed_files(applied_by: Option<&str>) -> Vec<File> {
+  let file = |path: &str, how, added, removed| File {
+    path: path.into(),
+    from: None,
+    how,
+    lines: Some(Lines { added, removed }),
+    applied_by: applied_by.map(Into::into),
+    instead_of_folder: None,
+  };
+  vec![
+    file("src/import/csv.rs", How::Changed, 1, 1),
+    file("src/import/legacy.rs", How::Deleted, 0, 48),
+  ]
+}
+
+pub fn denied_files() -> Vec<NotApplied> {
+  proposed_files(None).into_iter().map(NotApplied).collect()
 }
 
 pub fn with_strange_names() -> Vec<File> {

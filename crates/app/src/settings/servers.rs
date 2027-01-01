@@ -103,7 +103,7 @@ impl Component for ServersCard {
       settings.with(|settings| settings.servers.iter().map(name).collect())
     };
     let leads_on = Lines::of(ctx).leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
-      Dialog::RemoveServer { server } => Some(server),
+      Dialog::RemoveServer { server } => Some(server.clone()),
       _ => None,
     });
     let settings = desk.known.settings().clone();

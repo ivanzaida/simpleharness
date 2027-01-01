@@ -23,6 +23,7 @@ use crate::event::{End, Event, Step};
 use crate::hands::Largest;
 use crate::process::ProcessError;
 use crate::secret::Secret;
+use crate::secrets::Covers;
 use crate::server::ToolServer;
 use crate::tools::{Image, Toolbox};
 use search::{Found, Query, SearchError};
@@ -205,6 +206,7 @@ pub struct Turn {
   pub session: Option<String>,
   /// Not in `session` either, though the agent knows all that is in it.
   pub leaves_no_trace: bool,
+  pub covers: Option<Arc<Covers>>,
   /// `None` if no picture of an earlier message is among `images`.
   pub in_words: Option<EarlierPicturesInWords>,
   /// `prompt` and `images` once more, for an agent that has to shorten what it is told. In `prompt` an empty line stands

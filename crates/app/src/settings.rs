@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod agents;
 pub mod choice;
 mod crash_reports;
+pub mod devices;
 pub mod general;
 mod lines;
 pub mod project;
@@ -11,8 +12,10 @@ pub mod secrets;
 pub mod server_form;
 pub mod servers;
 mod start_with;
+mod storage;
 mod updates;
 pub mod usage;
+pub mod worktrees;
 
 use std::sync::Arc;
 
@@ -27,6 +30,8 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::scroll;
+use simpleharness_ui::dialog::says;
+use simpleharness_ui::motion::{ComeAndGo, come_and_go};
 use simpleharness_ui::settings_sidebar::{self, Project};
 use simpleharness_ui::theme::{NOT_NOW, Space};
 
@@ -34,13 +39,24 @@ use crate::apart::Apart;
 use crate::desk::Desk;
 use crate::place::{Page, Place};
 use crate::settings::agents::AgentsPage;
+use crate::settings::devices::DevicesPage;
 use crate::settings::general::GeneralPage;
 use crate::settings::project::{ProjectPage, ProjectPageProps};
 use crate::settings::servers::ServersPage;
 use crate::settings::usage::UsagePage;
+use crate::settings::worktrees::WorktreesPage;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 800.0;
+
+fn or_none<'k>(rows: impl IntoIterator<Item = (&'k str, Element)>, none: &str) -> ComeAndGo {
+  let mut rows = rows.into_iter().peekable();
+  let none = rows.peek().is_none().then(|| {
+    let around = Space::Lg.px() - Space::Xs.px();
+    Column::new().padding(around).child(says(none))
+  });
+  come_and_go("rows").rows(rows).row_if("none", none)
+}
 
 pub struct SettingsSidebar {
   desk: Desk,
@@ -73,6 +89,7 @@ impl Component for SettingsSidebar {
       id: Arc::from("settings"),
       open,
       projects: self.projects.get(),
+      has_devices: self.desk.devices.is_some(),
       are_pages_disabled: self.desk.known.is_away(),
       open_entry: self.desk.places.entry_of_settings().clone(),
       on_open: self.on_open.clone(),
@@ -99,6 +116,8 @@ fn opened(page: &settings_sidebar::Page) -> Page {
     settings_sidebar::Page::Agents => Page::Agents,
     settings_sidebar::Page::Usage => Page::Usage,
     settings_sidebar::Page::Servers => Page::Servers,
+    settings_sidebar::Page::Worktrees => Page::Worktrees,
+    settings_sidebar::Page::Devices => Page::Devices,
     settings_sidebar::Page::Project(folder) => Page::Project(folder.to_string()),
   }
 }
@@ -109,6 +128,8 @@ fn shown(page: Page) -> settings_sidebar::Page {
     Page::Agents => settings_sidebar::Page::Agents,
     Page::Usage => settings_sidebar::Page::Usage,
     Page::Servers => settings_sidebar::Page::Servers,
+    Page::Worktrees => settings_sidebar::Page::Worktrees,
+    Page::Devices => settings_sidebar::Page::Devices,
     Page::Project(folder) => settings_sidebar::Page::Project(folder.into()),
   }
 }
@@ -158,6 +179,8 @@ impl Component for Settings {
       Page::Agents => ("agents", ctx.mount_keyed::<AgentsPage>("agents", ())),
       Page::Usage => ("usage", ctx.mount_keyed::<UsagePage>("usage", ())),
       Page::Servers => ("servers", ctx.mount_keyed::<ServersPage>("servers", ())),
+      Page::Worktrees => ("worktrees", ctx.mount_keyed::<WorktreesPage>("worktrees", ())),
+      Page::Devices => ("devices", ctx.mount_keyed::<DevicesPage>("devices", ())),
       Page::Project(folder) => {
         let props = ProjectPageProps { folder: folder.clone() };
         (folder.as_str(), ctx.mount_keyed::<ProjectPage>(folder, props))

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use simpleharness_core::scripts::find::{Folder, Found, Loaded, offered};
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_link::commands::{Offered, Whose};
 use tempfile::TempDir;
 
@@ -42,11 +43,15 @@ impl Place {
   }
 
   fn folder(&self) -> Option<Folder> {
-    Folder::of_project(&self.path("app"), Some(&self.path("data")))
+    Folder::of_project(&self.path("app"), Some(&OwnData::new(self.path("data"), Vec::new())))
   }
 
   fn offered(&self) -> Vec<Offered> {
-    offered(&self.path("app"), Some(&self.path("data")), Some(&self.path("home")))
+    offered(
+      &self.path("app"),
+      Some(&OwnData::new(self.path("data"), Vec::new())),
+      Some(&self.path("home")),
+    )
   }
 
   fn load(&self, name: &str) -> Result<Loaded, String> {

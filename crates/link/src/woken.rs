@@ -79,6 +79,9 @@ pub struct OfTask {
   pub who: Who,
   pub call: String,
   pub command: String,
+  /// In the words of its agent. Chats of older versions have them only in the call.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub description: Option<String>,
   pub begun: u64,
   /// `None` if it has only printed what its agent waits for.
   pub ended: Option<TaskEnd>,
