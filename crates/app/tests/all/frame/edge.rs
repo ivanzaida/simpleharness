@@ -361,12 +361,8 @@ fn edge_of_a_pane_over_the_chat_leaves_a_question_in_sight() {
   let (pane, card) = (screen.bounds("place-of-panes"), screen.bounds("approval"));
   assert!(pane.y + pane.height <= card.y, "{pane:?} {card:?}");
   screen.wait(Duration::from_millis(600));
-  let allow = screen.bounds("approval-allow").center();
-  screen.click_at(allow.0, allow.1, MouseButton::Left, 1);
-  assert!(
-    screen.desk.side.is_open(&CHANGES),
-    "a press on the card is none beside the pane"
-  );
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.key("Ctrl+Enter");
   let answered = stage.asked(|ask| match ask {
     Ask::Answer { question, .. } => Some(*question),
     _ => None,

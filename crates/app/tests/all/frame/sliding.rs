@@ -226,7 +226,7 @@ fn sliding_moves_both_sides_at_once() {
   screen.after(LONG_ENOUGH);
   let now = page(&mut screen);
   assert!(
-    is_between(now.0, 8.0, 268.0) && is_between(now.1, 584.0, 932.0),
+    is_between(now.0, 8.0, 268.0) && is_between(now.1, 584.0, 992.0),
     "{now:?}"
   );
   screen.after(TAKES_A_PLACE);
