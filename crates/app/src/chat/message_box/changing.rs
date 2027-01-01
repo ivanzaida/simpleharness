@@ -99,13 +99,13 @@ fn brings_once_it_is_sent(desk: &Desk, chat: &OpenChat, waiting: u64, pressed: D
   if !is_first {
     return;
   }
-  let (clock, chat, sent) = (desk.clock.clone(), chat.clone(), chat.in_box_untracked());
+  let (clock, chat) = (desk.clock.clone(), chat.clone());
   desk.spawn(async move {
     until(&chat.sending, |is_sending| !is_sending).await;
     let mut presses = Vec::new();
     too_early.update(|PressedTooEarly(all)| presses = mem::take(all));
     // One that was refused or taken back is still in the box, and is what the person has to do with now.
-    if !chat.is_shown() || !is_taken(&chat, &sent) {
+    if !chat.is_shown() || !is_taken(&chat) {
       return;
     }
     for (waiting, pressed) in presses {

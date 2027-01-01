@@ -622,7 +622,7 @@ fn is_by_hand(keyboard: &KeyboardEvent) -> bool {
   !is_command && !matches!(&*keyboard.code, "Paste" | "InsertText")
 }
 
-fn caret_after(event: &TextInputEvent, selected: &Range<usize>) -> usize {
+pub(super) fn caret_after(event: &TextInputEvent, selected: &Range<usize>) -> usize {
   let before = event.value.with_untracked(String::len);
   match &*event.keyboard.key {
     // Of what an input method writes the key is the text.

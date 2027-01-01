@@ -1005,7 +1005,7 @@ fn message_box_that_changes_a_waiting_message_says_that_it_is_not_sent_yet() {
 }
 
 #[test]
-fn message_box_is_locked_while_the_message_is_on_its_way() {
+fn message_box_only_lets_one_write_while_the_message_is_on_its_way() {
   let _alone = alone();
   let draft = Draft::new("Where does it get lost?", 2);
   let mut screen = draft.screen();
@@ -1015,11 +1015,10 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
   assert_eq!(says(&screen, "message-note"), "Preparing 2 pictures");
   assert_eq!(screen.ids("picture-"), ["picture-0", "picture-1"], "no cross is there");
-  screen.write("x");
+  screen.key("Ctrl+End");
+  screen.write(" x");
   screen.key("Enter");
   screen.key("Shift+Enter");
-  screen.key("Ctrl+A");
-  screen.key("Ctrl+X");
   screen.paste(ClipboardContent::text("More"));
   screen.paste(ClipboardContent::image(pixels()));
   screen.click("message-attach");
@@ -1027,7 +1026,7 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   screen.drop_files("message", [PathBuf::from("map.png")]);
   assert_eq!(
     (draft.taken(), draft.written()),
-    (vec![], "Where does it get lost?".to_owned())
+    (vec![], "Where does it get lost? x\nMore".to_owned())
   );
   screen.click("message-take-back");
   assert_eq!(draft.taken(), [Press::TakeBack]);

@@ -247,11 +247,9 @@ fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
   screen.key("Ctrl+Enter");
   screen.settle();
   assert!(screen.is_there(TAKE_BACK));
-  screen.write(" Now");
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.value(TEXT), "Fix that\nas well.");
-  assert_eq!(screen.said(TEXT, "a11y_readonly").as_deref(), Some("true"));
 
   held.go();
   screen.until("the agent works", |screen| {
@@ -267,6 +265,47 @@ fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
     (*chat, &*message.text, &*with.account),
     (CSV, "Fix that\nas well.", CODEX)
   );
+}
+
+#[test]
+fn message_box_keeps_what_is_typed_while_a_new_chat_begins() {
+  let stage = Stage::drawn();
+  let begins = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+  let says = stage.holds(is_say);
+  let mut screen = new_chat(&stage);
+  screen.write("Read the timetable");
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  screen.key("Ctrl+Home");
+  screen.write("on");
+  screen.settle();
+  begins.go();
+  screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
+  screen.settle();
+  screen.write("e");
+  says.go();
+  screen.awaits_id(STOP);
+  screen.settle();
+  screen.write("+");
+  assert_eq!(screen.value(TEXT), "one+");
+  assert_eq!(said(&stage)[0].1.text, "Read the timetable");
+}
+
+#[test]
+fn message_box_sends_what_stood_there_at_enter_although_it_still_waits() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.write("Look at this");
+  let read = looks_up_slowly(&screen, 0, Read::default());
+  screen.key("Enter");
+  screen.settle();
+  assert!(said(&stage).is_empty());
+  screen.write(" and that");
+  drop(read);
+  screen.awaits_id(STOP);
+  screen.settle();
+  assert_eq!(said(&stage)[0].1.text, "Look at this");
+  assert_eq!(screen.value(TEXT), " and that");
 }
 
 #[test]

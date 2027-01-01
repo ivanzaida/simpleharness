@@ -75,6 +75,7 @@ impl Component for MessageBox {
     };
     let naming = Arc::new(Naming::new(desk.clone(), chat.clone()));
     ctx.provide(Slash(Arc::new(OfChat::new(&desk, &chat, Words::of(ctx)))));
+    ctx.provide(sent::typed_since(&chat));
     ctx.on_effect(slash::knows_what_is_written(&desk, &chat));
     let agent_that_sums_up = {
       let lines = chat.lines.clone();

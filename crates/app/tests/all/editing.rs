@@ -271,6 +271,10 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
     let pointed = screen.points_at(&own.unwrap());
     assert!(pointed.iter().any(|at| at.is_disabled), "`{button}` is not dimmed");
   }
+  screen.click(TEXT);
+  screen.key("Ctrl+End");
+  screen.write("And then?");
+  screen.key("Left");
   held.go();
   screen.awaits_id("message-stop");
   screen.settle();
@@ -284,7 +288,9 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
   assert_eq!((&*with.account, with.model.as_deref()), (CLAUDE, Some("opus")));
   assert_eq!(said(&stage), [FIRST, &new]);
   assert!(!screen.is_there(BANNER));
-  assert_eq!(screen.value(TEXT), DRAFT, "what stood there before is there again");
+  screen.write(" what");
+  let typed = format!("And then what?\n\n{DRAFT}");
+  assert_eq!(screen.value(TEXT), typed, "what stood there before is there again");
   assert!(!screen.is_there(&format!("message-{of}")));
   assert!(screen.shows(&new) && !screen.shows("All three tests pass"));
   assert!(
