@@ -1028,6 +1028,12 @@ fn message_box_only_lets_one_write_while_the_message_is_on_its_way() {
     (draft.taken(), draft.written()),
     (vec![], "Where does it get lost? x\nMore".to_owned())
   );
+  draft.works.set(true);
+  screen.settle();
+  assert!(
+    !screen.is_there("message-send"),
+    "the agent has it, and it is still in the box"
+  );
   screen.click("message-take-back");
   assert_eq!(draft.taken(), [Press::TakeBack]);
 

@@ -1203,6 +1203,7 @@ struct Go {
   button: ElementRef,
   stop_beside: ElementRef,
   was_square: AtomicBool,
+  took_back: AtomicBool,
   is_square_pressed: Arc<AtomicBool>,
   after_a_press: Timeout,
   after_its_end: Timeout,
@@ -1226,6 +1227,7 @@ impl Component for Go {
       button: ElementRef::new(),
       stop_beside: ElementRef::new(),
       was_square: AtomicBool::new(false),
+      took_back: AtomicBool::new(false),
       is_square_pressed: Arc::default(),
     }
   }
@@ -1235,11 +1237,15 @@ impl Component for Go {
     let is_empty = message.pictures.is_empty() && !self.has_words.get();
     let takes_back = is_empty && message.is_taken_back_when_empty();
     let has_something = !is_empty || takes_back;
+    // The agent can be at work on it before it is out of the box.
+    let still_takes_back = self.took_back.load(Ordering::Relaxed) && message.is_locked();
     let last = match message.agent_works {
       true if !has_something => Last::Stop,
+      true if still_takes_back => Last::TakeBack,
       false if message.is_locked() => Last::TakeBack,
       _ => Last::Send,
     };
+    self.took_back.store(last == Last::TakeBack, Ordering::Relaxed);
     let sends = last == Last::Send;
     let stops_beside = message.agent_works && sends;
     let has_turned = self.was_square.swap(!sends, Ordering::Relaxed) == sends;
