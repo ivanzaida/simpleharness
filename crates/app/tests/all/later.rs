@@ -2393,6 +2393,57 @@ fn later_what_waits_to_be_told_moves_nothing_below_it() {
 }
 
 #[test]
+fn later_mail_in_a_turn_moves_no_plan_card() {
+  let kinds: [(&str, Joins); 2] = [("a chat", comes_from_another_chat), ("a helper", comes_from_a_helper)];
+  for (of, comes) in kinds {
+    let mut chat = with_turns(10);
+    chat.said("Look at all of them.");
+    chat.begins(&claude());
+    chat.text("I look at the files.");
+    let steps = json!([{ "step": "Find the files", "status": "in_progress" }]);
+    chat.uses("plan", "update_plan", json!({ "plan": steps }), "Done.");
+    chat.ends_at(scene::now());
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    screen.hold_still();
+    let plan = screen.ids("plan-").into_iter().next().expect("the plan is there");
+    let stand = |screen: &mut Screen<'_>| [&*plan, "at-work"].map(|id| screen.bounds(id).y);
+    let stood = stand(&mut screen);
+    let changes = |screen: &mut Screen<'_>, does: &dyn Fn(&mut Conversation)| {
+      stage.chat(CSV, does);
+      stage.backstage.settle();
+      screen.turn();
+      screen.after(Duration::ZERO);
+    };
+    let came = Mutex::new(String::new());
+    changes(&mut screen, &|chat| *came.lock().unwrap() = comes(chat));
+    let line = came.into_inner().unwrap();
+    let stays = |screen: &mut Screen<'_>, when: &str| {
+      for moment in [MOMENT; 10].into_iter().chain([REST]) {
+        assert_eq!(stand(screen), stood, "mail of {of}, {when}");
+        assert_eq!(room_above(screen, &line), BETWEEN_PARTS, "mail of {of}, {when}");
+        screen.after(moment);
+      }
+    };
+    stays(&mut screen, "when it comes");
+    changes(&mut screen, &|chat| chat.text("They are there."));
+    stays(&mut screen, "when the agent goes on");
+    changes(&mut screen, &|chat| {
+      chat.ends(Ended::Done);
+      chat.ends_at(scene::now());
+    });
+    for moment in [MOMENT; 10].into_iter().chain([REST]) {
+      assert_eq!(
+        room_above(&mut screen, &line),
+        BETWEEN_PARTS,
+        "mail of {of}, when the turn ends"
+      );
+      screen.after(moment);
+    }
+  }
+}
+
+#[test]
 fn later_row_of_a_reply_opens_only_once_above_what_was_told_later() {
   let mut chat = with_turns(30);
   chat.untold = vec![untold(70, tests_failed(), None)];
