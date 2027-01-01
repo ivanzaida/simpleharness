@@ -83,6 +83,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     storage: None,
     others: Others::default(),
     reports: None,
+    shell: None,
   }
 }
 

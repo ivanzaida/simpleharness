@@ -19,8 +19,10 @@ use self::wake::{Listener, Pace, Wake, Waker};
 use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
+use crate::terminal::live::Live;
 use crate::tools::steered::Steered;
 
+mod of_terminal;
 mod output;
 mod terminal;
 pub mod wake;
@@ -30,6 +32,7 @@ pub mod wake;
 const MOMENT: Duration = Duration::from_secs(2);
 const LINGER: Duration = Duration::from_secs(5);
 const PATIENCE: Duration = Duration::from_secs(5);
+const LONGEST_END_OF_TERMINAL: Duration = Duration::from_secs(10);
 const TYPED_AHEAD: usize = 16;
 const BURST: Duration = Duration::from_millis(200);
 const KEPT_TASKS: usize = 100;
@@ -145,6 +148,8 @@ struct Entry {
   output: Arc<Output>,
   stop: CancellationToken,
   input: Option<mpsc::Sender<Typed>>,
+  /// For as long as it is not over.
+  live: Option<Arc<Live>>,
   heard: HashMap<(String, Option<u32>), Heard>,
   waker: Option<AbortOnDropHandle<()>>,
   let_go_in_turn: Option<u64>,
@@ -277,9 +282,18 @@ impl Tasks {
   }
 
   pub async fn stop(&self, id: u32) -> Result<Task, TaskError> {
-    let stop = self.known().entries.get(&id).ok_or(TaskError::Unknown)?.stop.clone();
+    let (stop, is_terminal) = {
+      let known = self.known();
+      let entry = known.entries.get(&id).ok_or(TaskError::Unknown)?;
+      (entry.stop.clone(), entry.live.is_some())
+    };
     stop.cancel();
-    self.settled(id, TaskState::is_over).await;
+    let is_over = self.settled(id, TaskState::is_over);
+    match is_terminal {
+      // Something in it may not end, and then it is not said to be over.
+      true => _ = timeout(LONGEST_END_OF_TERMINAL, is_over).await,
+      false => is_over.await,
+    }
     self.get(id).ok_or(TaskError::Unknown)
   }
 
@@ -347,6 +361,7 @@ impl Tasks {
         output,
         stop,
         input,
+        live: None,
         heard: HashMap::new(),
         waker: None,
         let_go_in_turn: None,

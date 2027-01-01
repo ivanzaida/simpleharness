@@ -231,6 +231,11 @@ impl Work {
     work: impl AsyncFnOnce(&CancellationToken) -> Result<T, Refusal>,
   ) -> Result<T, Refusal> {
     let worktrees = &self.parts.worktrees;
+    let top = worktrees.row(id).await?.top;
+    let work = async |given_up: &CancellationToken| {
+      self.rooms.terminals().empties(top.as_ref()).await?;
+      work(given_up).await
+    };
     let of_helpers = worktrees.helpers_with(id).await?;
     let chats = worktrees.chats(id).await?;
     if !worktrees.made_by_chats(id).await?.is_empty() {
@@ -246,7 +251,6 @@ impl Work {
       self.parts.chats.refresh_open_changes(&chats);
       return Ok(done);
     }
-    let top = worktrees.row(id).await?.top;
     let _nobody = keep_empty(top.as_ref()).ok_or_else(busy)?;
     if of_helpers.is_empty() {
       if self.rooms.others_work_in(top.as_ref(), &chats) {
