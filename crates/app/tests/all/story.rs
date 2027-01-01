@@ -19,7 +19,7 @@ use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::memory::{Memory, Written};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
-use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
+use simpleharness_link::scripts::{Fault, FaultKind, ScriptEnded, ScriptNews};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::tools::{Became as ProgramBecame, Refusal};
@@ -137,6 +137,7 @@ fn says(line: &Line) -> String {
         Showed::Pictures(all) => format!("{} pictures", all.len()),
         Showed::Notice { title, text } => format!("notice {title}: {text}"),
         Showed::Sent(text) => format!("sent {text}"),
+        Showed::Reason(why) => format!("reason {}", why.sentence),
       };
       let name = if *is_named { script.name.as_str() } else { "" };
       format!("/{name}> {showed}")
@@ -5600,6 +5601,58 @@ fn story_command_of_the_person_is_their_message_with_what_it_shows_below_its_lin
     step_of(&run.steps[0]).opens,
     Opens::Pane(file),
     "its picture stands below"
+  );
+}
+
+#[test]
+fn story_reason_of_a_failed_command_stands_below_all_that_it_has_shown() {
+  let fails = |words: &str| {
+    ScriptNews::Ended(ScriptEnded::Failed(Fault {
+      file: None,
+      line: None,
+      kind: FaultKind::Threw,
+      words: words.into(),
+    }))
+  };
+  let mut chat = begun();
+  chat.ends(Ended::Done);
+  let first = starts(&mut chat, "/poster");
+  of_script(&mut chat, first, ScriptNews::Starts);
+  shows_a_picture(&mut chat, first);
+  of_script(&mut chat, first, ScriptNews::Shows("One".into()));
+  let mut silent = chat.clone();
+  of_script(&mut silent, first, fails(" "));
+  assert_eq!(lines(&silent).last().unwrap(), "/> One");
+
+  let mut alone = chat.clone();
+  of_script(&mut alone, first, fails("No boat."));
+  assert_eq!(
+    lines(&alone)[2..],
+    [
+      "> /poster",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> One",
+      "/> reason No boat."
+    ]
+  );
+
+  let second = starts(&mut chat, "/tidy");
+  of_script(&mut chat, first, fails("No boat."));
+  let why = told::Told::said("It was removed.");
+  of_script(&mut chat, second, ScriptNews::Ended(ScriptEnded::Unusable(why)));
+  assert_eq!(
+    lines(&chat)[2..],
+    [
+      "> /poster",
+      "ran /poster",
+      "/> 1 pictures",
+      "/> One",
+      "> /tidy",
+      "ran /tidy",
+      "/poster> reason No boat.",
+      "/tidy> reason It was removed.",
+    ]
   );
 }
 
