@@ -130,7 +130,13 @@ ALONE = {
     UI_TESTS: ("command_menu::command_menu_is_not_opened_by_what_is_pasted",),
 }
 # Those of them that fail beside each other.
-ONE_AT_A_TIME = {CORE_TESTS: ("hands_look::look_compares_two_looks",)}
+ONE_AT_A_TIME = {
+    CORE_TESTS: ("hands_look::look_compares_two_looks",),
+    CORE_ITSELF: (
+        "hands::look::windows_tests::look_does_not_read_again_what_was_read_when_the_window_had_just_settled",
+        "hands::look::windows_tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
+    ),
+}
 AGENT_TESTS = {
     "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
     "codex": ("live_codex_", "live_changes_of_codex_"),

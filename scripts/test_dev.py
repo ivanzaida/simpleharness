@@ -280,7 +280,7 @@ class Alone(unittest.TestCase):
         self.assertEqual(output.getvalue().count("another call"), 1)
 
     def test_every_name_in_a_group_is_there(self):
-        for source, parts in [*dev.ALONE.items(), *((source, [name]) for source, name in dev.FIRST_ON_GITHUB.items())]:
+        for source, parts in [*dev.ALONE.items(), *dev.ONE_AT_A_TIME.items(), *((source, [name]) for source, name in dev.FIRST_ON_GITHUB.items())]:
             for part in parts:
                 with self.subTest(part):
                     self.assertTrue(is_there(dev.ROOT / source, part.strip(":").split("::")))
