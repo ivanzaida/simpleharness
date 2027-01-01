@@ -139,9 +139,10 @@ them but that each rule is held once, where it costs least.
 - A value or an agent gets a test of its own only where our code goes another way for it.
 - Pixels stand in the one test that says how a component is drawn, and in no test of what it does. That a long chat renders no more is
   shown by comparing it with a short one, not by a number.
-- No test fails because the computer is slow. One that needs real windows or a limit of real time gets its name into `ALONE` in
-  `scripts/dev.py`. A limit that only stands for "at once" is none: say by the order of events what has to come first, or measure what
-  the thread itself has worked, with `thread_time`. Whoever only waits so that a test does not hang waits for a minute.
+- No test fails because the computer is slow. One that needs real windows, or judges afterwards how long something took, however long
+  that may be, gets its name into `ALONE` in `scripts/dev.py`. A limit that only stands for "at once" is none: say by the order of
+  events what has to come first, or measure what the thread itself has worked, with `thread_time`. Whoever only waits so that a test
+  does not hang waits for a minute, and for something that does not come by itself in that time.
 
 ## The code
 
