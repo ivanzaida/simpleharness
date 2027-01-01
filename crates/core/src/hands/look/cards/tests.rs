@@ -213,6 +213,33 @@ fn cards_let_a_form_be_filled_in_and_sent_with_the_numbers_of_one_look() {
   scene.writes(notes, "?", false, "The notes and more\nand?");
   let (_, why) = scene.new_number_after_refusal(number(&seen, "Send"));
   assert!(why.contains("\"The notes and more\\nand?\""), "{why}");
+
+  for (old, new, allowed) in [("Red", "Blue", true), ("Other", "Blue", false), ("Red", "Other", false)] {
+    let mut scene = Scene::of(&[
+      ("", UIA_WindowControlTypeId, "Options"),
+      (" ", UIA_ComboBoxControlTypeId, "Colour"),
+      ("  ", UIA_TextControlTypeId, "Colour"),
+      ("  ", UIA_ButtonControlTypeId, "Open"),
+      (" ", UIA_CheckBoxControlTypeId, "Print"),
+    ]);
+    scene.says("Colour", Some("Red"));
+    scene.raws[2].value = Some(old.into());
+    let seen = scene.look();
+    let colour = scene.control(number(&seen, "Colour"));
+    let print = number(&seen, "Print");
+    let before = scene.tree();
+    scene.numbers.will_write(&who(AGENT), &before, Some(colour));
+    scene.says("Colour", Some("Blue"));
+    scene.raws[2].value = Some(new.into());
+    let after = scene.tree();
+    scene.numbers.has_written(&who(AGENT), WINDOW, &after, "Blue", true);
+    if allowed {
+      scene.act(print).unwrap();
+      assert_eq!(number(&scene.look(), "Print"), print);
+    } else {
+      scene.new_number_after_refusal(print);
+    }
+  }
 }
 
 const FILES: [(&str, UIA_CONTROLTYPE_ID, &str); 8] = [

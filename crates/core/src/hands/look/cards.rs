@@ -130,7 +130,42 @@ impl Known {
 struct Book {
   known: BTreeMap<u32, Known>,
   lines: Lines,
-  writes_into: Option<(String, Node)>,
+  writes_into: Option<Writing>,
+}
+
+struct Writing {
+  field: Node,
+  before: String,
+  copy: Option<(u32, String)>,
+}
+
+// A closed dropdown can report its selection twice, once as a value and once as a text inside it.
+fn copy_of_selection(tree: &Tree, at: usize) -> Option<(u32, String)> {
+  let field = &tree.nodes[at];
+  if field.kind != "combobox"
+    || field.name.is_empty()
+    || field.value.is_none()
+    || field.is_unread
+    || field.value_goes_on
+  {
+    return None;
+  }
+  let mut copies = tree.children(at).filter(|&child| {
+    let node = &tree.nodes[child];
+    node.kind == "text"
+      && node.end == child + 1
+      && node.name == field.name
+      && node.value == field.value
+      && !node.is_unread
+      && !node.value_goes_on
+      && !node.lacks_some_inside
+      && node.lasting_states.is_empty()
+  });
+  let child = copies.next()?;
+  copies
+    .next()
+    .is_none()
+    .then(|| (tree.nodes[child].control, line(tree, child)))
 }
 
 /// Each agent has its own, for what one has written itself the other does not know.
@@ -252,28 +287,43 @@ impl Numbers {
 
   pub fn will_write(&mut self, who: &Who, tree: &Tree, control: Option<u32>) {
     let at = control.and_then(|control| tree.find_control(control));
-    book_of(&mut self.of, who).writes_into = at.map(|at| (line(tree, at), tree.nodes[at].clone()));
+    book_of(&mut self.of, who).writes_into = at.map(|at| Writing {
+      field: tree.nodes[at].clone(),
+      before: line(tree, at),
+      copy: copy_of_selection(tree, at),
+    });
   }
 
   pub fn has_written(&mut self, who: &Who, window: Handle, tree: &Tree, text: &str, replaces_all: bool) {
     let book = book_of(&mut self.of, who);
-    if let Some((before, was)) = book.writes_into.take()
-      && let Some(at) = tree.find_control(was.control)
-      && is_just_what_was_written(&was, &tree.nodes[at], text, replaces_all)
+    if let Some(Writing { field, before, copy }) = book.writes_into.take()
+      && let Some(at) = tree.find_control(field.control)
+      && is_just_what_was_written(&field, &tree.nodes[at], text, replaces_all)
     {
-      let [before, now] = [before, line(tree, at)].map(|line| book.lines.id(line));
-      for known in book.known.values_mut().filter(|known| known.window == window) {
-        let lines = known.card.lines.iter_mut().zip(&known.controls_of_the_lines);
-        // Two rows can say the same, and only one of them was written into.
-        for (line, _) in lines.filter(|(line, control)| (**line, **control) == (before, was.control)) {
-          *line = now;
-        }
+      book.replace_line(window, field.control, before, line(tree, at));
+      if replaces_all
+        && let Some((control, old)) = copy
+        && let Some((same, new)) = copy_of_selection(tree, at)
+        && control == same
+      {
+        book.replace_line(window, control, old, new);
       }
     }
   }
 }
 
 impl Book {
+  fn replace_line(&mut self, window: Handle, control: u32, before: String, now: String) {
+    let [before, now] = [before, now].map(|line| self.lines.id(line));
+    for known in self.known.values_mut().filter(|known| known.window == window) {
+      let lines = known.card.lines.iter_mut().zip(&known.controls_of_the_lines);
+      // Two rows can say the same, and only one of them was written into.
+      for (line, _) in lines.filter(|(line, id)| (**line, **id) == (before, control)) {
+        *line = now;
+      }
+    }
+  }
+
   fn draws(&mut self, window: Handle, tree: &Tree) -> Vec<Known> {
     let all = || 0..tree.nodes.len();
     let lines: Vec<_> = all().map(|at| self.lines.id(line(tree, at))).collect();
