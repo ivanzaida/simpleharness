@@ -1,18 +1,22 @@
 use std::ffi::{OsString, c_void};
-use std::fs::{self, File};
+use std::fs::{self, DirEntry, File};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::{ptr, slice};
 
 use windows_sys::Win32::Storage::FileSystem::{
-  BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-  FILE_NAME_NORMALIZED, FileAttributeTagInfo, GetDriveTypeW, GetFileInformationByHandle, GetFileInformationByHandleEx,
-  GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
+  BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, FILE_ATTRIBUTE_TAG_INFO,
+  FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, FileAttributeTagInfo, GetDriveTypeW,
+  GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetLogicalDrives,
+  QueryDosDeviceW, VOLUME_NAME_DOS,
 };
-use windows_sys::Win32::UI::Shell::{FOLDERID_Profile, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+use windows_sys::Win32::UI::Shell::{
+  FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Profile, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath,
+};
+use windows_sys::core::GUID;
 
 use super::{NoPlace, top, walked};
 
@@ -149,6 +153,42 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
 
 /// Not by `USERPROFILE`, which whoever starts us can set to anything.
 pub fn home() -> Option<PathBuf> {
+  known_folder(&FOLDERID_Profile)
+}
+
+/// The desktop and the like, without a look at whether they are there.
+pub fn own_folders() -> Vec<PathBuf> {
+  let own = [FOLDERID_Desktop, FOLDERID_Documents];
+  own.iter().filter_map(known_folder).collect()
+}
+
+/// From Windows' own table, which asks no disk and no server.
+pub fn drives() -> Vec<PathBuf> {
+  // SAFETY: it takes nothing and gives a number.
+  let there = unsafe { GetLogicalDrives() };
+  let letters = (b'A'..=b'Z').enumerate().filter(|(at, _)| there & 1 << at != 0);
+  letters
+    .map(|(_, letter)| format!(r"{}:\", char::from(letter)).into())
+    .collect()
+}
+
+pub fn asks_the_person(_: &Path) -> bool {
+  false
+}
+
+pub fn is_hidden(entry: &DirEntry) -> bool {
+  let hidden = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+  entry
+    .metadata()
+    .is_ok_and(|found| found.file_attributes() & hidden != 0)
+}
+
+pub fn can_be_named(name: &str) -> bool {
+  let is_refused = |letter: char| letter.is_control() || r#"<>:"/\|?*"#.contains(letter);
+  !name.is_empty() && !name.ends_with(['.', ' ']) && !name.contains(is_refused) && !is_device(name)
+}
+
+fn known_folder(which: &GUID) -> Option<PathBuf> {
   // In windows-sys it is behind a feature that nothing else here needs.
   #[link(name = "ole32")]
   unsafe extern "system" {
@@ -158,18 +198,13 @@ pub fn home() -> Option<PathBuf> {
   // SAFETY: `path` is null or, if all went well, a text that ends with a zero. Either way it is ours to free.
   unsafe {
     // Without a look at whether it is there: it can be on a server that is off.
-    let failed = SHGetKnownFolderPath(
-      &FOLDERID_Profile,
-      KF_FLAG_DONT_VERIFY as u32,
-      ptr::null_mut(),
-      &mut path,
-    );
-    let home = (failed == 0 && !path.is_null()).then(|| {
+    let failed = SHGetKnownFolderPath(which, KF_FLAG_DONT_VERIFY as u32, ptr::null_mut(), &mut path);
+    let folder = (failed == 0 && !path.is_null()).then(|| {
       let length = (0..).take_while(|&at| *path.add(at) != 0).count();
       OsString::from_wide(slice::from_raw_parts(path, length)).into()
     });
     CoTaskMemFree(path.cast());
-    home
+    folder
   }
 }
 

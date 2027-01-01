@@ -16,6 +16,7 @@ fn picked(command: &Command, text: &str) -> Message {
     text: text.into(),
     images: Vec::new(),
     command: Some(command.clone()),
+    device: None,
   }
 }
 

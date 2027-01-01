@@ -28,6 +28,8 @@
   const textContent = read(Node, "textContent");
   const rootOf = does(Node, "getRootNode");
   const data = read(CharacterData, "data");
+  const dataOf = (node) => (added ? added.dataOf(node) : data(node));
+  const textOf = (node) => (added ? added.textOf(node) : textContent(node));
   const localName = read(Element, "localName");
   const id = read(Element, "id");
   const shadowRoot = read(Element, "shadowRoot");
@@ -211,7 +213,7 @@
     const walk = (node, isShown, depth) => {
       if (words.length > most || depth > DEEPEST) return;
       if (nodeType(node) === Node.TEXT_NODE) {
-        if (isShown) words += data(node).slice(0, most);
+        if (isShown) words += dataOf(node).slice(0, most);
         return;
       }
       if (!isElement(node)) return;
@@ -246,7 +248,7 @@
     const root = rootOf(element);
     const named = (attribute(element, "aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
     const labels = named.map((id) => root.querySelector?.(`#${CSS.escape(id)}`)).filter(Boolean);
-    const told = flat(labels.map((label) => wordsOf(label) || flat(textContent(label))).join(" "));
+    const told = flat(labels.map((label) => wordsOf(label) || flat(textOf(label))).join(" "));
     if (told) return told;
     const label = flat(attribute(element, "aria-label") ?? "");
     if (label) return label;
@@ -263,16 +265,19 @@
   };
 
   const secrets = new WeakSet();
+  const isForASecret = (autocomplete) => /password|one-time-code|cc-number|cc-csc/i.test(autocomplete);
   const isSecret = (element) => {
     if (localName(element) !== "input") return false;
-    const known = element.type === "password" || besideTheChat?.isSecret(element) || /password|one-time-code/i.test(attribute(element, "autocomplete") ?? "");
+    const known = element.type === "password" || besideTheChat?.isSecret(element) || isForASecret(attribute(element, "autocomplete") ?? "");
     if (known) secrets.add(element);
     return known || secrets.has(element);
   };
   // A page can turn a password field into an ordinary one at any moment, so that one sees what one types.
-  const changesOfType = new MutationObserver((changes) => {
-    for (const { target, oldValue } of changes) {
-      if (localName(target) === "input" && oldValue?.toLowerCase() === "password") secrets.add(target);
+  const changesOfKind = new MutationObserver((changes) => {
+    for (const { target, attributeName, oldValue } of changes) {
+      const was = oldValue ?? "";
+      const wasSecret = attributeName === "type" ? was.toLowerCase() === "password" : isForASecret(was);
+      if (localName(target) === "input" && wasSecret) secrets.add(target);
     }
   });
   const watched = new WeakSet();
@@ -281,7 +286,7 @@
       for (const field of allIn(root, "input")) isSecret(field);
       if (watched.has(root)) continue;
       watched.add(root);
-      changesOfType.observe(root, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
+      changesOfKind.observe(root, { subtree: true, attributeFilter: ["type", "autocomplete"], attributeOldValue: true });
     }
   };
   const whatHasFocus = () => {
@@ -379,7 +384,7 @@
     }
   };
 
-  const look = (root) => {
+  const look = (root, isOnlyRead = false) => {
     const began = performance.now();
     const out = [];
     const controls = [];
@@ -439,8 +444,8 @@
       nodes += 1;
       if (nodeType(node) === Node.TEXT_NODE) {
         if (around.hidden) return;
-        if (!around.pre) return text(data(node));
-        for (const [at, part] of data(node).split("\n").entries()) {
+        if (!around.pre) return text(dataOf(node));
+        for (const [at, part] of dataOf(node).split("\n").entries()) {
           if (at) line(around);
           if (part.trim()) put(part.trimEnd());
         }
@@ -571,6 +576,7 @@
     };
 
     if (root) walk(root, { cell: false, pre: false, hidden: false, pressed: false, row: null }, 0);
+    if (isOnlyRead) return { out, controls, isCut };
     rename(controls);
     for (const one of controls) one.number = number(one.element, one.kind, one.name);
     return { out, controls, isCut };
@@ -718,11 +724,11 @@
     const isDropped = (node) => isElement(node) && DROPPED.has(localName(node));
     const textIn = (element) => {
       const isButton = localName(element) === "input" && INPUTS[element.type] === "button";
-      return isButton ? nameOf(element, "button") : textContent(element);
+      return isButton ? nameOf(element, "button") : textOf(element);
     };
     const said = (node) => {
       if (isDropped(node)) return "";
-      if (!isElement(node) || !firstChild(node)) return isElement(node) ? textIn(node) : (textContent(node) ?? "");
+      if (!isElement(node) || !firstChild(node)) return isElement(node) ? textIn(node) : (textOf(node) ?? "");
       let all = "";
       for (let child = firstChild(node); child; child = nextSibling(child)) all += said(child);
       return all;
@@ -734,7 +740,7 @@
         // The innermost: all around it have these words too.
         let deeper = false;
         for (let child = firstChild(element); child && !deeper; child = nextSibling(child)) {
-          deeper = isElement(child) && !isDropped(child) && fits(textContent(child));
+          deeper = isElement(child) && !isDropped(child) && fits(textOf(child));
         }
         if (!deeper && fits(said(element))) found.push(element);
       }
@@ -880,7 +886,15 @@
     if (element.type === "range") return "slider";
     return ["text", "search", "email", "url", "tel", "password", "number"].includes(element.type) ? "text" : null;
   };
+  const faultOfLoneLabel = (element, what) => {
+    const label = labelOf(element);
+    if (!label || label.control) return null;
+    const how = `If it does not come, take the number of the ${what} from ${call("look()")}.`;
+    return fault(`No ${what} belongs to this label yet. ${how}`, describe(about(label)), true);
+  };
   const noField = (found) => {
+    const isAlone = faultOfLoneLabel(found, "field");
+    if (isAlone) return isAlone;
     const element = labelOf(found)?.control ?? found;
     const tag = localName(element);
     const kinds = {
@@ -970,13 +984,29 @@
     !(FRAMES.has(localName(element)) && documentIn(element));
 
   const meant = (target, was) => resolve(target, was);
+  const faultOfDisabledList = (element) =>
+    isDisabled(element) ? fault("The list is disabled.", describe(about(element)), true) : null;
+  const listOf = (target, was) => {
+    const found = meant(target, was);
+    if (found.fault) return found;
+    const element = fieldOf(found.element, (element) => localName(element) === "select");
+    if (!element) {
+      if (!isVisible(found.element)) return isHidden(found.element);
+      const isAlone = faultOfLoneLabel(found.element, "list");
+      if (isAlone) return isAlone;
+      return fault("That is no list to choose from. If it only looks like one, press it, look, and press the option.", describe(about(found.element)));
+    }
+    if (!isVisible(element)) return isHidden(element);
+    return faultOfDisabledList(element) ?? { element };
+  };
   const elementOf = (number) => {
     const element = byNumber.get(number)?.element.deref();
     return element && isInPage(element) ? element : null;
   };
   const added = besideTheChat?.adds({
-    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isBoxless, isClosedFrame, isField, isRendered,
-    isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
+    about, allIn, bodyOf, childrenOf, data, describe, documentIn, DROPPED, edits, elementOf, fault, faultOfDisabledList, fieldOf, flat, isBoxless, isClosedFrame,
+    isField, isRendered, isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, textContent,
+    upFrom, whatHasFocus, wordsOf,
   });
   return {
     ...added,
@@ -1003,7 +1033,7 @@
       const found = meant(target, was);
       if (found.fault) return found;
       const ready = await reach(found.element, isPress);
-      return ready.fault ? ready : { ...ready, next, number: number(found.element, kindOf(found.element) ?? localName(found.element), about(found.element).name) };
+      return ready.fault ? ready : { ...ready, number: number(found.element, kindOf(found.element) ?? localName(found.element), about(found.element).name), next };
     },
     async field(target, was) {
       const found = meant(target, was);
@@ -1013,7 +1043,14 @@
       if (element.readOnly === true) return fault("The field cannot be changed.", describe(about(element)), true);
       const ready = await reach(element, true);
       const { kind, name } = about(element);
-      return ready.fault ? ready : { ...ready, next, way: wayOf(element), number: number(element, kind, name) };
+      return ready.fault ? ready : { ...ready, way: wayOf(element), number: number(element, kind, name), next };
+    },
+    async list(target, was) {
+      const found = listOf(target, was);
+      if (found.fault) return found;
+      const ready = await reach(found.element, false);
+      const { kind, name } = about(found.element);
+      return ready.fault ? ready : { ...ready, number: number(found.element, kind, name), next };
     },
     async focus(target, was) {
       const found = meant(target, was);
@@ -1064,12 +1101,9 @@
       return { value: isSecret(element) ? null : cut(value, LONGEST_VALUE) };
     },
     async options(target, was, wanted) {
-      const found = meant(target, was);
+      const found = listOf(target, was);
       if (found.fault) return found;
-      const element = fieldOf(found.element, (element) => localName(element) === "select");
-      if (!element) return fault("That is no list to choose from. If it only looks like one, press it, look, and press the option.", describe(about(found.element)));
-      if (!isVisible(element)) return isHidden(element);
-      if (isDisabled(element)) return fault("The list is disabled.", describe(about(element)), true);
+      const { element } = found;
       const options = [...element.options];
       const chosen = [];
       for (const want of wanted) {

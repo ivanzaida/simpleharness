@@ -71,6 +71,7 @@ pub struct Keeping {
 struct OnItsWay {
   stop: CancellationToken,
   begins_no_turn: bool,
+  is_taken: bool,
 }
 
 pub fn next_identity() -> u64 {
@@ -83,8 +84,10 @@ fn list(known: &Known) -> &Truth<List, Listing> {
   open.list.get_or_init(|| {
     let first = lock(&open.first).take();
     let first = first.unwrap_or_else(|| known.0.shown.get_untracked());
-    let chats = known.0.chats.clone();
-    Truth::new(List::new(first), List::says, move |listing| listing.show(&chats))
+    let (chats, there) = (known.0.chats.clone(), known.0.there.clone());
+    Truth::new(List::new(first), List::says, move |listing| {
+      listing.show(&chats, &there)
+    })
   })
 }
 
@@ -345,7 +348,10 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       };
       let (chat, lost_at) = (known.0.shown.get(), connection::lost_at(&known));
       if let Some(at) = lost_at {
-        stand(&chat).change(|stand| stand.breaks_off(at));
+        stand(&chat).change(|stand| match known.elsewhere() {
+          Some(_) => stand.is_out_of_reach(at),
+          None => stand.breaks_off(at),
+        });
       }
     })
   };

@@ -20,6 +20,8 @@ use crate::support::repository::{Desk, commit, git, git_says, top, write};
 mod broken_off;
 mod of_chats;
 mod of_helpers;
+mod of_projects;
+mod origin;
 mod outside;
 mod removed;
 

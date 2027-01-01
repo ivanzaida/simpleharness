@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::dialogs::Own;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
@@ -73,11 +74,24 @@ fn bars(ctx: &mut Ctx) -> Shown {
     .title(Title::of(CSV).in_project(FERRIES))
     .renaming(Some(from_the_start(name)));
   let led = |bar: TitleBar<Own>| bar.button(Button::Back, State::AtRest);
+  let dotted = |id, dot| {
+    with_both(still(id))
+      .dot(Some(dot))
+      .title(Title::of(CSV).in_project(FERRIES))
+  };
   component("title_bar::TitleBar")
     .on(Shade::Frame)
     .wide(
       "A chat, with its menu, its buttons and the way back",
       chats("title-chat", &SOME, |_| {}),
+    )
+    .wide(
+      "A change waits in the side pane, which is put away",
+      dotted("title-needs", Dot::Needs),
+    )
+    .wide(
+      "A page is new in the side pane, which is put away",
+      dotted("title-new-page", Dot::New),
     )
     .wide(
       "The sidebar is closed",

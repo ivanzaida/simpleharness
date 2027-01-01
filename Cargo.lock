@@ -78,6 +78,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "alacritty_terminal"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59"
+dependencies = [
+ "base64 0.22.1",
+ "bitflags 2.13.2",
+ "home",
+ "libc",
+ "log",
+ "miow",
+ "parking_lot",
+ "piper",
+ "polling",
+ "regex-automata",
+ "rustix 1.1.7",
+ "rustix-openpty",
+ "signal-hook",
+ "unicode-width",
+ "vte",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1834,6 +1858,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec31d929d1a810c65d402e1872cf28affc83857caca8fd1430db6cb2d5c39e97"
 
 [[package]]
+name = "home"
+version = "0.5.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "htmd"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2515,9 +2548,9 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lurq"
-version = "0.90.2"
+version = "0.92.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "833002f73b0be811788869969eb5cade3c99479e29aefc18f509aa73e377a9d3"
+checksum = "a3b1752ab5cfeda2d791d4e48fc06061a68615515d93f82ecf1aa8359a47e0fc"
 dependencies = [
  "android-activity",
  "arboard",
@@ -2576,9 +2609,9 @@ dependencies = [
 
 [[package]]
 name = "lurq_browser"
-version = "0.90.2"
+version = "0.92.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5dfbc4dccb011ecb8e71adc0d76810af88420e803fe31cc773fa1c1a761b265f"
+checksum = "0f5fd9c99302ad2e1c482afb009f2e081e4978a9c499b9e839cab2a7a7810e6b"
 dependencies = [
  "block2 0.6.2",
  "lurq",
@@ -2592,9 +2625,9 @@ dependencies = [
 
 [[package]]
 name = "lurq_browser_engine"
-version = "0.90.2"
+version = "0.92.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65145111a06266ab43367f282526f954b00d01fac5c7e845ca277ad57085ae9d"
+checksum = "d5faaeb5a885442bde3cbbb9e7ed370bdff5e9e53890d741a195f16c29bd97af"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2790,6 +2823,15 @@ checksum = "2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b"
 dependencies = [
  "libc",
  "wasi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "miow"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "536bfad37a309d62069485248eeaba1e8d9853aaf951caaeaed0585a95346f08"
+dependencies = [
  "windows-sys 0.61.2",
 ]
 
@@ -4462,6 +4504,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustix-openpty"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1de16c7c59892b870a6336f185dc10943517f1327447096bbb7bb32cd85e2393"
+dependencies = [
+ "errno",
+ "libc",
+ "rustix 1.1.7",
+]
+
+[[package]]
 name = "rustls"
 version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4871,6 +4924,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e172ce136889b21a5488cfe8601c0a2c97cff11816705e9ab91943b4778efb07"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4955,6 +5018,7 @@ dependencies = [
 name = "simpleharness-core"
 version = "0.9.0"
 dependencies = [
+ "alacritty_terminal",
  "axum",
  "base64 0.23.1",
  "block2 0.6.2",
@@ -4984,7 +5048,6 @@ dependencies = [
  "rmcp",
  "rquickjs",
  "rusqlite",
- "rustls",
  "saphyr-parser",
  "security-framework",
  "semver",
@@ -4995,6 +5058,7 @@ dependencies = [
  "shipmap-sdk",
  "shipmap-updater",
  "simpleharness-core",
+ "simpleharness-devices",
  "simpleharness-link",
  "simpleharness-relay",
  "simpleharness-sealed",
@@ -5006,11 +5070,33 @@ dependencies = [
  "toml",
  "tracing",
  "url",
- "webpki-roots 1.0.12",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-sys 0.61.2",
  "winresource",
+ "zeroize",
+]
+
+[[package]]
+name = "simpleharness-devices"
+version = "0.9.0"
+dependencies = [
+ "base64 0.23.1",
+ "futures-util",
+ "getrandom 0.4.4",
+ "rustls",
+ "serde",
+ "serde_json",
+ "simpleharness-link",
+ "simpleharness-sealed",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "url",
+ "webpki-roots 1.0.12",
+ "zeroize",
 ]
 
 [[package]]
@@ -5028,14 +5114,23 @@ dependencies = [
 name = "simpleharness-ios"
 version = "0.9.0"
 dependencies = [
+ "block2 0.6.2",
+ "futures-util",
+ "image",
  "lurq",
  "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "security-framework",
  "serde",
  "serde_json",
+ "simpleharness-devices",
  "simpleharness-link",
  "simpleharness-ui",
+ "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -6010,6 +6105,19 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vte"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
+dependencies = [
+ "arrayvec",
+ "bitflags 2.13.2",
+ "cursor-icon",
+ "log",
+ "memchr",
+]
 
 [[package]]
 name = "walkdir"

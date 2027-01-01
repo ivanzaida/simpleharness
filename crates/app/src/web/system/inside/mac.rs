@@ -27,6 +27,7 @@ use super::{
   failed_in_the_page, is_told, words,
 };
 use crate::first_thread;
+use crate::web::agent::hands::REST;
 
 pub const TOOLS: [Tool; 4] = [Tool::Click, Tool::Type, Tool::Key, Tool::Scroll];
 pub const CONTROL_OR_META: &str = "Meta";
@@ -217,22 +218,21 @@ impl Inside {
   }
 
   pub(super) async fn evaluates_unless_the_person_is_there(&self, call: &str) -> Result<Value, NotDone> {
-    self.is_free_of_the_person().await?;
+    self.is_free_of_the_person()?;
     self.evaluates(call).await
   }
 
-  /// The desk asks for the person before all else, and only then finds that this press says no place.
-  async fn is_free_of_the_person(&self) -> Result<(), NotDone> {
-    match self.by_the_desk(Tool::Click, json!({})).await {
-      Err(NotDone::Never(why)) if why == words::BROKE_OFF => Ok(()),
-      other => other.map(drop),
+  fn is_free_of_the_person(&self) -> Result<(), NotDone> {
+    match self.0.page.is_persons(REST) || !self.0.hands.is_acting() {
+      true => Err(NotDone::ByPerson),
+      false => Ok(()),
     }
   }
 
   /// An agent only ever turns the wheel in the middle, which is where the desk does it.
   pub(super) async fn scrolls(&self, _spot: Spot, (right, down): (f64, f64)) -> Result<(), NotDone> {
     if (right, down) == (0.0, 0.0) {
-      return self.is_free_of_the_person().await;
+      return self.is_free_of_the_person();
     }
     let far = json!({"right": right, "down": down});
     self.by_the_desk(Tool::Scroll, far).await.map(drop)
@@ -339,9 +339,4 @@ fn png(image: &NSImage, size: NSSize) -> Option<Vec<u8>> {
 pub fn listens(_page: &WebPage, _hands: &Arc<Hands>) {}
 
 /// `Arrivals` tells of each.
-pub fn follows_documents(
-  _page: &WebPage,
-  _if_it_is_there: impl Fn() -> Option<WebPage> + Clone + Send + 'static,
-  _nothing_watches: impl Fn() + Clone + Send + 'static,
-) {
-}
+pub fn follows_documents(_page: &WebPage, _if_it_is_there: impl Fn() -> Option<WebPage> + Clone + Send + 'static) {}

@@ -26,6 +26,7 @@ use crate::agent::Agent;
 use crate::clock::{Clock, SystemClock};
 use crate::commands::Commands;
 use crate::question::Questions;
+use crate::secrets::Covers;
 use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
@@ -57,6 +58,7 @@ mod kind;
 mod later;
 mod list;
 mod look_back;
+mod masks;
 mod memory;
 mod pieces;
 mod plan_first;
@@ -90,7 +92,7 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use look_back::{LookBack, Said as SaidBefore, Search as SearchBack, Words};
 pub(crate) use memory::cover_or_why;
 pub use memory::{Around, Cover};
-pub(crate) use scripts::Wrote;
+pub(crate) use scripts::Author;
 pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
@@ -519,6 +521,10 @@ impl Chat {
 
   pub fn changes(&self) -> Changes {
     self.changes.clone()
+  }
+
+  pub(crate) fn hides(&self, covers: Arc<Covers>) {
+    self.shared.hides(covers);
   }
 
   pub fn refresh_changes(&self) {

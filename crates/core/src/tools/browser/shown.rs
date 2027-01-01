@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::pages::{
-  AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within,
+  AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within, loads_again,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told;
@@ -18,9 +18,10 @@ use tokio::time::timeout;
 use url::{Origin, Url};
 
 use super::calls::{
-  Clicking, Given, Hands, LastSeenAt, Limit, Looking, State, Waiting, address_of, milliseconds, one_part,
+  Clicking, Given, Hands, LastSeenAt, Limit, Looking, Opening, State, Waiting, address_of, milliseconds, one_part,
+  only_for_the_browser,
 };
-use crate::browser::{Button, Choice, Fault, Host, Pressed, Target, is_same_site, says_it_is_here};
+use crate::browser::{Button, Choice, Fault, Host, OfTheBrowser, Pressed, Target, is_same_site, says_it_is_here};
 use crate::question::Questions;
 use crate::work::pages::{Asking, Heard, Pages as Windows};
 
@@ -46,7 +47,7 @@ const NO_PAGES: &str = "The window of simpleharness that is open cannot show pag
                         sign-ins. If only the user can go on, say so in your answer.";
 const NO_ANSWER: &str = "The window of simpleharness does not answer, so nobody knows which pages it shows. Use `page`, or \
                          try it again later.";
-const PAGE_IS_GONE: &str = "The page is gone, with what was typed and signed in to.";
+const PAGE_IS_GONE: &str = "The page is gone, with what was typed.";
 const CLOSED: &str = "The user has closed this page. Go on without it, and do not open it again unless they ask.";
 const ONLY_THEIRS: &str = "The user has taken this page for themselves. Go on without it.";
 const ONLY_THEY_CLOSE: &str = "This page is the user's own, and only they close it. Leave it open.";
@@ -628,6 +629,20 @@ impl Hands<'_> {
     Ok(page)
   }
 
+  fn is_of_its_site(&self, id: u64, address: &str) -> Result<Url, Fault> {
+    let page = self.page_of_the_web(id)?;
+    let url = address_of(address, Some(page.address.as_str()), "shown.goto")?;
+    let site = page.address.origin();
+    match url.origin() == site {
+      true => Ok(url),
+      false => Err(Fault::with(
+        "`goto` stays at the site where the page is, with the same scheme, host and port, so nothing was opened. For another \
+         site take `browser.show` with the whole address, which opens a page of its own.",
+        format!("The page is at {}", site.ascii_serialization()),
+      )),
+    }
+  }
+
   async fn does(&mut self, id: u64, name: &'static str, does: Does) -> Result<Said, Fault> {
     let said = self.does_in_time(id, name, does).await?;
     said.ok_or_else(|| why_not(name, WhyNot::TooLate))
@@ -638,6 +653,11 @@ impl Hands<'_> {
   async fn does_in_time(&mut self, id: u64, name: &'static str, mut does: Does) -> Result<Option<Said>, Fault> {
     self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
+      if let Does::GoTo { address, .. } = &does {
+        // Nobody is asked about a site only to hear afterwards that the address is of another one.
+        let url = self.is_of_its_site(id, address)?;
+        self.guard.remember_if_named(&url);
+      }
       let before = self.page(id)?.allowed;
       let page = self.may_be_in(id).await?;
       let place = page.place();
@@ -792,7 +812,11 @@ impl Hands<'_> {
         };
         let keys = given.text("key")?;
         let Limit { timeout } = given.options()?;
-        Pressed::read(&keys).map_err(Fault::new)?;
+        let pressed = Pressed::read(&keys).map_err(Fault::new)?;
+        let of_the_browser = pressed.of_the_browser().filter(|_| !loads_again(&keys));
+        if let Some(instead) = of_the_browser.map(instead_beside_the_chat) {
+          return Err(only_for_the_browser(&keys, instead));
+        }
         let within = within(timeout);
         self.is_done(id, name, Does::Press { on, keys, within }).await?;
       }
@@ -808,6 +832,21 @@ impl Hands<'_> {
         let Limit { timeout } = given.options()?;
         let within = within(timeout);
         self.is_done(id, name, Does::Choose { on, choice, within }).await?;
+      }
+      "goto" => {
+        let address = given.text("address")?;
+        let Opening { timeout, .. } = given.options()?;
+        let within = within(timeout);
+        self.is_done(id, name, Does::GoTo { address, within }).await?;
+      }
+      "goBack" | "goForward" => {
+        let Opening { timeout, .. } = given.options()?;
+        let within = within(timeout);
+        let does = match name {
+          "goBack" => Does::GoBack { within },
+          _ => Does::GoForward { within },
+        };
+        self.is_done(id, name, does).await?;
       }
       "wheel" => {
         let right: f64 = given.must("way to the right in pixels")?;
@@ -1058,7 +1097,10 @@ fn goes_on_within(does: &mut Does, left: u64) -> bool {
     Does::Click { within, .. }
     | Does::Fill { within, .. }
     | Does::Press { within, .. }
-    | Does::Choose { within, .. } => {
+    | Does::Choose { within, .. }
+    | Does::GoBack { within }
+    | Does::GoForward { within }
+    | Does::GoTo { within, .. } => {
       *within = Some(Within { left, runs: true });
       left > 0
     }
@@ -1079,7 +1121,22 @@ fn goes_on_once(person: PersonHas, agent: &str) -> String {
 }
 
 fn changes(name: &str) -> bool {
-  matches!(name, "click" | "fill" | "press" | "selectOption")
+  matches!(
+    name,
+    "click" | "fill" | "press" | "selectOption" | "goBack" | "goForward" | "goto"
+  )
+}
+
+fn instead_beside_the_chat(of: OfTheBrowser) -> &'static str {
+  match of {
+    OfTheBrowser::Back => "Take `shown.goBack()`.",
+    OfTheBrowser::Forward => "Take `shown.goForward()`.",
+    OfTheBrowser::LoadAgain => "Take `shown.press(\"F5\")`.",
+    OfTheBrowser::Address => "Take `shown.goto` with an address of the same site, and `browser.show` for any other.",
+    OfTheBrowser::NewPage => "Take `browser.show` with the address.",
+    OfTheBrowser::OtherPage => "`await browser.shown()` has them all.",
+    OfTheBrowser::Close => "Take `shown.close()`.",
+  }
 }
 
 fn gone_before_it_heard(name: &str) -> Fault {
@@ -1153,11 +1210,16 @@ fn noted(refused: &Refused) -> String {
       "The page led to a file, {}. Nothing was downloaded.",
       said(url.as_str())
     ),
-    Refused::Site(site) => format!(
+    Refused::Site(Some(site)) => format!(
       "The page wanted to go on to another site, {}. This page is the user's own, and they have let you into it only for the \
        site where it is, so it has stayed there.",
       said(site)
     ),
+    Refused::Site(None) => {
+      "It did not go all the way: this page is the user's own, and they have let you into it only for the site \
+                            where it is, so it does not leave that."
+        .into()
+    }
     Refused::Program(url) => format!(
       "The page wanted to start another program with the address {}, which was not done.",
       said(url.as_str())

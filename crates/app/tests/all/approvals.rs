@@ -345,7 +345,7 @@ fn approvals_name_what_is_lost_with_a_worktree() {
   let asks_with = |stand| {
     let worktree = Worktree {
       id: 1,
-      branch: "winter-feed".to_owned(),
+      branch: "draft".to_owned(),
       stage: Stands::Made,
       folder: format!(r"{FERRY_TIMES}\.simpleharness\worktrees\winter-feed"),
       from: Beginning::default(),
@@ -358,16 +358,20 @@ fn approvals_name_what_is_lost_with_a_worktree() {
     };
     asks("worktree_delete", [Need::DeleteWorktree(Box::new(look))])
   };
-  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md"]);
+  let mut lost = contents("winter-feed", 3, 2, &["src/feed.rs", "notes.md", "a.txt"]);
   lost.uncommitted.count = 12;
   lost.ignored = names(&[".env"]);
   let question = asked(&mut screen, asks_with(Stand::There(lost)));
   let says = screen.text("approval-body");
   for part in [
     "Delete the worktree winter-feed",
-    "Not committed src/feed.rs\nnotes.md\nand 10 more",
-    "Ignored by git .env",
-    "Not merged 2 commits stay on their branch",
+    "12 files are not committed and will be lost:",
+    "src/feed.rs",
+    "notes.md",
+    "Show more · 9",
+    "1 file that git ignores goes too:",
+    ".env",
+    "Its 2 commits stay on the branch.",
   ] {
     assert!(says.contains(part), "{part}: {says}");
   }
@@ -1106,6 +1110,77 @@ fn approvals_open_no_change_again_that_was_put_away_in_this_turn() {
 }
 
 #[test]
+fn approvals_let_a_change_wait_with_a_dot_where_the_pane_would_lie_over_the_chat() {
+  let stage = in_a_turn();
+  let mut screen = opened(&stage);
+  screen.resize(760, 900);
+  screen.click("message-text");
+  let dot = |screen: &mut Screen<'_>, id: &str| screen.dot(id);
+  let needs = Some("Needs you".to_owned());
+
+  let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
+  assert!(!proposes_something(&screen) && !screen.is_there("place-of-panes"));
+  assert_eq!(dot(&mut screen, "title-bar-panes"), needs);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.desk.side.open(CHANGES);
+  screen.settle();
+  assert_eq!(dot(&mut screen, "tab-proposed"), needs);
+  assert_eq!(dot(&mut screen, "title-bar-panes"), None, "it stands at the tab");
+  screen.click("close-panes");
+  screen.settle();
+  assert_eq!(dot(&mut screen, "title-bar-panes"), needs);
+
+  screen.click("approval-link-0");
+  screen.settle();
+  assert!(shows_change(&screen, first));
+  assert_eq!(dot(&mut screen, "tab-proposed"), None);
+  screen.click("close-panes");
+  screen.settle();
+  assert_eq!(dot(&mut screen, "title-bar-panes"), None, "it was seen");
+
+  answered(&mut screen, first, ONCE);
+  let second = wants_to_edit(&mut screen, "e2", "src/2.rs");
+  assert!(!proposes_something(&screen));
+  assert_eq!(dot(&mut screen, "title-bar-panes"), needs, "it is another one");
+  answered(&mut screen, second, DENIED);
+  assert_eq!(dot(&mut screen, "title-bar-panes"), None, "nothing waits any more");
+
+  screen.resize(1440, 900);
+  screen.desk.side.open(CHANGES);
+  screen.desk.side.enlarge(true);
+  screen.settle();
+  turn_ends(&mut screen);
+  screen.stage.chat(CSV, begins_a_turn);
+  wants_to_edit(&mut screen, "e3", "src/3.rs");
+  assert!(
+    screen.desk.side.is_open(&CHANGES),
+    "large it lies over the chat as well"
+  );
+  assert_eq!(dot(&mut screen, "tab-proposed"), needs);
+}
+
+#[test]
+fn approvals_keep_a_change_that_was_opened_from_a_closed_narrow_pane_after_the_turn() {
+  for was_put_away in [false, true] {
+    let stage = in_a_turn();
+    let mut screen = opened(&stage);
+    screen.resize(if was_put_away { 1440 } else { 760 }, 900);
+    let question = wants_to_edit(&mut screen, "e1", "src/1.rs");
+    assert_eq!(proposes_something(&screen), was_put_away);
+    if was_put_away {
+      screen.click("close-panes");
+      screen.settle();
+    }
+    screen.click("approval-link-0");
+    screen.settle();
+    assert!(shows_change(&screen, question));
+    answered(&mut screen, question, ONCE);
+    turn_ends(&mut screen);
+    assert!(shows_change(&screen, question), "the person has opened it themself");
+  }
+}
+
+#[test]
 fn approvals_give_the_pane_of_the_person_back_after_the_turn() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);
@@ -1392,14 +1467,20 @@ fn approvals_lead_on_from_a_change_that_is_closed_before_another_tab() {
     (1440, "close-proposed", "Enter", "tab-changes"),
     (900, "close-proposed", "Enter", "tab-changes"),
     (900, "tab-proposed", "Delete", "tab-changes"),
-    (900, "enlarge-panes", "Esc", "message-text"),
+    (760, "enlarge-panes", "Esc", "message-text"),
   ] {
     let stage = stage();
     let mut screen = opened(&stage);
     screen.resize(width, 900);
     screen.desk.side.open(CHANGES);
     let question = asked(&mut screen, edit([file("src/a.rs")]));
-    assert!(shows_change(&screen, question));
+    assert_eq!(
+      shows_change(&screen, question),
+      width != 760,
+      "it would lie over the chat"
+    );
+    screen.desk.side.goes_to(Pane::Proposed { question });
+    screen.settle();
     tabs_to(&mut screen, stop);
     screen.key(key);
     screen.settle();
@@ -1656,6 +1737,7 @@ fn makes_a_package(begun: u64) -> Task {
     background: true,
     begun,
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

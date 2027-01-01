@@ -7,93 +7,73 @@ use lurq::app::theme::ShadowStyle;
 use lurq::components::{Button, Column, ReturnKey, Row, Stack, TextInputController};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
 use lurq::node::{Element, HitTestBehavior};
+use simpleharness_link::phone::Ask;
+use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Shade};
 
-use super::chat::Shown;
-use crate::look::{BAR, BUBBLE, GROUP, MARGIN, PRESSED, Size, TOUCH, line, symbol, wrapped};
+use super::chat::Opened;
+use crate::live::{Here, needs_the_person, works};
+use crate::look::{BAR, BUBBLE, MARGIN, Size, TOUCH, wrapped};
 use crate::parts::bar::{over, with_title};
 use crate::parts::buttons::{round_glass, round_strong};
-use crate::parts::{ALL, divider, field};
-use crate::phone::Now;
-use crate::stubs::Stub;
+use crate::parts::menu::{Does, WIDTH, line_between, panel};
+use crate::parts::{ALL, field};
+use crate::says;
 
-const WIDTH: f32 = 250.0;
-const WITH_A_REASON: f32 = 56.0;
 const UNDER_THE_BUTTON: f32 = 3.0;
 const BESIDE: f32 = 12.0;
-
-/// What the three dots of a chat lead to. Only one of the three is ever true.
-#[derive(Clone)]
-pub struct Menu {
-  pub shown: Shown,
-  pub is_open: Signal<bool>,
-  pub renames: Signal<bool>,
-  pub deletes: Signal<bool>,
-}
-
-impl Menu {
-  pub fn new(shown: &Shown) -> Self {
-    let [is_open, renames, deletes] = std::array::from_fn(|_| Signal::new(false));
-    Self {
-      shown: shown.clone(),
-      is_open,
-      renames,
-      deletes,
-    }
-  }
-}
-
-impl PartialEq for Menu {
-  fn eq(&self, other: &Self) -> bool {
-    self.shown == other.shown && self.is_open.id() == other.is_open.id()
-  }
-}
 
 pub struct Bar;
 
 impl Component for Bar {
-  type Props = Menu;
+  type Props = Opened;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Menu {
-      shown,
-      is_open,
-      renames,
-      ..
-    } = ctx.props::<Menu>().clone();
+    let Opened {
+      here, menu, renames, ..
+    } = ctx.props::<Opened>().clone();
     if renames.get() {
       return Element::new();
     }
-    let more = Words::of(ctx).t("talk.more");
-    let more = round_glass(ctx, "more", more, "ellipsis", move || is_open.set(true));
-    let title = shown.phone.live(&shown.id).title.get();
-    with_title(ctx, Shade::Panel, &title, Some(&shown.chat().0.name), Some(more))
+    let words = Words::of(ctx);
+    let chat = here.live.chat.get();
+    let more = chat
+      .as_ref()
+      .map(|_| round_glass(ctx, "more", words.t("talk.more"), "ellipsis", move || menu.set(true)));
+    let title = chat.as_ref().map(|chat| says::title(&words, chat)).unwrap_or_default();
+    let project = chat.and_then(|chat| here.computer.project(&chat.project));
+    let project = project.map(|project| project.name).unwrap_or_default();
+    let below = match here.phone.computers.with(|all| all.len()) {
+      1 => project,
+      _ => format!("{project} · {}", here.computer.name.get()),
+    };
+    with_title(ctx, Shade::Panel, &title, Some(&below), more)
   }
 }
 
 pub struct OverTheChat;
 
 impl Component for OverTheChat {
-  type Props = Menu;
+  type Props = Opened;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let menu = ctx.props::<Menu>().clone();
-    if menu.renames.get() {
-      return ctx.mount_keyed::<Rename>("rename", menu);
+    let of = ctx.props::<Opened>().clone();
+    if of.renames.get() {
+      return ctx.mount_keyed::<Rename>("rename", of);
     }
-    match menu.is_open.get() {
-      true => opened(ctx, &menu),
+    match of.menu.get() {
+      true => opened(ctx, &of),
       false => Element::new(),
     }
   }
@@ -121,136 +101,75 @@ fn below_the_bar(ctx: &mut Ctx, sides: f32, inside: impl Into<Element>) -> Eleme
     .into()
 }
 
-fn opened(ctx: &mut Ctx, menu: &Menu) -> Element {
+fn row<'a>(id: &'a str, symbol: &'static str, says: &'a str, note: Option<&'a str>, shade: Shade) -> Does<'a> {
+  Does {
+    id,
+    symbol,
+    says,
+    note,
+    shade,
+  }
+}
+
+fn opened(ctx: &mut Ctx, of: &Opened) -> Element {
   let words = Words::of(ctx);
-  let live = menu.shown.phone.live(&menu.shown.id);
-  let is_archived = live.is_archived.get();
-  let keeps = match menu.shown.phone.now(menu.shown.chat().1) {
-    Now::AtWork => Some(words.t("talk.menu.still_working")),
-    now if now.needs_the_person() => Some(words.t("talk.menu.waits_for_you")),
-    _ => None,
+  let here = &of.here;
+  let chat = here.live.chat.get();
+  let (is_put_away, commands) = chat.map_or((false, 0), |chat| (chat.put_away, chat.commands));
+  let now = here.live.now();
+  let keeps = if needs_the_person(now) {
+    Some(words.t("talk.menu.waits_for_you"))
+  } else if works(now) || commands > 0 {
+    Some(words.t("talk.menu.still_working"))
+  } else {
+    None
   };
-  let does = |stub: Stub, then: &Signal<bool>| {
-    let (is_open, then) = (menu.is_open.clone(), then.clone());
+  let (menu, renames) = (of.menu.clone(), of.renames.clone());
+  let says = words.t("talk.menu.rename");
+  let rename = row("menu-rename", "pencil", &says, None, Shade::Text).does(move || {
+    menu.set(false);
+    renames.set(true);
+  });
+  let navigator = ctx.navigator();
+  let puts = |away: bool| {
+    let (menu, here, navigator) = (of.menu.clone(), here.clone(), navigator.clone());
     move || {
-      stub.stands_in();
-      is_open.set(false);
-      then.set(true);
+      menu.set(false);
+      let ask = Ask::PutAway {
+        chat: here.live.id,
+        away,
+      };
+      let (own, navigator) = (here.clone(), navigator.clone());
+      here.does_then(ask, move |is_done| {
+        if let Some(navigator) = navigator.filter(|_| away && is_done && own.is_open()) {
+          navigator.back();
+        }
+      });
     }
   };
-  let rename = menu_row(
-    "menu-rename",
-    "pencil",
-    &words.t("talk.menu.rename"),
-    Shade::Text,
-    does(Stub::RenameChat, &menu.renames),
-  );
+  let says = words.t("talk.menu.archive");
   let archive = match keeps {
-    _ if is_archived => {
-      let (is_open, archived) = (menu.is_open.clone(), live.is_archived.clone());
-      let bring_back = words.t("talk.menu.bring_back");
-      menu_row(
-        "menu-bring-back",
-        "archive-restore",
-        &bring_back,
-        Shade::Text,
-        move || {
-          Stub::ArchiveChat.stands_in();
-          is_open.set(false);
-          archived.set(false);
-        },
-      )
+    _ if is_put_away => {
+      let says = words.t("talk.menu.bring_back");
+      row("menu-bring-back", "archive-restore", &says, None, Shade::Text).does(puts(false))
     }
-    Some(why) => cannot("menu-archive", "archive", &words.t("talk.menu.archive"), &why),
-    None => {
-      let archives = does(Stub::ArchiveChat, &live.is_archived);
-      let navigator = ctx.navigator();
-      menu_row(
-        "menu-archive",
-        "archive",
-        &words.t("talk.menu.archive"),
-        Shade::Text,
-        move || {
-          archives();
-          if let Some(navigator) = &navigator {
-            navigator.back();
-          }
-        },
-      )
-    }
+    Some(why) => row("menu-archive", "archive", &says, Some(&why), Shade::Text).cannot(),
+    None => row("menu-archive", "archive", &says, None, Shade::Text).does(puts(true)),
   };
-  let (is_open, deletes) = (menu.is_open.clone(), menu.deletes.clone());
-  let delete = menu_row(
-    "menu-delete",
-    "trash-2",
-    &words.t("talk.menu.delete"),
-    Shade::Removed,
-    move || {
-      is_open.set(false);
-      deletes.set(true);
-    },
-  );
-  let line = Column::new()
-    .width(ALL)
-    .padding_vertical(4.0)
-    .child(divider(Shade::Edge, MARGIN, MARGIN));
-  let items = Column::new()
-    .id("menu")
-    .width(WIDTH)
-    .padding_vertical(8.0)
-    .rounded(GROUP)
-    .background(Shade::Raised)
-    .border_inside(1.0, Shade::Line)
-    .box_shadow(ShadowStyle::Md)
-    .child(rename)
-    .child(archive)
-    .child(line)
-    .child(delete);
-  let is_open = menu.is_open.clone();
+  let (menu, deletes) = (of.menu.clone(), of.deletes.clone());
+  let says = words.t("talk.menu.delete");
+  let delete = row("menu-delete", "trash-2", &says, None, Shade::Removed).does(move || {
+    menu.set(false);
+    deletes.set(true);
+  });
+  let items = panel("menu", WIDTH, [rename, archive, line_between(), delete]);
+  let menu = of.menu.clone();
   Stack::new()
     .size(ALL, ALL)
     .child(beside("menu-beside", words.t("talk.menu.close"), move || {
-      is_open.set(false)
+      menu.set(false)
     }))
     .child(below_the_bar(ctx, MARGIN, items))
-    .into()
-}
-
-fn menu_row(
-  id: &str,
-  of: &'static str,
-  says: &str,
-  shade: Shade,
-  on_click: impl Fn() + Send + Sync + 'static,
-) -> Element {
-  Button::empty()
-    .id(id)
-    .width(ALL)
-    .height(TOUCH)
-    .padding_horizontal(MARGIN)
-    .spacing(BESIDE)
-    .align_items(Alignment::Center)
-    .justify(Justify::Start)
-    .active(|style| style.opacity(PRESSED))
-    .child(symbol(of).size(20.0).color(Shade::Soft))
-    .child(line(says, Size::Body, shade).max_lines(1))
-    .on_click(move |_| on_click())
-    .into()
-}
-
-fn cannot(id: &str, of: &'static str, says: &str, why: &str) -> Element {
-  let both = Column::new()
-    .child(line(says, Size::Body, Shade::Soft).max_lines(1))
-    .child(line(why, Size::Footnote, Shade::Soft).max_lines(1));
-  Row::new()
-    .id(id)
-    .width(ALL)
-    .min_height(WITH_A_REASON)
-    .padding_horizontal(MARGIN)
-    .spacing(BESIDE)
-    .align_items(Alignment::Center)
-    .child(symbol(of).size(20.0).color(Shade::Soft))
-    .child(both)
     .into()
 }
 
@@ -261,19 +180,30 @@ struct Rename {
 
 #[derive(Clone)]
 struct Names {
-  shown: Shown,
+  here: Here,
+  before: Arc<str>,
   text: Signal<String>,
-  refused: Signal<Option<String>>,
+  refused: Signal<Option<Told>>,
   renames: Signal<bool>,
 }
 
 impl Names {
   fn save(&self) {
-    let name = self.text.get_untracked();
-    match self.shown.phone.rename(&self.shown.id, &name) {
-      Ok(()) => self.renames.set(false),
-      Err(why) => self.refused.set(Some(why)),
+    let title = self.text.with_untracked(|text| text.trim().to_owned());
+    if title.is_empty() || title == *self.before {
+      self.renames.set(false);
+      return;
     }
+    set(&self.refused, None);
+    let (renames, refused) = (self.renames.clone(), self.refused.clone());
+    let ask = Ask::Rename {
+      chat: self.here.live.id,
+      title,
+    };
+    self.here.asks_then(ask, move |asked| match asked {
+      Ok(_) => renames.set(false),
+      Err(why) => refused.set(Some(why)),
+    });
   }
 
   fn saves(&self) -> impl Fn() + Send + Sync + 'static {
@@ -283,17 +213,19 @@ impl Names {
 }
 
 impl Component for Rename {
-  type Props = Menu;
+  type Props = Opened;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let Menu { shown, renames, .. } = ctx.props::<Menu>().clone();
-    let title = shown.phone.live(&shown.id).title.get_untracked();
+    let Opened { here, renames, .. } = ctx.props::<Opened>().clone();
+    let chat = here.live.chat.get_untracked();
+    let title = chat.map(|chat| chat.title.clone()).unwrap_or_default();
     let field = TextInputController::new();
     field.focus(ctx);
     Self {
       field,
       names: Names {
-        shown,
+        here,
+        before: title.as_str().into(),
         text: Signal::new(title),
         refused: ctx.signal(None),
         renames,
@@ -362,7 +294,7 @@ impl Component for Rename {
         .background(Shade::Raised)
         .border_inside(1.0, Shade::Line)
         .box_shadow(ShadowStyle::Md)
-        .child(wrapped(&why, Size::Subhead, Shade::Attention).width(ALL));
+        .child(wrapped(&words.told(&why), Size::Subhead, Shade::Attention).width(ALL));
       below_the_bar(ctx, MARGIN + TOUCH + BESIDE, why)
     });
     Stack::new()

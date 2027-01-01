@@ -9,8 +9,8 @@ use simpleharness_link::storage::{self, Storage};
 use simpleharness_link::told;
 use simpleharness_link::update::Update;
 
-use crate::support::keeper::{HERE, LAPTOP, LINE, MINI, RELAY, connected, device};
-use crate::support::scene::{CSV, FERRY_TIMES};
+use crate::support::keeper::{FOR_PHONE, HERE, LAPTOP, LINE, MINI, RELAY, connected, device};
+use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -138,6 +138,7 @@ fn devices_show_one_that_only_the_relay_knows_and_open_it_not() {
   stage.keeper.change(|stands| {
     stands.devices.push(Device {
       is_known: false,
+      is_phone: false,
       ..device("bb", "", true)
     });
   });
@@ -154,6 +155,74 @@ fn devices_show_one_that_only_the_relay_knows_and_open_it_not() {
   screen.awaits("Remove Unknown device?");
 }
 
+fn phone(id: &str, name: &str) -> Device {
+  Device {
+    is_phone: true,
+    ..device(id, name, true)
+  }
+}
+
+#[test]
+fn devices_show_a_phone_its_code_and_ask_for_its_name_once_it_is_there() {
+  let stage = Stage::drawn();
+  let mut screen = joined(&stage);
+  screen.click("add-device");
+  screen.awaits(FOR_PHONE);
+  let code = screen.said("code-for-phone", "a11y_description");
+  assert_eq!(code.as_deref(), Some(crate::support::keeper::FOR_PHONE));
+  stage.keeper.asked();
+  stage.keeper.change(|stands| stands.devices.push(phone("aa", "")));
+  screen.awaits("A phone is connected");
+  screen.settle();
+  assert_eq!(screen.value("phone-name"), "iPhone");
+  assert_eq!(screen.focus().as_deref(), Some("phone-name"));
+  screen.picture("devices-phone-connected");
+  stage.keeper.refuses(told!("device.not_kept", why = "the disk is full"));
+  screen.click("name-phone-done");
+  screen.awaits("the disk is full");
+  screen.settle();
+  stage.keeper.refuses(None);
+  stage.keeper.asked();
+  screen.click("name-phone-done");
+  screen.until("the dialog is gone", |screen| has_no_dialog(screen));
+  let named = Ask::Rename {
+    device: "aa".into(),
+    name: "iPhone".into(),
+  };
+  assert_eq!(stage.keeper.asked(), [named]);
+}
+
+#[test]
+fn devices_name_a_phone_anew_and_open_no_window_for_it() {
+  let stage = Stage::drawn();
+  let mut screen = joined(&stage);
+  stage.keeper.change(|stands| stands.devices.push(phone("aa", "iPhone")));
+  screen.awaits_id("rename-aa");
+  screen.settle();
+  screen.picture("devices-with-phone");
+  assert!(!screen.is_there("open-aa") && !screen.is_there(&format!("rename-{MINI}")));
+  screen.click("rename-aa");
+  screen.awaits("Rename phone");
+  screen.settle();
+  screen.key("Enter");
+  screen.until("the dialog is gone", |screen| has_no_dialog(screen));
+  assert_eq!(stage.keeper.asked(), [], "it is still called the same");
+  screen.settle();
+  screen.click("rename-aa");
+  screen.awaits_id("phone-name");
+  screen.settle();
+  screen.key("End");
+  screen.write(" of Kim");
+  screen.key("Enter");
+  screen.awaits("iPhone of Kim");
+  screen.until("the dialog is gone", |screen| has_no_dialog(screen));
+  let named = Ask::Rename {
+    device: "aa".into(),
+    name: "iPhone of Kim".into(),
+  };
+  assert_eq!(stage.keeper.asked(), [named]);
+}
+
 #[test]
 fn devices_make_a_code_and_close_the_dialog_once_somebody_has_used_it() {
   let stage = Stage::drawn();
@@ -163,6 +232,8 @@ fn devices_make_a_code_and_close_the_dialog_once_somebody_has_used_it() {
   screen.settle();
   assert_eq!(stage.keeper.asked(), [Ask::Offer]);
   screen.picture("devices-add");
+  screen.click("line-for-phone-copy");
+  assert_eq!(screen.copied().as_deref(), Some(crate::support::keeper::FOR_PHONE));
   screen.click("add-device-done");
   screen.settle();
   assert!(has_no_dialog(&screen));
@@ -275,14 +346,15 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.settle();
-  assert!(screen.shows("ferry-times on Mini PC"));
+  assert!(screen.shows("ferry-times · Mini PC"));
   screen.picture("devices-window-of-another");
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
-  for id in ["settings-devices", "move-data", "look-for-update", "commands-folder"] {
+  for id in ["settings-devices", "move-data", "look-for-update"] {
     assert!(!screen.is_there(id), "{id}");
   }
   assert!(screen.is_there("new-command") && screen.shows("Mini PC"));
+  assert_eq!(screen.label("commands-folder"), "Copy path");
   let remembers = |ask: &messages::Ask| {
     let is_one = matches!(ask, messages::Ask::Remember(_) | messages::Ask::Remembered);
     is_one.then_some(())
@@ -290,11 +362,9 @@ fn devices_window_of_another_computer_says_so_and_leaves_what_is_there_to_it() {
   stage.block_on(screen.desk.known.leave());
   assert_eq!(stage.asked(remembers), []);
 
-  stage.picks(FERRY_TIMES);
-  let add = simpleharness::errand::Errand::default();
-  simpleharness::projects::add(&screen.desk, &add);
-  screen.settle();
-  assert_eq!(add.refused().unwrap().told.key, "device.folder_there");
+  // The dialog of this system would show the folders of this computer.
+  simpleharness::projects::add(&screen.desk, &simpleharness::errand::Errand::default());
+  screen.awaits("Choose a folder on Mini PC");
 }
 
 #[test]
@@ -315,11 +385,11 @@ fn devices_window_waits_for_another_computer_that_is_away() {
   stage.cut();
   screen.until("it says whom it waits for", |screen| {
     screen.wait(Duration::from_secs(1));
-    screen.shows("Connecting to Mini PC…")
+    screen.shows("The connection to Mini PC is gone. ")
   });
   stage.reach(Reach::Older("0.0.1".into()));
   screen.until("it says the versions", |screen| {
     screen.wait(Duration::from_secs(1));
-    screen.shows("Mini PC has version 0.0.1 of simpleharness")
+    screen.shows("Mini PC still has simpleharness 0.0.1")
   });
 }

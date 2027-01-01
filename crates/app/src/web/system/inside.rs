@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lurq_browser::agent::{AgentOptions, Desk, Tool};
+use lurq_browser::agent::{AgentOptions, Answer, Desk, Tool, Why};
 use lurq_browser::{Settle, Watch, WebPage};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -49,6 +49,7 @@ struct Inner {
   next: AtomicU64,
   names: Mutex<HashMap<u64, Named>>,
   watch: Mutex<Option<Watch>>,
+  falls: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -117,6 +118,7 @@ impl Inside {
       next: AtomicU64::new(1),
       names: Mutex::default(),
       watch: Mutex::default(),
+      falls: AtomicU64::new(0),
     }));
     listens(page, hands);
     own.watches_from_the_start();
@@ -127,19 +129,28 @@ impl Inside {
   /// after [`NotDone::ByPerson`] nothing of it was done, so after all else it is not tried again.
   async fn by_the_desk(&self, tool: Tool, args: Value) -> Result<Value, NotDone> {
     let (desk, name) = (self.0.desk.clone(), format!("page_{}", tool.name()));
-    let done = self.0.runtime.spawn(async move { desk.call(&name, args).await });
+    let falls = || self.0.falls.load(Ordering::Relaxed);
+    let before = falls();
+    let done = self.0.runtime.spawn(async move { desk.run(&name, args).await });
     match done.await {
-      Ok(Ok(lurq_browser::agent::Answer::Json(mut said))) => Ok(said["value"].take()),
+      Ok(Ok(Answer::Json(mut said))) => Ok(said["value"].take()),
       Ok(Ok(_)) => Ok(Value::Null),
-      Ok(Err(why)) if why.starts_with("a person is working") || why.contains("did not allow") => Err(NotDone::ByPerson),
-      Ok(Err(why)) if why.contains("does not answer") => Err(NotDone::Never(words::NO_ANSWER.into())),
+      Ok(Err(failure)) if matches!(failure.why, Why::ByPerson | Why::NotAllowed) => Err(NotDone::ByPerson),
+      // Nor does one that crashed answer, but no script of it is to blame.
+      Ok(Err(failure)) if failure.why == Why::NoAnswer && falls() == before => {
+        Err(NotDone::Never(words::NO_ANSWER.into()))
+      }
       _ => Err(NotDone::Never(words::BROKE_OFF.into())),
     }
   }
 
+  pub fn has_fallen(&self) {
+    self.0.falls.fetch_add(1, Ordering::Relaxed);
+  }
+
   fn script(&self, call: &str) -> String {
     let next = self.0.next.load(Ordering::Relaxed);
-    let typed = json!(self.0.hands.secrets.by_telling_beginning());
+    let typed = json!(self.0.hands.secrets.sought());
     format!(
       "((globalThis.harness ??= {INSIDE}({BESIDE})).begin({next}, {typed}),\
        Promise.resolve(globalThis.harness.{call}).then((said) => ({{said, now: globalThis.harness.now()}})))"
@@ -204,7 +215,8 @@ impl Inside {
     let (call, is_field) = match &aim {
       Aim::Press(on) => (format!("ready({}, true)", self.meant(on)), false),
       Aim::Field(on) => (format!("field({})", self.meant(on)), true),
-      Aim::Focus(on) | Aim::List(on) => (format!("ready({}, false)", self.meant(on)), false),
+      Aim::Focus(on) => (format!("ready({}, false)", self.meant(on)), false),
+      Aim::List(on) => (format!("list({})", self.meant(on)), false),
       Aim::Middle => ("middle()".into(), false),
     };
     let found = self.run(&call).await?.what;
@@ -243,6 +255,7 @@ impl Inside {
         self.run_unless_the_person_is_there(&choose).await.map(drop)
       }
       Act::Scroll { spot, right, down } => self.scrolls(spot, (right, down)).await,
+      Act::Leave(_) => Err(NotDone::Never(words::NOT_KNOWN.into())),
     }
   }
 
@@ -358,6 +371,8 @@ impl Inside {
   }
 
   async fn picture(&self, shot: Shot) -> Result<Read, NotDone> {
+    // A page that nobody sees draws nothing, and a picture of it would never come.
+    let _awake = self.0.page.stay_awake();
     let is_whole = shot != Shot::InSight;
     let part = match &shot {
       Shot::InSight => None,
@@ -366,7 +381,14 @@ impl Inside {
     };
     let before = self.may_be_shown(is_whole).await?;
     let ratio = self.run("ratio()").await?.what.as_f64().filter(|ratio| *ratio > 0.0);
-    let (picture, is_cut) = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await?;
+    let taken = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await;
+    let (picture, is_cut) = match taken {
+      Err(why) if why == NotDone::Never(words::NO_ANSWER.into()) => {
+        self.run("now()").await?;
+        return Err(NotDone::Never(words::NOT_DRAWN.into()));
+      }
+      taken => taken?,
+    };
     // The page can have shown it since, or be another one by now.
     let after = self.may_be_shown(is_whole).await?;
     if after.address != before.address {
@@ -418,14 +440,13 @@ fn is_told(hands: &Hands, said: &str) {
   #[serde(rename_all = "snake_case")]
   enum Heard {
     Holds { field: String, value: String },
-    Touched { surely: bool },
+    Composes,
   }
   match serde_json::from_str(said) {
     Ok(Heard::Holds { field, value }) => hands.secrets.holds(&field, &value),
-    // What comes by an input method and what is dragged the window hands over without a word. No agent writes in the first way.
-    Ok(Heard::Touched { surely: true }) => hands.is_pressed_or_written_in(),
-    Ok(Heard::Touched { surely: false }) if !hands.is_acting() => hands.is_touched(),
-    _ => {}
+    // Of what comes by an input method the window hears no key, and no agent writes in this way.
+    Ok(Heard::Composes) => hands.is_pressed_or_written_in(),
+    Err(_) => {}
   }
 }
 

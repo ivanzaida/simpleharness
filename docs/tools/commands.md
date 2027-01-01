@@ -34,7 +34,8 @@ PowerShell holds a table back for a moment, such as that of `pwd` or `Get-Proces
 ends with `exit`, `throw` or `-ErrorAction Stop`, PowerShell throws the table away, and all text after it. The agents are
 told to leave out the `exit` or to pipe the table into `Out-Host`.
 
-You read the `description` in place of the command in the line at work, in the line of the step and in the rows of the background tasks.
+You read the `description` in place of the command in the line at work, in the line of the step, in the rows of the background tasks
+and in every line about such a task.
 Without one the command itself stands there. The whole command is one step away, for the words are only what the agent says:
 
 - where the pointer or the focus rests on them, below the name of the agent and its words;
@@ -91,6 +92,13 @@ the words of those that they can use here, and never a value.
   too where an agent or a helper repeats the value in a call, as in a command or its `description`: the call runs as it was given, and the
   chat shows and keeps it with `[hidden]`. What stood in the chat before the value was first used stays there as it is. An agent
   cannot save such a file with the word `[hidden]` in it.
+- **What an agent writes itself has none of your secrets in the chat**, neither those of the project nor those for every project, also if no
+  command has had them yet: its text, its thoughts, the task of a helper, what a helper says, a question, a plan, a planned message,
+  what is written between agents, and the answer of a tool that repeats any of it show and keep `[hidden]`. So does the log of the tools.
+  Two options of a question that differ only in a secret get a number behind them. While an agent writes, only the end of its text waits,
+  and only if a secret could begin there, until the next letters show that it is none. If the value of a secret cannot be read, the text
+  comes all the same without that one being hidden, the log of the app says so, and it is tried again after a second. What stood in the
+  chat before you added a secret stays there as it is.
 - **What the app tells a model of a chat has none of your secrets in it**, neither those of the project nor those for every project, also
   if no command has had them yet or you have added them only after it was said. That is so for an agent that joins the chat or has lost
   its session, for the [model that judges a goal](later.md), for a task, a message or a question between an agent and its
@@ -98,7 +106,10 @@ the words of those that they can use here, and never a value.
   message that was planned and the list of them, and for what a [command of your own](../scripts.md) reads of the chat. If the secrets cannot be read, nothing
   of that is sent, and you or the agent are told why. A [worktree](../worktrees.md) gets its name without them, but one that is made
   already keeps the name of its folder and its branch. **What you write yourself goes as it is** to the agent that you write to, but with
-  `[hidden]` to another agent or account with which you try it again. An agent still knows what it has read or written in its own session.
+  `[hidden]` to another agent or account with which you try it again. What you write after a [command of your own](../scripts.md) in
+  JavaScript stands in the chat with `[hidden]`, and only the command gets it as it is. An agent still knows what it has read or written in its
+  own session. That of a model that is reached with a key, such as DeepSeek, is saved by the app: there it finds `[hidden]` in what it wrote
+  in an earlier turn.
 - **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be
   replaced. The settings have the name, the words, the project and when it was used last. Removing a project from the list removes its
   secrets.
@@ -109,17 +120,19 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
 
 - **Found** is the value as it is, as JSON writes it, or as an address does, whatever these escape, each of its lines with 6 characters
   or more, and the part behind the first space, as in `Bearer …`. It is found also if a program breaks it over two lines, indents these
-  in another way, colours a part of it, writes it in UTF-16, or leaves out its end or its middle with `...`, as PowerShell does.
+  in another way, colours a part of it, writes it in UTF-16, escapes a second time what JSON or Python has escaped
+  (`\\xc3\\xbc`), or leaves out its end or its middle with `...`, as PowerShell does.
 - **Letters beyond ASCII**, such as `ü` or `€`, are found also as the code page of the console or of Windows has them, where a program has
   read UTF-8 in such a code page, as Python escapes them (`\xfc`, `\u20ac`) or prints their bytes (`b'\xc3\xbc'`), and with `?` or
   `\u{FFFD}` for a missing letter, once or for each of its bytes. The rest of the value goes with them. If nothing but `?` or `\u{FFFD}` is
   left of a value, that stays, and shows how long it is.
 - **Not found** is what a command makes of it: in capital letters, backwards, as Base64, without the marks on its letters, encrypted, one
-  letter at a time, as the bytes of UTF-16 that Python prints (`b'k\x00e\x00y\x00'`), with more than 256 bytes of colours
-  or line breaks between two letters, or only a short piece. Nor can anybody see that a command sends it away or tells something about it,
-  such as its length.
+  letter at a time, as the bytes of UTF-16 that Python prints (`b'k\x00e\x00y\x00'`), escaped three times or more, with more than
+  256 bytes of colours or line breaks between two letters, or only a short piece. Nor can anybody see that a command sends it away or
+  tells something about it, such as its length.
 - What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
-  chat keeps no text of a file with such a value in it, so when you go back that file stays as it is.
+  chat keeps no text of a file with a secret of the project or of every project in it, also if no command has had that one, and shows none
+  of it in the changes. So when you go back that file stays as it is.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
 - It takes away too much rather than too little: a value that is also an ordinary word is hidden wherever that word stands. A value of fewer
   than 6 characters is therefore refused.

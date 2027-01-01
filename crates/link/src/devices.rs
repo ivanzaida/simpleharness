@@ -36,14 +36,29 @@ pub enum Ask {
     name: String,
     from: Source,
   },
-  /// The code that it makes takes the place of the one before.
+  /// The codes that it makes take the place of those before.
   Offer,
   TakeBack,
   /// By [`Device::id`].
   Remove(String),
+  /// A phone, for that does not know its own name.
+  Rename {
+    device: String,
+    name: String,
+  },
   Disconnect,
+  /// Without waiting for the next attempt to reach the relay.
+  TryAgain,
   /// Whether the other computers may work with the runner of this one.
   LetsUse(bool),
+  /// Another computer, to the version of this one. It does so itself, from where its updates come from. How it goes stands in
+  /// [`Device::updating`].
+  Update {
+    device: String,
+    stops_everything: bool,
+    /// Nobody has pressed anything. Without effect if it goes on already or has failed, nor is that tried again.
+    by_itself: bool,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +81,8 @@ pub enum Source {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offered {
   pub line: String,
+  /// Shorter, and it lets in only a phone. It is gone after a few wrong tries, and then the other one still holds.
+  pub for_phone: String,
   /// In milliseconds since 1970.
   pub until: u64,
 }
@@ -108,10 +125,27 @@ pub struct Device {
   pub is_here: bool,
   /// `false` for one that only the relay knows. None of the computers has told of it, and it can use none.
   pub is_known: bool,
+  pub is_phone: bool,
   /// Which device this computer has it from. Empty if one of the two had the code of the other.
   pub by: String,
   /// When this computer heard of it first, in milliseconds since 1970.
   pub since: u64,
+  pub updating: Updating,
+}
+
+/// Computers of different versions tell each other this one, so it stays as it is for ever.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Updating {
+  #[default]
+  AtRest,
+  /// Something works there or waits for an answer.
+  Waits,
+  Goes,
+  Failed {
+    /// As that computer says it.
+    why: String,
+  },
 }
 
 /// Where a window here meets the runner of that computer.

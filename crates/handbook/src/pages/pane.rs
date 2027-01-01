@@ -1,3 +1,4 @@
+mod edge;
 mod frame;
 mod texts;
 mod to_try;
@@ -9,12 +10,14 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::pane::{
   Choice, Choices, File, GoesOn, Helper, Item, List, PaneTabs, Stands, Sum, Tab, Task, framed, halves, nothing, pane,
 };
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
+use self::edge::EdgeToTry;
 use self::frame::TabsToTry;
 use self::texts::{changed_by_somebody_else, denied_files, fourteen, proposed_files, with_strange_names};
 use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
@@ -34,6 +37,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
   all([
     whole(),
+    edges(),
     strips(),
     what_can_be_opened(),
     panes(),
@@ -66,6 +70,14 @@ fn panes() -> Shown {
     .within(PANE, "In a chat without tasks", empty("Nothing runs in the background"))
 }
 
+fn edges() -> Shown {
+  component("pane::Edge").on(Shade::Frame).within(
+    2.0 * PANE,
+    "Between the chat and a pane, to be tried",
+    high(320.0, EdgeToTry::shown()),
+  )
+}
+
 fn whole() -> Shown {
   let nothing_is_open = || {
     let tabs = PaneTabs {
@@ -95,12 +107,21 @@ const EACH: [(&str, &str); 7] = [
   ("file-code", "קישורים שבורים.md"),
 ];
 
+const PAGES: [(&str, &str); 4] = [
+  ("file-diff", "Changes"),
+  ("user", "New page"),
+  ("codex", "Harbour office"),
+  ("users", "Ferry times"),
+];
+
 fn tab(id: &str, (symbol, name): (&'static str, &str)) -> Tab {
   Tab {
     key: format!("{id}-{name}").into(),
     symbol,
     name: name.into(),
     whole: (symbol == "file-code").then(|| format!("src/import/{name}").into()),
+    keeps_ctrl_enter: false,
+    dot: None,
   }
 }
 
@@ -143,10 +164,22 @@ fn strips() -> Shown {
     front: tabs.tabs.first().map(|tab| tab.key.clone()),
     ..tabs
   };
+  let with_dots = |tabs: PaneTabs, dots: &[(usize, Dot)]| PaneTabs {
+    tabs: (tabs.tabs.iter().enumerate())
+      .map(|(at, tab)| Tab {
+        dot: dots.iter().find(|(of, _)| *of == at).map(|(_, dot)| *dot),
+        ..tab.clone()
+      })
+      .collect(),
+    ..tabs
+  };
+  let behind = with_dots(first(tabs("dots", &PAGES)), &[(1, Dot::Needs), (2, Dot::New)]);
+  let (needs, new) = ([(5, Dot::New), (6, Dot::Needs)], [(5, Dot::New)]);
   component("pane::PaneTabs")
     .on(Shade::Panel)
     .within(PANE, "One", tabs("one", &EACH[..1]))
     .within(PANE, "Several, to be tried", TabsToTry::shown("several", 3))
+    .within(PANE, "Pages of the browser", tabs("pages", &PAGES))
     .within(
       PANE,
       "More than have room, to be tried",
@@ -164,6 +197,17 @@ fn strips() -> Shown {
         is_large: true,
         ..tabs("large", &EACH[..2])
       },
+    )
+    .within(PANE, "A change waits behind, and a page is new", behind)
+    .within(
+      PANE,
+      "Something waits among those that have no room",
+      with_dots(first(tabs("dot-needs", &EACH)), &needs),
+    )
+    .within(
+      PANE,
+      "Something is new among those that have no room",
+      with_dots(first(tabs("dot-new", &EACH)), &new),
     )
     .within(NARROW, "With little room", tabs("little", &EACH[..6]))
     .within(PANE, "None", tabs("none", &[]))
@@ -200,6 +244,7 @@ fn lists(now: u64) -> Shown {
     number,
     name: name.into(),
     agent: agent.into(),
+    worktree: None,
     lines: None,
     goes_on: match &stands {
       Stands::AtLimit { .. } | Stands::StoppedByYou | Stands::Failed => GoesOn::AsBefore,

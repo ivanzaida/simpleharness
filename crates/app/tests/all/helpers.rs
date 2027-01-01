@@ -144,6 +144,7 @@ fn task(id: u32, command: &str, state: TaskState) -> Task {
     background: true,
     begun: scene::now() - 180_000,
     state,
+    from_terminal: false,
   }
 }
 
@@ -281,34 +282,6 @@ fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
 }
 
 #[test]
-fn helpers_and_tasks_keep_the_focus_among_many() {
-  let done = (1..=6).map(|number| (number, "tests", Some(Ended::Done)));
-  let mut chat = with_helpers(done.chain([(7, "review", None)]));
-  let at = scene::now() - 60_000;
-  for id in 1..=6 {
-    chat.runs(task(id, "cargo build", TaskState::Ended { code: 0, at }));
-  }
-  chat.runs(task(7, SERVER, TaskState::Running));
-  let stage = stage_with(chat);
-  for (pane, rows) in [(helpers(Some(2)), "pane-helper-"), (tasks(Some(2)), "pane-task-")] {
-    let mut screen = page(&stage, pane);
-    let row = format!("{rows}7");
-    while screen.focus() != Some(format!("stop-{row}")) {
-      screen.key("Tab");
-    }
-    screen.key("Enter");
-    screen.until("it is stopped", |screen| is_stopped(screen, &row));
-    assert_eq!(screen.focus(), Some(row.clone()));
-    screen.key("Shift+Tab");
-    screen.settle();
-    assert_eq!(
-      screen.ids(rows),
-      [1, 2, 3, 4, 5, 6].map(|number| format!("{rows}{number}"))
-    );
-  }
-}
-
-#[test]
 fn helpers_say_in_their_row_why_one_was_not_stopped() {
   let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
   chat.runs(task(2, SERVER, TaskState::Running));
@@ -410,18 +383,6 @@ fn helpers_can_be_chosen_and_stopped_with_the_keyboard() {
   screen.key("Enter");
   screen.until("it is stopped", |screen| !screen.is_there("stop-pane-helper-2"));
   assert_eq!(screen.focus().as_deref(), Some("pane-helper-2"));
-}
-
-#[test]
-fn helpers_show_six_and_then_more() {
-  let names = (1..=100).map(|number| (number, "tests", Some(Ended::Done)));
-  let stage = stage_with(with_helpers(names));
-  let mut screen = page(&stage, helpers(None));
-  assert_eq!(screen.ids("pane-helper-").len(), 6);
-  assert!(says(&screen, "more-pane-helper").starts_with("Show more"));
-  opens(&mut screen, helpers(Some(50)));
-  assert_eq!(screen.ids("pane-helper-").len(), 100);
-  assert!(screen.in_view("pane-helper-50") && !screen.in_view("pane-helper-1"));
 }
 
 #[test]

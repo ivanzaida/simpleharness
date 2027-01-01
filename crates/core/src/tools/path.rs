@@ -27,7 +27,10 @@ pub use system::home;
 pub(super) use system::open_real;
 pub use system::plain;
 use system::{as_the_disk_has_it, is_volume, refused, spelled};
-pub(crate) use system::{disk_of, is_device, is_junction, is_on_the_network, is_volume_in_a_folder};
+pub(crate) use system::{
+  asks_the_person, can_be_named, disk_of, drives, is_device, is_hidden, is_junction, is_on_the_network,
+  is_volume_in_a_folder, own_folders,
+};
 
 /// As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -484,6 +487,50 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
     }
   }
   Ok(full)
+}
+
+/// `None` if it is on a share or a link on the way leads to one, and then no server was asked. `leads_to` says where a link leads.
+pub(crate) fn on_this_computer(
+  path: &Path,
+  leads_to: &dyn Fn(&Path) -> io::Result<Option<PathBuf>>,
+) -> Option<PathBuf> {
+  let mut path = spelled(path.to_str()?, path).ok()?;
+  'links: for _ in 0..=MOST_LINKS {
+    if is_on_the_network(&path) {
+      return None;
+    }
+    let mut there = top(&path);
+    let rest = path.strip_prefix(&there).ok()?.to_owned();
+    let mut rest = rest.components();
+    while let Some(part) = rest.next() {
+      let next = there.join(part);
+      match leads_to(&next) {
+        Ok(None) => there = next,
+        Ok(Some(target)) => {
+          path = spelled(target.to_str()?, &there).ok()?;
+          path.extend(rest);
+          continue 'links;
+        }
+        // It may be a link to a server, so nothing from here on is looked at.
+        Err(_) => break,
+      }
+    }
+    return Some(as_on_disk(&there, &path));
+  }
+  None
+}
+
+pub(crate) fn leads_to(path: &Path) -> io::Result<Option<PathBuf>> {
+  is_link(path)?.then(|| fs::read_link(path)).transpose()
+}
+
+/// `Ok(false)` if nothing is there, too. Nothing behind a link is looked at.
+pub(crate) fn is_link(path: &Path) -> io::Result<bool> {
+  match fs::symlink_metadata(path) {
+    Ok(found) => Ok(found.is_symlink() && !is_volume_in_a_folder(path)),
+    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+    Err(error) => Err(error),
+  }
 }
 
 /// Up to `there` the path goes through no link.

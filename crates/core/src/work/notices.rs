@@ -1,14 +1,21 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
+use simpleharness_link::address::Address;
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::{self, Messages};
+use simpleharness_link::notice::Notice as Told;
+use simpleharness_link::serve::Window;
+use simpleharness_link::told;
+use simpleharness_link::visible::written_out;
 use tokio::sync::{Mutex, mpsc};
-use tokio::task::spawn_blocking;
+use tokio::task::{JoinError, spawn_blocking};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::room::Parts;
 use crate::conversation::ChatError;
-use board::{Act, Board, News};
+use board::{About, Act, Board, News};
 
 mod board;
 #[cfg(target_os = "macos")]
@@ -20,7 +27,7 @@ mod words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
-  pub chat: ChatId,
+  pub at: Address,
   pub what: String,
   pub of: String,
   pub words: Option<String>,
@@ -32,7 +39,7 @@ pub trait Notifier: Send + Sync + 'static {
   fn show(&self, notice: &Notice) -> Result<(), String>;
 
   /// Also of one that an earlier runner has shown. It is no error if there is none.
-  fn take_away(&self, chat: ChatId) -> Result<(), String>;
+  fn take_away(&self, at: &Address) -> Result<(), String>;
 }
 
 pub fn of_this_computer() -> Arc<dyn Notifier> {
@@ -49,7 +56,7 @@ impl Notifier for Nobody {
     Ok(())
   }
 
-  fn take_away(&self, _: ChatId) -> Result<(), String> {
+  fn take_away(&self, _: &Address) -> Result<(), String> {
     Ok(())
   }
 }
@@ -62,6 +69,9 @@ pub struct Notices {
 
 enum Heard {
   News(News),
+  /// `None` is a window of this computer.
+  UsedIn(Option<Window<Messages>>),
+  OfAnother(Address, Option<Told>),
   NothingMore,
 }
 
@@ -78,6 +88,8 @@ impl Notices {
       windows,
       board: Board::default(),
       refused: Refused::default(),
+      used_in: None,
+      shown_in: HashMap::new(),
     };
     let telling = tokio::spawn(teller.tell(heard, broken_off));
     Arc::new(Self {
@@ -88,6 +100,15 @@ impl Notices {
 
   pub fn looks_at(&self, window: u64, chat: Option<ChatId>) {
     let _ = self.news.send(Heard::News(News::LooksAt { window, chat }));
+  }
+
+  pub fn is_used_in(&self, elsewhere: Option<Window<Messages>>) {
+    let _ = self.news.send(Heard::UsedIn(elsewhere));
+  }
+
+  /// A window here has heard it from the runner of the other computer.
+  pub fn of_another(&self, at: Address, notice: Option<Told>) {
+    let _ = self.news.send(Heard::OfAnother(at, notice));
   }
 
   pub async fn close_once_all_is_told(&self) {
@@ -104,6 +125,9 @@ struct Teller {
   windows: Arc<dyn Notifier>,
   board: Board,
   refused: Refused,
+  /// On another computer, if the person has used that one last.
+  used_in: Option<Window<Messages>>,
+  shown_in: HashMap<ChatId, Window<Messages>>,
 }
 
 /// Windows mostly refuses one notice after the other for the same reason.
@@ -123,18 +147,38 @@ impl Teller {
     for chat in broken_off {
       self.act(Act::TakeAway(chat)).await;
     }
-    while let Some(Heard::News(news)) = heard.recv().await {
-      let settings = &self.parts.settings;
-      if let Some(act) = self.board.hear(news, &|| settings.now().general.notify) {
-        self.act(act).await;
+    while let Some(heard) = heard.recv().await {
+      let settings = self.parts.settings.clone();
+      let notify = || settings.now().general.notify;
+      match heard {
+        Heard::News(news) => {
+          if let Some(act) = self.board.hear(news, &notify) {
+            self.act(act).await;
+          }
+        }
+        Heard::UsedIn(window) => self.used_in = window,
+        Heard::OfAnother(at, None) => self.take_away(at).await,
+        Heard::OfAnother(at, Some(told)) => {
+          let about = match told.needs_person {
+            true => About::Needs,
+            false => About::Done,
+          };
+          if about.is_wanted(notify()) {
+            let Told { what, of, words, .. } = told;
+            self.show(Notice { at, what, of, words }).await;
+          }
+        }
+        Heard::NothingMore => return,
       }
     }
   }
 
   async fn act(&mut self, act: Act) {
-    let windows = self.windows.clone();
-    let done = match act {
-      Act::TakeAway(chat) => spawn_blocking(move || windows.take_away(chat)).await,
+    match act {
+      Act::TakeAway(chat) => match self.shown_in.remove(&chat) {
+        Some(window) => _ = tells(&window, chat, None),
+        None => self.take_away(chat.into()).await,
+      },
       Act::Show(chat, what) => {
         // Only now, for somebody may have given it another name since it began.
         let listed = match self.parts.chats.listed(chat).await {
@@ -146,18 +190,70 @@ impl Teller {
           }
         };
         let notice = words::notice(&listed, &what, &self.parts.settings.now(), &ZonedDateTime::now());
-        let shown = spawn_blocking(move || windows.show(&notice)).await;
-        if let Ok(Ok(())) = shown {
-          self.refused = Refused::default();
+        let told = Told {
+          what: notice.what.clone(),
+          of: notice.of.clone(),
+          words: notice.words.clone(),
+          needs_person: what.about() == About::Needs,
+        };
+        let used_in = self.used_in.clone();
+        let shows = used_in.filter(|window| tells(window, chat, Some(told)));
+        let before = match &shows {
+          Some(window) => self.shown_in.insert(chat, window.clone()),
+          None => self.shown_in.remove(&chat),
+        };
+        // The one from before goes, for it can be at another computer than this one.
+        match (before, &shows) {
+          (Some(before), Some(now)) if before.is(now) => {}
+          (Some(before), _) => _ = tells(&before, chat, None),
+          (None, Some(_)) => self.take_away(chat.into()).await,
+          (None, None) => {}
         }
-        shown
+        if shows.is_none() {
+          self.show(notice).await;
+        }
       }
-    };
+    }
+  }
+
+  async fn show(&mut self, notice: Notice) {
+    let windows = self.windows.clone();
+    let shown = spawn_blocking(move || windows.show(&notice)).await;
+    if let Ok(Ok(())) = shown {
+      self.refused = Refused::default();
+    }
+    self.says_if_refused(shown);
+  }
+
+  async fn take_away(&mut self, at: Address) {
+    let windows = self.windows.clone();
+    let done = spawn_blocking(move || windows.take_away(&at)).await;
+    self.says_if_refused(done);
+  }
+
+  fn says_if_refused(&mut self, done: Result<Result<(), String>, JoinError>) {
     if let Ok(Err(why)) = done
       && self.refused.is_news(&why)
     {
       tracing::warn!(error = why, "the system does not take a notice");
     }
+  }
+}
+
+fn tells(window: &Window<Messages>, chat: ChatId, notice: Option<Told>) -> bool {
+  window.tell(&messages::News::Notice { chat, notice }).is_ok()
+}
+
+/// With the name of the computer on which the chat is.
+pub fn on_computer(notice: Told, computer: &str) -> Told {
+  Told {
+    of: told!(
+      "notice.on_computer",
+      of = &notice.of,
+      computer = &*written_out(computer)
+    )
+    .sentence,
+    ..notice
   }
 }
 

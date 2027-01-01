@@ -11,6 +11,7 @@ use lurq::node::{Element, WindowControl};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::dialogs::{Dialogs, Own};
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::screen::{Backstage, Screen};
@@ -180,6 +181,33 @@ fn title_bar_says_whether_a_key_has_pressed_a_button() {
   for (_, id) in ALL {
     stage.screen.click(id);
     assert!(stage.presses().iter().all(|press| !press.is_by_key), "{id}");
+  }
+}
+
+#[test]
+fn title_bar_has_a_dot_at_the_button_of_the_side_pane() {
+  let dot = Signal::new(None);
+  let read = dot.clone();
+  let mut stage = Stage::of(SIZE, move |bar, _| with_all(bar, State::AtRest).dot(read.get()));
+  let screen = &mut stage.screen;
+  while screen.focus().as_deref() != Some("title-bar-panes") {
+    screen.key("Tab");
+  }
+  let button = screen.bounds("title-bar-panes");
+  for (now, says) in [
+    (Some(Dot::Needs), Some("Needs you")),
+    (Some(Dot::New), Some("New")),
+    (None, Some("Side pane")),
+  ] {
+    dot.set(now);
+    screen.settle();
+    let painted = screen.painted().into_iter();
+    let dots = painted.filter(|quad| (quad.width, quad.height) == (7.0, 7.0));
+    let dots: Vec<_> = dots.map(|quad| (quad.x, quad.y)).collect();
+    let expected: Vec<_> = now.iter().map(|_| (button.x + 18.0, button.y + 3.0)).collect();
+    assert_eq!(dots, expected, "{now:?}");
+    assert_eq!(screen.said("title-bar-panes", "a11y_description").as_deref(), says);
+    assert_eq!(screen.focus().as_deref(), Some("title-bar-panes"), "{now:?}");
   }
 }
 

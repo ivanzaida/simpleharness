@@ -27,8 +27,7 @@ use crate::conversation::{Chat, Cover, since_1970, stopped, title};
 use crate::hidden::Hidden;
 use crate::mcp::Servers;
 use crate::mcp::servers::Hold;
-use crate::secrets::Secrets;
-use crate::tools::chat_history::cover_with;
+use crate::secrets::{Covers, Secrets};
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -65,6 +64,8 @@ pub struct Rooms {
   gate: Gate,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
   commands: watch::Sender<Commands>,
+  /// By the project, so that each secret is read only once before there is a room.
+  covers: Mutex<HashMap<String, Arc<Covers>>>,
 }
 
 #[derive(Default)]
@@ -121,7 +122,7 @@ pub struct AtDoor {
   place: Arc<Place>,
   pub given_up: CancellationToken,
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
-  pub called: String,
+  pub called: Option<Message>,
   _servers: Hold,
   _begins: OwnedRwLockReadGuard<()>,
   _pass: Option<Pass>,
@@ -149,7 +150,13 @@ impl Rooms {
       gate: Gate::default(),
       all: Mutex::default(),
       commands: watch::Sender::default(),
+      covers: Mutex::default(),
     }
+  }
+
+  pub fn covers(&self, project: &str) -> Arc<Covers> {
+    let make = || Covers::of(Secrets::new(self.parts.settings.clone(), project, Hidden::default()));
+    locked(&self.covers).entry(project.into()).or_insert_with(make).clone()
   }
 
   pub fn commands(&self) -> watch::Receiver<Commands> {
@@ -233,7 +240,7 @@ impl Rooms {
     let given_up = place.given_up().clone();
     AtDoor {
       given_up,
-      called: String::new(),
+      called: None,
       _servers: self.parts.servers.hold(chat),
       _begins: place.door.clone().read_owned().await,
       rooms: self.clone(),
@@ -270,7 +277,7 @@ impl Rooms {
     can(place).await?;
     let make = async || {
       if makes_worktree {
-        self.make_worktree(*chat, called, given_up).await?;
+        self.make_worktree(*chat, called.as_ref(), given_up).await?;
       }
       self.make(*chat, given_up).await
     };
@@ -333,7 +340,12 @@ impl Rooms {
     Ok(room)
   }
 
-  async fn make_worktree(&self, id: ChatId, called: &str, given_up: &CancellationToken) -> Result<(), Refusal> {
+  async fn make_worktree(
+    &self,
+    id: ChatId,
+    called: Option<&Message>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     let Parts { chats, worktrees, .. } = &*self.parts;
     let listed = chats.listed(id).await?;
     let wanted = |worktree: &&Worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making);
@@ -343,7 +355,7 @@ impl Rooms {
     let chat = chats.chat(id).await?;
     let next = chat.next_to_send();
     // With `called` it is made for something else, and this may wait.
-    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_empty()) {
+    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_none()) {
       if self.parts.settings.now().account(&by.account).is_none() {
         return Err(refused(told!("account.gone_take_another")));
       }
@@ -351,8 +363,7 @@ impl Rooms {
         will_have(&self.parts, &listed, command, given_up).await?;
       }
     }
-    let secrets = Secrets::new(self.parts.settings.clone(), &listed.project, Hidden::default());
-    let name = match cover_with(secrets).await {
+    let name = match self.covers(&listed.project).cover().await {
       Ok(cover) => name_of_worktree(listed.title, next.map(|(_, _, message)| message), called, &cover),
       Err(why) => {
         tracing::warn!(%why, "a worktree is not named after its chat");
@@ -510,6 +521,7 @@ impl Rooms {
           title,
           agent: String::new(),
         },
+        entry: None,
         unread: Some(why.clone().whole()),
         ..mail.clone()
       };
@@ -569,16 +581,28 @@ impl Rooms {
     count_below(&self.commands.borrow().of(chat), folder)
   }
 
-  /// Whichever chat has started them.
-  pub fn all_running_below(&self, folder: &Path) -> u32 {
+  /// Whichever chat has started them, but for `without`.
+  pub fn all_running_below(&self, folder: &Path, without: &[ChatId]) -> u32 {
+    if folder.as_os_str().is_empty() {
+      return 0;
+    }
     let commands = self.commands.borrow();
-    commands.0.values().map(|tasks| count_below(tasks, folder)).sum()
+    let others = commands.0.iter().filter(|(chat, _)| !without.contains(chat));
+    others.map(|(_, tasks)| count_below(tasks, folder)).sum()
   }
 
-  pub fn helper_in(&self, worktree: &Path) -> Option<(ChatId, u32)> {
+  pub fn helper_in(&self, worktree: &Path, without: &[ChatId]) -> Option<(ChatId, u32)> {
+    if worktree.as_os_str().is_empty() {
+      return None;
+    }
     let rooms = self.places().into_iter().filter_map(|place| place.room());
+    let rooms = rooms.filter(|room| !without.contains(&room.chat().id()));
     let mut found = rooms.filter_map(|room| Some((room.chat().id(), room.helpers().one_that_works_in(worktree)?)));
     found.next()
+  }
+
+  pub fn others_work_in(&self, worktree: &Path, chats: &[ChatId]) -> bool {
+    self.helper_in(worktree, chats).is_some() || self.all_running_below(worktree, chats) > 0
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
@@ -673,16 +697,19 @@ async fn hand_on(
 }
 
 /// Nothing if only a cut title is known that can end with half a secret. The worktree then has the number of its chat.
-fn name_of_worktree(listed: String, next: Option<Message>, called: &str, cover: &Cover) -> String {
+fn name_of_worktree(listed: String, next: Option<Message>, called: Option<&Message>, cover: &Cover) -> String {
   let is_of_next = |message: &Message| listed.is_empty() || listed == title(message);
-  if let Some(message) = next.filter(is_of_next) {
-    return title(&Message {
+  let covered = |message: Message| {
+    title(&Message {
       text: cover(message.text),
       ..message
-    });
+    })
+  };
+  if let Some(message) = next.filter(is_of_next) {
+    return covered(message);
   }
   match &*listed {
-    "" => cover(called.into()),
+    "" => called.cloned().map(covered).unwrap_or_default(),
     cut if cut.ends_with('…') => String::new(),
     _ => cover(listed),
   }

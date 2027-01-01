@@ -9,6 +9,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use futures_util::stream::{self, StreamExt};
 use image::{DynamicImage, ImageFormat};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use simpleharness_core::browser::Net;
 use simpleharness_core::work::Means;
@@ -55,6 +56,7 @@ fn shows(chat: ChatId, account: &str, text: &str, images: Vec<Image>) -> Ask {
       text: text.into(),
       images,
       command: None,
+      device: None,
     },
     with: with(account),
     place: None,
@@ -551,6 +553,34 @@ fn runner_shows_only_the_files_of_the_workspace_in_a_reply() {
   });
 }
 
+/// The window names a text by it.
+fn first_byte(screen: &Screen, chat: ChatId, of: Option<u32>) -> Option<u64> {
+  screen.open[&chat].entries.iter().find_map(|entry| {
+    let text = match (&entry.what, of) {
+      (What::Step(Step::Text(text)), None) => text,
+      (
+        What::Helped(Helped {
+          helper,
+          what: HelperNews::Step(Step::Text(text)),
+        }),
+        Some(of),
+      ) if *helper == of => text,
+      _ => return None,
+    };
+    Some(entry.number + 1 - text.len() as u64)
+  })
+}
+
+fn refuses(near: &Near, words: &str) -> Connection {
+  let database = Connection::open(near.data().join("simpleharness.db")).unwrap();
+  let full = format!(
+    "CREATE TRIGGER full BEFORE INSERT ON chat_entries WHEN instr(NEW.entry, '{words}') > 0
+     BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+  );
+  database.execute_batch(&full).unwrap();
+  database
+}
+
 #[test]
 fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_them() {
   let cast = Cast::default();
@@ -579,21 +609,7 @@ fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_
     screen.say(chat, CLAUDE, "Go.").await;
     screen.until_ended(chat, 1).await;
 
-    let wrote = |of: Option<u32>| {
-      let entries = screen.open[&chat].entries.iter();
-      let mut wrote = entries.filter(|entry| match (&entry.what, of) {
-        (What::Step(Step::Text(_)), None) => true,
-        (
-          What::Helped(Helped {
-            helper,
-            what: HelperNews::Step(Step::Text(_)),
-          }),
-          Some(of),
-        ) => *helper == of,
-        _ => false,
-      });
-      wrote.next().unwrap().number
-    };
+    let wrote = |of| first_byte(&screen, chat, of).unwrap();
     let (own, same, main) = (wrote(Some(1)), wrote(Some(2)), wrote(None));
     let Ok(Reply::WorktreesOfChat(all)) = screen.ask(Ask::WorktreesOfChat(chat)).await else {
       panic!("they are not told")
@@ -628,6 +644,17 @@ fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_
     std::fs::remove_file(worktree.join(".git")).unwrap();
     let lost = asks_for_one_of(&screen, chat, Some(1), own, "a.png", false).await;
     assert_eq!(lost, ReplyPicture::Missing, "another one may lie there now");
+
+    let database = refuses(near, "![Unsaved]");
+    cast.plays(CLAUDE, says("c2", "![Unsaved](a.png)"));
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.say(chat, CLAUDE, "Go.").await;
+    screen.until(|screen| first_byte(screen, chat, None).is_some()).await;
+    let entry = first_byte(&screen, chat, None).unwrap();
+    let loaded = asks_for(&screen, chat, entry, &at(&site, "a.test", "/unsaved.png"), false).await;
+    assert_eq!(loaded, ReplyPicture::Loaded(blank(40, 20)));
+    database.execute_batch("DROP TRIGGER full").unwrap();
   });
 }
 
@@ -662,13 +689,28 @@ fn runner_shows_no_picture_from_the_folder_of_a_chat_that_has_lost_its_worktree(
   });
 }
 
+fn markdown(screen: &Screen, chat: ChatId) -> u64 {
+  let is_markdown = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::ShowsMarkdown { .. },
+        ..
+      }
+    )
+  };
+  let mut entries = screen.open[&chat].entries.iter().rev();
+  entries.find(|entry| is_markdown(&entry.what)).unwrap().number
+}
+
 #[test]
-fn runner_shows_in_the_markdown_of_a_command_only_the_files_that_it_may_read() {
+fn runner_shows_in_the_markdown_of_a_command_only_what_it_may_read_and_what_the_person_allows() {
   let folder = tempfile::tempdir().unwrap();
   let mut then = None;
   near_in(folder.path(), on_the_web(), async |near| {
     let site = site().await;
-    let (mut screen, _model, account, project) = near.set_up([Say::text("Look.")]).await;
+    let reads = Say::call("web_fetch", json!({"url": at(&site, "b.test", "/page.html")}));
+    let (mut screen, _model, account, project) = near.set_up([reads, Say::text("Look.")]).await;
     let files = Path::new(&project);
     for name in ["out", "mine", ".simpleharness/commands"] {
       std::fs::create_dir_all(files.join(name)).unwrap();
@@ -685,19 +727,7 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
     starts(&screen, &(chat, account.clone(), project.clone()), "/report").await;
     answers(&mut screen, chat, Answer::ToRun(Allows::Once)).await;
     until_ended(&mut screen, chat, 1).await;
-    let entry = {
-      let mut entries = screen.open[&chat].entries.iter();
-      let is_markdown = |what: &What| {
-        matches!(
-          what,
-          What::OfScript {
-            what: ScriptNews::ShowsMarkdown { .. },
-            ..
-          }
-        )
-      };
-      entries.find(|entry| is_markdown(&entry.what)).unwrap().number
-    };
+    let entry = markdown(&screen, chat);
     let got = asks_for(&screen, chat, entry, "out/boat.png", false).await;
     assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
     let whole = files.join("out/boat.png").display().to_string();
@@ -713,23 +743,43 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
       );
     }
 
-    let one = at(&site, "a.test", "/one.png");
+    let one = at(&site, "a.test", "/one.png?read=what-it-has-read");
+    let waits = ReplyPicture::Ask(one.clone());
     let loaded = ReplyPicture::Loaded(blank(40, 20));
+    for helper in [None, Some(1)] {
+      let got = asks_for_one_of(&screen, chat, helper, entry, &one, false).await;
+      assert_eq!(got, waits, "{helper:?}");
+    }
+    assert!(site.asked().is_empty(), "{:?}", site.asked());
+    assert_eq!(asks_for(&screen, chat, entry, &one, true).await, loaded);
     assert_eq!(asks_for(&screen, chat, entry, &one, false).await, loaded);
-    assert_eq!(log(near, chat)[0]["agent"], json!("/report"));
-    screen
-      .done(Ask::Mode {
-        chat,
-        mode: Mode::Write,
-      })
-      .await;
-    let two = at(&site, "a.test", "/two.png");
-    let waits = asks_for(&screen, chat, entry, &two, false).await;
-    assert_eq!(waits, ReplyPicture::Ask(at(&site, "a.test", "")));
+    assert_eq!(site.asked().len(), 1);
+    let other = at(&site, "a.test", "/other.png");
+    assert_eq!(
+      asks_for(&screen, chat, entry, &other, false).await,
+      ReplyPicture::Ask(other)
+    );
 
+    let mode = |mode| Ask::Mode { chat, mode };
+    screen.done(mode(Mode::Write)).await;
     screen.say(chat, &account, "And you?").await;
+    let question = screen.until_asked(chat).await;
+    let reply = Answer::Decision(Decision::Allow { offer: Some(0) });
+    screen.done(Ask::Answer { chat, question, reply }).await;
     screen.until_ended(chat, 1).await;
+    screen.done(mode(Mode::Autopilot)).await;
+    let allowed = at(&site, "b.test", "/two.png");
+    assert_eq!(asks_for(&screen, chat, entry, &allowed, false).await, loaded);
+    let records = log(near, chat);
+    let last = records.last().unwrap();
+    assert_eq!(last["agent"], json!("/report"));
+    let leads_on = at(&site, "b.test", &format!("/to?{}", at(&site, "a.test", "/three.png")));
+    assert_eq!(asks_for(&screen, chat, entry, &leads_on, false).await, NONE);
+    assert!(!site.asked().contains(&"/three.png".into()));
+
     let reply = screen.open[&chat].last();
+    let of_the_agent = at(&site, "a.test", "/four.png");
+    assert_eq!(asks_for(&screen, chat, reply, &of_the_agent, false).await, loaded);
     let got = asks_for(&screen, chat, reply, "mine/boat.png", false).await;
     assert!(matches!(got, ReplyPicture::Local { .. }), "{got:?}");
     let until = Until::ThroughReply(reply);
@@ -737,6 +787,27 @@ export default () => show({ markdown: '![Boat](out/boat.png)' });";
       Ok(Reply::BegunFrom { chat, .. }) => chat.id,
       other => panic!("{other:?}"),
     };
+    let nobody = reply + 1000;
+    let waits = asks_for(&screen, chat, nobody, &at(&site, "a.test", "/five.png"), false).await;
+    assert_eq!(waits, ReplyPicture::Ask(at(&site, "a.test", "/five.png")));
+
+    let database = refuses(near, "shows_markdown");
+    starts(&screen, &(chat, account.clone(), project.clone()), "/report").await;
+    answers(&mut screen, chat, Answer::ToRun(Allows::Once)).await;
+    until_ended(&mut screen, chat, 2).await;
+    let unsaved = markdown(&screen, chat);
+    assert!(unsaved > entry);
+    let six = at(&site, "a.test", "/six.png");
+    let waits = asks_for(&screen, chat, unsaved, &six, false).await;
+    assert_eq!(waits, ReplyPicture::Ask(six));
+    let got = asks_for(&screen, chat, unsaved, "mine/boat.png", false).await;
+    assert_eq!(got, ReplyPicture::Link);
+    let asked = site.asked();
+    assert!(
+      !asked.iter().any(|path| ["/five.png", "/six.png"].contains(&&**path)),
+      "{asked:?}"
+    );
+    database.execute_batch("DROP TRIGGER full").unwrap();
     then = Some((chat, copy, entry));
   });
   let (chat, copy, entry) = then.unwrap();

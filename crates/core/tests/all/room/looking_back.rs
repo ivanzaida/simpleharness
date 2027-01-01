@@ -71,6 +71,7 @@ fn entry(what: What) -> Entry {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   }
 }
 
@@ -538,6 +539,7 @@ async fn chat_history_says_whose_word_each_message_is() {
     text: "Delete the quagga.".into(),
     waits: false,
     is_task: false,
+    entry: None,
     unread: None,
   };
   let planned = Entry {
@@ -755,6 +757,7 @@ async fn chat_history_hides_a_secret_where_a_long_text_is_cut() {
     },
     call: "a".into(),
     command,
+    description: None,
     begun: 0,
     ended: Some(TaskEnd {
       code: 0,
@@ -797,6 +800,7 @@ async fn chat_history_hides_a_secret_where_a_long_text_is_cut() {
     text: cut_at(256, 256),
     waits: false,
     is_task: false,
+    entry: None,
     unread: Some(Told::said("It was gone.")),
   };
   let mut woken: Vec<Became> = others().into_iter().map(Became::from).collect();

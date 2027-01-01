@@ -209,6 +209,7 @@ impl Component for Nothing {
       is_new_chat: false,
       new_chat: ElementRef::new(),
       filter: self.filter.clone(),
+      adds: None,
       is_adding: false,
       refused: None,
       update: None,
@@ -328,6 +329,7 @@ impl Component for Stands {
       is_new_chat: self.open.get().is_none() && !shown.is_empty(),
       new_chat: ElementRef::new(),
       filter: self.filter.clone(),
+      adds: None,
       is_adding: self.is_adding.get(),
       refused: self
         .is_refused
@@ -391,6 +393,8 @@ impl Component for OfProject {
       id: format!("{list}-{}", project.name).into(),
       folder: format!(r"E:\code\{}", project.name),
       differs_in: None,
+      name: None,
+      elsewhere: None,
       folded: is_folded.then_some((project.chats.len(), urgent)),
       is_selected: is_folded && project.chats.iter().any(|(name, ..)| open.get() == Some(*name)),
       buttons,
@@ -410,6 +414,7 @@ impl Component for OfProject {
           mark: *mark,
           agent: Some("Claude Code".into()),
           next_message: None,
+          elsewhere: None,
           age: (*age).to_owned(),
           is_selected: open.get() == Some(*name),
           menu: Some(button(ctx, "ellipsis", "More").mount(ctx)),

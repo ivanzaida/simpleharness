@@ -14,6 +14,7 @@ use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
+use simpleharness_link::project::Origin;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::server::{ServerState, ServerStatus};
@@ -23,6 +24,7 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::Update;
 use simpleharness_link::woken::Untold;
+use simpleharness_link::worktree::Worktree;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
@@ -215,6 +217,8 @@ struct Before {
   servers: Vec<ServerStatus>,
   held: Vec<HeldFile>,
   not_read: Vec<NotRead>,
+  origins: BTreeMap<String, Option<Origin>>,
+  trees: Vec<Worktree>,
   limits: Vec<Limit>,
   usage: Vec<AccountUsage>,
   update: Update,
@@ -236,6 +240,10 @@ struct Known {
   suggestion: Option<Suggestion>,
 }
 
+fn trees(world: &World) -> Vec<Worktree> {
+  world.trees.iter().map(|tree| tree.worktree.clone()).collect()
+}
+
 impl Before {
   fn of(world: &World) -> Self {
     let known = |chat: &Conversation| Known {
@@ -255,6 +263,8 @@ impl Before {
       servers: world.servers.clone(),
       held: world.held.clone(),
       not_read: world.not_read.clone(),
+      origins: world.origins.clone(),
+      trees: trees(world),
       limits: world.limits.clone(),
       usage: world.usage.clone(),
       update: world.update.clone(),
@@ -313,6 +323,12 @@ impl Inside {
     }
     if world.not_read != before.not_read {
       queue.put_for_all(follow, &News::NotRead(world.not_read.clone()));
+    }
+    if world.origins != before.origins {
+      queue.put_for_all(follow, &News::Origins(world.origins.clone()));
+    }
+    if trees(world) != before.trees {
+      queue.put_for_all(follow, &News::WorktreesChanged);
     }
     if world.limits != before.limits {
       queue.put_for_all(follow, &News::Limits(world.limits.clone()));
@@ -395,6 +411,7 @@ impl Inside {
       News::Servers(world.servers.clone()),
       News::Held(world.held.clone()),
       News::NotRead(world.not_read.clone()),
+      News::Origins(world.origins.clone()),
       News::Limits(world.limits.clone()),
       News::Usage(world.usage.clone()),
       News::Update(world.update.clone()),
@@ -815,9 +832,12 @@ impl Here {
     let (done, wait) = oneshot::channel();
     self.does(life, |inside| {
       inside.world.has_sign_in(&to)?;
-      inside.sign_ins.insert(to, done);
-      let page = Url::parse(SIGN_IN_PAGE).expect("it is an address");
-      inside.queue.put(To::Window(window.clone()), News::Show(page));
+      inside.sign_ins.insert(to.clone(), done);
+      let usual = || Url::parse(SIGN_IN_PAGE).expect("it is an address");
+      let page = inside.world.sign_in_page.clone().unwrap_or_else(usual);
+      inside
+        .queue
+        .put(To::Window(window.clone()), News::SignInAt { page, to });
       Ok(())
     })??;
     tokio::select! {
@@ -938,6 +958,10 @@ impl Runner for Door {
         Ok(Reach::Older(version)) => {
           let version = version.clone();
           return Err(RunnerError::OtherVersion { name, version });
+        }
+        Ok(Reach::Newer(version)) => {
+          let version = version.clone();
+          return Err(RunnerError::NewerVersion { name, version });
         }
         _ => {}
       }

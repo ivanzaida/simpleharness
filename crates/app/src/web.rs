@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod keyboard;
 pub mod pages;
+pub mod profiles;
 pub mod rules;
 pub mod system;
 
@@ -16,6 +17,7 @@ use simpleharness_ui::browser::{Chosen, Given, Opens, PlaceInPage, Question};
 use url::Url;
 
 use crate::web::agent::hands::Hands;
+use crate::web::profiles::Profiles;
 use crate::web::rules::Whose;
 
 /// All but `system` knows only this, so that a test starts no browser.
@@ -27,6 +29,14 @@ pub trait Web: Send + Sync + 'static {
 
   /// `None` where nothing can be started that shows it.
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>>;
+
+  fn profiles(&self) -> &Profiles;
+
+  /// It waits until no page has it any more.
+  fn deletes(&self, profile: &str);
+
+  /// Only a Mac needs the names: elsewhere the folders are found by looking.
+  fn deletes_those_of_projects(&self, folders: Vec<String>);
 
   fn tells_the_theme(&self, theme: Theme);
 
@@ -75,11 +85,6 @@ pub trait Page: Send + Sync {
   fn allows_to_save(&self, number: u64, may: bool);
 
   fn has_the_keyboard(&self, has: bool);
-
-  /// Many a page keeps what is typed in a field as if it had always stood there.
-  fn hears_typing(&self);
-
-  fn is_written_in(&self) -> BoxFuture<'static, bool>;
 
   fn go(&self, address: &Url);
 
@@ -177,6 +182,14 @@ pub enum Act {
     right: f64,
     down: f64,
   },
+  Leave(Leaves),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leaves {
+  Back,
+  Forward,
+  To(Url),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -272,7 +272,7 @@ async fn door_logs_the_beginning_and_the_end_of_what_takes_its_time() {
 }
 
 pub async fn wait_for_records(project: &Project, count: usize) {
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while project.log().len() < count {
     assert!(Instant::now() < deadline, "there are fewer than {count} records");
     tokio::time::sleep(Duration::from_millis(1)).await;

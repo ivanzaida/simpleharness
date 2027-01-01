@@ -9,6 +9,7 @@ use simpleharness_link::woken::Untold;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, pictures, said};
+use super::meanwhile::steers;
 use super::*;
 
 pub(super) fn begun_by(agent: &str) -> Begun {
@@ -184,6 +185,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
     text: "What is this?".into(),
     images: vec![image(b"red")],
     command: None,
+    device: None,
   };
   assert!(
     in_time(chat.wait_for_turn(shows, begun_by("Codex"), None, true))
@@ -381,6 +383,7 @@ async fn conversation_message_is_taken_out_once_and_comes_back_to_its_place() {
     text: "2".into(),
     images: vec![image(b"red"), image(b"blue")],
     command: None,
+    device: None,
   };
   waits(&chat, "1", "Codex").await;
   assert!(chat.wait(shows.clone(), begun_by("Codex"), None).await.unwrap());
@@ -484,13 +487,13 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
     ])
     .await;
   assert!(!chat.send_now(shown.number("4")).unwrap());
-  let four = [("3", codex()), ("1", codex()), ("4", codex()), ("2", after("DeepSeek"))];
+  let four = [("3", codex()), ("4", codex()), ("1", after("DeepSeek")), ("2", codex())];
   shown.until_waiting(&four).await;
 
   go.cancel();
   begins_next(&chat, by("Codex", &agent)).await;
   shown
-    .until_waiting(&[("1", NOT_SENT), ("4", NOT_SENT), ("2", NOT_SENT)])
+    .until_waiting(&[("4", NOT_SENT), ("1", NOT_SENT), ("2", NOT_SENT)])
     .await;
   assert!(!chat.is_answering());
   assert!(chat.send_now(shown.number("4")).unwrap());
@@ -501,6 +504,89 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
   shown.until_ended(3).await;
   assert!(!chat.is_answering(), "the others wait for the person");
   assert!(!chat.send_now(4711).unwrap());
+}
+
+#[tokio::test]
+async fn conversation_messages_sent_now_while_an_agent_works_go_in_the_order_of_the_presses() {
+  let cases = [
+    (false, "Codex", ["A", "B", "C"]),
+    (false, "Codex", ["C", "B", "A"]),
+    (false, "Claude Code", ["B", "A", "C"]),
+    (true, "Claude Code", ["A", "B", "C"]),
+    (true, "Claude Code", ["C", "B", "A"]),
+  ];
+  for (takes, agent, pressed) in cases {
+    let case = format!("takes: {takes}, for {agent}, {pressed:?}");
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let script = Script::with([hangs(vec![])], false, takes);
+    chat.say(message("Go."), by("Codex", &script)).await.unwrap();
+    waits(&chat, "Waits", "Codex").await;
+    for words in ["A", "B", "C"] {
+      waits(&chat, words, agent).await;
+    }
+    let mut order = vec!["Waits", "A", "B", "C"];
+    shown.until(|shown| shown.words() == order).await;
+    if takes {
+      steers(&chat, "Steers", "Codex").await;
+      order.insert(0, "Steers");
+      shown.until(|shown| shown.words() == order).await;
+    }
+    let numbers = pressed.map(|words| shown.number(words));
+    for number in numbers.into_iter().chain([numbers[0]]) {
+      assert!(!chat.send_now(number).unwrap(), "{case}");
+    }
+    let steering: &[&str] = if takes { &["Steers"] } else { &[] };
+    let order = [steering, &pressed, &["Waits"]].concat();
+    in_time(chat.all_saved()).await;
+    let id = chat.id();
+    drop((chat, shown));
+    let runner = runner.crash().await;
+    let chat = runner.chats.chat(id).await.unwrap();
+    let mut shown = Shown::of(&chat);
+    shown.until(|shown| !shown.words().is_empty()).await;
+    assert_eq!(shown.words(), order, "{case}");
+  }
+}
+
+#[tokio::test]
+async fn conversation_message_sent_now_stays_before_later_presses_while_it_is_changed() {
+  for is_changed in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let agent = Script::new([hangs(vec![])]);
+    chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+    for words in ["Waits", "A", "B", "C"] {
+      waits(&chat, words, "Claude Code").await;
+    }
+    shown.until(|shown| shown.words().len() == 4).await;
+    let [a, b, c] = ["A", "B", "C"].map(|words| shown.number(words));
+    chat.send_now(a).unwrap();
+    let (taken, who) = chat.take_into_box(a, 1, pending()).await.unwrap().unwrap();
+    let first = if is_changed {
+      let changed = chat.wait(message("A, but"), who, Some(a));
+      assert!(in_time(changed).await.unwrap());
+      chat.send_now(b).unwrap();
+      chat.send_now(c).unwrap();
+      "A, but"
+    } else {
+      chat.send_now(b).unwrap();
+      chat.send_now(c).unwrap();
+      chat.put_back(a, taken, who).await.unwrap();
+      "A"
+    };
+    shown
+      .until_waiting(&[
+        (first, after("Codex")),
+        ("B", after("Codex")),
+        ("C", after("Codex")),
+        ("Waits", after("Codex")),
+      ])
+      .await;
+    in_time(chat.stop()).await;
+  }
 }
 
 #[tokio::test]
@@ -733,6 +819,7 @@ async fn conversation_goes_back_and_is_copied_beside_what_waits() {
     text: words.into(),
     images: vec![image(picture)],
     command: None,
+    device: None,
   };
   chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
   shown.until_ended(1).await;

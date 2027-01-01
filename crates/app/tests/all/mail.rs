@@ -54,11 +54,12 @@ fn mail(from: Party, text: &str) -> Mail {
     text: text.into(),
     waits: false,
     is_task: false,
+    entry: None,
     unread: None,
   }
 }
 
-fn of_the_parser(text: &str) -> Mail {
+pub fn of_the_parser(text: &str) -> Mail {
   let title = "An older name".into();
   let from = Party::Chat {
     chat: PARSER,
@@ -68,7 +69,7 @@ fn of_the_parser(text: &str) -> Mail {
   mail(from, text)
 }
 
-fn of_docs(text: &str) -> Mail {
+pub fn of_docs(text: &str) -> Mail {
   let name = "docs".into();
   mail(Party::Helper { helper: DOCS, name }, text)
 }

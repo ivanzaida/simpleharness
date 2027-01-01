@@ -2,7 +2,11 @@
 
 mod support;
 
+mod asking;
+mod beginning;
 mod chat_menu;
+mod connecting;
 mod i18n;
-mod screens;
-mod stubs;
+mod lists;
+mod reaching;
+mod talking;

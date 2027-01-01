@@ -268,6 +268,17 @@ impl Stand {
     self.view.waiting = with(&self.waiting, &self.go_back_later);
   }
 
+  /// It may go on there, so what is shown stays as it was last seen, and nothing waiting there has come back.
+  pub fn is_out_of_reach(&mut self, at: u64) {
+    if self.view.opening == Opening::Reading {
+      return;
+    }
+    self.story.is_out_of_reach(at);
+    self.view.told = self.story.told();
+    self.view.takes_messages = false;
+    self.view.goal = self.goal.as_deref().map(|goal| as_last_seen(goal, at));
+  }
+
   pub fn is_not_read_there(&mut self, all: Vec<NotRead>) {
     if self.story.is_not_read_there(all) && self.view.opening == Opening::There {
       self.view.told = self.story.told();
@@ -525,6 +536,15 @@ fn as_before<T: PartialEq>(before: &Arc<[Arc<T>]>, now: Vec<T>) -> Arc<[Arc<T>]>
 }
 
 /// The runner says the same of it once it is there again.
+fn as_last_seen(goal: &Goal, at: u64) -> Arc<Goal> {
+  let since = goal.since.map_or(0, |since| at.saturating_sub(since));
+  Arc::new(Goal {
+    worked: goal.worked + since,
+    since: None,
+    ..goal.clone()
+  })
+}
+
 fn as_broken_off(goal: &Goal) -> Arc<Goal> {
   let state = match goal.state.is_at_work() {
     true => State::StandsStill(Why::Interrupted),

@@ -77,6 +77,7 @@ pub(super) fn begin_from(
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     insert(change, new, &entry)?;
     next += 1;

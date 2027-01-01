@@ -33,7 +33,6 @@ use crate::to_the_end::dots;
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
 const AROUND: f32 = 2.0;
-pub const PICTURES_REACH: f32 = (SMALL_HIGH - HIGH) / 2.0;
 const SECOND: u64 = 1000;
 
 const PART_BYTES: usize = 4096;
@@ -45,10 +44,23 @@ const LEAST: f32 = 64.0;
 /// `since` is in milliseconds since 1970, `after` is how many it took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-  Running { since: u64 },
-  Done { after: Option<u64> },
-  Failed { after: Option<u64> },
-  Stopped { after: Option<u64> },
+  Running {
+    since: u64,
+  },
+  /// It still ran at `at`, when its computer was last reached.
+  LastSeen {
+    since: u64,
+    at: u64,
+  },
+  Done {
+    after: Option<u64>,
+  },
+  Failed {
+    after: Option<u64>,
+  },
+  Stopped {
+    after: Option<u64>,
+  },
 }
 
 /// Characters that hide something are written out already, but not in what is [`Explained`].
@@ -374,6 +386,12 @@ impl Line {
 
   fn note(&self, ctx: &mut Ctx) -> Option<Element> {
     let (after, shade) = match self.state {
+      State::LastSeen { at, .. } => {
+        let (words, clock) = (Words::of(ctx), Clock::of(ctx));
+        let as_of = words.as_of_time(at, clock.by_the_minute(), &clock.zone());
+        let said = with_time(&words, self.result.as_deref(), Some(as_of));
+        return Some(self.cut_note(ctx, &said, Shade::Soft));
+      }
       State::Running { .. } if !self.counts => (None, Shade::Soft),
       State::Running { since } => {
         let counts = Counts::Up {
@@ -386,12 +404,14 @@ impl Line {
       State::Done { after } | State::Stopped { after } => (after, Shade::Soft),
     };
     let said = and_time(&Words::of(ctx), self.result.as_deref(), after);
+    (!said.is_empty()).then(|| self.cut_note(ctx, &said, shade))
+  }
+
+  fn cut_note(&self, ctx: &mut Ctx, said: &str, shade: Shade) -> Element {
     let id = format!("{}-result", self.id);
-    let text = cut(note(&said, shade));
-    (!said.is_empty()).then(|| {
-      whole_under_the_pointer(ctx, &id, &said, false, text, |text, scrolls| {
-        held(&id, &said, text, scrolls)
-      })
+    let text = cut(note(said, shade));
+    whole_under_the_pointer(ctx, &id, said, false, text, |text, scrolls| {
+      held(&id, said, text, scrolls)
     })
   }
 }
@@ -489,7 +509,10 @@ fn frame_of_a_button(shade: Shade) -> components::Button {
 }
 
 fn and_time(words: &Words, result: Option<&str>, after: Option<u64>) -> Arc<str> {
-  let time = after.map(|after| words.took(after));
+  with_time(words, result, after.map(|after| words.took(after)))
+}
+
+fn with_time(words: &Words, result: Option<&str>, time: Option<Arc<str>>) -> Arc<str> {
   match (result, time) {
     (Some(result), Some(time)) => words.t_args("step.result_and_time", [("result", result), ("time", &*time)]),
     (Some(result), None) => result.into(),

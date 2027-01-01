@@ -77,6 +77,9 @@ pub(super) struct Letter {
   /// work is done.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
+  /// As [`Message::device`].
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub device: Option<String>,
   /// The run that has sent it and waits for the answer. So this begins a turn of its own as well.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub script: Option<Script>,
@@ -187,6 +190,10 @@ impl Slot {
 
   fn holds_others_back(&self) -> bool {
     self.is_sent && self.in_box.is_some()
+  }
+
+  fn is_pressed(&self) -> bool {
+    self.is_sent && self.is_sent_alone && (!self.is_taken_out || self.in_box.is_some())
   }
 
   fn goes_alone(&self) -> bool {
@@ -553,6 +560,9 @@ impl Queue {
     if let Some(slot) = &previous {
       Arc::make_mut(&mut letter).instead_of = slot.letter.waited_as(slot.number).collect();
     }
+    let was_pressed = previous
+      .as_ref()
+      .is_some_and(|slot| slot.is_sent && slot.is_sent_alone && !slot.steers);
     let previous = previous.filter(|slot| slot.steers);
     // Another agent may have begun a turn while this message was in the box.
     let keeps_place = previous
@@ -570,7 +580,7 @@ impl Queue {
       is_taken_out: false,
       in_box: None,
       is_sent: true,
-      is_sent_alone: false,
+      is_sent_alone: was_pressed && !steers && works.is_some(),
       steers,
       is_given: false,
       why: None,
@@ -598,6 +608,7 @@ impl Queue {
       by,
       planned,
       command: message.command,
+      device: message.device,
       script,
       size,
       sent_at,
@@ -686,31 +697,47 @@ impl Queue {
     );
   }
 
-  /// To where it is the next one: `works` is the agent that still gets those in front that are for it.
   fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool) {
     let goes_already = self.in_line().any(|slot| slot.number == number);
     let Some(from) = self.slots.iter().position(|slot| slot.number == number) else {
       return;
     };
     let mut slot = self.slots.remove(from);
+    let was_pressed = slot.is_pressed();
     (slot.is_sent, slot.why) = (true, None);
     // Nobody works who could still get it in the middle of a turn.
     slot.steers &= works.is_some();
-    let mut at = self.after_steering();
-    if takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by)) && slot.letter.planned.is_none() {
-      slot.steers = true;
-    } else if let Some(by) = works.filter(|by| !slot.letter.goes_into_a_turn_of(by)) {
-      let sent = self.slots.iter().enumerate();
-      let sent = sent.filter(|(_, slot)| slot.is_sent && !slot.is_taken_out);
-      let for_it = sent.take_while(|(_, slot)| slot.letter.goes_into_a_turn_of(by));
-      at = for_it.last().map_or(at, |(at, _)| at + 1);
-    } else if works.is_none() {
+    let takes = works.filter(|_| takes_messages);
+    let goes_into_the_turn = takes.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
+    let held = self.first_held();
+    let at = if works.is_none() {
       // Those in line are about to begin, though it can take minutes until the first does.
-      at = if goes_already { from } else { self.end_of_line() };
-    }
+      let at = if goes_already { from } else { self.end_of_line() };
+      at.min(held)
+    } else if goes_into_the_turn && slot.letter.planned.is_none() {
+      slot.steers = true;
+      self.after_steering().min(held)
+    } else if was_pressed {
+      from
+    } else if goes_into_the_turn {
+      self.after_those_into_the_turn(takes, Slot::is_pressed).min(held)
+    } else {
+      let pressed = self.slots.iter().rposition(Slot::is_pressed).map_or(0, |at| at + 1);
+      let into_the_turn = self.after_those_into_the_turn(takes, |_| true);
+      // Also behind one pressed earlier that is in a box now, and so it waits for that.
+      into_the_turn.min(held).max(pressed)
+    };
     // Also if it is to be read in the middle of the turn, for that can end before.
     slot.is_sent_alone = true;
-    self.insert(at.min(self.first_held()), slot);
+    self.insert(at, slot);
+  }
+
+  fn after_those_into_the_turn(&self, takes: Option<&Begun>, counts: impl Fn(&Slot) -> bool) -> usize {
+    let goes_into_it = |slot: &Slot| takes.is_some_and(|by| slot.goes_after_step(by, false)) && counts(slot);
+    let line = self.in_line().take_while(|slot| slot.steers || goes_into_it(slot));
+    let last = line.last().map(|slot| slot.number);
+    let at = self.slots.iter().position(|slot| Some(slot.number) == last);
+    at.map_or(0, |at| at + 1).max(self.after_steering())
   }
 
   /// `takes` is the agent at work, if it takes messages.
@@ -1085,11 +1112,8 @@ impl Shared {
       if message.command != Some(Command::Compact) && script.is_none() {
         state.hears_the_person();
       }
-      let works = state
-        .turn
-        .as_ref()
-        .filter(|turn| turn.takes_messages)
-        .map(|turn| turn.by.clone());
+      let steer = steer && state.turn.as_ref().is_some_and(|turn| turn.takes_messages);
+      let works = state.turn.as_ref().map(|turn| turn.by.clone());
       Ok(Some(state.change_queue(|queue| {
         queue.add(message, by, place, script, steer, works.as_ref())
       })))
@@ -1179,6 +1203,7 @@ impl Shared {
         text: letter.text.clone(),
         images,
         command: letter.command.clone(),
+        device: None,
       };
       let into = into_box_of.map(|window| InBox {
         window,
@@ -1285,11 +1310,18 @@ impl Shared {
   pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     let state = self.state();
     let next = state.queue.in_line().next().filter(|_| state.follows)?;
-    let Letter { text, by, command, .. } = &*next.letter;
+    let Letter {
+      text,
+      by,
+      command,
+      device,
+      ..
+    } = &*next.letter;
     let message = Message {
       text: text.clone(),
       images: Vec::new(),
       command: command.clone(),
+      device: device.clone(),
     };
     Some((next.number, by.clone(), message))
   }

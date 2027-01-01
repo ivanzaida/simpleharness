@@ -425,7 +425,7 @@ fn panes_leave_room_for_the_chat_in_the_window() {
   screen.desk.side.open(file(CSV_RS));
   screen.settle();
   let (chat, pane) = (screen.bounds("page"), screen.bounds("file-text"));
-  assert!(chat.width > 400.0 && pane.width > 400.0, "{chat:?} {pane:?}");
+  assert!(chat.width > 440.0 && pane.width == 400.0, "{chat:?} {pane:?}");
   assert!(
     pane.height > 700.0 && screen.bounds("close-panes").y < 100.0,
     "{pane:?}"
@@ -476,11 +476,9 @@ fn panes_say_how_many_helpers_and_commands_run() {
 }
 
 #[test]
-fn panes_show_six_files_and_more_if_the_chosen_one_is_hidden() {
+fn panes_show_the_change_of_the_file_that_is_chosen() {
   let stage = stage_with(many(14));
   let mut screen = page_of(&stage, &[changes(None)]);
-  assert_eq!(screen.ids("changed-file-").len(), 6);
-  assert_eq!(says(&screen, "more-changed-file"), "Show more · 8");
   assert!(is_chosen(&mut screen, "changed-file-src/file1.rs"));
   assert!(says(&screen, "chosen-change").contains("src/file1.rs"));
 
@@ -492,8 +490,6 @@ fn panes_show_six_files_and_more_if_the_chosen_one_is_hidden() {
 
   screen.desk.side.open(changes(Some("src/file14.rs")));
   screen.settle();
-  assert_eq!(screen.ids("changed-file-").len(), 14);
-  assert!(screen.in_view("changed-file-src/file14.rs"));
   assert!(says(&screen, "chosen-change").contains("src/file14.rs"));
 }
 

@@ -283,7 +283,8 @@ impl State {
       .is_some_and(|now| now.times_changed == due.times_changed)
   }
 
-  fn goal_was_checked(&mut self, checked: Checked, files_changed: bool) {
+  fn goal_was_checked(&mut self, mut checked: Checked, files_changed: bool) {
+    checked.said = self.masks.text(checked.said);
     let said = match &checked.by {
       By::Command { .. } => same::without_times(&checked.said),
       By::Model { .. } => checked.said.trim().to_lowercase(),
@@ -570,6 +571,7 @@ mod tests {
           text: text.into(),
           images: Vec::new(),
           command,
+          device: None,
         };
         chat.say(message, by()).await.unwrap();
         is_done(&chat).await;

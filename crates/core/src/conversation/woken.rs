@@ -329,7 +329,8 @@ impl State {
     self.follow();
   }
 
-  pub fn hears_of(&mut self, by: Begun, of: Became) {
+  pub fn hears_of(&mut self, by: Begun, mut of: Became) {
+    self.masks.news(&mut of);
     let is_undone = self.news.undone_times.iter().any(|undone| is_undone(&of, undone));
     if !self.gone && !is_undone {
       self.news.add(by, of, None);
@@ -448,16 +449,22 @@ impl State {
   pub fn helper_has_read(&mut self, helper: u32, all: &[Written]) {
     let has = |slot: &Slot| {
       let mail = slot.note.of.mail().filter(|_| is_to_helper(slot, helper));
-      mail.is_some_and(|mail| all.iter().any(|read| read.written_by == mail.written_by))
+      mail.is_some_and(|mail| {
+        all
+          .iter()
+          .any(|read| is_written_with(mail, &read.written_by, read.entry))
+      })
     };
     if !self.news.take(has).is_empty() {
       self.save_queue();
     }
   }
 
-  pub fn helper_begins_with(&mut self, helper: u32, call: &str) {
-    let is_it =
-      |slot: &Slot| is_to_helper(slot, helper) && slot.note.of.mail().is_some_and(|mail| mail.written_by == call);
+  pub fn helper_begins_with(&mut self, helper: u32, call: &str, entry: Option<u64>) {
+    let is_it = |slot: &Slot| {
+      let mail = slot.note.of.mail().filter(|_| is_to_helper(slot, helper));
+      mail.is_some_and(|mail| is_written_with(mail, call, entry))
+    };
     if !self.news.take(is_it).is_empty() {
       self.save_queue();
     }
@@ -570,6 +577,10 @@ fn is_new_for_helper(slot: &Slot, helper: u32) -> bool {
 
 fn is_to_helper(slot: &Slot, helper: u32) -> bool {
   slot.note.of.mail().is_some() && reader(&slot.note.of) == Some(helper)
+}
+
+fn is_written_with(mail: &Written, call: &str, entry: Option<u64>) -> bool {
+  (&*mail.written_by, mail.entry) == (call, entry)
 }
 
 fn is_question(of: &Became) -> bool {
@@ -890,6 +901,7 @@ mod tests {
       who: main_agent("Codex"),
       call: "a".into(),
       command: "test".into(),
+      description: None,
       begun: 1,
       ended: Some(TaskEnd {
         code: 0,

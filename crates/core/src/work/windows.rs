@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::future::pending;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -14,11 +15,13 @@ use simpleharness_link::told;
 use simpleharness_link::update::Update;
 use simpleharness_link::wire::{LONGEST, WireError};
 use tokio::sync::watch;
+use tokio::sync::watch::error::RecvError;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::notices::Notices;
+use super::origins::Origins;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
@@ -34,6 +37,7 @@ pub struct Windows {
   updates: watch::Receiver<Update>,
   storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
+  origins: Arc<Origins>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
 }
@@ -44,6 +48,7 @@ struct Seat {
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
   of_new_chat: Mutex<Option<Hold>>,
+  wants_origins: watch::Sender<bool>,
 }
 
 /// A chat that has to be read first is opened after what was asked behind it. So the numbers say what was meant last,
@@ -128,6 +133,7 @@ impl Windows {
     updates: watch::Receiver<Update>,
     storage: watch::Receiver<Option<Storage>>,
     crash: watch::Receiver<Option<Box<Crash>>>,
+    origins: Arc<Origins>,
   ) -> Arc<Self> {
     Arc::new(Self {
       parts,
@@ -136,12 +142,14 @@ impl Windows {
       updates,
       storage,
       crash,
+      origins,
       all: Mutex::default(),
       last: AtomicU64::new(0),
     })
   }
 
   pub async fn follow(self: &Arc<Self>, window: &Window<Messages>) -> Result<(), Refusal> {
+    let seat = self.seat(window);
     let overview = Overview {
       window: window.clone(),
       parts: self.parts.clone(),
@@ -151,11 +159,12 @@ impl Windows {
       updates: self.updates.clone(),
       storage: self.storage.clone(),
       crash: self.crash.clone(),
+      origins: self.origins.clone(),
+      wants_origins: seat.wants_origins.subscribe(),
       told: HashMap::new(),
     };
     self.parts.pages.comes(window);
     let (chats, list) = self.parts.chats.watch().await?;
-    let seat = self.seat(window);
     let mut place = locked(&seat.overview);
     *place = Some(Telling::begin(place.take(), overview.tell(chats, list)));
     Ok(())
@@ -210,6 +219,14 @@ impl Windows {
     }
   }
 
+  pub fn is_used(self: &Arc<Self>, window: &Window<Messages>, is_elsewhere: bool) {
+    self.notices.is_used_in(is_elsewhere.then(|| window.clone()));
+  }
+
+  pub fn follows_origins(self: &Arc<Self>, window: &Window<Messages>) {
+    self.seat(window).wants_origins.send_replace(true);
+  }
+
   pub fn is_anybody_there(&self) -> bool {
     // One that has gone a moment ago can still have its seat.
     let is_there = |seat: &Arc<Seat>| seat.window.gone().now_or_never().is_none();
@@ -232,6 +249,7 @@ impl Windows {
       overview: Mutex::default(),
       looks: Mutex::default(),
       of_new_chat: Mutex::default(),
+      wants_origins: watch::Sender::default(),
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());
@@ -255,6 +273,8 @@ struct Overview {
   updates: watch::Receiver<Update>,
   storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
+  origins: Arc<Origins>,
+  wants_origins: watch::Receiver<bool>,
   told: HashMap<ChatId, u32>,
 }
 
@@ -282,6 +302,13 @@ impl Overview {
     self.tell_of_storage().await?;
     let now = self.crash.borrow_and_update().clone();
     self.say(News::Crash(now)).await?;
+    let mut origins = None;
+    if *self.wants_origins.borrow_and_update() {
+      let followed = origins.insert(self.origins.follow());
+      let now = followed.borrow_and_update().clone();
+      self.say(News::Origins(now)).await?;
+    }
+    let mut worktrees = self.parts.worktrees.follow();
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -311,6 +338,7 @@ impl Overview {
           let now = not_read.borrow_and_update().clone();
           self.say(News::NotRead(now)).await?;
         }
+        Ok(()) = worktrees.changed() => self.say(News::WorktreesChanged).await?,
         Ok(()) = self.updates.changed() => {
           let now = self.updates.borrow_and_update().clone();
           self.say(News::Update(now)).await?;
@@ -319,6 +347,15 @@ impl Overview {
         Ok(()) = self.crash.changed() => {
           let now = self.crash.borrow_and_update().clone();
           self.say(News::Crash(now)).await?;
+        }
+        Ok(()) = self.wants_origins.changed() => {
+          let followed = origins.insert(self.origins.follow());
+          let now = followed.borrow_and_update().clone();
+          self.say(News::Origins(now)).await?;
+        }
+        Ok(()) = have_changed(&mut origins) => {
+          let now = origins.as_mut().map(|origins| origins.borrow_and_update().clone());
+          self.say(News::Origins(now.unwrap_or_default())).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {
@@ -356,7 +393,7 @@ impl Overview {
           Some(count) => self.told.insert(chat.id, *count),
           None => self.told.remove(&chat.id),
         };
-        News::Chat(self.shown(chat))
+        News::Chat(self.shown(*chat))
       }
       ListNews::Gone(chat) => {
         self.told.remove(&chat);
@@ -374,7 +411,7 @@ impl Overview {
     others.extend(changed.map(|(chat, _)| *chat));
     for chat in others {
       match self.parts.chats.listed(chat).await {
-        Ok(chat) => self.tell_of(ListNews::Chat(chat)).await?,
+        Ok(chat) => self.tell_of(ListNews::Chat(Box::new(chat))).await?,
         // The list itself says so.
         Err(ChatError::Gone) => _ = self.told.remove(&chat),
         // With the next change it is looked up again.
@@ -387,6 +424,13 @@ impl Overview {
   fn shown(&self, chat: Listed) -> Shown {
     let commands = self.told.get(&chat.id).copied().unwrap_or(0);
     Shown { chat, commands }
+  }
+}
+
+async fn have_changed<T>(followed: &mut Option<watch::Receiver<T>>) -> Result<(), RecvError> {
+  match followed {
+    Some(followed) => followed.changed().await,
+    None => pending().await,
   }
 }
 

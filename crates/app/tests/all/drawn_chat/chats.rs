@@ -112,6 +112,7 @@ fn goes(chat: &mut Conversation, task: u32, command: &str, background: bool) {
     background,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
 }
 
@@ -163,6 +164,7 @@ pub fn tests_run() -> Conversation {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   let printed: Vec<_> = TESTS_PRINTED.split_inclusive('\n').take(7).collect();
   chat.prints(1, &printed.concat());
@@ -429,6 +431,7 @@ pub fn released() -> Conversation {
       name: skill.name,
       file: skill.file,
     }),
+    device: None,
   });
   chat.begins(&codex());
   edits(&mut chat, "Cargo.toml", 1, 1);

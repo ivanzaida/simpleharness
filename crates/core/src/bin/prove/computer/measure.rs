@@ -130,6 +130,7 @@ mod tests {
 
   fn chat(whats: impl IntoIterator<Item = What>) -> Vec<Entry> {
     let entry = |(number, what)| Entry {
+      device: None,
       thinking_since: None,
       number,
       at: 0,

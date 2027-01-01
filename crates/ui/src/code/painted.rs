@@ -4,12 +4,14 @@ use std::mem;
 use std::ops::Range;
 
 use lurq::app::ctx::Ctx;
+use lurq::code::ScanState;
 use lurq::components::Text;
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use simpleharness_link::visible::written_out;
 
-use super::coloured::{Run, within};
+use super::coloured::{Run, colour, within};
+use super::language::Language;
 use crate::theme::{Shade, Type};
 
 struct Hidden {
@@ -30,6 +32,28 @@ pub(crate) fn painted(ctx: &Ctx, text: &str, runs: &[Run]) -> Text {
     )
   });
   Text::rich(spans).selectable(true)
+}
+
+/// Each line in the pieces that have a colour of their own.
+pub struct ColouredLines(pub Vec<Vec<(String, Shade)>>);
+
+impl ColouredLines {
+  /// For code that is short enough to be coloured where it is drawn.
+  pub fn of(code: &str, language: &str) -> Self {
+    let language = Language::named(language);
+    let mut state = ScanState::default();
+    let lines = code.lines().map(|line| {
+      let mut runs = Vec::new();
+      if let Some(language) = language {
+        colour(language, line, 0, &mut state, &mut runs);
+      }
+      let mut begins = 0;
+      let parts = ends(line, &runs).into_iter();
+      let parts = parts.map(|(ends, shade)| (line[mem::replace(&mut begins, ends)..ends].to_owned(), shade));
+      parts.collect()
+    });
+    Self(lines.collect())
+  }
 }
 
 /// As few as there can be, for each costs time when it is laid out. No one sees the colour of a space.

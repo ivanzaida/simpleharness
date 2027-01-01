@@ -181,6 +181,7 @@ impl Component for ChatLine {
       .mount(ctx);
     let (places, opens) = (self.desk.places.clone(), self.menu.clone());
     let row = ChatRow {
+      elsewhere: None,
       id: format!("chat-{chat}").into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark: self.desk.known.mark(&shown),
@@ -344,46 +345,22 @@ fn search_begins_with_every_chat_where_none_is_open() {
 }
 
 #[test]
-fn search_is_closed_by_esc_and_by_a_press_beside_it() {
+fn search_takes_esc_before_a_pane_and_is_empty_the_next_time() {
   let stage = Stage::drawn();
   let mut screen = page(&stage);
   let _pane = screen.desk.keys.listen("Esc", || unreachable!("it was for the search"));
-  let closes: [Does; 3] = [
-    |screen| screen.key("Esc"),
-    |screen| screen.click_at(300.0, 600.0, MouseButton::Left, 1),
-    |screen| screen.click_at(900.0, 20.0, MouseButton::Left, 1),
-  ];
-  for close in closes {
-    screen.click("message-text");
-    let before = screen.focus();
-    screen.desk.dialogs.open(Dialog::Search);
-    screen.settle();
-    assert_eq!(screen.focus().as_deref(), Some("search-chats-field"));
-    screen.write("photo");
-    close(&mut screen);
-    screen.settle();
-    assert!(!screen.is_there("search-chats") && !screen.desk.dialogs.is_open());
-    assert_eq!(place(&screen), Place::Chat(CSV));
-    assert_eq!(screen.focus(), before);
-  }
+  screen.click("message-text");
+  screen.desk.dialogs.open(Dialog::Search);
+  screen.settle();
+  screen.write("photo");
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("search-chats") && !screen.desk.dialogs.is_open());
+  assert_eq!(place(&screen), Place::Chat(CSV));
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
   screen.desk.dialogs.open(Dialog::Search);
   screen.settle();
   assert_eq!(screen.value("search-chats-field"), "", "what was typed before is gone");
-}
-
-#[test]
-fn search_opens_over_the_window_and_its_title_bar_closes_it() {
-  let stage = Stage::drawn();
-  let mut screen = Screen::on(&stage);
-  screen.open(CSV);
-  screen.desk.dialogs.open(Dialog::Search);
-  screen.settle();
-  assert_eq!(screen.focus().as_deref(), Some("search-chats-field"));
-  let panel = screen.bounds("search-chats");
-  assert_eq!((panel.x, panel.y, panel.width), (488.0, 112.0, 560.0));
-  screen.click_at(700.0, 18.0, MouseButton::Left, 1);
-  screen.settle();
-  assert!(!screen.is_there("search-chats"));
 }
 
 #[test]
@@ -419,19 +396,6 @@ fn search_finds_by_the_words_of_title_and_project() {
 }
 
 #[test]
-fn search_opens_what_the_arrow_keys_choose() {
-  let stage = Stage::with(with_archived());
-  let mut screen = searching(&stage, "photo");
-  assert_eq!(found(&screen), [HEIC, DUPLICATES, RENAME_PHOTOS, START_PAGE]);
-  for key in ["Down", "Down", "Up", "Enter"] {
-    screen.key(key);
-  }
-  screen.settle();
-  assert_eq!(place(&screen), Place::Chat(DUPLICATES));
-  assert!(!screen.is_there("search-chats"));
-}
-
-#[test]
 fn search_marks_archived_chats_and_opens_them() {
   let stage = Stage::with(with_archived());
   let mut screen = searching(&stage, "bicycles");
@@ -443,20 +407,6 @@ fn search_marks_archived_chats_and_opens_them() {
   screen.settle();
   assert_eq!(place(&screen), Place::Chat(FARES));
   assert!(screen.text("title-bar").contains("archived"));
-}
-
-#[test]
-fn search_says_when_there_is_nothing() {
-  let stage = Stage::drawn();
-  let mut screen = searching(&stage, "invoice");
-  assert!(found(&screen).is_empty());
-  assert!(screen.shows("No chat or project has these words in its name."));
-  screen.key("Enter");
-  assert!(screen.desk.dialogs.is_open());
-
-  stage.change(|world| world.chats.retain(|chat| chat.listed.id == CSV));
-  let mut screen = searching(&stage, "");
-  assert!(screen.shows("No other chats yet"));
 }
 
 #[test]

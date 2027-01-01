@@ -4,6 +4,7 @@ use simpleharness_link::chat::{ChatId, Question, Reply};
 use simpleharness_link::helper::Stage;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Ended;
+use simpleharness_ui::step::State;
 
 use super::words::{one_line, text};
 use super::{Call, Handed, Stands};
@@ -214,7 +215,7 @@ impl Call {
         Some(agent) => Word::Plain(one_line(agent)),
         None => self.reader(),
       }),
-      since: self.at,
+      state: State::Running { since: self.at },
       opens: self.mail.to.as_ref().filter(|_| !is_question).map(|to| Pane::Helpers {
         helper: Some(to.helper),
       }),

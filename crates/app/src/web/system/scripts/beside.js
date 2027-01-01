@@ -1,10 +1,15 @@
-((typed = []) => ({
+((typed = [], numberIn = (digits) => new RegExp([...digits].join("(?:[^\\p{L}\\p{N}%]|%(?:25)*[0-9a-fA-F]{2}|%)*"), "gu")) => ({
   // Without what watches from the start on nobody knows what a field has been.
   isSecret: (field) => field.ownerDocument.defaultView?.secrets?.knows(field) ?? true,
   knows: (all) => (typed = all),
   // What is looked for is looked for in this, or one could ask letter by letter for what the person has typed.
   hides: (text) => {
-    for (const [beginning, value] of typed) {
+    for (const { number, text: written } of typed) {
+      if (number) {
+        text = text.replace(numberIn(number), "***");
+        continue;
+      }
+      const [beginning, value] = written;
       for (let at = text.indexOf(beginning); at >= 0; at = text.indexOf(beginning, at + 3)) {
         let end = at + beginning.length;
         while (end - at < value.length && text[end] === value[end - at]) end += 1;
@@ -28,6 +33,96 @@
       const { width, height } = of.rectOf(element);
       return of.isRendered(element) && (of.isBoxless(element) || width === 0 || height === 0);
     };
+    const nothing = () => ({ texts: new Map(), around: new Set() });
+    let masks = null;
+    let reads = null;
+    const readBy = (work) => {
+      reads = [];
+      work();
+      const all = reads;
+      reads = null;
+      return all;
+    };
+    const allTexts = () => {
+      const nodes = [];
+      const waiting = [of.bodyOf(document) ?? document.documentElement];
+      while (waiting.length) {
+        const node = waiting.pop();
+        if (node.nodeType === Node.TEXT_NODE) nodes.push(node);
+        else if (node.nodeType === Node.ELEMENT_NODE && !of.DROPPED.has(of.localName(node))) {
+          const within = /^i?frame$/.test(of.localName(node)) ? of.documentIn(node) : null;
+          const children = within ? [of.bodyOf(within)].filter(Boolean) : [...of.childrenOf(node)];
+          for (const child of children.reverse()) waiting.push(child);
+        }
+      }
+      return nodes;
+    };
+    // What nobody sees can stand between two groups of a number, so it is looked for in all that is there and in what is read.
+    const waysToRead = () => {
+      const bodies = of.roots().map((root) => root.nodeType === Node.DOCUMENT_NODE && of.bodyOf(root)).filter(Boolean);
+      const looked = readBy(() => of.look(of.bodyOf(document) ?? document.documentElement, true));
+      return [
+        allTexts(),
+        readBy(() => bodies.forEach((body) => of.wordsOf(body, Infinity))),
+        // The words of a control are read for its name, and some once more where they stand.
+        [...new Set(looked)],
+        [...new Set(looked.reverse())].reverse(),
+      ];
+    };
+    const covers = (nodes, numbers, covered) => {
+      const ends = [];
+      let whole = "";
+      for (const node of nodes) ends.push((whole += of.data(node)).length);
+      const found = numbers.flatMap((number) => [...whole.matchAll(number)].map(({ 0: { length }, index }) => [index, index + length]));
+      let first = 0;
+      for (const [start, end] of found.sort(([one], [other]) => one - other)) {
+        while (ends[first] <= start) first += 1;
+        for (let at = first; at < nodes.length && (ends[at - 1] ?? 0) < end; at += 1) {
+          const from = ends[at - 1] ?? 0;
+          const part = { start: Math.max(start - from, 0), end: Math.min(end, ends[at]) - from, begins: start >= from };
+          covered.set(nodes[at], [...(covered.get(nodes[at]) ?? []), part]);
+        }
+      }
+    };
+    // A page can show each group of a number in an element of its own, and one alone is not known for a part of it.
+    const masked = () => {
+      if (masks) return masks;
+      masks = nothing();
+      // The page can change as soon as we let go.
+      queueMicrotask(() => (masks = null));
+      const numbers = typed.flatMap(({ number }) => (number ? [numberIn(number)] : []));
+      if (!numbers.length) return masks;
+      const covered = new Map();
+      for (const nodes of waysToRead()) covers(nodes, numbers, covered);
+      for (const [node, parts] of covered) {
+        const text = of.data(node);
+        let [shown, at, hasBegun] = ["", 0, false];
+        for (const { start, end, begins } of parts.sort((one, other) => one.start - other.start)) {
+          if (start >= at) {
+            shown += text.slice(at, start);
+            hasBegun = false;
+          }
+          if (begins && !hasBegun) shown += "***";
+          hasBegun ||= begins;
+          at = Math.max(at, end);
+        }
+        masks.texts.set(node, shown + text.slice(at));
+        for (const element of of.upFrom(node)) masks.around.add(element);
+      }
+      return masks;
+    };
+    const dataOf = (node) => {
+      reads?.push(node);
+      return masked().texts.get(node) ?? of.data(node);
+    };
+    const textOf = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return dataOf(node);
+      if (!masked().around.has(node)) return of.textContent(node);
+      const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let all = "";
+      while (texts.nextNode()) all += dataOf(texts.currentNode);
+      return all;
+    };
     const heard = (element) => {
       const init = { bubbles: true };
       element.dispatchEvent(new Event("input", { ...init, composed: true }));
@@ -44,6 +139,8 @@
     };
     let leftAt = null;
     return {
+      dataOf,
+      textOf,
       isUsedByKeys() {
         const front = of.whatHasFocus();
         return front !== null && (takesLetters(front) || of.matches(front, ":focus-visible"));
@@ -65,6 +162,8 @@
       // The eye of the browser itself makes a field readable without a sign of it in the document. So one with something in it
       // counts as read, however it looks.
       wouldShow(values, isWhole) {
+        const numbers = typed.flatMap(({ number }) => (number ? [numberIn(number)] : []));
+        const hasNumber = (text) => numbers.some((number) => text.search(number) >= 0);
         for (const root of of.roots()) {
           const closed = root.defaultView?.secrets?.closed() ?? [];
           if (closed.some((element) => isAnywhere(element) || isInSight(element, isWhole))) return true;
@@ -72,16 +171,19 @@
             if (field.value && of.isSecret(field) && !secretsOf(field)?.isGiven(field) && isInSight(field, isWhole)) return true;
           }
           for (const field of of.allIn(root, "input, textarea")) {
-            if (values.some((value) => field.value?.includes(value)) && isInSight(field, isWhole)) return true;
+            const held = field.value ?? "";
+            if ((hasNumber(held) || values.some((value) => held.includes(value))) && isInSight(field, isWhole)) return true;
           }
           for (const frame of of.allIn(root, "iframe, frame")) {
             if (!of.documentIn(frame) && secretsOf(frame)?.hadFocus(frame) && isInSight(frame, isWhole)) return true;
           }
         }
         if (!values.length) return false;
-        const { out } = of.look(of.bodyOf(document) ?? document.documentElement);
+        masks = nothing();
+        const { out } = of.look(of.bodyOf(document) ?? document.documentElement, true);
+        masks = null;
         const words = out.map((piece) => (typeof piece === "string" ? piece : ` ${piece.name} `)).join("");
-        return values.some((value) => words.includes(of.flat(value)));
+        return hasNumber(words) || values.some((value) => words.includes(of.flat(value)));
       },
       gives(number, value) {
         const field = of.elementOf(number);
@@ -107,6 +209,8 @@
       chooses(number, wanted) {
         const list = of.elementOf(number);
         if (!list) return gone;
+        const isOff = of.faultOfDisabledList(list);
+        if (isOff) return isOff;
         const fits = (option) => [option.value, option.label || option.text].some((said) => of.seen(said) === of.flat(wanted));
         const option = [...list.options].find(fits);
         if (!option) return of.fault("The list has no such option.", of.optionsOf(list), true);

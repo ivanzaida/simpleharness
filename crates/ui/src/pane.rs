@@ -1,4 +1,5 @@
 mod choices;
+mod edge;
 mod item;
 mod list;
 mod sum;
@@ -12,8 +13,9 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 
 pub use self::choices::{Choice, Choices};
+pub use self::edge::{Edge, Widened};
 pub use self::item::{File, GoesOn, Helper, Item, NotApplied, OnDisk, Room, Says, Stands, Task};
-pub(crate) use self::item::{begin, from_the_left, in_one_line, joined};
+pub(crate) use self::item::{begin, from_the_left, in_one_line, joined, name_in_one_line};
 pub use self::list::{List, Picked, WhyNotStopped};
 pub(crate) use self::list::{Listed, Places};
 pub use self::sum::Sum;

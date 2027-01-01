@@ -8,7 +8,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::color::Color;
 use lurq::node::{CursorIcon, Element, FocusGroup};
-use lurq::ui::{Dialog, DialogPart};
+use lurq::ui::{Dialog, DialogPart, QrCode};
 
 pub(crate) use self::message::draw_message;
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
@@ -21,6 +21,7 @@ use crate::theme::{Radius, Shade, Space, Type};
 
 pub const WIDTH: f32 = 560.0;
 pub const NARROW: f32 = 480.0;
+const TO_SCAN: f32 = 161.0;
 const FROM_EDGE: f32 = 100.0;
 /// In a low window it comes nearer to the edge before it gets lower than this.
 const HIGH: f32 = 700.0;
@@ -70,6 +71,16 @@ pub fn buttons(buttons: impl IntoIterator<Item = impl Into<Element>>) -> Row {
 
 pub fn says(text: &str) -> Text {
   Text::new(text).variant(Type::Label.wrapped()).color(Shade::Soft)
+}
+
+pub fn to_scan(id: &str, label: &str, text: &str, beside: impl Into<Element>) -> Row {
+  let code = QrCode::new(text).label(label).length(TO_SCAN).id(id);
+  let beside = Column::new().flex(1.0).min_width(0.0).child(beside);
+  Row::new()
+    .spacing(Space::Xl)
+    .align_items(Alignment::Center)
+    .child(Row::new().flex_shrink(0.0).child(code))
+    .child(beside)
 }
 
 pub fn refused(why: &str) -> Text {

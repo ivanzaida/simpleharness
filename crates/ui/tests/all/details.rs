@@ -49,6 +49,7 @@ impl Pressed {
 
 fn environment(pressed: &Pressed) -> Environment {
   Environment {
+    computer: None,
     folder: r"E:\code\ferry-times".into(),
     trusted: 2,
     branch: Some("main".into()),
@@ -81,6 +82,7 @@ fn helper(number: u32, name: &str, stands: Stands) -> Helper {
     number,
     name: name.into(),
     agent: "DeepSeek".into(),
+    worktree: None,
     lines: None,
     stands,
     goes_on: GoesOn::No,
@@ -91,6 +93,7 @@ fn helper(number: u32, name: &str, stands: Stands) -> Helper {
 fn stands(state: State) -> Stands {
   match state {
     State::Running { since } => Stands::Works { since },
+    State::LastSeen { since, at } => Stands::LastSeen { after: at - since },
     State::Done { after } => Stands::Done { after },
     State::Failed { .. } => Stands::Failed,
     State::Stopped { .. } => Stands::StoppedByYou,
@@ -791,4 +794,28 @@ fn details_held_files_show_three_and_say_which_one_was_pressed() {
   assert_eq!(rows(&screen), 5);
   screen.click("held-5");
   assert_eq!(pressed.take(), [Press::Held(5)]);
+}
+
+#[test]
+fn details_say_of_a_helper_where_it_works_in_place_of_its_agent() {
+  let of = |number, name: &str, branch: Option<&str>| Helper {
+    worktree: branch.map(Into::into),
+    ..helper(number, name, is_done(1000))
+  };
+  let all = vec![
+    of(1, "Error texts", Some("error-texts")),
+    of(2, "tests", Some("quoted-commas")),
+    of(3, "docs", None),
+    of(4, "routes", Some("")),
+  ];
+  let mut screen = alone(helpers(&Pressed::new(), all, &Signal::new(true)));
+  for (row, expected) in [
+    ("helper-1", "Error texts · worktree"),
+    ("helper-2", "tests · quoted-commas"),
+    ("helper-3", "docs · DeepSeek"),
+    ("helper-4", "routes · worktree"),
+  ] {
+    assert!(says(&screen, row).starts_with(expected), "{}", says(&screen, row));
+  }
+  assert!(screen.label("helper-2").contains("DeepSeek, quoted-commas"));
 }

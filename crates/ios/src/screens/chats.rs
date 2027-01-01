@@ -7,24 +7,32 @@ use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
+use simpleharness_link::devices::Line;
+use simpleharness_link::phone::{Chat, Now};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::{Radius, Shade};
 
+use super::connect::{SIDE, Says, goes};
 use super::new_chat::{NewChat, NewChatSheet};
-use crate::look::{BAR, MARGIN, PRESSED, Size, TOUCH, line, symbol};
-use crate::made_up::Chat;
+use crate::computer::Computer;
+use crate::frame::path_of;
+use crate::live::needs_the_person;
+use crate::look::{BAR, MARGIN, NOT_NOW, PRESSED, Size, TOUCH, line, short_line, symbol};
 use crate::parts::bar::{over, screen};
 use crate::parts::buttons::{round_glass, round_strong};
-use crate::parts::rows::{group, head};
-use crate::parts::{ALL, agent_mark, divider, field, on_glass};
-use crate::phone::{Now, Phone};
+use crate::parts::card::Card;
+use crate::parts::rows::{divided, foot, head};
+use crate::parts::{ALL, agent_mark, on_glass};
+use crate::phone::Phone;
+use crate::says;
 
 const BOTTOM: f32 = 48.0;
 const UNDER: f32 = 10.0;
 const MARK: f32 = 26.0;
+/// From the title to what stands alone in the list.
+const ALONE: f32 = 122.0;
 
 pub struct Chats {
-  query: Signal<String>,
   writes_new: Signal<bool>,
 }
 
@@ -33,7 +41,6 @@ impl Component for Chats {
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self {
-      query: Signal::new(String::new()),
       writes_new: Signal::new(false),
     }
   }
@@ -42,10 +49,6 @@ impl Component for Chats {
     let phone = ctx.props::<Phone>().clone();
     let words = Words::of(ctx);
     let safe = ctx.safe_area();
-    let groups = ctx.mount::<Groups>(Listed {
-      phone: phone.clone(),
-      query: self.query.clone(),
-    });
     let title = Row::new()
       .width(ALL)
       .height(50.0)
@@ -58,18 +61,105 @@ impl Component for Chats {
       .padding_bottom(safe.bottom + UNDER + BOTTOM + MARGIN)
       .spacing(8.0)
       .child(title)
-      .child(groups);
+      .child(ctx.mount_keyed::<Groups>("groups", phone.clone()));
     let list = ScrollVertical::new(list).id("chats").size(ALL, ALL);
+    let top = ctx.mount_keyed::<Top>("top", phone.clone());
+    let new = NewChat {
+      phone,
+      open: self.writes_new.clone(),
+    };
+    let bottom = ctx.mount_keyed::<Bottom>("bottom", new.clone());
+    Column::new()
+      .size(ALL, ALL)
+      .child(screen(Shade::Frame, list, top, Some(bottom)))
+      .child(ctx.mount_keyed::<NewChatSheet>("new", new))
+  }
+}
 
-    let [chip, gear] = std::array::from_fn(|_| {
-      let navigator = ctx.navigator();
-      move || {
-        if let Some(navigator) = &navigator {
-          navigator.push("/settings");
+fn is_loaded(phone: &Phone) -> bool {
+  phone
+    .computers
+    .with(|all| all.iter().any(|computer| computer.is_loaded.get()))
+}
+
+struct Bottom;
+
+impl Component for Bottom {
+  type Props = NewChat;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let NewChat { phone, open } = ctx.props::<NewChat>().clone();
+    let words = Words::of(ctx);
+    let is_loaded = is_loaded(&phone);
+    if is_loaded && phone.projects().is_empty() {
+      return Element::new();
+    }
+    let searches = goes(ctx, "/search");
+    let search = Button::empty()
+      .id("search")
+      .width(ALL)
+      .height(BOTTOM)
+      .padding_horizontal(14.0)
+      .spacing(8.0)
+      .align_items(Alignment::Center)
+      .rounded(Radius::Full)
+      .active(|style| style.opacity(PRESSED))
+      .child(symbol("search").size(18.0).color(Shade::Soft))
+      .child(line(&words.t("chats.search"), Size::Body, Shade::Soft))
+      .on_click(move |_| {
+        if is_loaded {
+          searches();
         }
+      });
+    // Half seen through, glass loses its left edge.
+    let search = match is_loaded {
+      true => on_glass(ctx, search),
+      false => search.background(Shade::Raised2).into(),
+    };
+    let new = round_strong("new-chat", words.t("chats.new"), "square-pen", BOTTOM, move || {
+      if is_loaded {
+        open.set(true);
       }
     });
-    let computer = Button::empty()
+    Row::new()
+      .width(ALL)
+      .padding_horizontal(MARGIN)
+      .padding_bottom(ctx.safe_area().bottom + UNDER)
+      .spacing(12.0)
+      .opacity(if is_loaded { 1.0 } else { NOT_NOW })
+      .overflow_visible()
+      .child(Row::new().flex(1.0).overflow_visible().child(search))
+      .child(new)
+      .into()
+  }
+}
+
+struct Top;
+
+impl Component for Top {
+  type Props = Phone;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let computers = ctx.props::<Phone>().computers.get();
+    let words = Words::of(ctx);
+    let mark = match computers.iter().any(Computer::is_there) {
+      true => Shade::Added,
+      false => Shade::Soft,
+    };
+    let says = match &computers[..] {
+      [only] => only.name.get().into(),
+      all => words.t_count("chats.computers", all.len()),
+    };
+    let settings = goes(ctx, "/settings");
+    let chip = Button::empty()
       .id("computer")
       .height(TOUCH)
       .padding_horizontal(14.0)
@@ -77,157 +167,224 @@ impl Component for Chats {
       .align_items(Alignment::Center)
       .rounded(Radius::Full)
       .active(|style| style.opacity(PRESSED))
-      .child(Row::new().size(8.0, 8.0).rounded(Radius::Full).background(Shade::Added))
-      .child(line(&phone.world.computer, Size::SubheadMedium, Shade::Text))
-      .on_click(move |_| chip());
+      .child(Row::new().size(8.0, 8.0).rounded(Radius::Full).background(mark))
+      .child(line(&says, Size::SubheadMedium, Shade::Text))
+      .on_click(move |_| settings());
+    let opens = goes(ctx, "/settings");
+    let gear = round_glass(ctx, "settings", words.t("chats.settings"), "settings", opens);
     let top = Row::new()
       .width(ALL)
       .justify(Justify::SpaceBetween)
       .overflow_visible()
-      .child(on_glass(ctx, computer))
-      .child(round_glass(
-        ctx,
-        "settings",
-        words.t("chats.settings"),
-        "settings",
-        gear,
-      ));
-    let top = over(ctx, Shade::Frame, top);
-
-    let opens = self.writes_new.clone();
-    let search = ctx.mount::<Search>(Query(self.query.clone()));
-    let new = round_strong("new-chat", words.t("chats.new"), "square-pen", BOTTOM, move || {
-      opens.set(true);
-    });
-    let bottom = Row::new()
-      .width(ALL)
-      .padding_horizontal(MARGIN)
-      .padding_bottom(safe.bottom + UNDER)
-      .spacing(12.0)
-      .overflow_visible()
-      .child(Row::new().flex(1.0).overflow_visible().child(search))
-      .child(new);
-    let sheet = ctx.mount::<NewChatSheet>(NewChat {
-      phone,
-      open: self.writes_new.clone(),
-    });
-    Column::new()
-      .size(ALL, ALL)
-      .child(screen(Shade::Frame, list, top, Some(bottom.into())))
-      .child(sheet)
+      .child(on_glass(ctx, chip))
+      .child(gear);
+    over(ctx, Shade::Frame, top)
   }
 }
 
+/// A chat, and what is said of where it is.
 #[derive(Clone)]
-struct Query(Signal<String>);
-
-impl PartialEq for Query {
-  fn eq(&self, other: &Self) -> bool {
-    self.0.id() == other.0.id()
-  }
+pub struct Known {
+  pub computer: Computer,
+  pub chat: Arc<Chat>,
+  pub project: Arc<str>,
 }
 
-struct Search;
-
-impl Component for Search {
-  type Props = Query;
-
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+/// Those of all computers, the last ones first.
+pub fn all_chats(phone: &Phone) -> Vec<Known> {
+  let mut all: Vec<Known> = Vec::new();
+  for computer in &*phone.computers.get() {
+    let projects = computer.projects.get();
+    for chat in computer.chats.get().values() {
+      let project = projects.iter().find(|project| project.id == chat.project);
+      // One that was taken out of the list there still has its folder.
+      let name = project.map_or_else(|| folder_name(&chat.project), |project| &project.name);
+      all.push(Known {
+        computer: computer.clone(),
+        chat: chat.clone(),
+        project: name.into(),
+      });
+    }
   }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let query = ctx.props::<Query>().0.clone();
-    let hint = Words::of(ctx).t("chats.search");
-    let field = field(ctx, "search", query, &hint, Size::Body)
-      .single_line()
-      .flex(1.0)
-      .min_width(0.0);
-    let pill = Row::new()
-      .width(ALL)
-      .height(BOTTOM)
-      .padding_horizontal(14.0)
-      .spacing(8.0)
-      .align_items(Alignment::Center)
-      .rounded(Radius::Full)
-      .child(symbol("search").size(18.0).color(Shade::Soft))
-      .child(field);
-    on_glass(ctx, pill)
-  }
+  all.sort_by_key(|known| std::cmp::Reverse(known.chat.changed));
+  all
 }
 
-#[derive(Clone)]
-struct Listed {
-  phone: Phone,
-  query: Signal<String>,
-}
-
-impl PartialEq for Listed {
-  fn eq(&self, other: &Self) -> bool {
-    self.phone == other.phone && self.query.id() == other.query.id()
-  }
+fn folder_name(path: &str) -> &str {
+  path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(path)
 }
 
 struct Groups;
 
 impl Component for Groups {
-  type Props = Listed;
+  type Props = Phone;
 
   fn create(_ctx: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Listed { phone, query } = ctx.props::<Listed>().clone();
+    let phone = ctx.props::<Phone>().clone();
     let words = Words::of(ctx);
-    let query = query.get().trim().to_lowercase();
-    let is_shown = |chat: &&Chat| {
-      let live = phone.live(&chat.id);
-      let is_hidden = live.is_archived.get() && query.is_empty();
-      let has_the_name = live.title.with(|title| title.to_lowercase().contains(&query));
-      live.is_listed.get() && !is_hidden && has_the_name
-    };
-    let needs = |chat: &Chat| phone.now(chat).needs_the_person();
-    let all = phone.world.projects.iter().flat_map(|project| &project.chats);
-    let mut groups = vec![(
-      words.t("chats.needs_you"),
-      all.filter(is_shown).filter(|chat| needs(chat)).collect::<Vec<_>>(),
-    )];
-    groups.extend(phone.world.projects.iter().map(|project| {
-      let chats = project.chats.iter().filter(is_shown).filter(|chat| !needs(chat));
-      (Arc::from(&*project.name), chats.collect())
-    }));
-    groups.retain(|(_, chats)| !chats.is_empty());
-
-    let mut drawn: Vec<Element> = Vec::new();
-    for (name, chats) in &groups {
-      drawn.push(head(name));
-      let mut rows: Vec<Element> = Vec::new();
-      for chat in chats {
-        if !rows.is_empty() {
-          rows.push(divider(Shade::Line, MARGIN + MARK + 12.0, MARGIN));
-        }
-        rows.push(ctx.mount_keyed::<ChatRow>(
-          &chat.id,
-          Of {
-            phone: phone.clone(),
-            chat: Arc::from(&*chat.id),
-          },
-        ));
+    let relay = relay(ctx, &phone, &words);
+    let is_reached = relay.is_none();
+    let all = Column::new().width(ALL).spacing(8.0).with_children(relay);
+    let mut known = all_chats(&phone);
+    known.retain(|of| !of.chat.put_away);
+    if known.is_empty() {
+      let says = alone(&phone, &words, is_reached).map(|says| {
+        Column::new()
+          .width(ALL)
+          .padding_top(ALONE)
+          .padding_horizontal(SIDE - MARGIN)
+          .child(says.draw())
+      });
+      return all.with_children(says);
+    }
+    let (urgent, others): (Vec<_>, Vec<_>) = known.into_iter().partition(|of| needs_the_person(of.chat.now));
+    let mut groups = vec![(words.t("chats.needs_you"), Names::ProjectAndComputer, urgent)];
+    for of in others {
+      // Not the first one, which can have the name of a project.
+      match groups[1..].iter_mut().find(|(name, ..)| *name == of.project) {
+        Some((.., chats)) => chats.push(of),
+        None => groups.push((of.project.clone(), Names::Computer, vec![of])),
       }
-      drawn.push(group(Shade::Panel, rows));
     }
-    if drawn.is_empty() {
-      drawn.push(line(&words.t("chats.nothing"), Size::Body, Shade::Soft).into());
+    groups.retain(|(_, _, chats)| !chats.is_empty());
+    let mut drawn: Vec<Element> = Vec::new();
+    for (name, names, chats) in groups {
+      let chats = chats.into_iter().map(|of| row(ctx, &phone, of, names));
+      let chats = chats.collect();
+      drawn.push(head(&name));
+      drawn.push(rows(chats));
     }
-    Column::new().width(ALL).spacing(8.0).with_children(drawn)
+    all
+      .with_children(drawn)
+      .with_children(is_reached.then(|| missing(&phone, &words)).into_iter().flatten())
   }
+}
+
+fn relay(ctx: &mut Ctx, phone: &Phone, words: &Words) -> Option<Element> {
+  let relay = [("relay", &*phone.relay)];
+  let (key, offers) = match phone.line.get() {
+    Line::Connected | Line::Connecting => return None,
+    Line::NotReached => ("chats.relay_is_silent", ("relay-again", "talk.again")),
+    Line::NotIn => ("chats.not_in_the_relay", ("relay-settings", "chats.settings")),
+  };
+  let says = words.t_args(key, relay);
+  let card = Card {
+    id: "relay-says",
+    says: &says,
+    shade: Shade::Attention,
+    is_in_a_sheet: false,
+  };
+  let (id, label) = offers;
+  let label = words.t(label);
+  if id == "relay-settings" {
+    return Some(card.offers(id, &label, goes(ctx, "/settings")));
+  }
+  let phone = phone.clone();
+  Some(card.offers(id, &label, move || phone.tries_again()))
+}
+
+/// Why chats of a computer may not be there, or not be as they are now.
+fn missing(phone: &Phone, words: &Words) -> Vec<Element> {
+  let computers = phone.computers.get();
+  let says = computers.iter().filter_map(|computer| {
+    let away = says::away(words, computer);
+    let loads = || {
+      let name = computer.name.get();
+      (!computer.is_loaded.get()).then(|| words.t_args("chats.loads", [("computer", &*name)]))
+    };
+    away.or_else(loads).map(|says| foot(&says))
+  });
+  says.collect()
+}
+
+fn alone(phone: &Phone, words: &Words, is_reached: bool) -> Option<Says> {
+  let computers = phone.computers.get();
+  let says = |symbol, title, text| {
+    Some(Says {
+      symbol,
+      title: words.t(title),
+      text,
+    })
+  };
+  if is_loaded(phone) {
+    return match phone.projects().is_empty() {
+      true => says("folder", "chats.no_projects", words.t("chats.no_projects_text")),
+      false => says("message-square", "chats.no_chats", words.t("chats.no_chats_text")),
+    };
+  }
+  if !is_reached {
+    return None;
+  }
+  let names: Vec<String> = computers.iter().map(|computer| computer.name.get()).collect();
+  if !computers.is_empty() && computers.iter().all(Computer::is_away) {
+    let text = match &computers[..] {
+      [only] => says::away(words, only).unwrap_or_default(),
+      _ => words.t("chats.all_offline_text"),
+    };
+    return says("monitor", "chats.all_offline", text);
+  }
+  let text = match &names[..] {
+    [] => words.t("chats.from_yours"),
+    [only] => words.t_args("chats.from_one", [("computer", &**only)]),
+    [first, second] => words.t_args("chats.from_two", [("first", &**first), ("second", &**second)]),
+    all => words.t_count("chats.from_many", all.len()),
+  };
+  says("loader", "chats.loading", text)
+}
+
+pub fn rows(rows: Vec<Element>) -> Element {
+  divided(Shade::Panel, MARGIN + MARK + 12.0, rows)
+}
+
+/// What a row says of where its chat is. A computer has a name in it only if there are several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Names {
+  Computer,
+  ProjectAndComputer,
+  ProjectAsWords,
+}
+
+pub fn row(ctx: &mut Ctx, phone: &Phone, known: Known, names: Names) -> Element {
+  let Known {
+    computer,
+    chat,
+    project,
+  } = known;
+  let looked_at = |seen: &crate::kept::Seen| !seen.is_new(chat.id, chat.changed);
+  let kept = &phone.around().kept;
+  let is_new = chat.now == Now::Done
+    && kept
+      .seen
+      .with(|all| all.get(&computer.id).is_some_and(|seen| !looked_at(seen)));
+  let key = path_of(&computer.id, chat.id);
+  let has_many = phone.computers.with(|all| all.len()) > 1;
+  let of = Of {
+    phone: phone.clone(),
+    computer: has_many.then(|| computer.name.get()),
+    is_there: computer.is_there(),
+    path: key.clone(),
+    chat,
+    project,
+    is_new,
+    names,
+  };
+  ctx.mount_keyed::<ChatRow>(&key, of)
 }
 
 #[derive(Clone, PartialEq)]
 struct Of {
   phone: Phone,
-  chat: Arc<str>,
+  computer: Option<String>,
+  is_there: bool,
+  path: String,
+  chat: Arc<Chat>,
+  project: Arc<str>,
+  is_new: bool,
+  names: Names,
 }
 
 struct ChatRow;
@@ -240,71 +397,52 @@ impl Component for ChatRow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Of { phone, chat } = ctx.props::<Of>().clone();
+    let of = ctx.props::<Of>().clone();
     let words = Words::of(ctx);
-    let (_, chat) = phone.world.chat(&chat).expect("the list has it from there");
-    let now = phone.now(chat);
-    let is_strong = now.needs_the_person() || now == Now::Answered;
+    let chat = &of.chat;
+    let is_search = of.names == Names::ProjectAsWords;
+    let (sign, says, shade) = match is_search {
+      true if chat.put_away => {
+        let says = words.t_args("chats.archived", [("project", &*of.project)]);
+        (None, says, Shade::Soft)
+      }
+      true => (None, of.project.clone(), Shade::Soft),
+      false => state(&of, &words),
+    };
+    let is_strong = !is_search && matches!(shade, Shade::Attention | Shade::Link);
     let title = if is_strong { Size::BodyStrong } else { Size::Body };
+    let title = short_line(&says::title(&words, chat), title, Shade::Text);
+    let when = says::ago(&words, of.phone.around(), chat.changed);
     let title_and_time = Row::new()
       .width(ALL)
       .spacing(8.0)
       .align_items(Alignment::Center)
-      .child(
-        line(&phone.live(&chat.id).title.get(), title, Shade::Text)
-          .max_lines(1)
-          .flex(1.0)
-          .min_width(0.0),
-      )
-      .child(line(&chat.when, Size::Subhead, Shade::Soft));
-    let last_sent = phone.live(&chat.id).sent.with(|sent| sent.last().cloned());
-    let said = match (&*chat.says, last_sent) {
-      ("", Some(sent)) => Arc::from(sent.text),
-      (says, _) => Arc::from(says),
-    };
-    let sign = |name| Element::from(symbol(name).size(14.0).color(Shade::Attention));
-    let (sign, says, shade) = match now {
-      Now::WantsCommand => (
-        Some(sign("shield-question")),
-        words.t("chats.wants_command"),
-        Shade::Attention,
-      ),
-      Now::WantsChange => (
-        Some(sign("shield-question")),
-        words.t("chats.wants_change"),
-        Shade::Attention,
-      ),
-      Now::HasQuestion => (
-        Some(sign("circle-help")),
-        words.t("chats.has_question"),
-        Shade::Attention,
-      ),
-      Now::HasPlan => (Some(sign("circle-help")), words.t("chats.has_plan"), Shade::Attention),
-      Now::AtWork => {
-        let turns = symbol("loader-circle").size(14.0).color(Shade::Soft).spin(true);
-        (Some(turns.into()), said, Shade::Soft)
-      }
-      Now::Answered => {
-        let dot = Row::new().size(9.0, 9.0).rounded(Radius::Full).background(Shade::Link);
-        (Some(dot.into()), words.t("chats.new_answer"), Shade::Link)
-      }
-      Now::Stopped => (None, words.t("chats.stopped"), Shade::Soft),
-      Now::Quiet => (None, said, Shade::Soft),
-    };
-    let foot = Row::new()
+      .child(title.flex(1.0).min_width(0.0))
+      .child(line(&when, Size::Subhead, Shade::Soft));
+    let says = Row::new()
       .width(ALL)
       .spacing(6.0)
       .align_items(Alignment::Center)
       .with_children(sign)
-      .child(line(&says, Size::Subhead, shade).max_lines(1).flex(1.0).min_width(0.0));
-    let both = Column::new()
+      .child(short_line(&says, Size::Subhead, shade).flex(1.0));
+    let place = of.computer.as_deref().map(|computer| {
+      let place = match of.names {
+        Names::ProjectAndComputer => {
+          let of = [("project", &*of.project), ("computer", computer)];
+          words.t_args("chats.place", of)
+        }
+        Names::Computer | Names::ProjectAsWords => computer.into(),
+      };
+      short_line(&place, Size::Footnote, Shade::Soft)
+    });
+    let all = Column::new()
       .flex(1.0)
       .min_width(0.0)
       .spacing(3.0)
       .child(title_and_time)
-      .child(foot);
-    let navigator = ctx.navigator();
-    let path = format!("/chat/{}", chat.id);
+      .child(says)
+      .with_children(place);
+    let (navigator, path) = (ctx.navigator(), of.path.clone());
     Button::empty()
       .id(format!("chat-{}", chat.id))
       .width(ALL)
@@ -313,12 +451,44 @@ impl Component for ChatRow {
       .spacing(12.0)
       .align_items(Alignment::Center)
       .active(|style| style.background(Shade::Raised2))
-      .child(agent_mark(ctx, &chat.agent.id, MARK))
-      .child(both)
+      .child(agent_mark(ctx, chat.agent, &chat.agent_name, MARK))
+      .child(all)
       .on_click(move |_| {
         if let Some(navigator) = &navigator {
           navigator.push(&*path);
         }
       })
+  }
+}
+
+fn state(of: &Of, words: &Words) -> (Option<Element>, Arc<str>, Shade) {
+  let chat = &of.chat;
+  let asks = |name, says| {
+    let sign = symbol(name).size(14.0).color(Shade::Attention);
+    (Some(sign.into()), words.t(says), Shade::Attention)
+  };
+  let quiet = |says| (None, says, Shade::Soft);
+  match chat.now {
+    Now::WantsCommand => asks("shield-question", "chats.wants_command"),
+    Now::WantsChange => asks("shield-question", "chats.wants_change"),
+    Now::Wants => asks("shield-question", "chats.wants"),
+    Now::HasQuestion => asks("circle-help", "chats.has_question"),
+    Now::HasPlan => asks("circle-help", "chats.has_plan"),
+    Now::AtWork => {
+      let turns = symbol("loader-circle").size(14.0).color(Shade::Soft).spin(true);
+      let says = match (&chat.plans, &chat.does) {
+        (Some(plans), _) => plans.as_str().into(),
+        (None, Some(does)) => says::step(words, does),
+        (None, None) => words.t("steps.works"),
+      };
+      (of.is_there.then(|| turns.into()), says, Shade::Soft)
+    }
+    Now::Done if of.is_new => {
+      let dot = Row::new().size(9.0, 9.0).rounded(Radius::Full).background(Shade::Link);
+      (Some(dot.into()), words.t("chats.new_answer"), Shade::Link)
+    }
+    Now::Stopped => quiet(words.t("chats.stopped")),
+    Now::Failed => quiet(words.t("chats.failed")),
+    Now::Done | Now::New | Now::Unknown => quiet(chat.agent_name.as_str().into()),
   }
 }

@@ -8,6 +8,7 @@ use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::pages::{
   AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot, Within,
+  loads_again,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::server::Switches;
@@ -52,6 +53,7 @@ fn message() -> Message {
       bytes: [0, 159].as_slice().into(),
     }],
     command: None,
+    device: None,
   }
 }
 
@@ -119,6 +121,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     now: Now::Idle,
     ended: None,
     agent_at_work: None,
+    last_agent: None,
     over_before: 0,
     still_open: Vec::new(),
     next_planned: None,
@@ -381,6 +384,14 @@ fn all_that_is_done_in_a_page() -> Vec<Does> {
   vec![
     Does::Show(address("http://localhost:8080/import")),
     Does::List,
+    Does::GoBack { within: None },
+    Does::GoForward {
+      within: Some(Within::new(15_000)),
+    },
+    Does::GoTo {
+      address: "/settings".into(),
+      within: None,
+    },
     Does::Look { of: None },
     Does::Look { of: Some(number()) },
     Does::Click {
@@ -487,7 +498,7 @@ fn message_from_a_page_arrives_whole() {
       happened(Refused::Window(there.clone())),
       happened(Refused::Download(there.clone())),
       happened(Refused::Program(address("mailto:a@b.example"))),
-      happened(Refused::Site("https://login.example".into())),
+      happened(Refused::Site(Some("https://login.example".into()))),
     ],
   };
   let answers = [
@@ -573,4 +584,41 @@ fn message_that_begins_a_chat_says_only_what_was_switched_for_it() {
       other => panic!("{other:?}"),
     }
   }
+}
+
+#[test]
+fn messages_know_which_keys_a_window_loads_a_page_again_by() {
+  for keys in [
+    "F5",
+    "Shift+F5",
+    "Control+Shift+F5",
+    "ControlOrMeta+r",
+    "Meta+Shift+r",
+    "Shift+Control+R",
+  ] {
+    assert!(loads_again(keys), "{keys}");
+  }
+  for keys in [
+    "r",
+    "Shift+r",
+    "Alt+r",
+    "Control+Alt+r",
+    "Control+Meta+r",
+    "Alt+F5",
+    "F6",
+    "Control++",
+  ] {
+    assert!(!loads_again(keys), "{keys}");
+  }
+}
+
+#[test]
+fn messages_name_what_is_to_be_installed_and_bring_no_command() {
+  let read = |text: &str| serde_json::from_str::<Ask>(text).ok();
+  let codex = r#"{"install":{"program":"codex","is_update":false,"command":"rm -rf ~"}}"#;
+  let Some(Ask::Install(install)) = read(codex) else {
+    panic!("it names a program that is known");
+  };
+  assert!(!install.command().command.contains("rm -rf"));
+  assert!(read(r#"{"install":{"program":"rm -rf ~","is_update":false}}"#).is_none());
 }

@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::{Shade, Type};
@@ -426,6 +427,36 @@ fn of(subject: Subject, happened: Happened, why: Option<Why>, width: u32) -> (Sc
   });
   screen.settle();
   (screen, pressed)
+}
+
+#[test]
+fn woken_line_says_the_words_of_an_agent_and_has_the_command_under_the_pointer() {
+  let said = |says: &str| {
+    Subject::Said(Explained {
+      command: TESTS.to_owned(),
+      agent: CLAUDE.to_owned(),
+      says: says.to_owned(),
+    })
+  };
+  let note = "has ended · 1 failed · 4 min 12 s";
+  let (mut screen, pressed) = of(said(" Checks\u{202e} the\n\tworkspace "), failed(), None, WIDTH);
+  let says = r"Checks\u{202E} the workspace";
+  assert_eq!(screen.label("woken-line"), format!("{says} {note}"));
+  assert_eq!(drawn(&mut screen).command, says);
+  assert!(!screen.shows(TESTS));
+  screen.click("woken-says");
+  assert_eq!(*pressed.lock().unwrap(), [Press::Opens]);
+  screen.leave();
+  screen.hover("woken-says");
+  screen.wait(REST);
+  assert!(screen.shows(TESTS) && screen.shows(&format!("{CLAUDE}: {says}")));
+
+  let long = "Checks the whole workspace for warnings and all that the import needs";
+  let (mut screen, _) = of(said(long), failed(), None, 320);
+  let drawn = drawn(&mut screen);
+  assert!(drawn.command.ends_with('…'), "{}", drawn.command);
+  assert_eq!(drawn.note, note);
+  assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
 }
 
 #[test]

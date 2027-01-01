@@ -211,6 +211,7 @@ impl Window {
         text: text.into(),
         images: Vec::new(),
         command: None,
+        device: None,
       },
       with: With {
         account: account.into(),
@@ -256,18 +257,23 @@ impl Window {
       | News::Gone(_)
       | News::Held(_)
       | News::NotRead(_)
+      | News::WorktreesChanged
+      | News::Origins(_)
       | News::Limits(_)
       | News::Usage(_)
       | News::Update(_)
       | News::Storage(_)
       | News::Crash(_)
+      | News::Notice { .. }
       | News::Changes { .. } => {}
       News::InPage { call, .. } => {
         let answer = Err(WhyNot::NoPages);
         self.ask(Ask::PageSays { call, answer }).await?;
       }
-      News::LeavePage(_) | News::FromScript { .. } => {}
-      News::Show(page) => return Err(format!("Somebody was to sign in at {page}, and nobody is here.").into()),
+      News::LeavePage(_) | News::FromScript { .. } | News::BrowserCameBack { .. } => {}
+      News::SignInAt { page, .. } => {
+        return Err(format!("Somebody was to sign in at {page}, and nobody is here.").into());
+      }
       News::Next { chat, look, next } if self.shows(chat, look) => self.take(next)?,
       News::Tasks { chat, look, tasks } if self.shows(chat, look) => self.view.tasks = tasks,
       News::Lost { chat, look, why } if self.shows(chat, look) => return Err(why.sentence.into()),

@@ -45,6 +45,7 @@ use crate::support::files::quiet;
 use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
+mod phone;
 #[cfg(windows)]
 mod programs;
 
@@ -56,7 +57,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 63] = [
+const WORDS: [&str; 64] = [
   "tally",
   "read",
   "edit",
@@ -64,6 +65,7 @@ const WORDS: [&str; 63] = [
   "commit",
   "project",
   "worktree",
+  "worktrees",
   "command",
   "long",
   "secret",
@@ -254,6 +256,7 @@ impl Chatting {
         text: text.into(),
         images: Vec::new(),
         command: Some(command),
+        device: None,
       },
       with: with(&self.account),
       place: None,
@@ -1370,6 +1373,28 @@ async fn practice_makes_a_worktree_beside_the_chat_and_deletes_it_after_a_yes() 
 }
 
 #[tokio::test]
+async fn practice_makes_two_worktrees_and_deletes_one_and_the_next_time_both() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&chatting.project, &[]);
+  let own = chatting.project.join(".simpleharness/worktrees");
+  for is_there in [false, true, false] {
+    let asked = chatting.say_and_allow("worktrees").await;
+    assert_eq!(asked, [], "nothing is lost with it");
+    let added = |what: &What| matches!(what, What::Step(Step::ToolCall(call)) if call.tool == "worktree_add");
+    assert_eq!(chatting.since().iter().filter(|what| added(what)).count(), 2);
+    let was_refused = chatting
+      .text()
+      .contains("has made the worktree `practice-own-reader` already");
+    assert_eq!(was_refused, is_there, "{}", chatting.text());
+    assert!(chatting.text().contains("is deleted"), "{}", chatting.text());
+    assert!(!own.join("practice-csv-crate").exists());
+    assert_eq!(own.join("practice-own-reader").exists(), !is_there);
+  }
+}
+
+#[tokio::test]
 async fn practice_gives_two_tasks_away_at_once() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -1559,6 +1584,8 @@ async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
     commits.collect::<Vec<_>>(),
     [("importer", 1), ("routes", 1), ("docs", 0)]
   );
+  let names: Vec<_> = all.iter().map(|of| of.name_of_helper.as_deref()).collect();
+  assert_eq!(names, [Some("importer"), Some("routes"), Some("docs")]);
   assert_helpers_committed_their_own_notes(&all);
 }
 
@@ -2188,6 +2215,7 @@ async fn practice_has_skills_and_commands_to_pick() {
         text: "/broken".into(),
         images: Vec::new(),
         command: Some(skill("broken")),
+        device: None,
       },
       with: with(&chatting.account),
       place: None,
@@ -2386,6 +2414,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
     text: text.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   };
   let back = Ask::GoBack {
     chat,

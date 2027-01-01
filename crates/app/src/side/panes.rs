@@ -12,6 +12,8 @@ use lurq::core::{ElementRef, Memo, Ref};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::browser::Who;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{Choices, PaneTabs, Press, Tab, framed};
 use simpleharness_ui::words::split_path;
@@ -24,9 +26,10 @@ use crate::frame::room::focus::way_in;
 use crate::frame::room::{Layout, Part};
 use crate::known::OpenChat;
 use crate::place::{OpenTabs, Pane};
-use crate::side::browser::Browser;
+use crate::side::browser::{Browser, KeysOfPane, name_of, who_is_in};
 use crate::side::changes::{Changes, Proposed, title_of};
 use crate::side::file::File;
+use crate::web::pages::{self, OfChat};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -37,6 +40,8 @@ pub struct PanesProps {
 
 pub struct Panes {
   desk: Desk,
+  pages: Arc<OfChat>,
+  keys_of_pages: KeysOfPane,
   layout: Option<Layout>,
   focus: FocusHandle,
   way_in: ElementRef,
@@ -74,6 +79,8 @@ impl Component for Panes {
       Arc::new(move |press| does(&desk, &chat, press))
     };
     Self {
+      pages: desk.pages.of(&chat),
+      keys_of_pages: KeysOfPane::new(&desk, &chat),
       layout: ctx.use_context::<Layout>(),
       focus: ctx.focus_handle(),
       way_in: ElementRef::new(),
@@ -104,8 +111,11 @@ impl Component for Panes {
     });
     let tabs = PaneTabs {
       id: "panes".into(),
-      tabs: opened.tabs.iter().map(|pane| tab(&words, &chat, pane)).collect(),
-      front: front.as_ref().map(Pane::key),
+      tabs: self.tabs(&words, &chat, &opened),
+      front: front.as_ref().map(|pane| match pane {
+        Pane::Browser => key_of_page(self.pages.front().get()),
+        _ => pane.key(),
+      }),
       adds,
       is_large,
       focus_goes_elsewhere,
@@ -113,19 +123,42 @@ impl Component for Panes {
     };
     let holds = Column::new().size(ALL, ALL).ref_element(place).child(holds);
     // In a row it takes only its share, and leaves the rest to the chat.
-    Column::new()
+    let pane = Column::new()
       .size(ALL, ALL)
       .flex(1.0)
       .min_width(0.0)
       .with_children(is_led.then(|| way_in(side.way_in(), &self.focus).key("led-in")))
       .child(way_in(&self.way_in, &self.focus).key("way-in"))
-      .child(framed(tabs, holds))
+      .child(framed(tabs, holds));
+    match front {
+      Some(Pane::Browser) => self.keys_of_pages.on(pane),
+      _ => pane,
+    }
   }
 }
 
 impl Panes {
+  fn tabs(&self, words: &Words, chat: &OpenChat, opened: &OpenTabs) -> Arc<[Tab]> {
+    let mut tabs = Vec::new();
+    for pane in opened.tabs.iter() {
+      match pane {
+        Pane::Browser => {
+          let front = (opened.front() == Some(pane)).then(|| self.pages.front().get());
+          let pages = self.pages.tabs().get();
+          tabs.extend(pages.iter().map(|page| tab_of_page(words, page, front)));
+        }
+        Pane::Proposed { .. } => tabs.push(Tab {
+          dot: opened.has_an_unseen_change.then_some(Dot::Needs),
+          ..tab(words, chat, pane)
+        }),
+        _ => tabs.push(tab(words, chat, pane)),
+      }
+    }
+    tabs.into()
+  }
+
   /// One that was in front is kept offstage until its tab is closed: how far it was scrolled and what was chosen in it is as it
-  /// was once it is back. The browser keeps its pages by itself, and none goes on where nobody sees it.
+  /// was once it is back. The browser keeps its pages by itself.
   fn mounts(&self, ctx: &mut Ctx, chat: &OpenChat, opened: &OpenTabs) -> Option<Element> {
     let (before, mut kept, mut shown) = (self.kept.get(), HashSet::new(), None);
     for pane in opened.tabs.iter() {
@@ -198,13 +231,38 @@ fn tab(words: &Words, chat: &OpenChat, pane: &Pane) -> Tab {
     }
     Pane::Helpers { .. } => ("bot", words.t("panes.helpers"), None),
     Pane::Tasks { .. } => ("square-terminal", words.t("panes.background_tasks"), None),
-    Pane::Browser => ("globe", words.t("browser.title"), None),
+    Pane::Browser => unreachable!("each page has a tab of its own"),
   };
   Tab {
     key: pane.key(),
     symbol,
     name,
     whole,
+    keeps_ctrl_enter: false,
+    dot: None,
+  }
+}
+
+const PAGE: &str = "page-";
+
+fn key_of_page(number: u64) -> Arc<str> {
+  format!("{PAGE}{number}").into()
+}
+
+fn page_of(key: &str) -> Option<u64> {
+  key.strip_prefix(PAGE)?.parse().ok()
+}
+
+fn tab_of_page(words: &Words, tab: &pages::Tab, front: Option<u64>) -> Tab {
+  let page = tab.page.as_deref();
+  let name = page.and_then(|page| name_of(&page.title().get(), &page.address().get()));
+  Tab {
+    key: key_of_page(tab.number),
+    symbol: page.map_or(Who::You, who_is_in).symbol(),
+    name: name.unwrap_or_else(|| words.t("browser.new_page")),
+    whole: None,
+    keeps_ctrl_enter: true,
+    dot: (tab.is_new && front != Some(tab.number)).then_some(Dot::New),
   }
 }
 
@@ -214,23 +272,34 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
   let of = |key: &Arc<str>| opened.tabs.iter().find(|pane| pane.key() == *key).cloned();
   match press {
     Press::Front(key) => {
-      if let Some(pane) = of(&key) {
+      if let Some(page) = page_of(&key) {
+        desk.pages.bring_to_front(chat, page);
+        side.goes_to(Pane::Browser);
+        desk.pages.of(chat).leads_the_keyboard_back();
+      } else if let Some(pane) = of(&key) {
         side.goes_to(pane);
       }
     }
-    Press::Add(key) => match of(&key).or_else(|| adds::pane_of(&key)) {
-      Some(Pane::Browser) if opened.shown() == Some(&Pane::Browser) => desk.pages.add(chat),
-      Some(pane) => side.open(pane),
-      None => {}
-    },
-    Press::CloseTab(key) => {
-      let Some(pane) = of(&key) else { return };
-      if pane == Pane::Browser && !desk.pages.may_put_away(chat) {
-        // It asks in its own pane.
-        side.open(pane);
+    Press::Add(key) => {
+      let Some(pane) = of(&key).or_else(|| adds::pane_of(&key)) else {
         return;
+      };
+      match pane {
+        Pane::Browser if opened.shown() == Some(&Pane::Browser) => desk.pages.add(chat),
+        Pane::Browser => desk.pages.show(chat),
+        _ => {}
       }
-      side.close(&pane);
+      side.open(pane);
+    }
+    Press::CloseTab(key) => {
+      if let Some(page) = page_of(&key) {
+        if !desk.pages.closes_unless_it_is_used(chat, page) {
+          side.open(Pane::Browser);
+          return;
+        }
+      } else if let Some(pane) = of(&key) {
+        side.close(&pane);
+      }
       if !side.opened().get_untracked().is_open {
         desk.places.to_message_box();
       }

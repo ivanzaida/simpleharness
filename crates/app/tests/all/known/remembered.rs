@@ -6,7 +6,7 @@ use lurq::core::Effect;
 use serde_json::{Value, json};
 use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
-use simpleharness::place::{Page, Pane, Place};
+use simpleharness::place::{Page, Pane, Place, Width};
 use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
@@ -68,6 +68,7 @@ fn known_window_finds_again_how_it_was_left() {
   };
   side.sidebar().set(false);
   side.details().set(false);
+  side.widen(512.0, true);
   side.open(Pane::Changes { file: None });
   side.open(error.clone());
   side.open(Pane::Proposed { question: 7 });
@@ -88,6 +89,13 @@ fn known_window_finds_again_how_it_was_left() {
     assert!(remembered.seen.get_untracked().knows(&shown.chat), "{chat}");
   }
   assert!(!side.sidebar().get_untracked() && !side.details().get_untracked());
+  assert_eq!(
+    side.width().get_untracked(),
+    Width {
+      wanted: 512.0,
+      details_give_way: true
+    }
+  );
   let opened = side.opened().get_untracked();
   assert_eq!(*opened.tabs, [Pane::Changes { file: None }, error.clone()]);
   assert_eq!(opened.shown(), Some(&error));
@@ -101,17 +109,20 @@ fn known_window_finds_again_how_it_was_left() {
   }
 }
 
+const CHANGES: Pane = Pane::Changes { file: None };
+const HELPERS: Pane = Pane::Helpers { helper: None };
+
 #[test]
 fn known_window_finds_the_tabs_of_every_chat_again() {
   let stage = Stage::drawn();
   let desk = stage.desk();
   open(&stage, &desk, HEIC);
-  desk.side.open(Pane::Browser);
-  desk.side.open(Pane::Changes { file: None });
-  desk.side.open(Pane::Browser);
+  desk.side.open(HELPERS);
+  desk.side.open(CHANGES);
+  desk.side.open(HELPERS);
   desk.side.put_away();
   new_chat(&desk);
-  desk.side.open(Pane::Browser);
+  desk.side.open(HELPERS);
   open(&stage, &desk, ROUTES);
   closes(&stage, desk);
 
@@ -119,13 +130,10 @@ fn known_window_finds_the_tabs_of_every_chat_again() {
   let opened = |desk: &Desk| desk.side.opened().get_untracked();
   assert!(opened(&desk).tabs.is_empty());
   open(&stage, &desk, HEIC);
-  assert_eq!(*opened(&desk).tabs, [Pane::Browser, Pane::Changes { file: None }]);
-  assert_eq!(
-    (opened(&desk).front(), opened(&desk).is_open),
-    (Some(&Pane::Browser), false)
-  );
+  assert_eq!(*opened(&desk).tabs, [HELPERS, CHANGES]);
+  assert_eq!((opened(&desk).front(), opened(&desk).is_open), (Some(&HELPERS), false));
   new_chat(&desk);
-  assert_eq!(opened(&desk).shown(), Some(&Pane::Browser));
+  assert_eq!(opened(&desk).shown(), Some(&HELPERS));
 }
 
 #[test]
@@ -243,11 +251,12 @@ fn known_counts_what_it_cannot_read_as_not_there() {
   for value in [
     json!("nonsense"),
     json!([1, 2]),
-    json!({"page": {"Planet": 5}, "seen": 7}),
+    json!({"page": {"Planet": 5}, "seen": 7, "width_of_panes": "wide"}),
   ] {
     let stage = remembering(value.clone());
     let desk = stage.desk();
     assert_eq!(page(&desk), Place::NewChat { project: None }, "{value}");
+    assert_eq!(desk.side.width().get_untracked(), Width::default(), "{value}");
     assert!(desk.side.sidebar().get_untracked());
   }
   let stage = remembering(

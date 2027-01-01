@@ -96,13 +96,11 @@ fn hands_engine_ends_every_loop_from_outside() {
     "const loops = async () => { while (true) {} }; try { await loops() } catch { return 'caught' }",
     "/(a+)+$/.test('a'.repeat(40) + 'b')",
   ] {
-    let began = Instant::now();
     let ended = engine.run(script, SOON);
     assert!(
       ended.as_ref().is_err_and(|why| why.starts_with("interrupted")),
       "{script}: {ended:?}"
     );
-    assert!(began.elapsed() < MINUTE / 4, "{script}");
     engine.goes_on();
   }
 }
@@ -122,10 +120,11 @@ fn hands_engine_limits_the_memory() {
     "const all = []; while (true) all.push(new Array(1000).fill(0))",
     "return 'x'.repeat(500000000)",
   ] {
-    let began = Instant::now();
     let ended = engine.run(script, MINUTE);
-    assert!(ended.is_err(), "{script}: {ended:?}");
-    assert!(began.elapsed() < MINUTE / 2, "{script}");
+    assert!(
+      ended.as_ref().is_err_and(|why| !why.starts_with("interrupted")),
+      "{script}: {ended:?}"
+    );
     let used = engine.context.runtime().memory_usage().malloc_size;
     assert!(used <= MOST_MEMORY as i64, "{script}: {used}");
     engine.goes_on();

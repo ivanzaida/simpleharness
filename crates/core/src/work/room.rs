@@ -11,6 +11,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, MOST_PICTURES, Message, Reply};
 use simpleharness_link::commands::Command;
+use simpleharness_link::install::{Install, Installed};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
@@ -28,6 +29,7 @@ use crate::commands::{Commands, OfProject, SoFar};
 use crate::conversation::{Answerer, Around, Chat, ChatError, Chats, Cover, Forgotten, size};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
+use crate::hidden::MARK;
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
@@ -45,6 +47,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::worktree::{AddWorktree, DeleteWorktree, OwnWorktrees};
 use crate::tools::{Door, ToolDefinition, Toolbox};
+use crate::work::installing;
 use crate::work::limits::Limits;
 use crate::work::pages::Pages;
 use crate::work::project::Lists;
@@ -77,6 +80,10 @@ pub trait Agents: Send + Sync + 'static {
     Box::pin(async { Vec::new() })
   }
 
+  fn installs(&self, _install: Install, _data: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    Box::pin(async { Err(refused(told!("install.not_here"))) })
+  }
+
   fn agent<'a>(
     &'a self,
     settings: &'a SettingsStore,
@@ -90,6 +97,10 @@ pub struct OfSettings;
 impl Agents for OfSettings {
   fn claude_logins<'a>(&self, data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
     Box::pin(async move { agent::ClaudeCode::new(None, data).methods().await })
+  }
+
+  fn installs(&self, install: Install, data: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    Box::pin(async move { installing::on_this_computer(install, &data).await })
   }
 
   fn agent<'a>(
@@ -281,6 +292,8 @@ impl Room {
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
     chat.all_saved().await;
+    kit.covers.renew().await;
+    chat.hides(kit.covers.clone());
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
@@ -372,7 +385,7 @@ impl Room {
   ) -> Result<(), Refusal> {
     // No agent gets it, so it waits for none.
     if let Some(Command::Script { name, file }) = message.command.clone() {
-      takes_no_pictures(&message)?;
+      can_be_given(&message)?;
       prepare_message(&mut message, given_up).await?;
       self.runs(name, file, message, with).await?;
       place.iter().for_each(|place| self.chat.let_go(*place, None));
@@ -869,10 +882,13 @@ pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> 
   Ok(by)
 }
 
-pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {
+pub(super) fn can_be_given(message: &Message) -> Result<(), Refusal> {
   match &message.command {
     Some(Command::Script { name, .. }) if !message.images.is_empty() => {
       Err(refused(told!("script.with_pictures", name)))
+    }
+    Some(Command::Script { name, .. }) if message.text.contains(MARK) => {
+      Err(refused(told!("script.value_missing", name)))
     }
     _ => Ok(()),
   }

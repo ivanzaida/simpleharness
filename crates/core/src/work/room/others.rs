@@ -243,6 +243,7 @@ impl OfRoom {
       text,
       waits: false,
       is_task: false,
+      entry: None,
       unread: None,
     };
     let mut taken = None;
@@ -355,6 +356,7 @@ impl OfRoom {
 
   async fn hold(self, files: Vec<ToHold>, why: String) -> Result<Answer, String> {
     let names: Vec<_> = files.iter().map(|file| format!("`{}`", file.path)).collect();
+    let why = self.history.cover().await?(why);
     let held = self.between().hold(self.id, &self.project, files, &why).await;
     match held.map_err(|why| in_words(&why))? {
       Ok(()) => Ok(
@@ -475,6 +477,7 @@ impl Room {
       text: suggested.brief,
       waits: false,
       is_task: true,
+      entry: None,
       unread: None,
     };
     rooms.tells_by(new, Some(suggested.by), mail.into()).await

@@ -498,6 +498,41 @@ fn around_the_box_a_goal_and_a_refusal_come_and_go_and_then_nothing_is_drawn() {
   }
 }
 
+#[test]
+fn around_the_box_the_line_of_the_changes_goes_on_as_the_sidebar_comes_or_goes() {
+  let stage = quiet_world(Far::Passed);
+  let mut screen = Screen::on(&stage);
+  screen.resize(900, 900);
+  screen.open(CSV);
+  screen.desk.side.details().set(false);
+  screen.settle();
+  screen.hold_still();
+  let files = shown(&screen).files.clone();
+  let changed = files.get_untracked();
+  let whole = above_the_box(&mut screen);
+  assert!(screen.is_there("changes-line") && whole > 0.0);
+  for (now, lasts, to) in [(Default::default(), FOLDS, 0.0), (changed, OPENS, whole)] {
+    let from = whole - to;
+    files.set(now);
+    screen.turn();
+    screen.after(Duration::ZERO);
+    screen.after(lasts / 4);
+    let (before, wide) = (above_the_box(&mut screen), screen.bounds("message").width);
+    is_between(before, from, to);
+    screen.click("title-bar-sidebar");
+    screen.after(Duration::ZERO);
+    assert_ne!(screen.bounds("message").width, wide);
+    assert_eq!(above_the_box(&mut screen), before, "it stays where it is");
+    screen.after(lasts / 8);
+    let then = above_the_box(&mut screen);
+    is_between(then, before, to);
+    screen.after(lasts - lasts / 4 - lasts / 8);
+    assert_eq!(above_the_box(&mut screen), to, "it takes no longer");
+    screen.rest();
+    assert_eq!(above_the_box(&mut screen), to);
+  }
+}
+
 /// Where it is seen and not where it is laid out: of the row below the box, the lowest of the page.
 fn lowest(screen: &mut Screen<'_>) -> f32 {
   let page = screen.bounds("page");

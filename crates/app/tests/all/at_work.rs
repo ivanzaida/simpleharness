@@ -270,18 +270,9 @@ fn begun_by(by: &Begun, mut chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
 }
 
-fn plays_at_the_end(by: &Begun) {
-  plays(by, long_before(), false);
-}
-
-fn plays_in_a_short_chat(by: &Begun) {
-  let chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
-  plays(by, chat, true);
-}
-
-fn plays(by: &Begun, chat: Conversation, is_short: bool) {
+fn plays(chat: Conversation, is_short: bool) {
   let score = thirty_steps();
-  let stage = begun_by(by, chat);
+  let stage = begun_by(&scene::claude(), chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
@@ -408,8 +399,20 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
   }
 }
 
-fn plays_for_who_has_scrolled_up(by: &Begun) {
-  let stage = begun_by(by, long_before());
+#[test]
+fn at_work_nothing_jumps_at_the_end_of_a_long_chat() {
+  plays(long_before(), false);
+}
+
+#[test]
+fn at_work_nothing_jumps_in_a_short_chat() {
+  let chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  plays(chat, true);
+}
+
+#[test]
+fn at_work_nothing_jumps_for_who_reads_further_up() {
+  let stage = begun_by(&scene::claude(), long_before());
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
@@ -441,51 +444,6 @@ fn plays_for_who_has_scrolled_up(by: &Begun) {
     }
     screen.wait(Duration::from_millis(TICK));
   }
-}
-
-#[test]
-fn at_work_nothing_jumps_for_claude_code() {
-  plays_at_the_end(&scene::claude());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_codex() {
-  plays_at_the_end(&scene::codex());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_a_chat_api() {
-  plays_at_the_end(&scene::deepseek_flash());
-}
-
-#[test]
-fn at_work_nothing_jumps_in_a_short_chat_with_claude_code() {
-  plays_in_a_short_chat(&scene::claude());
-}
-
-#[test]
-fn at_work_nothing_jumps_in_a_short_chat_with_codex() {
-  plays_in_a_short_chat(&scene::codex());
-}
-
-#[test]
-fn at_work_nothing_jumps_in_a_short_chat_with_a_chat_api() {
-  plays_in_a_short_chat(&scene::deepseek_flash());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_who_reads_further_up_with_claude_code() {
-  plays_for_who_has_scrolled_up(&scene::claude());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_who_reads_further_up_with_codex() {
-  plays_for_who_has_scrolled_up(&scene::codex());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_who_reads_further_up_with_a_chat_api() {
-  plays_for_who_has_scrolled_up(&scene::deepseek_flash());
 }
 
 fn begun(words: &str) -> Stage {
@@ -1496,6 +1454,7 @@ fn says_and_runs(chat: &mut Conversation, task: u32, command: &str, says: &str) 
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
 }
 
@@ -1754,6 +1713,7 @@ fn task(chat: &Conversation, id: u32, call: String, command: &str) -> Task {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

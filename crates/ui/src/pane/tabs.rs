@@ -14,17 +14,18 @@ use lurq::ui::{ButtonPart, ButtonSize, Recipe};
 
 use super::choices::Choice;
 use super::{ALL, in_one_line, line};
-use crate::browser::that_fit;
 use crate::controls::{Tipped, focus, icon_button, plain, symbol, tip};
+use crate::dot::Dot;
 use crate::i18n::Words;
-use crate::keys::Keys;
-use crate::menu::{Handle, item, menu};
+use crate::keys::{Keys, Stroke};
+use crate::menu::{Handle, Line, item, menu};
 use crate::rows::{Tip, cut};
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height};
 
 const WIDEST: f32 = 160.0;
 const SYMBOL: f32 = 14.0;
+const ABOVE_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
 const CROSS: f32 = 14.0;
 const AROUND_THE_NAME: f32 = 4.0 * Space::Sm.px() + SYMBOL + CROSS;
 const BUTTON: f32 = height::ROW;
@@ -38,6 +39,9 @@ pub struct Tab {
   pub symbol: &'static str,
   pub name: Arc<str>,
   pub whole: Option<Arc<str>>,
+  /// Else it goes on to the chat, and allows what waits there.
+  pub keeps_ctrl_enter: bool,
+  pub dot: Option<Dot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,11 +81,18 @@ impl From<PaneTabs> for Element {
   }
 }
 
-type FocusIsIn = Arc<Mutex<Option<Arc<str>>>>;
+type FocusIsIn = Arc<Mutex<Option<Focused>>>;
+
+#[derive(Clone)]
+struct Focused {
+  key: Arc<str>,
+  keeps_ctrl_enter: bool,
+}
 
 const THE_OTHERS: &str = "";
 
 struct Drawn {
+  keys: Keys,
   row: ElementRef,
   width: Signal<f32>,
   more: Handle,
@@ -103,7 +114,12 @@ impl Drawn {
 
   fn has_lost_the_focus(&self, is_there: impl Fn(&str) -> bool) -> bool {
     let mut focus_is_in = self.focus_is_in.lock().unwrap_or_else(PoisonError::into_inner);
-    focus_is_in.take_if(|key| !is_there(key)).is_some()
+    let gone = focus_is_in.take_if(|focused| !is_there(&focused.key));
+    // Ctrl can be down already, and its Enter would go on to the chat from wherever the focus is now.
+    if gone.as_ref().is_some_and(|gone| gone.keeps_ctrl_enter) {
+      self.keys.have_lost_what_they_were_for();
+    }
+    gone.is_some()
   }
 }
 
@@ -117,6 +133,7 @@ impl Component for Drawn {
       move |rect| set(&width, rect.width)
     });
     Self {
+      keys: Keys::of(ctx),
       row,
       width,
       more: Handle::new(ctx),
@@ -192,16 +209,28 @@ impl Component for Drawn {
       }
       false => {
         let label = words.t_count("pane.tabs.more", hidden.len());
+        let dot = hidden.iter().filter_map(|at| tabs[*at].dot).min();
+        let rules = Recipe::new().describe("a11y_name", label.clone());
+        let rules = match dot {
+          Some(dot) => rules.describe("a11y_description", words.t(dot.says())),
+          None => rules,
+        };
+        let arrows = symbol("chevrons-right").size(IconSize::Sm);
         let button = plain(&words.number(hidden.len()))
           .size(ButtonSize::Sm)
-          .leading(symbol("chevrons-right").size(IconSize::Sm))
+          .leading(arrows)
           .style(ButtonPart::Root, |root| root.padding_x(Space::Xs))
           .style(ButtonPart::Label, |label| label.typography(Type::Label))
-          .rules(&Recipe::new().describe("a11y_name", label.clone()))
+          .rules(&rules)
           .tooltip(tip(&label));
         let button = self.more.on(button).id(format!("more-{id}")).mount(ctx);
-        let button = Row::new().flex_shrink(0.0).child(button);
-        Some(tells_where_the_focus_is(button, &self.focus_is_in, &THE_OTHERS.into()).key("others"))
+        let dot = dot.map(|dot| dot.over_symbol((Space::Xs.px(), ABOVE_THE_SYMBOL), SYMBOL));
+        let button = Row::new().flex_shrink(0.0).child(button).with_children(dot);
+        let others = Focused {
+          key: THE_OTHERS.into(),
+          keeps_ctrl_enter: false,
+        };
+        Some(tells_where_the_focus_is(button, &self.focus_is_in, &others).key("others"))
       }
     };
     let lines = hidden.iter().map(|at| {
@@ -209,6 +238,7 @@ impl Component for Drawn {
       let key = tab.key.clone();
       item(&names[*at])
         .leading(symbol(tab.symbol))
+        .dotted(tab.dot)
         .id(format!("hidden-{key}"))
         .on_select(move || on_press(Press::Front(key.clone())))
     });
@@ -264,20 +294,44 @@ impl Component for Drawn {
       .child(Column::new().key("between").flex(1.0))
       .child(buttons.key("buttons"))
   }
+
+  fn on_unmounted(&self) {
+    self.has_lost_the_focus(|_| false);
+  }
 }
 
-fn tells_where_the_focus_is(row: Row, focus_is_in: &FocusIsIn, key: &Arc<str>) -> Row {
-  let [comes, goes] = [(); 2].map(|()| (focus_is_in.clone(), key.clone()));
+fn that_fit(widths: &[f32], front: usize, room: f32, more: f32) -> Vec<usize> {
+  let gap = Space::Xs.px();
+  let needs = |these: &[usize]| these.iter().map(|at| widths[*at] + gap).sum::<f32>() - gap;
+  let all: Vec<usize> = (0..widths.len()).collect();
+  if needs(&all) <= room {
+    return all;
+  }
+  let room = room - more - gap;
+  let mut shown = vec![front];
+  for at in all.into_iter().filter(|at| *at != front) {
+    shown.push(at);
+    if needs(&shown) > room {
+      shown.pop();
+      break;
+    }
+  }
+  shown.sort_unstable();
+  shown
+}
+
+fn tells_where_the_focus_is(row: Row, focus_is_in: &FocusIsIn, here: &Focused) -> Row {
+  let [comes, goes] = [(); 2].map(|()| (focus_is_in.clone(), here.clone()));
   row
     .on_focus(move || {
-      let (focus_is_in, key) = &comes;
-      *focus_is_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(key.clone());
+      let (focus_is_in, here) = &comes;
+      *focus_is_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(here.clone());
     })
     .on_blur(move || {
-      let (focus_is_in, key) = &goes;
+      let (focus_is_in, here) = &goes;
       let mut focus_is_in = focus_is_in.lock().unwrap_or_else(PoisonError::into_inner);
       // The next one may have said already that it has it.
-      focus_is_in.take_if(|now| now == key);
+      focus_is_in.take_if(|now| now.key == here.key);
     })
 }
 
@@ -309,12 +363,15 @@ impl Component for OneTab {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Shown {
-      tab: Tab {
-        key,
-        symbol: sign,
-        whole,
-        ..
-      },
+      tab:
+        Tab {
+          key,
+          symbol: sign,
+          whole,
+          keeps_ctrl_enter,
+          dot,
+          ..
+        },
       name,
       is_front,
       place,
@@ -351,6 +408,7 @@ impl Component for OneTab {
       move || on_press(Press::CloseTab(key.clone()))
     };
     let closes_by_key = closes.clone();
+    let ctrl_enter = Stroke::from("Ctrl+Enter");
     let tab = components::Button::empty()
       .id(id.clone())
       .ref_element(place)
@@ -375,9 +433,16 @@ impl Component for OneTab {
       .on_mouse_click(MouseButton::Middle, move |_: MouseEvent| closes())
       .on_key_down(move |event: KeyboardEvent| {
         // It hears every key of the window.
-        if event.focus_within && event.key == "Delete" {
+        if !event.focus_within {
+          return;
+        }
+        let is_delete = event.key == "Delete";
+        if is_delete || (keeps_ctrl_enter && ctrl_enter.is(&event)) {
           event.stop_propagation();
           event.prevent_default();
+        }
+        // The focus goes on to the next tab, and a key that is held would close that as well.
+        if is_delete && !event.repeat {
           closes_by_key();
         }
       })
@@ -388,6 +453,12 @@ impl Component for OneTab {
       true => tab.background(Shade::Raised2),
       false => tab,
     };
+    let tab = match dot {
+      Some(dot) => tab
+        .describe("a11y_description", words.t(dot.says()))
+        .child(dot.over_symbol((0.0, ABOVE_THE_SYMBOL), SYMBOL)),
+      None => tab,
+    };
     let tab: Element = match whole {
       Some(whole) => {
         let tip = Tipped::of(&in_one_line(&whole));
@@ -396,6 +467,6 @@ impl Component for OneTab {
       None => tab.into(),
     };
     let around = Row::new().flex_shrink(1.0).min_width(0.0).max_width(WIDEST);
-    tells_where_the_focus_is(around, &focus_is_in, &key).child(tab)
+    tells_where_the_focus_is(around, &focus_is_in, &Focused { key, keeps_ctrl_enter }).child(tab)
   }
 }

@@ -15,6 +15,8 @@ use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
+use simpleharness_link::notice::Notice;
+use simpleharness_link::project::Origin;
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::scripts::{ForWindow, Script};
 use simpleharness_link::server::ServerStatus;
@@ -84,6 +86,9 @@ pub struct Screen {
   pub usage: Option<Vec<AccountUsage>>,
   pub held: Vec<HeldFile>,
   pub not_read: Vec<NotRead>,
+  pub worktrees_changed: usize,
+  pub origins: BTreeMap<String, Option<Origin>>,
+  pub notices: BTreeMap<ChatId, Option<Notice>>,
   pub update: Option<Update>,
   pub crash: Option<Box<Crash>>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
@@ -92,6 +97,7 @@ pub struct Screen {
   pub patience: Duration,
   pub passed_over: usize,
   pub pages: Vec<Url>,
+  pub came_back: Vec<(u64, String)>,
   pub in_page: VecDeque<News>,
   pub from_scripts: Vec<(ChatId, Script, ForWindow)>,
 }
@@ -185,6 +191,9 @@ impl Screen {
       usage: None,
       held: Vec::new(),
       not_read: Vec::new(),
+      worktrees_changed: 0,
+      origins: BTreeMap::new(),
+      notices: BTreeMap::new(),
       update: None,
       crash: None,
       chats: None,
@@ -193,6 +202,7 @@ impl Screen {
       patience: SOON,
       passed_over: 0,
       pages: Vec::new(),
+      came_back: Vec::new(),
       in_page: VecDeque::new(),
       from_scripts: Vec::new(),
     }
@@ -367,6 +377,9 @@ impl Screen {
       News::Usage(usage) => self.usage = Some(usage),
       News::Held(held) => self.held = held,
       News::NotRead(all) => self.not_read = all,
+      News::WorktreesChanged => self.worktrees_changed += 1,
+      News::Origins(origins) => self.origins = origins,
+      News::Notice { chat, notice } => _ = self.notices.insert(chat, notice),
       News::Update(update) => self.update = Some(update),
       News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,
@@ -427,7 +440,8 @@ impl Screen {
           open.lost = Some(why.sentence);
         }
       }
-      News::Show(page) => self.pages.push(page),
+      News::SignInAt { page, .. } => self.pages.push(page),
+      News::BrowserCameBack { visit, path, .. } => self.came_back.push((visit, path)),
       in_page @ (News::InPage { .. } | News::LeavePage(_)) => self.in_page.push_back(in_page),
       News::FromScript { chat, script, what } => self.from_scripts.push((chat, script, what)),
     }
@@ -479,6 +493,7 @@ pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
       text: text.into(),
       images: Vec::new(),
       command: None,
+      device: None,
     },
     with: with(account),
     place: None,

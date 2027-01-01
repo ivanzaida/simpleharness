@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Placement};
@@ -12,7 +14,8 @@ use simpleharness_ui::rows::{badge, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
 use simpleharness_ui::under_box::{
-  self, CanHaveWorktree, Opens, Places, SettingsRow, Works, mode_menu, places_menu, project_menu, servers_menu,
+  self, CanHaveWorktree, ComputerLine, Opens, Places, SettingsRow, Works, computers_menu, mode_menu, places_menu,
+  project_menu, servers_menu,
 };
 use simpleharness_ui::words::mode_symbol;
 
@@ -32,6 +35,13 @@ const BUILT_IN: usize = 16;
 const IN_PROJECT: &str = "in the project";
 const IN_WORKTREE: &str = "in a worktree";
 const SERVERS: [(&str, usize); 3] = [("github", 12), ("playwright", 9), ("postgres", 8)];
+const COMPUTERS: [(&str, Option<&str>, Option<usize>); 4] = [
+  ("Mini PC", Some("main"), Some(0)),
+  ("This PC", Some("main"), Some(3)),
+  ("Laptop", None, None),
+  (NEVER_THERE, None, None),
+];
+const NEVER_THERE: &str = "Office";
 const LONG: &str = "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it";
 const DEEP: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
 
@@ -40,6 +50,7 @@ fn draw(_: &mut Ctx) -> Element {
     id: "row-begun",
     project: PROJECTS[0],
     is_new: false,
+    computer: None,
     works: None,
     account: ACCOUNTS[0],
     trouble: None,
@@ -80,6 +91,26 @@ fn draw(_: &mut Ctx) -> Element {
         is_new: true,
         works: Some(IN_PROJECT),
         mode: Mode::Read,
+        ..begun
+      }),
+    )
+    .within(
+      COLUMN,
+      "On another computer that can be chosen",
+      tried(Begins {
+        id: "row-new-elsewhere",
+        is_new: true,
+        computer: Some("Mini PC"),
+        works: Some(IN_PROJECT),
+        ..begun
+      }),
+    )
+    .within(
+      COLUMN,
+      "In a chat that has begun on another computer",
+      tried(Begins {
+        id: "row-elsewhere",
+        computer: Some("Mini PC"),
         ..begun
       }),
     )
@@ -178,6 +209,7 @@ fn draw(_: &mut Ctx) -> Element {
         "In a project without a commit",
         hangs("places-without-commit", "In the project", places_without_commit),
       ),
+    component("under_box::computers_menu").state("In a new chat", hangs("computers", "Mini PC", computers)),
     component("under_box::mode_menu").state("In a new chat", hangs("modes", "Workspace write", modes)),
     component("under_box::servers_menu").state(
       "With servers that do not work yet",
@@ -204,6 +236,22 @@ fn places(ctx: &mut Ctx, handle: &Handle) -> Menu {
     can_have_worktree: CanHaveWorktree::Yes { uncommitted: Some(3) },
   };
   places_menu(&Words::of(ctx), handle, &places, |_| {})
+}
+
+fn computers(ctx: &mut Ctx, handle: &Handle) -> Menu {
+  computers_menu(&Words::of(ctx), handle, &lines("computers", Some("Mini PC")), |_| {})
+}
+
+fn lines(id: &str, chosen: Option<&str>) -> [ComputerLine; 4] {
+  COMPUTERS.map(|(name, branch, uncommitted)| ComputerLine {
+    id: format!("{id}-{name}").into(),
+    name: name.into(),
+    is_chosen: chosen == Some(name),
+    is_offline: branch.is_none(),
+    has_been_there: name != NEVER_THERE,
+    branch_or_commit: branch.map(Arc::from),
+    uncommitted,
+  })
 }
 
 fn places_without_commit(ctx: &mut Ctx, handle: &Handle) -> Menu {
@@ -291,6 +339,7 @@ pub struct Begins {
   pub id: &'static str,
   pub project: &'static str,
   pub is_new: bool,
+  pub computer: Option<&'static str>,
   pub works: Option<&'static str>,
   pub account: &'static str,
   pub trouble: Option<&'static str>,
@@ -300,6 +349,8 @@ pub struct Begins {
 
 struct Tried {
   project_menu: Handle,
+  computers_menu: Handle,
+  computer: Signal<Option<&'static str>>,
   places_menu: Handle,
   account_menu: Handle,
   mode_menu: Handle,
@@ -318,6 +369,8 @@ impl Component for Tried {
     let begins = *ctx.props::<Begins>();
     Self {
       project_menu: Handle::new(ctx),
+      computers_menu: Handle::new(ctx),
+      computer: ctx.signal(begins.computer),
       places_menu: Handle::new(ctx),
       account_menu: Handle::new(ctx),
       mode_menu: Handle::new(ctx),
@@ -346,6 +399,8 @@ impl Component for Tried {
       id: id.into(),
       project: self.project.get().to_owned(),
       project_menu: is_new.then(|| self.project_menu.clone()),
+      computer: self.computer.get().map(str::to_owned),
+      computers_menu: is_new.then(|| self.computers_menu.clone()),
       works: self.works.get().map(|works| match works {
         IN_PROJECT => Works::InProject,
         IN_WORKTREE => Works::InNewWorktree,
@@ -385,9 +440,17 @@ impl Component for Tried {
       true => places_menu(&Words::of(ctx), &self.places_menu, &places, on_select),
       false => menu(&self.places_menu),
     };
+    let computers = lines(id, self.computer.get());
+    let chosen = self.computer.clone();
+    let on_select = move |at: usize| set(&chosen, Some(COMPUTERS[at].0));
+    let computers = match self.computers_menu.is_open() {
+      true => computers_menu(&Words::of(ctx), &self.computers_menu, &computers, on_select),
+      false => menu(&self.computers_menu),
+    };
     Column::new()
       .child(row)
       .with_children(is_new.then_some(places))
+      .with_children(is_new.then_some(computers))
       .child(holds(project, &format!("{id}-project"), projects))
       .child(holds(account, &format!("{id}-account"), accounts))
       .child(holds(mode, &format!("{id}-mode"), self.modes(&Words::of(ctx))))

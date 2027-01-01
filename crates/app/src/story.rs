@@ -59,6 +59,11 @@ impl Story {
     self.0.breaks_off(at);
   }
 
+  /// What went on may still do so, but nobody here hears of it: it is shown as it was at that time.
+  pub fn is_out_of_reach(&mut self, at: u64) {
+    self.0.is_out_of_reach(at);
+  }
+
   pub fn last(&self) -> u64 {
     self.0.last()
   }
@@ -66,6 +71,21 @@ impl Story {
   /// What has not changed is the same `Arc` as before, so that only what is new renders.
   pub fn told(&self) -> Told {
     self.0.told()
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lost {
+  BrokeOff { at: u64 },
+  OutOfReach { at: u64 },
+}
+
+impl Lost {
+  fn last_seen(self, state: State) -> State {
+    match (self, state) {
+      (Self::OutOfReach { at }, State::Running { since }) => State::LastSeen { since, at },
+      (_, state) => state,
+    }
   }
 }
 
@@ -229,6 +249,7 @@ pub enum Says {
     is_meanwhile: bool,
     was_planned: bool,
     command: Option<Command>,
+    device: Option<Arc<str>>,
   },
   OwnMessage(OwnMessage),
   Script(Arc<Run>),
@@ -287,6 +308,7 @@ pub enum Showed {
   Pictures(Arc<[Picture]>),
   Notice { title: String, text: String },
   Sent(String),
+  Reason(told::Told),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -337,7 +359,6 @@ pub struct Did {
 pub enum Word {
   Plain(String),
   Code(String),
-  Command(Explained),
   Said(Explained),
   Link { name: String, opens: Pane },
   Chat { chat: ChatId, title: Option<String> },
@@ -467,8 +488,7 @@ pub enum Unread {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waits {
   pub did: Did,
-  /// In milliseconds since 1970.
-  pub since: u64,
+  pub state: State,
   pub opens: Option<Pane>,
 }
 
@@ -557,11 +577,17 @@ pub enum CompactsEnd {
   Failed(Failure),
   Stopped,
   Interrupted,
+  /// It still went on when its computer was last reached.
+  LastSeen {
+    at: u64,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Woken {
   pub by: Arc<[WokenBy]>,
+  /// `None` also where whichever agent works is told, as of a file.
+  pub waits_for: Option<Arc<str>>,
   pub untold: Option<Untold>,
 }
 
@@ -600,6 +626,9 @@ pub struct OfTask {
   /// Another runner counts its tasks from 1 again, so only both together say which one it is.
   pub begun: u64,
   pub command: Arc<str>,
+  pub said: Option<Explained>,
+  pub call: Arc<str>,
+  pub helper: Option<u32>,
   pub happened: Happened,
   /// Not all of it: what its agent had read already is missing.
   pub printed: Arc<str>,
@@ -696,6 +725,10 @@ pub enum HelperIsAt {
   Agent,
   Work {
     since: u64,
+  },
+  /// It still worked when its computer was last reached.
+  LastSeen {
+    after: u64,
   },
   End {
     how: Ended,

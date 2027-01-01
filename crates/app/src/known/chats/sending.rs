@@ -10,12 +10,15 @@ use simpleharness_link::messages::{Ask, Refusal, Reply, With};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::set;
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use super::{OnItsWay, delete, list, show_again, stand};
 use crate::chat::message_box::editing::goes_into_the_draft;
+use crate::chat::message_box::in_turn::in_turn;
 use crate::chat::message_box::just_put::is_put;
-use crate::chat::message_box::through::{forgets_copies, forgets_presses};
+use crate::chat::message_box::sent::{as_it_was_sent, begins, leaves_the_box, typed_since};
+use crate::chat::message_box::through::forgets_copies;
 use crate::chat::slash::as_sent;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
@@ -33,6 +36,7 @@ pub fn waits(chat: &OpenChat, when: Option<When>, steer: bool) -> bool {
     keeping.goes_at = when;
     keeping.steer = steer;
   }
+  begins(chat);
   chat.sending.set(true);
   true
 }
@@ -43,6 +47,7 @@ pub fn waits_no_more(chat: &OpenChat) {
     keeping.steer = false;
     (keeping.waits_on, keeping.goes_at) = (None, None);
   }
+  typed_since(chat).ends();
   chat.sending.set(false);
   // Meanwhile a page of another project can have been opened, and it has left this chat in its own.
   if let Some(known) = chat.known.upgrade().map(Known) {
@@ -63,13 +68,14 @@ pub fn send(chat: &OpenChat) {
     }
   };
   let editing = chat.editing.get_untracked();
-  let draft = chat.draft_with(editing.as_deref());
+  let draft = as_it_was_sent(chat);
   let pictures = draft.pictures.get_untracked();
   let (text, command) = as_sent(chat, &draft);
   let message = Message {
     text,
     images: pictures.iter().map(|picture| picture.image.clone()).collect(),
     command,
+    device: None,
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
     return;
@@ -84,10 +90,14 @@ pub fn send(chat: &OpenChat) {
     keeping.sending = Some(OnItsWay {
       stop: stop.clone(),
       begins_no_turn,
+      is_taken: false,
     });
     keeping.waits_on = None;
     (keeping.goes_at.take(), mem::take(&mut keeping.steer))
   };
+  if typed_since(chat).sent().is_none() {
+    begins(chat);
+  }
   let thinking_since = (!begins_no_turn
     && !chat.is_at_work()
     && !matches!(message.command, Some(Command::Compact | Command::Script { .. })))
@@ -142,6 +152,13 @@ impl Sending {
   async fn go(mut self, message: Message, with: With) {
     let command = message.command.clone();
     let said = self.say(message, with.clone().fixed()).await;
+    if said.is_ok() {
+      // Whoever stops it from here on stops the turn.
+      if let Some(sending) = &mut lock(&self.chat.keeping).sending {
+        sending.is_taken = true;
+      }
+      self.is_taken_out_of_the_box().await;
+    }
     let Ok(known) = self.known() else {
       return;
     };
@@ -149,16 +166,6 @@ impl Sending {
     let is_taken = said.is_ok();
     match said {
       Ok(()) => {
-        // Before the draft changes, for the height of the box follows from that.
-        chat.taken.update(|taken| *taken += 1);
-        match &self.editing {
-          Some(_) => {
-            chat.stops_editing();
-            forgets_presses(&chat);
-            chat.caret_goes_where_the_up_key_left_it();
-          }
-          None => chat.draft.is_emptied(),
-        }
         forgets_copies(&chat);
         remembered::uses(&known, with);
         if let Some(Command::Skill { file, .. }) = command {
@@ -167,6 +174,7 @@ impl Sending {
         self.shows_it(&known);
       }
       Err(no) => {
+        typed_since(&chat).ends();
         stand(&chat).change(|stand| stand.sending(None));
         let was_refused = !matches!(no, Some(No::Unclear(_) | No::Lost(_)));
         if !was_refused || !self.takes_back(&known) {
@@ -180,7 +188,6 @@ impl Sending {
         set(&chat.refused, no.map(|no| no.refusal().into()));
       }
     }
-    // Whoever stops it from here on stops the turn.
     lock(&chat.keeping).sending = None;
     chat.sending.set(false);
     let is_answering = is_taken || chat.is_at_work();
@@ -189,6 +196,18 @@ impl Sending {
     }
     show_again(&known);
     remembered::changed(&known);
+  }
+
+  async fn is_taken_out_of_the_box(&self) {
+    let (chat, edited) = (self.chat.clone(), self.editing.is_some());
+    let (is_out, out) = oneshot::channel();
+    in_turn(&self.chat, move || {
+      // Before the draft changes, for the height of the box follows from that.
+      chat.taken.update(|taken| *taken += 1);
+      leaves_the_box(&chat, edited);
+      _ = is_out.send(());
+    });
+    _ = out.await;
   }
 
   fn shows_it(&self, known: &Known) {
@@ -420,6 +439,7 @@ pub fn stop(chat: &OpenChat) {
   {
     let keeping = lock(&chat.keeping);
     if let Some(sending) = &keeping.sending
+      && !sending.is_taken
       && !(works && sending.begins_no_turn)
     {
       sending.stop.cancel();

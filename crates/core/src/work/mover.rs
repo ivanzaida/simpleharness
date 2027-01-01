@@ -18,7 +18,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
 use super::refusal::refused;
-use super::storing::{Ready, projects_of};
+use super::storing::{Ready, worked_in};
 use crate::storage::{Step, Stopped, moves, stays};
 
 /// The app is opened again as soon as this begins.
@@ -89,8 +89,8 @@ impl Mover {
       over: Mutex::default(),
     });
     let own = mover.clone();
-    // One can have been added while the agents were waited for. Nobody can add another before this is over.
-    let projects = projects_of(&own.settings);
+    // A project or a trusted folder can have been added while the agents were waited for. Nobody can add another before this is over.
+    let worked_in = worked_in(&own.settings);
     tokio::spawn(async move {
       let is_shown = own.is_shown(opens).await;
       let moving = own.clone();
@@ -102,7 +102,7 @@ impl Mover {
           stays(&ready.home, &ready.from, why.clone());
           return Err(Stopped::Failed(why));
         }
-        moves(&ready.home, &ready.from, &ready.to, &projects, &|step| {
+        moves(&ready.home, &ready.from, &ready.to, &worked_in, &|step| {
           moving.hears(step)
         })
       });
@@ -205,7 +205,15 @@ impl Service for Mover {
           own.into_iter().for_each(|seat| seat.opens_no_browser = true);
         }
         // Nothing is written into a database before the new runner has found it to be the one that was copied.
-        Ask::LooksAt(_) | Ask::StopAll | Ask::KeepWorking | Ask::Remember(_) => {}
+        Ask::LooksAt(_)
+        | Ask::IsUsed { .. }
+        | Ask::FollowOrigins
+        | Ask::ShowNotice { .. }
+        | Ask::StopAll
+        | Ask::KeepWorking
+        | Ask::Remember(_)
+        | Ask::RememberWith { .. }
+        | Ask::ForgetOthers => {}
         Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
         _ => {
           // The window shows all as it was meanwhile, and a refusal would show in the chat. Later it would keep it from closing.

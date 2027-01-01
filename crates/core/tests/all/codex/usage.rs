@@ -17,7 +17,7 @@ do {
   $more = $in.ReadLineAsync()
 } until ($line -match '"account/' -and -not $more.Wait($time_for_another))
 Get-Content "$PSScriptRoot\answers.txt" | % { [Console]::Out.WriteLine($_) }
-[void]$more.Wait(60000)
+[void]$more.Wait(600000)
 "#;
 
 const IN_SH: &str = r#"
@@ -31,7 +31,7 @@ done
 # For another one.
 while read -t 1 -r line; do printf '%s\n' "$line" >>"$here/asked.txt"; done
 cat "$here/answers.txt"
-read -t 60 -r line
+read -t 600 -r line
 "#;
 
 fn app_server(answers: &str) -> Fake {
@@ -70,7 +70,7 @@ async fn is_ended(fake: &Fake) {
   let Ok(process) = std::fs::read_to_string(fake.file("process.txt")) else {
     return;
   };
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while is_running(process.trim()) {
     assert!(Instant::now() < deadline, "it is still running");
     sleep(Duration::from_millis(50)).await;

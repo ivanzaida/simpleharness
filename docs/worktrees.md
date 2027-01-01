@@ -86,6 +86,23 @@ and names it to its tools. `worktree_delete` deletes one. Both take only `branch
   deleting one of the two leaves it there.
 - Deleting the chat takes it along, with what is lost in it named first, as for those of helpers.
 
+## All of them
+
+"Worktrees" in the settings lists those of every project: of chats, of helpers, those that an agent has made, and those that were made
+with `git worktree add`. Each says whose it is and what is in it and nowhere else.
+
+- The newest stand first. Before them stand those whose folder is gone, with "Restore". One that you have removed is not in the list.
+- What the app has made is there at once. What git and the disk have to say comes for each project by itself, so one whose git does not
+  answer holds up none of the others. After 30 seconds the page says so, below the project or in the line of the worktree, and shows what
+  it knows.
+- The list follows what agents do. For what somebody does with git meanwhile it looks again every 10 seconds, behind another window once a
+  minute, and when you come back to it.
+- "Remove worktree" there does what it does in the chat. Where the folder is gone, nothing can be lost in it, so it only takes the line
+  away, without a question. Its branch stays, also if another one has all of it.
+- One that was made with git is only shown, with its folder and its path: the app neither removes it nor restores it, and no chat can
+  take it over. Its commits are counted from the beginning of its branch, as far back as git's log of the branch goes. A worktree that is
+  itself a project in the settings is no line here.
+
 ## When it is over
 
 Nothing goes by itself, also not when a chat is archived. "Remove worktree", and deleting the chat, first say what is lost.
@@ -95,14 +112,14 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
   it. If git has got a name in it since that no file on Windows can have, nobody can say what is not committed, and it goes unseen once
   you say so.
 - **What git ignores** goes too, and is told apart, for git does not count it as a change.
-- The yes holds for what was named, what git ignores included. If something has been added since, nothing is removed and the question
-  comes again.
+- The yes holds for what was named, what git ignores included, and for each file in a folder that is named as a whole. If something has
+  been added since, nothing is removed and the question comes again.
 - The branch goes only if another one has all of it, and only the one that was made for the worktree, whatever it is called by then. One
   that was there before, or that an agent has made, stays. So does one whose log git has cleared, as it does after 90 days, for nobody can
   say any more who has made it. If the agent was at no branch, as in the middle of a rebase, commits that no branch has get one,
   `<name>-2`.
-- It is not removed while an agent or a command works in it, while another program has something open there, and while another worktree
-  lies in it. Then nothing of it is removed, not a half.
+- It is not removed while an agent or a command works in it, a helper of another chat included, while another program has something
+  open there, and while another worktree lies in it. Then nothing of it is removed, not a half.
 - What a link or a junction in it leads to stays.
 - If another chat works in it as well, deleting one of them leaves it there.
 - The worktrees of its helpers go with a chat too, each with what is lost in it. If something was added to one of them since you were told, all
@@ -119,7 +136,9 @@ it cannot be connected either, because the repository of the project was deleted
 
 One that you have removed yourself is nothing wrong: its row says "removed", and "Restore" is in its menu.
 
-After a crash the next start takes back what was only half made, and finishes what was being removed.
+After a crash the next start finishes what was being removed. What was only half made it takes back if its folder is gone or empty. If
+anything is in the folder, be it only `.git`, all of it stays: the folder, git's part of it and the branch, for somebody can have worked
+there since. From then on it counts as one made with git, and whoever does not want it removes it with git.
 
 ## What a repository cannot do
 

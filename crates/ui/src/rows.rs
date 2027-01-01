@@ -17,10 +17,10 @@ use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup,
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
-use self::cut::Whole;
 pub use self::cut::{Cut, cut};
 pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP, Tip};
-pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
+use self::cut::{LEAST_OF_A_TITLE, Whole};
+pub use self::sidebar::{ChatRow, Elsewhere, ProjectRow, Reached, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
@@ -120,6 +120,7 @@ pub struct Entry {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   leading: Option<Element>,
+  gives_way: Option<(String, String)>,
   name: String,
   is_code: bool,
   detail: Option<String>,
@@ -144,6 +145,7 @@ pub struct Entry {
   is_quiet: bool,
   is_soft: bool,
   has_the_name_cut_last: bool,
+  shares_with_its_detail: bool,
   has_one_gap_before_its_note: bool,
   note_stands_still: bool,
   is_heading: bool,
@@ -183,6 +185,12 @@ impl Entry {
 
   pub fn detail(mut self, detail: impl Into<String>) -> Self {
     self.detail = Some(detail.into());
+    self
+  }
+
+  /// `first` is cut before the name is, and `between` never.
+  pub(crate) fn behind(mut self, first: String, between: String) -> Self {
+    self.gives_way = Some((first, between));
     self
   }
 
@@ -300,6 +308,11 @@ impl Entry {
 
   pub(crate) fn cuts_the_name_last(mut self) -> Self {
     self.has_the_name_cut_last = true;
+    self
+  }
+
+  pub(crate) fn shares_with_its_detail(mut self) -> Self {
+    self.shares_with_its_detail = true;
     self
   }
 
@@ -557,9 +570,14 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     Some(_) => Tip::Never,
     None => Tip::WhenCut,
   };
+  let gives_way = entry.gives_way.as_ref().map(|(first, between)| {
+    let between = Text::new(between).variant(of).nowrap().flex_shrink(0.0);
+    [cut(first, of).before_a_name().tip(tip).into(), Element::from(between)]
+  });
   let name = cut(&entry.name, of);
-  let name = match entry.has_the_name_cut_last {
+  let name = match entry.has_the_name_cut_last || gives_way.is_some() {
     true => name.last(),
+    false if entry.shares_with_its_detail => name.shares(),
     false => name.name(),
   };
   let name = name.tip(tip);
@@ -570,12 +588,26 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     false => ShrinkLimit::MinSize,
   };
   let detail = entry.detail.as_ref();
-  let detail = detail.map(|detail| behind(detail, !entry.is_a_value, tip).shrink_limit(least));
+  let detail = detail.map(|detail| {
+    let detail = behind(detail, !entry.is_a_value, tip);
+    match entry.shares_with_its_detail {
+      true => detail
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_TITLE))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      false => detail.shrink_limit(least),
+    }
+  });
+  let gap = match (&gives_way, entry.is_quiet) {
+    (Some(_), _) => 0.0,
+    (None, true) => Space::Sm.px(),
+    (None, false) => Space::Xs.px(),
+  };
   components::Row::new()
-    .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
+    .spacing(gap)
     .align_items(Alignment::Center)
     .min_width(0.0)
     .flex_shrink(1.0)
+    .with_children(gives_way.into_iter().flatten())
     .child(name)
     .with_children(detail)
 }

@@ -12,7 +12,7 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::{FOLDS, OPENS};
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
+use simpleharness_ui::servers::{On, Press, ServerDetails, ServerRow, built_in_tools, card};
 use simpleharness_ui::theme::Shade;
 
 use crate::accounts::{ink_before, ink_below};
@@ -544,7 +544,7 @@ fn servers_built_in_tools_stand_by_when_they_ask() {
   let screen = Screen::of(SETTINGS, {
     let tools = tools.clone();
     move |ctx| {
-      let tools = built_in_tools(&Words::of(ctx), &tools);
+      let tools = built_in_tools(&Words::of(ctx), &On::TheOnlyOne, &tools);
       Column::new().id("all").child(tools).into()
     }
   });
@@ -572,11 +572,11 @@ fn servers_built_in_tools_stand_by_when_they_ask() {
   })
   .collect();
   let screen = Screen::of(SETTINGS, move |ctx| {
-    let tools = built_in_tools(&Words::of(ctx), &tools);
+    let tools = built_in_tools(&Words::of(ctx), &On::Every, &tools);
     Column::new().id("all").child(tools).into()
   });
   let shown = screen.text("all");
-  assert!(shown.contains("33 tools, always on"));
+  assert!(shown.contains("33 tools on every computer, always on"));
   assert!(shown.contains("computer"));
 }
 

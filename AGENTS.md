@@ -67,7 +67,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the five files; the next build puts ours back |
 | `python scripts/dev.py release` | builds the five programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development, a path of this computer or a need for a DLL of the C runtime |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
-| `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
+| `python scripts/dev.py picture <filter>` | the same as `test`, with those that hold nothing but a picture as well, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
@@ -118,6 +118,10 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - `test` runs the programs of all crates side by side. One that has not said a word for two minutes is stopped, and `test`
   prints which of its tests do not end and where their threads stand. For another program that stands still:
   `python scripts/stacks.py <process number>`.
+- Tests with real windows or a limit of real time are named in `ALONE` in `scripts/dev.py`. They run after all others of the same
+  `test`, sixteen at once, and never beside those of another worktree: the second call waits and says so. One without such a test
+  waits for nobody. What fails beside the others of its group is named in `ONE_AT_A_TIME` as well. `test --ci` runs all of them among
+  the other tests.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 
@@ -135,8 +139,10 @@ them but that each rule is held once, where it costs least.
 - A value or an agent gets a test of its own only where our code goes another way for it.
 - Pixels stand in the one test that says how a component is drawn, and in no test of what it does. That a long chat renders no more is
   shown by comparing it with a short one, not by a number.
-- No test fails because the computer is slow. One that needs real windows or a limit of real time runs in the group that has the
-  computer to itself, `ALONE` in `scripts/dev.py`.
+- No test fails because the computer is slow. One that needs real windows, or judges afterwards how long something took, however long
+  that may be, gets its name into `ALONE` in `scripts/dev.py`. A limit that only stands for "at once" is none: say by the order of
+  events what has to come first, or measure what the thread itself has worked, with `thread_time`. Whoever only waits so that a test
+  does not hang waits for a minute, and for something that does not come by itself in that time.
 
 ## The code
 
@@ -158,6 +164,8 @@ them but that each rule is held once, where it costs least.
   `src/remote/` is a program of its own, `simpleharness-remote`: it keeps this computer connected to the person's relay, gives the
   runner here to their other computers and lets a window here work with the runner of another one.
 - `crates/sealed`: the encryption between two devices, X25519 and ML-KEM-768 together, and what goes to the relay beside it.
+- `crates/devices`: how a computer or a phone meets the others over the relay: `line.rs` and `joins.rs` for the codes, `keeper.rs` for the
+  connection. It is all that `core` and `ios` share besides `link`, and knows neither chats nor windows. Skill: `core-code`.
 - `crates/relay`: the relay, a small server that passes on what it cannot read. `pack.py` there builds it for Linux.
 - `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
   of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.
@@ -167,7 +175,8 @@ them but that each rule is held once, where it costs least.
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer: `simpleharness.exe --computer <id> <name>` is a window for one, and `known.elsewhere()` names it. Five exceptions.
+  another computer. The window holds a `Desk` for each, `src/computers.rs`, and one way over all of them, `src/way.rs`;
+  `known.elsewhere()` names the computer if it is another one. `simpleharness.exe --computer <id> <name>` is a window for one alone. Five exceptions.
   It starts `simpleharness-remote` and asks it for the devices, `src/devices.rs`, and starts itself for the window of another
   computer. On Windows it finds the folder of the data, `src/data.rs`, for no runner can start
   without it: it reads and writes the small file that names it, `data-folder.json`, and makes the first folder. Its panics go into `faults.txt` and `crash.json` in the folder of the data, and at its start it looks
@@ -177,9 +186,10 @@ them but that each rule is held once, where it costs least.
   for a title or for what is in one, and it has Explorer open a chat. On a Mac, where it is `simpleharness --on-screen`, it asks for the
   titles of its own windows alone, by which the hands know them, and all is in points there, with a scale of 1. In its tests, but for those named `live_...`, it stands on
   made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
-- `crates/ios`: the app on an iPhone, on `ui`. So far it is only what the page `iPhone - Screens` shows, with made-up chats and no
-  runner. What does nothing yet or only pretends calls `Stub::....stands_in()` and has its line in `docs/ios-stubs.md`; a test holds
-  the two together, so a stub that is built goes from both. Skill: `lurq-app-code`.
+- `crates/ios`: the app on an iPhone, on `ui` and `devices`. What it and a runner say to each other is `src/phone.rs` of `link`, a format of
+  its own that a runner of another version understands as well, and `src/remote/phones/` of `core` answers it. What only iOS can do, such as
+  the camera and Face ID, stands behind the trait `System`, and the relay behind `Reaches`: in its tests `support/iphone.rs`, `relay.rs`
+  and `computer.rs` play these. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/`, `crates/app/i18n/en/` or `crates/ios/i18n/en/`, a file for each
   file of components or screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`

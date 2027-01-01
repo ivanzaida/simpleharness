@@ -274,7 +274,7 @@ fn nobody_works_in(kit: &Kit, row: &Row) -> Result<(), String> {
   if row.top.is_empty() {
     return Ok(());
   }
-  match rooms.all_running_below(top) {
+  match rooms.all_running_below(top, &[]) {
     0 => {}
     1 => {
       return Err(
@@ -287,11 +287,12 @@ fn nobody_works_in(kit: &Kit, row: &Row) -> Result<(), String> {
       ));
     }
   }
-  match rooms.helper_in(top) {
+  match rooms.helper_in(top, &[]) {
     Some((chat, helper)) if chat == kit.chat => Err(format!(
       "It was not deleted: helper {helper} works in it. Wait until it is done, or stop it with `helpers`."
     )),
-    Some((chat, _)) => Err(format!("It was not deleted: a helper of chat {chat} works in it.")),
+    // Its number is not told, for it can be one of another project.
+    Some(_) => Err("It was not deleted: a helper of another chat works in it.".into()),
     None => Ok(()),
   }
 }
@@ -361,6 +362,9 @@ async fn find(kit: &Kit, branch: &str) -> Result<WorktreeId, String> {
 async fn of_somebody_else(kit: &Kit, row: &Row, branch: &str) -> Result<String, WorktreeError> {
   let worktrees = &kit.parts().worktrees;
   let branch = shortened(branch);
+  if row.project != kit.project {
+    return Ok(format!("The worktree `{branch}` belongs to another project"));
+  }
   if kit.worktree.as_ref().is_some_and(|own| own.id == row.id) {
     return Ok(format!("`{branch}` is the worktree that this chat itself works in"));
   }

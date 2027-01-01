@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::mem;
 use std::sync::Arc;
 
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Signal};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
@@ -16,6 +16,7 @@ use simpleharness_ui::signals::{Truth, set};
 
 use crate::known::Attached;
 use crate::story::Turn;
+use crate::way::{Computer, Way};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Place {
@@ -33,6 +34,7 @@ pub enum Page {
   Agents,
   Usage,
   Servers,
+  Worktrees,
   Devices,
   /// By its folder.
   Project(String),
@@ -54,9 +56,11 @@ pub enum NamedAt {
 pub struct Places(Arc<PlacesInner>);
 
 struct PlacesInner {
+  /// That of this computer, if it is another one.
+  here: Option<Places>,
+  of: Computer,
+  way: Way,
   now: Signal<Place>,
-  leads: Signal<Leads>,
-  trail: Truth<Trail, (Place, Leads)>,
   asks: Signal<u64>,
   message_box: Signal<u64>,
   entry: ElementRef,
@@ -64,6 +68,8 @@ struct PlacesInner {
   to_entry: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
+  seen: Signal<bool>,
+  _follows: [Option<Effect>; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -72,41 +78,58 @@ pub struct Leads {
   pub forward: bool,
 }
 
-struct Trail {
-  now: Place,
-  back: Vec<Place>,
-  forward: Vec<Place>,
-}
-
-const TRAIL: usize = 100;
-
 impl Places {
   pub fn new(at: Place) -> Self {
-    let (now, leads) = (Signal::new(at.clone()), Signal::new(Leads::default()));
-    let trail = Trail {
-      now: at,
-      back: Vec::new(),
-      forward: Vec::new(),
+    Self::on(&Way::new(at), Computer::THIS, None)
+  }
+
+  pub fn beside(&self, of: Computer) -> Self {
+    Self::on(self.way(), of, Some(self.clone()))
+  }
+
+  fn on(way: &Way, of: Computer, here: Option<Self>) -> Self {
+    let in_front = Signal::new(false);
+    let follows = {
+      let (way, in_front) = (way.clone(), in_front.clone());
+      Effect::new(move || {
+        let (front, is_window_in_front) = (way.front().get(), way.is_window_in_front().get());
+        set(&in_front, is_window_in_front && front == of);
+      })
     };
-    let show = {
-      let (now, leads) = (now.clone(), leads.clone());
-      move |(place, leading)| {
-        set(&now, place);
-        set(&leads, leading);
+    let (seen, sees) = match here {
+      None => (in_front.clone(), None),
+      Some(_) => {
+        let (way, seen) = (way.clone(), Signal::new(false));
+        let shown = seen.clone();
+        let sees = Effect::new(move || {
+          let (stop, is_window_in_front) = (way.stop().get(), way.is_window_in_front().get());
+          let has_its_part = matches!(&stop.place, Place::Settings(page) if !matches!(page, Page::Project(_)));
+          set(&shown, is_window_in_front && (stop.at == of || has_its_part));
+        });
+        (seen, Some(sees))
       }
     };
     Self(Arc::new(PlacesInner {
-      now,
-      leads,
-      trail: Truth::new(trail, |trail| (trail.now.clone(), trail.leads()), show),
+      of,
+      way: way.clone(),
+      now: way.place_of(of),
       asks: Signal::new(0),
       message_box: Signal::new(1),
-      entry: ElementRef::new(),
+      entry: here
+        .as_ref()
+        .map_or_else(ElementRef::new, |here| here.entry_of_settings().clone()),
       beginning: ElementRef::new(),
       to_entry: Signal::new(0),
       renaming: Signal::new(None),
-      in_front: Signal::new(true),
+      in_front,
+      seen,
+      _follows: [Some(follows), sees],
+      here,
     }))
+  }
+
+  pub fn way(&self) -> &Way {
+    &self.0.way
   }
 
   pub fn now(&self) -> &Signal<Place> {
@@ -114,7 +137,7 @@ impl Places {
   }
 
   pub fn leads(&self) -> &Signal<Leads> {
-    &self.0.leads
+    self.0.way.leads()
   }
 
   /// Another number after every `go`, also after one to where one is already, of which `now` says nothing.
@@ -155,9 +178,25 @@ impl Places {
     &self.0.in_front
   }
 
+  /// Whether the window shows a page of this computer, also while the window itself is behind others.
+  pub fn are_shown(&self) -> bool {
+    self.0.way.front().get_untracked() == self.0.of
+  }
+
+  /// Also while the settings are in front, which have a part for each computer.
+  pub fn is_seen(&self) -> &Signal<bool> {
+    &self.0.seen
+  }
+
   pub fn go(&self, to: Place) {
+    // But for a project there is one page for all computers.
+    if let (Some(here), Place::Settings(page)) = (&self.0.here, &to)
+      && !matches!(page, Page::Project(_))
+    {
+      return here.go(to);
+    }
     let writes = !matches!(to, Place::Settings(_));
-    self.0.trail.change(|trail| trail.go(to));
+    self.0.way.go(self.0.of, to);
     self.0.asks.update(|asks| *asks += 1);
     if writes {
       self.to_message_box();
@@ -165,17 +204,15 @@ impl Places {
   }
 
   pub fn back(&self) {
-    let step = |Trail { now, back, forward }: &mut Trail| step(now, back, forward);
-    self.0.trail.change(step);
+    self.0.way.back();
   }
 
   pub fn forward(&self) {
-    let step = |Trail { now, back, forward }: &mut Trail| step(now, forward, back);
-    self.0.trail.change(step);
+    self.0.way.forward();
   }
 
   pub fn forget(&self, gone: impl Fn(&Place) -> bool) {
-    let is_elsewhere = self.0.trail.change(|trail| trail.forget(&gone));
+    let is_elsewhere = self.0.way.forget(self.0.of, &gone);
     let renaming = self.0.renaming.get_untracked();
     if renaming.is_some_and(|renaming| gone(&Place::Chat(renaming.chat))) {
       self.0.renaming.set(None);
@@ -188,67 +225,7 @@ impl Places {
 
   /// Of new chats only the last one is meant, for each was one of its own.
   pub fn becomes(&self, from: &Place, to: &Place) {
-    self.0.trail.change(|trail| trail.becomes(from, to));
-  }
-}
-
-impl Trail {
-  fn leads(&self) -> Leads {
-    Leads {
-      back: !self.back.is_empty(),
-      forward: !self.forward.is_empty(),
-    }
-  }
-
-  fn go(&mut self, to: Place) {
-    if self.now == to {
-      return;
-    }
-    self.forward.clear();
-    self.back.push(mem::replace(&mut self.now, to));
-    let many = self.back.len();
-    self.back.drain(..many.saturating_sub(TRAIL));
-  }
-
-  fn forget(&mut self, gone: impl Fn(&Place) -> bool) -> bool {
-    let Self { now, back, forward } = self;
-    for side in [&mut *back, &mut *forward] {
-      side.retain(|place| !gone(place));
-      side.dedup();
-    }
-    let is_gone = gone(now);
-    if is_gone {
-      *now = back.pop().unwrap_or(Place::NewChat { project: None });
-    }
-    // What stood on both sides of a place that is gone is one page now.
-    for side in [back, forward] {
-      while side.last() == Some(now) {
-        side.pop();
-      }
-    }
-    is_gone
-  }
-
-  fn becomes(&mut self, from: &Place, to: &Place) {
-    let Self { now, back, forward } = self;
-    let is_shown = now == from;
-    let same = back.iter_mut().rev().chain(forward.iter_mut().rev());
-    let many = match from {
-      Place::Chat(_) => usize::MAX,
-      _ => usize::from(!is_shown),
-    };
-    for place in same.filter(|place| *place == from).take(many) {
-      *place = to.clone();
-    }
-    if is_shown {
-      *now = to.clone();
-    }
-  }
-}
-
-fn step(now: &mut Place, from: &mut Vec<Place>, to: &mut Vec<Place>) {
-  if let Some(next) = from.pop() {
-    to.push(mem::replace(now, next));
+    self.0.way.becomes(self.0.of, from, to);
   }
 }
 
@@ -269,7 +246,7 @@ pub enum Pane {
   Tasks {
     task: Option<u32>,
   },
-  /// The runner remembers this, so it says nothing of the pages.
+  /// Of all pages, each of which has a tab. The runner remembers this, so it says nothing of them.
   Browser,
 }
 
@@ -300,11 +277,20 @@ struct Tab {
   came: u64,
 }
 
+/// Before all that have been in front, which begin with 1.
+const BEHIND: u64 = 0;
+
 /// Of one chat, without the proposed change, which goes with its question.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tabs {
   all: Vec<Tab>,
   is_open: bool,
+  /// By the person. Closed in another way, a page may open it again.
+  #[serde(skip)]
+  has_pages_put_away: bool,
+  /// It was open without a tab as the first one came behind, and goes on so until one comes to the front.
+  #[serde(skip)]
+  has_none_in_front: bool,
 }
 
 impl Tabs {
@@ -314,6 +300,13 @@ impl Tabs {
 
   fn find(&mut self, pane: &Pane) -> Option<&mut Tab> {
     self.all.iter_mut().find(|tab| tab.pane.is_like(pane))
+  }
+
+  /// The pages have ended with the window in which they were.
+  fn has_lost_the_pages(&mut self) {
+    let many = self.all.len();
+    self.all.retain(|tab| tab.pane != Pane::Browser);
+    self.is_open &= !self.all.is_empty() || many == 0;
   }
 
   fn is_as_if_never_opened(&self) -> bool {
@@ -331,15 +324,16 @@ pub struct KeptTabs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpenTabs {
   pub tabs: Arc<[Pane]>,
-  front: usize,
+  front: Option<usize>,
   /// It can be open without any tab.
   pub is_open: bool,
+  pub has_an_unseen_change: bool,
 }
 
 impl OpenTabs {
   /// Also while the pane is put away.
   pub fn front(&self) -> Option<&Pane> {
-    self.tabs.get(self.front)
+    self.tabs.get(self.front?)
   }
 
   pub fn shown(&self) -> Option<&Pane> {
@@ -386,6 +380,7 @@ pub struct Proposes {
   pub decided: Option<u64>,
   pub turn: Option<Turn>,
   pub outlives_turn: bool,
+  pub is_written_in: bool,
 }
 
 /// The identity is another one once the window has let go of a chat and it comes back. A new chat has no number.
@@ -393,6 +388,15 @@ pub struct Proposes {
 pub struct ChatHere {
   pub identity: u64,
   pub number: Option<ChatId>,
+}
+
+pub(crate) enum PagesLeft {
+  None,
+  WithTheOneInFront,
+  /// With the one in front its place among all tabs has gone, and the next one has that in which it was last seen.
+  WithOneFromBefore {
+    came: u64,
+  },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -413,6 +417,25 @@ impl Default for Room {
   }
 }
 
+pub const PANES: f32 = 400.0;
+pub const NARROWEST_PANES: f32 = 320.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Width {
+  pub wanted: f32,
+  /// The person has dragged the panes into the room of the details. Else the panes get narrower before the details go.
+  pub details_give_way: bool,
+}
+
+impl Default for Width {
+  fn default() -> Self {
+    Self {
+      wanted: PANES,
+      details_give_way: false,
+    }
+  }
+}
+
 #[derive(Clone)]
 pub struct Side(Arc<SideInner>);
 
@@ -422,6 +445,7 @@ struct SideInner {
   opened: Signal<OpenTabs>,
   asks: Signal<u64>,
   kept: Signal<Arc<KeptTabs>>,
+  width: Signal<Width>,
   large: Signal<bool>,
   opened_by_itself: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
@@ -432,6 +456,7 @@ struct SideInner {
   led: Signal<Option<Led>>,
   way_in: ElementRef,
   has_room_beside: Signal<bool>,
+  turned_from_pages: Signal<Option<u64>>,
 }
 
 #[derive(Default)]
@@ -462,6 +487,7 @@ struct ShownChange {
   waits: bool,
   came: u64,
   has_opened_the_pane: bool,
+  was_in_front: bool,
 }
 
 #[derive(Default)]
@@ -479,6 +505,23 @@ struct OnScreen {
 
 impl Default for Side {
   fn default() -> Self {
+    Self::with(Signal::new(true), Signal::new(true), Signal::new(Width::default()))
+  }
+}
+
+impl Side {
+  /// Of another computer in the same window: what the person wants of the window holds for all.
+  pub fn beside(&self) -> Self {
+    let SideInner {
+      sidebar,
+      details,
+      width,
+      ..
+    } = &*self.0;
+    Self::with(sidebar.clone(), details.clone(), width.clone())
+  }
+
+  fn with(sidebar: Signal<bool>, details: Signal<bool>, width: Signal<Width>) -> Self {
     let (opened, kept, large) = (
       Signal::new(OpenTabs::default()),
       Signal::new(Arc::<KeptTabs>::default()),
@@ -511,11 +554,12 @@ impl Default for Side {
       move |now| set(&shown, now)
     };
     Self(Arc::new(SideInner {
-      sidebar: Signal::new(true),
-      details: Signal::new(true),
+      sidebar,
+      details,
       opened,
       asks: Signal::new(0),
       kept,
+      width,
       large,
       opened_by_itself,
       stand: Truth::new(Stand::default(), Stand::says, show),
@@ -526,11 +570,10 @@ impl Default for Side {
       led,
       way_in: ElementRef::new(),
       has_room_beside: Signal::new(true),
+      turned_from_pages: Signal::new(None),
     }))
   }
-}
 
-impl Side {
   fn change<R>(&self, change: impl FnOnce(&mut Stand) -> R) -> R {
     self.0.stand.change(|stand| {
       let before = (stand.identity(), stand.own.is_open);
@@ -540,6 +583,7 @@ impl Side {
         true => stand.opened_by_itself && stand.own.is_open,
         false => stand.was_opened_by_the_change(),
       };
+      stand.looks_what_is_in_front();
       answer
     })
   }
@@ -555,6 +599,20 @@ impl Side {
 
   pub fn opened(&self) -> &Signal<OpenTabs> {
     &self.0.opened
+  }
+
+  /// What the person wants for all chats. In a window without room for it the panes are narrower.
+  pub fn width(&self) -> &Signal<Width> {
+    &self.0.width
+  }
+
+  pub fn widen(&self, wanted: f32, details_give_way: bool) {
+    let wanted = if wanted.is_finite() { wanted } else { PANES };
+    let width = Width {
+      wanted: wanted.max(NARROWEST_PANES),
+      details_give_way,
+    };
+    set(&self.0.width, width);
   }
 
   pub fn large(&self) -> &Signal<bool> {
@@ -592,13 +650,31 @@ impl Side {
     &self.0.room
   }
 
+  /// Names the chat in this window each time the person turns to a tab that holds no page, just before it comes to the front.
+  pub(crate) fn turned_from_pages(&self) -> &Signal<Option<u64>> {
+    &self.0.turned_from_pages
+  }
+
+  fn is_turned_to(&self, pane: &Pane) {
+    if *pane != Pane::Browser {
+      self.turns_from_pages();
+    }
+  }
+
+  fn turns_from_pages(&self) {
+    let chat = self.0.stand.look(Stand::identity);
+    self.0.turned_from_pages.set(Some(chat));
+  }
+
   pub fn open(&self, pane: Pane) {
+    self.is_turned_to(&pane);
     self.change(|stand| stand.open(pane));
     self.0.asks.update(|asks| *asks += 1);
   }
 
   /// To a tab that is there. A change that has come by itself still goes after its turn, while one that was opened stays.
   pub fn goes_to(&self, pane: Pane) {
+    self.is_turned_to(&pane);
     self.change(|stand| stand.goes_to(pane));
     self.0.asks.update(|asks| *asks += 1);
   }
@@ -616,15 +692,30 @@ impl Side {
     &self.0.has_room_beside
   }
 
-  /// Without the person having asked for it, so it lies over nothing that they read or write. In a chat that is not shown it
-  /// is there when they come.
-  pub(crate) fn opens_by_itself(&self, chat: ChatHere, pane: Pane) {
+  pub(crate) fn is_of(&self, chat: ChatHere) -> bool {
+    self.0.stand.look(|stand| stand.identity() == chat.identity)
+  }
+
+  pub(crate) fn lets_a_page_come(&self, chat: ChatHere) -> bool {
     let has_room = self.0.has_room_beside.get_untracked();
-    self.change(|stand| stand.opens_by_itself(chat, pane, has_room));
+    self.is_of(chat) && self.0.stand.look(|stand| stand.lets_a_page_come(has_room))
+  }
+
+  pub(crate) fn a_page_comes(&self, chat: ChatHere) {
+    self.change(|stand| {
+      if stand.identity() == chat.identity {
+        stand.open(Pane::Browser);
+      }
+    });
+  }
+
+  pub(crate) fn has_a_page(&self, chat: ChatHere) {
+    self.change(|stand| stand.has_a_page(chat));
   }
 
   /// `from` may go while the pane is open, and come again.
   pub fn lead_into(&self, pane: Pane, from: &ElementRef) {
+    self.is_turned_to(&pane);
     let into = pane.clone();
     let came_from = self.change(|stand| {
       let came_from = stand.comes_from(&pane);
@@ -640,6 +731,9 @@ impl Side {
   }
 
   pub fn leaves(&self, led: &Led) {
+    if led.into == Pane::Browser && led.leaves_another_tab() {
+      self.turns_from_pages();
+    }
     self.change(|stand| stand.leaves(led));
   }
 
@@ -658,6 +752,26 @@ impl Side {
 
   pub fn close(&self, pane: &Pane) {
     self.change(|stand| stand.close(pane));
+  }
+
+  /// `pages` is asked while nothing else can change the tabs, so that whoever comes last goes by what is there then.
+  pub(crate) fn goes_with_the_pages(&self, chat: ChatHere, pages: impl FnOnce() -> PagesLeft) {
+    let has_room = self.0.has_room_beside.get_untracked();
+    self.change(|stand| match pages() {
+      PagesLeft::None => stand.closes_in(chat, &Pane::Browser),
+      PagesLeft::WithTheOneInFront => stand.goes_on_with_pages(chat, has_room),
+      PagesLeft::WithOneFromBefore { came } => {
+        stand.goes_on_with_pages(chat, has_room);
+        if let Some(pages) = stand.tabs_of(chat).find(&Pane::Browser) {
+          pages.came = came;
+        }
+      }
+    });
+  }
+
+  /// The place of the page in front of the others among all tabs of this chat: the higher, the later one turned to it.
+  pub(crate) fn pages_came(&self, chat: ChatHere) -> u64 {
+    self.0.stand.look(|stand| stand.pages_came(chat))
   }
 
   /// In front, whatever is chosen in it. `shows` is for this very one.
@@ -684,8 +798,9 @@ impl Side {
   }
 
   pub(crate) fn follows(&self, proposes: &Proposes) {
+    let has_room = self.0.has_room_beside.get_untracked();
     let (has_opened, is_decided) = self.change(|stand| {
-      let has_opened = stand.follows(proposes);
+      let has_opened = stand.follows(proposes, has_room);
       (has_opened, stand.change.shown.is_some_and(|shown| !shown.waits))
     });
     if has_opened {
@@ -702,7 +817,9 @@ impl Side {
     &self.0.kept
   }
 
-  pub(crate) fn put(&self, here: ChatHere, kept: KeptTabs) {
+  pub(crate) fn put(&self, here: ChatHere, mut kept: KeptTabs) {
+    let all = kept.of_chats.values_mut().chain(kept.of_new_chats.values_mut());
+    all.for_each(Tabs::has_lost_the_pages);
     self.change(|stand| {
       stand.of_chats = kept.of_chats;
       stand.of_new_chats = kept.of_new_chats;
@@ -758,7 +875,42 @@ impl Stand {
   }
 
   fn has_the_change_in_front(&self) -> bool {
-    self.change.is_in_front_of(&self.own)
+    !self.own.has_none_in_front && self.change.is_in_front_of(&self.own)
+  }
+
+  fn has_no_tabs(&self) -> bool {
+    self.own.all.is_empty() && self.change.shown.is_none()
+  }
+
+  fn looks_what_is_in_front(&mut self) {
+    self.own.has_pages_put_away &= !self.own.is_open;
+    self.own.has_none_in_front &= self.own.is_open && !self.has_no_tabs();
+    if self.own.is_open && !self.own.has_none_in_front {
+      self.ranks_what_is_in_front();
+    }
+    let is_seen = self.own.is_open && self.has_the_change_in_front();
+    if let Some(shown) = &mut self.change.shown {
+      shown.was_in_front |= is_seen;
+    }
+  }
+
+  /// A pane can open with tabs that all came behind. Without a rank of its own the one in front would give way to the next of them.
+  fn ranks_what_is_in_front(&mut self) {
+    if self.next() > BEHIND + 1 {
+      return;
+    }
+    let came = match &mut self.change.shown {
+      Some(shown) => Some(&mut shown.came),
+      None => self.own.all.last_mut().map(|tab| &mut tab.came),
+    };
+    if let Some(came) = came {
+      *came = BEHIND + 1;
+    }
+  }
+
+  /// Large it lies over the chat as well.
+  fn stands_beside(&self, has_room: bool) -> bool {
+    has_room && !(self.is_large && self.own.is_open)
   }
 
   fn opened(&self) -> OpenTabs {
@@ -770,23 +922,29 @@ impl Stand {
     let (tabs, came): (Vec<Pane>, Vec<u64>) = own.chain(change).unzip();
     let front = came.iter().enumerate().max_by_key(|(_, came)| **came);
     OpenTabs {
-      front: front.map_or(0, |(at, _)| at),
+      front: front.map(|(at, _)| at).filter(|_| !self.own.has_none_in_front),
       tabs: tabs.into(),
       is_open: self.own.is_open,
+      has_an_unseen_change: self
+        .change
+        .shown
+        .is_some_and(|shown| shown.waits && !shown.was_in_front),
     }
   }
 
   fn open(&mut self, pane: Pane) {
     let next = self.next();
+    if !matches!(pane, Pane::Proposed { .. }) {
+      self.goes_from_the_change();
+    }
+    let was_in_front = self.own.is_open && self.has_the_change_in_front();
     // It may have been said while there was none.
     self.is_large &= self.own.is_open;
-    self.own.is_open = true;
+    (self.own.is_open, self.own.has_none_in_front) = (true, false);
     if let Pane::Proposed { question } = pane {
-      let was_in_front = self.has_the_change_in_front();
       self.change.is_asked_for(question, next, was_in_front);
       return;
     }
-    self.goes_from_the_change();
     match self.own.find(&pane) {
       Some(tab) => *tab = Tab { pane, came: next },
       None => self.own.all.push(Tab { pane, came: next }),
@@ -809,8 +967,21 @@ impl Stand {
     self.is_closed_without_tabs();
   }
 
+  fn closes_in(&mut self, chat: ChatHere, pane: &Pane) {
+    if chat.identity == self.identity() {
+      self.close(pane);
+      return;
+    }
+    let change = chat.number.and_then(|number| self.changes_of_chats.get(&number));
+    let has_change = change.is_some_and(|change| change.shown.is_some());
+    let tabs = self.of_another(chat);
+    tabs.all.retain(|tab| !tab.pane.is_like(pane));
+    tabs.is_open &= has_change || !tabs.all.is_empty();
+    tabs.has_none_in_front &= tabs.is_open;
+  }
+
   fn is_closed_without_tabs(&mut self) {
-    if self.own.all.is_empty() && self.change.shown.is_none() {
+    if self.has_no_tabs() {
       self.own.is_open = false;
       self.is_large = false;
     }
@@ -819,10 +990,11 @@ impl Stand {
   fn put_away(&mut self) {
     self.goes_from_the_change();
     self.own.is_open = false;
+    self.own.has_pages_put_away = self.own.find(&Pane::Browser).is_some();
   }
 
   fn goes_from_the_change(&mut self) {
-    if self.has_the_change_in_front() {
+    if self.own.is_open && self.has_the_change_in_front() {
       self.change.is_put_behind();
     }
     if let Some(shown) = &mut self.change.shown {
@@ -847,6 +1019,8 @@ impl Stand {
       is_another_tab,
       its_tab_had_come,
     } = led.came_from;
+    // The page stays, and with it its tab.
+    let its_tab_had_come = its_tab_had_come.or((led.into == Pane::Browser).then_some(BEHIND));
     if its_tab_had_come.is_none() {
       self.close(&led.into);
     }
@@ -866,21 +1040,24 @@ impl Stand {
     }
   }
 
-  fn follows(&mut self, proposes: &Proposes) -> bool {
+  fn follows(&mut self, proposes: &Proposes, has_room: bool) -> bool {
     if proposes.chat != self.identity() {
       return false;
     }
     let (had_change, was_in_front) = (self.change.shown, self.has_the_change_in_front());
     let (next, is_seen) = (self.next(), was_in_front && self.own.is_open);
-    let comes_forward = self.change.follows(proposes, next, is_seen);
+    let was_empty = self.own.is_open && self.has_no_tabs();
+    let may_come = !proposes.is_written_in && self.stands_beside(has_room);
+    let comes_forward = self.change.follows(proposes, may_come.then_some(next), is_seen);
     if comes_forward {
       // It may have been said while there was none.
       self.is_large &= self.own.is_open;
       if let Some(shown) = &mut self.change.shown {
         shown.has_opened_the_pane |= !self.own.is_open;
       }
-      self.own.is_open = true;
+      (self.own.is_open, self.own.has_none_in_front) = (true, false);
     }
+    self.own.has_none_in_front |= was_empty && !comes_forward;
     if let Some(gone) = had_change.filter(|_| self.change.shown.is_none()) {
       if gone.has_opened_the_pane && was_in_front {
         self.own.is_open = false;
@@ -890,25 +1067,50 @@ impl Stand {
     comes_forward
   }
 
-  fn opens_by_itself(&mut self, chat: ChatHere, pane: Pane, has_room: bool) {
-    if chat.identity != self.identity() {
-      let tabs = self.of_another(chat);
-      if tabs.find(&pane).is_some() {
-        return;
-      }
-      tabs.is_open = true;
-      let mut own = mem::take(tabs);
-      let mut none = Change::default();
-      let change = chat.number.and_then(|number| self.changes_of_chats.get_mut(&number));
-      comes_by_itself(&mut own, change.unwrap_or(&mut none), pane);
-      *self.of_another(chat) = own;
-      return;
+  fn lets_a_page_come(&self, has_room: bool) -> bool {
+    let has_put_them_away = self.own.has_pages_put_away && self.own.all.iter().any(|tab| tab.pane == Pane::Browser);
+    self.stands_beside(has_room) && !has_put_them_away
+  }
+
+  /// A window can open at the moment in which the last page closes.
+  fn goes_on_with_pages(&mut self, chat: ChatHere, has_room: bool) {
+    let is_gone = chat.identity == self.identity() && self.own.find(&Pane::Browser).is_none();
+    match is_gone && self.lets_a_page_come(has_room) {
+      true => self.open(Pane::Browser),
+      false => self.has_a_page(chat),
     }
-    if !has_room || (self.is_large && self.own.is_open) || self.own.find(&pane).is_some() {
-      return;
+  }
+
+  fn has_a_page(&mut self, chat: ChatHere) {
+    let change = match chat.identity == self.identity() {
+      true => Some(&self.change),
+      false => chat.number.and_then(|number| self.changes_of_chats.get(&number)),
+    };
+    let has_change = change.is_some_and(|change| change.shown.is_some());
+    let tabs = self.tabs_of(chat);
+    if tabs.find(&Pane::Browser).is_none() {
+      tabs.has_none_in_front |= tabs.is_open && tabs.all.is_empty() && !has_change;
+      let (pane, came) = (Pane::Browser, BEHIND);
+      tabs.all.push(Tab { pane, came });
     }
-    self.own.is_open = true;
-    comes_by_itself(&mut self.own, &mut self.change, pane);
+  }
+
+  fn tabs_of(&mut self, chat: ChatHere) -> &mut Tabs {
+    match chat.identity == self.identity() {
+      true => &mut self.own,
+      false => self.of_another(chat),
+    }
+  }
+
+  fn pages_came(&self, chat: ChatHere) -> u64 {
+    let of_chat = || chat.number.and_then(|number| self.of_chats.get(&number));
+    let tabs = match chat.identity == self.identity() {
+      true => Some(&self.own),
+      // As long as a chat is not turned to, its tabs can still be those of a new one.
+      false => self.of_new_chats.get(&chat.identity).or_else(of_chat),
+    };
+    let pages = tabs.and_then(|tabs| tabs.all.iter().find(|tab| tab.pane == Pane::Browser));
+    pages.map_or(BEHIND, |tab| tab.came)
   }
 
   fn was_opened_by_the_change(&self) -> bool {
@@ -979,22 +1181,11 @@ impl Stand {
   }
 }
 
-fn comes_by_itself(tabs: &mut Tabs, change: &mut Change, pane: Pane) {
-  let latest = tabs.latest();
-  let came = change.shown.map_or(latest, |shown| shown.came.max(latest)) + 1;
-  tabs.all.push(Tab { pane, came });
-  if let Some(shown) = &mut change.shown
-    && shown.waits
-    && shown.came > latest
-  {
-    shown.came = came + 1;
-  }
-}
-
 impl Change {
   fn is_in_front_of(&self, tabs: &Tabs) -> bool {
     let latest = tabs.latest();
-    self.shown.is_some_and(|shown| shown.came > latest)
+    // Of those that were never in front it is the last one.
+    self.shown.is_some_and(|shown| shown.came >= latest)
   }
 
   fn left_out_of(&self, tabs: &Tabs) -> Tabs {
@@ -1025,6 +1216,7 @@ impl Change {
       waits: true,
       came,
       has_opened_the_pane: false,
+      was_in_front: true,
     });
     self.shown = Some(ShownChange {
       came,
@@ -1034,8 +1226,8 @@ impl Change {
     (self.closed_in, self.put_behind_in) = (None, None);
   }
 
-  /// Whether it has come to the front. One that is seen gives its place to the next.
-  fn follows(&mut self, proposes: &Proposes, came: u64, is_seen: bool) -> bool {
+  /// Whether it has come to the front, for which it needs `came`. One that is seen gives its place to the next.
+  fn follows(&mut self, proposes: &Proposes, came: Option<u64>, is_seen: bool) -> bool {
     self.turn = proposes.turn.map(|turn| turn.number);
     let is_unwanted = self.closed_in == Some(self.turn);
     let stays_behind = self.put_behind_in == Some(self.turn);
@@ -1045,21 +1237,23 @@ impl Change {
     };
     let before = self.shown;
     let is_another = before.is_none_or(|before| before.question != question);
-    let comes_forward = is_another && !stays_behind && !(is_seen && before.is_some());
+    let came = came.filter(|_| is_another && !stays_behind && !(is_seen && before.is_some()));
     let shown = before.unwrap_or(ShownChange {
       question,
       opened_by_itself: true,
       waits: true,
-      came: 0,
+      came: BEHIND,
       has_opened_the_pane: false,
+      was_in_front: false,
     });
     self.shown = Some(ShownChange {
       question,
       waits: true,
-      came: if comes_forward { came } else { shown.came },
+      came: came.unwrap_or(shown.came),
+      was_in_front: shown.was_in_front && !is_another,
       ..shown
     });
-    comes_forward
+    came.is_some()
   }
 }
 
@@ -1094,6 +1288,11 @@ pub enum Dialog {
   Folder {
     folder: Folder,
     /// Without one the folder becomes a project itself.
+    trusted_by: Option<String>,
+    takes_draft: bool,
+  },
+  /// On another computer, where this one's own dialog cannot look.
+  ChooseFolder {
     trusted_by: Option<String>,
     takes_draft: bool,
   },
@@ -1168,6 +1367,12 @@ pub enum Dialog {
     name: String,
   },
   AddDevice,
+  NamePhone {
+    device: String,
+    name: String,
+    /// It has just come in, and is not named anew.
+    is_new: bool,
+  },
   RemoveDevice {
     device: String,
     name: String,

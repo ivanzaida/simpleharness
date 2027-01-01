@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use simpleharness_core::storage::{Step, Stopped, clears, fits, look, moves, settles, size};
+use simpleharness_core::storage::{Step, Stopped, WorkedIn, clears, fits, look, moves, settles, size};
 use simpleharness_link::data_folder::{DATABASE, FILE, Home, rights};
 use tempfile::TempDir;
 
@@ -342,7 +342,7 @@ fn storage_that_was_put_in_place_is_no_longer_ours_to_delete() {
 }
 
 #[test]
-fn storage_never_goes_into_a_project() {
+fn storage_never_goes_into_a_project_or_a_folder_that_one_trusts() {
   let pc = Pc::new();
   let all = pc.all.path();
   let project = all.join("project");
@@ -360,44 +360,58 @@ fn storage_never_goes_into_a_project() {
     all.join(r"PROJECT\pictures"),
     Path::new(r"\\?\").join(&inside),
   ];
-  for own in [&project, &project_by_link, &all.join("Project")] {
-    let projects = [all.join("gone"), own.clone()];
+  let other = WorkedIn::Project(all.join("gone"));
+  let spelled = [project.clone(), project_by_link, all.join("Project")];
+  let cases = spelled.iter().flat_map(|own| {
+    [
+      (own, WorkedIn::Project(own.clone()), "storage.in_project"),
+      (own, WorkedIn::Trusted(own.clone()), "storage.in_trusted"),
+    ]
+  });
+  for (own, one, key) in cases {
+    let worked_in = [other.clone(), one];
     for chosen in &chosen {
-      let why = look(&pc.old, chosen, &projects, 0).unwrap_err();
-      assert_eq!(why.key, "storage.in_project", "{chosen:?} in {own:?}");
+      let why = look(&pc.old, chosen, &worked_in, 0).unwrap_err();
+      assert_eq!(why.key, key, "{chosen:?} in {own:?}");
       assert!(why.sentence.contains(own.to_str().unwrap()), "{}", why.sentence);
     }
     for to in [&inside, &project.join(r"simpleharness\data")] {
-      let moved = moves(&pc.home(), &pc.old, to, &projects, &|step| {
+      let moved = moves(&pc.home(), &pc.old, to, &worked_in, &|step| {
         assert_eq!(step, Step::Waits);
         true
       });
       let Err(Stopped::Failed(why)) = moved else {
         panic!("it moved to {to:?}")
       };
-      assert_eq!(why.key, "storage.in_project", "{to:?}");
+      assert_eq!(why.key, key, "{to:?}");
     }
   }
   assert_eq!((seen(&pc.old), seen(&project)), before);
   assert_eq!(pc.home().find().unwrap(), pc.old);
 
-  let to_come = all.join(r"disk\simpleharness");
+  let to_come = WorkedIn::Project(all.join(r"disk\simpleharness"));
   fs::write(all.join(r"disk\photo.png"), "photo").unwrap();
   let why = look(&pc.old, &all.join("disk"), &[to_come], 0).unwrap_err();
   assert_eq!(why.key, "storage.in_project", "one whose folder is not there now");
 }
 
 #[test]
-fn storage_goes_beside_a_project_also_if_its_name_begins_the_same() {
+fn storage_goes_beside_and_around_where_agents_work() {
   let pc = Pc::new();
   let all = pc.all.path();
-  let projects = [all.join("project")];
-  let beside = all.join("project 2");
+  let (beside, around) = (all.join("project 2"), all.join("around"));
+  let worked_in = [
+    WorkedIn::Project(all.join("project")),
+    WorkedIn::Project(around.join("project")),
+    WorkedIn::Trusted(around.join("trusted")),
+  ];
   fs::create_dir(&beside).unwrap();
-  let to = look(&pc.old, &beside, &projects, 0).unwrap().folder;
-  assert_eq!(Path::new(&to), beside);
+  fs::create_dir_all(around.join("trusted")).unwrap();
+  let goes_to = |chosen: &Path| PathBuf::from(look(&pc.old, chosen, &worked_in, 0).unwrap().folder);
+  assert_eq!(goes_to(&beside), beside, "its name only begins the same");
+  assert_eq!(goes_to(&around), around.join(r"simpleharness\data"));
   let before = seen(&pc.old);
-  moves(&pc.home(), &pc.old, &beside, &projects, &|_| true).unwrap();
+  moves(&pc.home(), &pc.old, &beside, &worked_in, &|_| true).unwrap();
   assert_eq!(seen(&beside), before);
 }
 

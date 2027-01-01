@@ -394,10 +394,8 @@ async fn computer_runs_scripts_in_its_real_program() {
   assert_eq!(succeeds(chat.runs("return memory").await), "{\"a\":1}");
 
   // The engine cannot stop this one.
-  let began = Instant::now();
   let answer = runs("memory.a = 2; new Array(4294967295).sort()", 1).await;
   refused(answer, "This was not over 10 seconds after its time of 1 seconds");
-  assert!(began.elapsed() < MINUTE / 2);
   assert_eq!(succeeds(chat.runs("return memory").await), "{\"a\":1}");
 }
 

@@ -14,6 +14,7 @@ use simpleharness_ui::rows::{Entry, card, row};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::{agent_symbol, in_one_line};
 
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
@@ -140,7 +141,13 @@ impl Component for RemoveAccount {
         .id("cancel")
         .on_click(presses.once("cancel", move || dialogs.close(&opened)))
     };
-    question(ctx, &opened, &words.t("agents.remove.title"))
+    let title = names::title(
+      &words,
+      &self.desk,
+      "agents.remove.title",
+      "computers.dialogs.remove_account",
+    );
+    question(ctx, &opened, &title)
       .id("remove-account")
       .child(
         come_and_go("body")

@@ -111,6 +111,11 @@ uses: {
 - **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
   question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
   for the chat keeps the names of files.
+- **A secret that you type after the command**, as in `/deploy <secret>`, reaches the script as you wrote it, in `args`. Your message, the
+  title of the chat and all that is saved have `[hidden]` for it, and so has what the script shows, keeps or sends, as if a program had
+  been given the value. If you go back, the box has the text with `[hidden]`, and the command does not begin until you have written the
+  value there again. If the secrets cannot be read, it does not begin and says why. This is for secrets that the app knows, and for what
+  you have sent: a text that is still in the box is saved as you wrote it.
 - **If a secret is not there**, "Add secret" opens with its name. The command goes on once it is saved, and gets the error `denied` if you
   close that.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.
@@ -239,7 +244,8 @@ One you start can wait for an agent, which can call a second command while the f
   it. Once it has its line in the chat, that says what became of it, also that you have not allowed it.
 - **In the chat.** A command you start stands there as your message, with all that you wrote, also while it waits for its first question.
   It is no turn. Below it is one line, folded: "Running /name 10 s", then "Ran /name 14 s". Opened, it shows whose command it is and each of
-  its steps, and of a fault the file and the line. The reason of a fault stands under the line, in the words of the command.
+  its steps, and of a fault the file and the line. The reason of a fault stands below all that it has shown, in the words of the command.
+  One that was stopped before it began says "Run /name" with "not started".
   No agent is told of any of it: else a command could give it orders without having asked for that. What it says with `chat.send` the
   agent gets with a line that names the command and says that you have not written it yourself.
 - **What it shows** stands below that line, one after the other.
@@ -248,8 +254,10 @@ One you start can wait for an agent, which can call a second command while the f
     and the checks and limits are those of `read_file`. One that is too large, broken or not there throws, with the reason. The picture
     is kept with the chat, also when the file is gone.
   - `show({ markdown: "**Done.**" })`, or that object returned, is drawn like the reply of an agent: headings, lists, tables, code,
-    links, and pictures as `![Lion](generated-images/lion.jpg)`. For these hold the rules of a reply in the mode of the chat, so one from
-    the web can wait for "Show". A file has to be in `uses.project.read` besides, else there is only its name.
+    links, and pictures as `![Lion](generated-images/lion.jpg)`. One from the web waits for
+    "Show" in every mode, also in Autopilot, with its whole address to be seen, for an address can carry away what the command has read.
+    Only one from a site that you allowed in this chat loads by itself. A file has to be in `uses.project.read`, else there is only
+    its name.
   - One object holds either `image` or `markdown`; both throw. `you.tell` always shows plain text.
 - **One after the other.** Commands you start wait for each other. Calls by agents in the chat have their own queue. While an agent works, the message of a command
   waits as one of yours does, and begins a turn of its own. After 20 turns without a word from you the chat waits for you, as it does

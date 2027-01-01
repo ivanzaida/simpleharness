@@ -71,7 +71,10 @@ impl Played {
       until: None,
     };
     self.tell(News::Limits(vec![limit(before)]));
-    self.tell(News::Show(Url::parse("https://example.com").unwrap()));
+    self.tell(News::SignInAt {
+      page: Url::parse("https://example.com").unwrap(),
+      to: SignInTo::Account("codex".to_owned()),
+    });
     news.into_iter().for_each(|news| self.tell(news));
     let began = Instant::now();
     while self.0.shown.load(Ordering::Acquire) == before {
@@ -124,6 +127,7 @@ fn entry(chat: ChatId, look: u64, number: u64) -> News {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   };
   let next = Next::Entries(vec![entry]);
   News::Next { chat, look, next }

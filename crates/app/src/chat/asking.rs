@@ -18,9 +18,10 @@ use crate::chat::comes::{WasOpen, comes};
 use crate::chat::proposed_plan::{PlanCard, PlanCardProps};
 use crate::chat::question::{QuestionCard, QuestionCardProps};
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat};
+use crate::known::{Known, OpenChat, Opening};
 use crate::place::{Places, Proposes, Side};
 use crate::story::{Asked, Helper, Key, Line, Run, Says};
+use crate::web::pages::Pages;
 
 const STAYS: Duration = Duration::from_millis(400);
 
@@ -126,6 +127,10 @@ struct Answered {
   asked: Arc<Asked>,
 }
 
+pub fn has_a_card(chat: &OpenChat) -> bool {
+  oldest(chat).is_some() || answered(chat).get().is_some()
+}
+
 fn answered(chat: &OpenChat) -> Signal<Option<Arc<Answered>>> {
   chat.own(Key::Entry(0))
 }
@@ -200,6 +205,12 @@ pub fn first_in_a_page(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {
     .cloned()
 }
 
+/// Also before the window knows it.
+pub fn may_have_to_decide(chat: &OpenChat) -> bool {
+  let (opening, oldest) = (chat.opening.get(), oldest(chat));
+  opening == Opening::Reading || oldest.is_some()
+}
+
 /// `None` for the agent of the chat itself.
 pub fn name_of(chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
   let number = who.helper?;
@@ -233,19 +244,21 @@ fn helper_and_agent(words: &Words, chat: &OpenChat, who: &Who) -> Option<Arc<str
 
 /// For the desk. As an effect of the row it would write while the page is built, and all around the row would be built twice.
 #[must_use = "it holds only as long as this is kept"]
-pub fn follows_what_is_proposed(known: Known, side: Side) -> Effect {
+pub fn follows_what_is_proposed(known: Known, side: Side, pages: Pages) -> Effect {
   Effect::new(move || {
     let chat = known.shown().get();
     let (asked, decided) = (chat.asked.get(), chat.decided.get());
     let next = first(&asked).filter(|asked| can_be_compared(&asked.question));
-    side.follows(&Proposes {
+    let proposes = Proposes {
       chat: chat.identity,
       open: asked.iter().map(|asked| asked.number).collect(),
       next: next.map(|asked| asked.number),
       decided: decided.as_ref().map(|decided| decided.asked.number),
       turn: chat.turn.get(),
       outlives_turn: decided.is_some_and(|decided| outlives_the_turn(&chat, &decided.asked.who)),
-    });
+      is_written_in: pages.is_somebody_writing_in(&chat),
+    };
+    pages.lose_the_keys_if_hidden(&chat, || side.follows(&proposes));
   })
 }
 
