@@ -370,6 +370,8 @@ impl Inside {
   }
 
   async fn picture(&self, shot: Shot) -> Result<Read, NotDone> {
+    // A page that nobody sees draws nothing, and a picture of it would never come.
+    let _awake = self.0.page.stay_awake();
     let is_whole = shot != Shot::InSight;
     let part = match &shot {
       Shot::InSight => None,
@@ -378,7 +380,14 @@ impl Inside {
     };
     let before = self.may_be_shown(is_whole).await?;
     let ratio = self.run("ratio()").await?.what.as_f64().filter(|ratio| *ratio > 0.0);
-    let (picture, is_cut) = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await?;
+    let taken = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await;
+    let (picture, is_cut) = match taken {
+      Err(why) if why == NotDone::Never(words::NO_ANSWER.into()) => {
+        self.run("now()").await?;
+        return Err(NotDone::Never(words::NOT_DRAWN.into()));
+      }
+      taken => taken?,
+    };
     // The page can have shown it since, or be another one by now.
     let after = self.may_be_shown(is_whole).await?;
     if after.address != before.address {
