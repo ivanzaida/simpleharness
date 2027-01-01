@@ -354,7 +354,7 @@ pub(in crate::hands) fn difference(before: &str, now: &str, tree: &Tree) -> Opti
   }
   let shorter = |text: String| (text.len() + 64 < now.len()).then_some(text);
   if now == before {
-    return shorter(format!("{root} [controls unchanged]"));
+    return shorter(format!("{} [controls unchanged]", tree.nodes.first()?.named()));
   }
   // A warning or a gap in the list has no control number to compare.
   fn lines(text: &str) -> Option<Vec<(u32, &str)>> {
@@ -398,7 +398,7 @@ pub(in crate::hands) fn difference(before: &str, now: &str, tree: &Tree) -> Opti
     text += &format!("\nNo longer listed: {}", gone.join(", "));
   }
   if at.is_empty() {
-    text += &format!("\n{root}");
+    text += &format!("\n{}", tree.nodes.first()?.named());
   } else {
     let (cards, left) = with_their_cards(tree, &at, now.len());
     if left > 0 {
