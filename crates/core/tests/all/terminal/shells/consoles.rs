@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness_core::terminal::live::{Leaves, Live};
-use simpleharness_core::terminal::{Shell, StartError, environment};
-use simpleharness_link::terminal::{Input, KEPT_LINES, Look, Runs, Size, View};
+use simpleharness_core::terminal::{Shell, StartError, end_left, environment};
+use simpleharness_link::terminal::{Input, KEPT_LINES, Look, Running, Runs, Size, View};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
 use tokio::time::sleep;
@@ -182,6 +182,22 @@ async fn terminal_says_what_runs_and_ends_all_that_works_in_it() {
     set.stage.ended(program).await;
   }
   assert!(set.stage.works(beside));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_takes_away_what_an_earlier_one_has_left_and_nothing_else() {
+  let set = Set::up().await;
+  set.types("start waits\r");
+  let program = started(&set.stage, 1).await;
+  set.runs(one_that("waits")).await;
+  let Runs::Programs(Running { since, .. }) = set.live.looks().await else {
+    panic!()
+  };
+  assert!(end_left(program, since + 1), "another one has its number by now");
+  assert!(set.stage.works(program));
+  assert!(end_left(program, since));
+  set.stage.ended(program).await;
+  assert!(end_left(program, since));
 }
 
 #[tokio::test(flavor = "multi_thread")]

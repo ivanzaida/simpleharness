@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use simpleharness_link::settings::Change;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::terminal::{Answer, Input, Look, Runs, Shell, Size, Terminal, TerminalId, Types, View, Wish};
 use simpleharness_link::turn::Step;
+use simpleharness_link::worktree::Stand;
 use tokio::time::sleep;
 
 use super::{PAUSE, started};
@@ -19,6 +21,7 @@ use crate::runner::screen::{Screen, soon};
 use crate::runner::stage::Stage;
 use crate::runner::{WITH_PLAYED_SHELL, means, project};
 use crate::support::model::{Model, Say};
+use crate::support::repository::{commit, git};
 use crate::terminal::played::shell;
 use crate::terminal::{SIZE, lines};
 
@@ -295,6 +298,52 @@ async fn terminal_leaves_only_programs_with_a_window_when_the_runner_crashes() {
     stage.ended(program).await;
   }
   assert!(stage.works(beside));
+}
+
+#[test]
+fn terminal_waits_for_the_worktree_of_its_chat_and_keeps_it_only_while_something_runs() {
+  with_shell(async |near, stage| {
+    let mut set = Set::up(near, [Say::text("Done.")]).await;
+    let folder = Path::new(&set.project);
+    git(folder, &["init", "--quiet", "--initial-branch=main"]);
+    commit(folder, &[("a.txt", "one\n")]);
+    let ask = Ask::BeginInWorktree {
+      project: set.project.clone(),
+      mode: Some(Mode::Autopilot),
+      from: None,
+      servers: Default::default(),
+    };
+    let Ok(Reply::Begun(chat)) = set.screen.ask(ask).await else {
+      panic!()
+    };
+    set.chat = chat;
+    set.screen.open(chat).await;
+    assert!(matches!(set.opens().await.shell, Shell::NotStarted(_)));
+    assert!(stage.started().is_empty());
+    set.screen.say(chat, &set.account, "Go.").await;
+    set.screen.until_ended(chat, 1).await;
+    let worktree = set.screen.shown(chat).chat.worktree.clone().unwrap();
+    let terminal = set.opens().await;
+    assert_eq!(terminal.folder, worktree.folder);
+
+    let Ok(Reply::Worktree(look)) = set.screen.ask(Ask::LookAtWorktree(worktree.id)).await else {
+      panic!()
+    };
+    let Stand::There(contents) = look.stand else { panic!() };
+    let remove = || Ask::RemoveWorktree {
+      worktree: worktree.id,
+      seen: contents.seen.clone(),
+    };
+    set.types(terminal.id, "start waits\r").await;
+    set.until_runs().await;
+    set.screen.refused(remove()).await;
+    stage.kill(started(stage, 1).await);
+    set.until_shell(|shell| *shell == Shell::Works(Runs::Nothing)).await;
+    set.screen.ask(remove()).await.unwrap();
+    stage.ended(started(stage, 0).await).await;
+    assert!(!Path::new(&terminal.folder).exists());
+    set.screen.until(|screen| screen.terminals.is_empty()).await;
+  });
 }
 
 /// It prints all the time, so whatever is lost or doubled on the way is seen.

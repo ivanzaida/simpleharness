@@ -71,7 +71,6 @@ impl Dimensions for Cells {
   }
 }
 
-/// What a console prints, as it stands there. It knows no program and no system.
 pub struct Screen {
   term: Term<Heard>,
   parser: Processor<HoldsNothingBack>,
@@ -80,7 +79,6 @@ pub struct Screen {
   title: String,
   /// The number of the first line that is kept.
   first: u64,
-  /// Grows with everything that changes.
   state: u64,
   /// Nothing was printed yet. The console clears the screen first, and that would leave an empty line above it.
   is_untouched: bool,
@@ -143,7 +141,6 @@ impl Screen {
     self.state
   }
 
-  /// What the terminal answers to that.
   pub fn print(&mut self, bytes: &[u8]) -> String {
     match &mut self.repaint {
       Some(repaint) => {
@@ -499,7 +496,6 @@ impl Screen {
     (moved, same)
   }
 
-  /// Of two rows with the same letters.
   fn looks_like(&self, row: i32, theirs: &Self, their_row: i32) -> bool {
     let looks = |cell: &Cell| (cell.fg, cell.bg, cell.flags - SPACERS - Flags::WRAPLINE);
     match (self.cells(Line(row)), theirs.cells(Line(their_row))) {
@@ -601,7 +597,6 @@ impl Screen {
     self.line_with(row.saturating_sub(1).max(self.first))
   }
 
-  /// The whole line that begins in this row, with its colours, and the row after it.
   pub(super) fn line(&self, first: u64) -> (String, u64) {
     let mut after = first + 1;
     while self.wraps(self.line_of(after - 1)) {
@@ -752,7 +747,6 @@ fn code(ink: &Ink) -> String {
   code
 }
 
-/// And whether it is a dim one.
 fn colour(of: Color) -> (Option<Colour>, bool) {
   let number = match of {
     Color::Spec(own) => return (Some(Colour::Own(own.r, own.g, own.b)), false),

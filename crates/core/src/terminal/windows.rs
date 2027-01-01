@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use std::{mem, ptr, thread};
 
 use simpleharness_link::terminal::Size;
+use simpleharness_link::told;
 use windows::Win32::System::Diagnostics::ToolHelp::{
   CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -129,7 +130,7 @@ pub fn start(
   })
   .map_err(|error| match too_deep(folder, &error) {
     Some(too_deep) => StartError::Failed(too_deep.told()),
-    None => StartError::of(&shell, &error),
+    None => StartError::Failed(told!("terminal.not_started", shell = &shell.name, why = &error).whole()),
   })?;
   let process = Arc::new(process);
   let console = Console {

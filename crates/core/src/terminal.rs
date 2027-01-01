@@ -1,5 +1,3 @@
-//! Only `windows.rs` and `mac.rs` know which system it is. `docs/terminal.md` says what each of them has to do.
-
 #[cfg_attr(windows, path = "terminal/windows.rs")]
 #[cfg_attr(not(windows), path = "terminal/mac.rs")]
 mod system;
@@ -51,13 +49,6 @@ pub enum StartError {
   FolderGone,
   Failed(Told),
   NotHere,
-}
-
-impl StartError {
-  #[cfg_attr(not(windows), expect(dead_code, reason = "nothing is started there yet"))]
-  fn of(shell: &Shell, why: &io::Error) -> Self {
-    Self::Failed(told!("terminal.not_started", shell = &shell.name, why).whole())
-  }
 }
 
 impl From<io::Error> for StartError {

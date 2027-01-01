@@ -15,7 +15,7 @@ rule here prevents one of those and says why, so that you can judge a case it do
   runner. The window sends it a request and receives news, both defined in `crates/link`, and either can be gone at any
   moment: nothing in the core waits for a window, and nothing is lost because none is there.
 - What a system does in its own way stays in the `windows.rs` and `mac.rs` of `process`, `clock`, `keys`, `browser/pipe`,
-  `tools/replacement`, `tools/path`, `tools/commands/shell`, `work/room/system` and link's `local`, behind the same functions in both. A
+  `tools/replacement`, `tools/path`, `tools/commands/shell`, `terminal`, `work/room/system` and link's `local`, behind the same functions in both. A
   runner on Linux would need those again and nothing else.
 - Every agent, whichever way it runs, gives the same events: text, tool call, tool result, usage, done, error. What is
   particular to Claude Code, Codex or an API ends in that agent's module. If the window or a tool asks "is this Codex?",
