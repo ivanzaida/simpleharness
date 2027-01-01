@@ -19,7 +19,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::gate::Shut;
 use super::refusal::refused;
 use super::updating::Around;
-use crate::storage::{self, Means, fits, holds_what_was_moved, look, settles, size};
+use crate::storage::{self, Means, WorkedIn, fits, holds_what_was_moved, look, settles, size};
 use crate::tools::path::OwnData;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
@@ -204,10 +204,10 @@ impl Storing {
     size
   }
 
-  pub async fn looks(&self, chosen: String, projects: Vec<PathBuf>) -> Result<Target, Refusal> {
+  pub async fn looks(&self, chosen: String, worked_in: Vec<WorkedIn>) -> Result<Target, Refusal> {
     let from = self.of()?.folder.clone();
     let size = self.counted(from.clone()).await;
-    let found = spawn_blocking(move || look(&from, Path::new(&chosen), &projects, size)).await;
+    let found = spawn_blocking(move || look(&from, Path::new(&chosen), &worked_in, size)).await;
     found.unwrap_or_else(|_| Err(told!("storage.fault"))).map_err(refused)
   }
 
@@ -215,7 +215,7 @@ impl Storing {
     self: &Arc<Self>,
     around: Around,
     to: String,
-    projects: Vec<PathBuf>,
+    worked_in: Vec<WorkedIn>,
     stops_everything: bool,
   ) -> Result<(), Refusal> {
     let of = self.of()?.clone();
@@ -244,7 +244,7 @@ impl Storing {
     self.is_cancelled.store(false, Ordering::Relaxed);
     let storing = self.clone();
     *task = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-      let stands = match storing.goes(of, &around, to.into(), projects).await {
+      let stands = match storing.goes(of, &around, to.into(), worked_in).await {
         Ok(true) => return,
         Ok(false) => Stands::AtRest,
         Err(why) => {
@@ -266,14 +266,14 @@ impl Storing {
   }
 
   /// `false` if nobody is there any more who would see the window go and come.
-  async fn goes(&self, of: Of, around: &Around, to: PathBuf, projects: Vec<PathBuf>) -> Result<bool, Told> {
+  async fn goes(&self, of: Of, around: &Around, to: PathBuf, worked_in: Vec<WorkedIn>) -> Result<bool, Told> {
     let size = self.counted(of.folder.clone()).await;
     let (looks, there) = (of.clone(), to.clone());
     let can_go = spawn_blocking(move || {
       if !looks.settles() {
         return Err(told!("storage.left_over"));
       }
-      fits(&looks.folder, &there, &projects, size)
+      fits(&looks.folder, &there, &worked_in, size)
     });
     can_go.await.unwrap_or_else(|_| Err(told!("storage.fault")))?;
     let shut = loop {
@@ -335,9 +335,15 @@ impl Storing {
   }
 }
 
-pub fn projects_of(settings: &Settings) -> Vec<PathBuf> {
+pub fn worked_in(settings: &Settings) -> Vec<WorkedIn> {
   let projects = settings.projects.iter();
-  projects.map(|project| PathBuf::from(&project.folder)).collect()
+  let own = projects
+    .clone()
+    .map(|project| WorkedIn::Project((&project.folder).into()));
+  let trusted = projects.flat_map(|project| &project.trusted);
+  own
+    .chain(trusted.map(|folder| WorkedIn::Trusted(folder.into())))
+    .collect()
 }
 
 /// With what a move has left, which can be in a project or beside it.
@@ -398,4 +404,40 @@ pub fn is_what_was_moved(means: Option<&storage::Means>, folder: &Path) -> Resul
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+  use simpleharness_link::settings::Project;
+
+  use super::*;
+
+  #[test]
+  fn storing_keeps_out_of_each_project_and_all_that_it_trusts() {
+    let project = |folder: &str, trusted: &[&str]| Project {
+      folder: folder.into(),
+      trusted: trusted.iter().map(|&folder| folder.into()).collect(),
+      ..Project::default()
+    };
+    let settings = Settings {
+      projects: vec![project("ferries", &["maps", "tides"]), project("trains", &["rails"])],
+      ..Settings::default()
+    };
+    let found = worked_in(&settings);
+    let found: Vec<_> = found
+      .iter()
+      .map(|one| match one {
+        WorkedIn::Project(folder) => ("project", folder.to_str().unwrap()),
+        WorkedIn::Trusted(folder) => ("trusted", folder.to_str().unwrap()),
+      })
+      .collect();
+    let expected = [
+      ("project", "ferries"),
+      ("project", "trains"),
+      ("trusted", "maps"),
+      ("trusted", "tides"),
+      ("trusted", "rails"),
+    ];
+    assert_eq!(found, expected);
+  }
 }

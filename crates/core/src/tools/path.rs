@@ -486,6 +486,37 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
   Ok(full)
 }
 
+/// `None` if it is on a share or a link on the way leads to one, and then no server was asked. `leads_to` says where a link leads.
+pub(crate) fn on_this_computer(
+  path: &Path,
+  leads_to: &dyn Fn(&Path) -> io::Result<Option<PathBuf>>,
+) -> Option<PathBuf> {
+  let mut path = spelled(path.to_str()?, path).ok()?;
+  'links: for _ in 0..=MOST_LINKS {
+    if is_on_the_network(&path) {
+      return None;
+    }
+    let mut there = top(&path);
+    let rest = path.strip_prefix(&there).ok()?.to_owned();
+    let mut rest = rest.components();
+    while let Some(part) = rest.next() {
+      let next = there.join(part);
+      match leads_to(&next) {
+        Ok(None) => there = next,
+        Ok(Some(target)) => {
+          path = spelled(target.to_str()?, &there).ok()?;
+          path.extend(rest);
+          continue 'links;
+        }
+        // It may be a link to a server, so nothing from here on is looked at.
+        Err(_) => break,
+      }
+    }
+    return Some(as_on_disk(&there, &path));
+  }
+  None
+}
+
 /// Up to `there` the path goes through no link.
 fn as_on_disk(there: &Path, path: &Path) -> PathBuf {
   for there in there.ancestors() {
