@@ -142,7 +142,12 @@ impl Component for Asks {
       .flex(1.0)
       .min_width(0.0)
       .spacing(Space::Xxs)
-      .child(Text::new(&written_out(&asks.words)).variant(Type::Label.wrapped()))
+      .child(
+        Text::new(&written_out(&asks.words))
+          .variant(Type::Label.wrapped())
+          .id("browser-asks-words")
+          .selectable(true),
+      )
       .child(
         Text::new(&written_out(&asks.note))
           .variant(Type::Caption.wrapped())
