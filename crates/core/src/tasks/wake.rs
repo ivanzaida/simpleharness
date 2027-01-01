@@ -579,6 +579,7 @@ mod tests {
         output: output.clone(),
         stop: CancellationToken::new(),
         input: None,
+        live: None,
         heard: HashMap::new(),
         waker: None,
         let_go_in_turn: None,

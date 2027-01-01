@@ -493,6 +493,10 @@ fn meant(tasks: &Tasks, id: u32) -> Result<Task, String> {
   ))
 }
 
+fn of_the_person(id: u32) -> String {
+  format!("The user has started task {id} in their terminal.")
+}
+
 pub struct TaskOutput(pub Tasks);
 
 #[derive(Deserialize)]
@@ -620,6 +624,9 @@ impl Tool for SendToTask {
     let close = close_input.unwrap_or(false);
     let task = meant(&self.0, task)?;
     let id = task.id;
+    if task.from_terminal {
+      return Err(format!("{} You cannot type into it.", of_the_person(id)));
+    }
     if task.state.is_over() {
       return Err(format!(
         "Task {id} {}. Nothing can be typed into it any more.",
@@ -716,7 +723,11 @@ fn listed(tasks: &[Task]) -> String {
       first_line(&task.command),
       task.shell,
       task.folder,
-      task.who.agent
+      if task.from_terminal {
+        "the user in their terminal"
+      } else {
+        &task.who.agent
+      }
     )
   };
   let (over, running): (Vec<_>, Vec<_>) = tasks
@@ -759,6 +770,12 @@ impl Tool for StopTask {
     let Stop { task } = arguments(call.arguments)?;
     let before = meant(&self.0, task)?;
     let id = before.id;
+    if before.from_terminal {
+      return Err(format!(
+        "{} Ask them to stop it if it is in your way.",
+        of_the_person(id)
+      ));
+    }
     let tasks = self.0.clone();
     Ok(Plan {
       needs: Vec::new(),

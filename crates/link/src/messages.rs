@@ -28,6 +28,7 @@ use crate::settings::{Change, Settings};
 use crate::sign_in::{Handed, SignInTo};
 use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
+use crate::terminal::{Answer as OfTerminal, Said, Wish};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
 use crate::update::Update;
@@ -472,6 +473,11 @@ pub enum Ask {
     chat: ChatId,
     task: u32,
   },
+  /// The terminal of the chat. Answered with [`Reply::Terminal`].
+  Terminal {
+    chat: ChatId,
+    wish: Wish,
+  },
   /// By [`HeldFile::id`]. The chat that holds it is told, and each one that was refused it goes on. Nothing happens if nobody
   /// holds it any more.
   ReleaseFile(u64),
@@ -671,6 +677,7 @@ pub enum Reply {
   Opened(u64),
   /// `None` if the command is no longer in the list.
   Output(Option<Printed>),
+  Terminal(OfTerminal),
   Picture(Option<Image>),
   ReplyPicture(ReplyPicture),
   /// `None` if the chat has not changed this file, or it is again as it was.
@@ -748,7 +755,7 @@ pub enum News {
     notice: Option<Notice>,
   },
 
-  /// This and the next three have the `look` of the [`Ask::Open`] that they belong to.
+  /// This, [`News::Tasks`], [`News::Changes`] and [`News::Lost`] have the `look` of the [`Ask::Open`] that they belong to.
   Next {
     chat: ChatId,
     look: u64,
@@ -758,6 +765,11 @@ pub enum News {
     chat: ChatId,
     look: u64,
     tasks: Vec<Task>,
+  },
+  Terminal {
+    /// `None` only for [`Said::Possible`], which is of no chat.
+    chat: Option<ChatId>,
+    said: Said,
   },
   /// Without those that are again as they were. The one that was changed first comes first.
   Changes {

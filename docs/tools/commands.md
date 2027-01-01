@@ -263,7 +263,8 @@ waits until an agent closes it with `close_input`. This can be done without a te
 ### `list_tasks`
 
 It takes nothing and lists the background tasks of this chat with their state: all that run, and the last ten that are
-over.
+over. What the user has started in their terminal and sent to the background is there too. An agent can read it with `task_output`, and
+neither type into it nor stop it.
 
 ### `stop_task`
 

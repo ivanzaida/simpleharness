@@ -136,6 +136,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>, storage: Option<sto
     storage,
     others: Others::in_home(&place.home()),
     reports: None,
+    shell: None,
   }
 }
 

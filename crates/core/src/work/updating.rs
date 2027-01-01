@@ -544,7 +544,7 @@ impl Updating {
       }
       let version = version.to_owned();
       if self.stops_everything.load(Ordering::Relaxed) {
-        around.rooms.stop_all().await;
+        around.rooms.end_all().await;
       } else if !self.stands(Stands::WhenDone { version }) {
         return Err(Why::NotWanted);
       }
