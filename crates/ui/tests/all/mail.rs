@@ -259,6 +259,8 @@ fn mail_shows_eight_lines_of_a_long_message_and_all_of_it_at_a_press() {
       ..message
     }
   };
+  let [one, two, three] = [1, 2, 3].map(|lines| shown.screen(WIDTH, says(lines)).bounds("all").height);
+  assert_eq!(two - one, three - two, "the line with the tag is higher");
   let mut eight = shown.screen(WIDTH, says(8));
   assert!(!eight.is_there("message-more"));
   let eight = eight.bounds("all").height;
