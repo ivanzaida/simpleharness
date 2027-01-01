@@ -21,7 +21,9 @@ impl Room {
       let stop = due.stop();
       // With other tools than the reply had, nothing would come from the cache.
       self.kit.chat_history.offers(due.offered_history);
-      let ready = stop.run_until_cancelled(self.answerer_as_offered(&with(&due.by))).await;
+      let ready = stop
+        .run_until_cancelled(self.answerer_as_offered(&with(&due.by), given_up))
+        .await;
       Ok::<_, Refusal>(ready.transpose()?.map(|(by, offered)| (due, by, offered)))
     };
     let begun = given_up.run_until_cancelled(begins).await.transpose()?.flatten();

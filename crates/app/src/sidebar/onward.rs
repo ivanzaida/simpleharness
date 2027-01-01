@@ -3,19 +3,19 @@ use std::sync::Arc;
 
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::core::{ElementRef, Ref, Signal};
-use simpleharness_link::chat::ChatId;
 use simpleharness_ui::menu::Handle;
 
 use super::filed::{Files, OfProject};
 use super::here::{Asked, Here};
 use super::project::FIRST;
-use crate::desk::Desk;
+use crate::computers::{ChatAt, Computers};
 use crate::frame::room::{Layout, Part};
-use crate::place::{Dialog, Place};
+use crate::place::Dialog;
+use crate::way::Stop;
 
 #[derive(Clone)]
 pub struct Onward {
-  desk: Desk,
+  computers: Computers,
   files: Files,
   folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   is_archive: Signal<bool>,
@@ -28,36 +28,36 @@ pub struct Onward {
 
 #[derive(Clone, Copy)]
 struct Within {
-  chat: ChatId,
+  chat: ChatAt,
   is_unmounted: bool,
   next: Option<Next>,
 }
 
 #[derive(Clone, Copy)]
 enum Next {
-  Chat(ChatId),
+  Chat(ChatAt),
   NewChat,
 }
 
 struct Before {
-  place: Place,
+  stop: Stop,
   is_archive: bool,
   lists: Lists,
 }
 
-struct Lists(Vec<Arc<[ChatId]>>);
+struct Lists(Vec<Arc<[ChatAt]>>);
 
 impl Onward {
   pub fn new(
     ctx: &mut Ctx,
-    desk: &Desk,
+    computers: &Computers,
     files: &Files,
     here: &Here,
     is_archive: &Signal<bool>,
     new_chat: &ElementRef,
   ) -> Self {
     let own = Self {
-      desk: desk.clone(),
+      computers: computers.clone(),
       files: files.clone(),
       folded_in_archive: here.folded_in_archive.clone(),
       is_archive: is_archive.clone(),
@@ -91,11 +91,11 @@ impl Onward {
     &self.asked
   }
 
-  pub fn leads_to(&self, chat: ChatId) {
+  pub fn leads_to(&self, chat: ChatAt) {
     self.asked.asks_for(chat);
   }
 
-  pub fn watches(&self, ctx: &mut Ctx, chat: ChatId, row: &ElementRef, menu: &Handle) {
+  pub fn watches(&self, ctx: &mut Ctx, chat: ChatAt, row: &ElementRef, menu: &Handle) {
     let (own, row, menu) = (self.clone(), row.clone(), menu.clone());
     ctx.on_effect(move || match row.focus_visible_within() {
       true => own.within.set(Some(Within {
@@ -109,14 +109,14 @@ impl Onward {
   }
 
   /// The focus of the row does not change when a press beside its menu or its question has closed that.
-  pub fn after_layout_of_row(&self, chat: ChatId, row: &ElementRef, menu: &Handle) {
+  pub fn after_layout_of_row(&self, chat: ChatAt, row: &ElementRef, menu: &Handle) {
     let has_focus = || row.focus_visible_within_signal().get_untracked();
     if self.within_row(chat).is_some() && !has_focus() && !self.can_come_back(chat, menu) {
       self.leaves(chat);
     }
   }
 
-  pub fn unmounts(&self, chat: ChatId) {
+  pub fn unmounts(&self, chat: ChatAt) {
     if let Some(within) = self.within_row(chat) {
       self.within.set(Some(Within {
         is_unmounted: true,
@@ -135,11 +135,11 @@ impl Onward {
     let last = self.before.get();
     self.before.set(Some(now.clone()));
     if let Some(last) = last {
-      if last.place != now.place || last.is_archive != now.is_archive {
+      if last.stop != now.stop || last.is_archive != now.is_archive {
         return self.within.set(None);
       }
       // With the one that is shown the page goes, and leads the focus to the next.
-      if last.lists.has(chat) && !now.lists.has(chat) && now.place != Place::Chat(chat) {
+      if last.lists.has(chat) && !now.lists.has(chat) && now.stop != chat.place() {
         let nearest = last.lists.nearest(chat, &now.lists);
         within.next = Some(nearest.map_or(Next::NewChat, Next::Chat));
       }
@@ -159,56 +159,58 @@ impl Onward {
     let is_archive = self.is_archive.get_untracked();
     let folded = match is_archive {
       true => &self.folded_in_archive,
-      false => &self.desk.known.remembered().folded,
+      false => &self.computers.here().known.remembered().folded,
     };
     let folded = folded.get_untracked();
     Before {
-      place: self.desk.places.now().get_untracked(),
+      stop: self.computers.way().stop().get_untracked(),
       is_archive,
       lists: self.files.with(|files| Lists::of(&files.projects, is_archive, &folded)),
     }
   }
 
-  fn within_row(&self, chat: ChatId) -> Option<Within> {
+  fn within_row(&self, chat: ChatAt) -> Option<Within> {
     self.within.get().filter(|within| within.chat == chat)
   }
 
-  fn leaves(&self, chat: ChatId) {
+  fn leaves(&self, chat: ChatAt) {
     if self.within_row(chat).is_some() {
       self.within.set(None);
     }
   }
 
-  fn can_come_back(&self, chat: ChatId, menu: &Handle) -> bool {
+  fn can_come_back(&self, chat: ChatAt, menu: &Handle) -> bool {
     menu.is_open_or_still_drawn() || self.is_asked_about(chat)
   }
 
-  fn is_asked_about(&self, chat: ChatId) -> bool {
-    self.desk.dialogs.has_or_still_draws(&Dialog::DeleteChat { chat })
+  fn is_asked_about(&self, chat: ChatAt) -> bool {
+    let asks = Dialog::DeleteChat { chat: chat.chat };
+    let desk = self.computers.of_untracked(chat.on);
+    desk.is_some_and(|desk| desk.dialogs.has_or_still_draws(&asks))
   }
 }
 
 impl Lists {
   fn of(projects: &[OfProject], is_archive: bool, folded: &BTreeSet<String>) -> Self {
-    let lists = projects.iter().map(|own| match folded.contains(&own.folder) {
+    let lists = projects.iter().map(|own| match folded.contains(&*own.project.id) {
       true => Arc::default(),
       false => own.listed(is_archive).clone(),
     });
     Self(lists.collect())
   }
 
-  fn has(&self, chat: ChatId) -> bool {
+  fn has(&self, chat: ChatAt) -> bool {
     self.0.iter().any(|chats| chats.contains(&chat))
   }
 
-  fn place(&self, of: ChatId) -> Option<(usize, usize)> {
+  fn place(&self, of: ChatAt) -> Option<(usize, usize)> {
     self.0.iter().enumerate().find_map(|(list, chats)| {
       let at = chats.iter().position(|chat| *chat == of)?;
       Some((list, at))
     })
   }
 
-  fn nearest(&self, gone: ChatId, now: &Self) -> Option<ChatId> {
+  fn nearest(&self, gone: ChatAt, now: &Self) -> Option<ChatAt> {
     let (list, at) = self.place(gone)?;
     let own = &self.0[list];
     let below = self.0[list + 1..].iter().filter_map(|chats| chats.first());

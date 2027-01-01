@@ -41,7 +41,9 @@ fn chat(id: &str, name: &str, heard: &Heard) -> ChatRow {
   ChatRow {
     id: id.into(),
     name: name.to_owned(),
+    elsewhere: None,
     mark: None,
+    agent: None,
     next_message: None,
     age: "4m".to_owned(),
     is_selected: false,
@@ -63,8 +65,10 @@ fn project(id: &str, name: &str, heard: &Heard, ctx: &mut Ctx) -> ProjectRow {
     .on_click(move |_| new());
   ProjectRow {
     id: id.into(),
+    name: None,
     folder: format!(r"E:\code\{name}"),
     differs_in: None,
+    elsewhere: None,
     folded: None,
     is_selected: false,
     buttons: vec![more.mount(ctx), new.mount(ctx)],
@@ -355,8 +359,10 @@ fn menus_rows_of_projects_with_the_same_name_say_their_folder() {
   let mut screen = drawn(|ctx| {
     let heard = Heard::default();
     let old = ProjectRow {
+      name: None,
       folder: r"D:\old\ferry-times".to_owned(),
       differs_in: None,
+      elsewhere: None,
       ..project("old", "", &heard, ctx)
     };
     vec![project("new", "ferry-times", &heard, ctx).into(), old.into()]
@@ -387,7 +393,7 @@ fn around_the_name(sight: &mut Sight, id: &str) -> [Vec<(f32, f32)>; 2] {
 
 #[test]
 fn menus_rows_under_the_pointer_show_their_buttons_in_place_of_their_mark() {
-  const SYMBOLS: [&str; 5] = ["folder", "chevron-down", "chevron-right", "ellipsis", "square-pen"];
+  const SYMBOLS: [&str; 4] = ["folder", "chevron-right", "ellipsis", "square-pen"];
   let mut sight = Sight::of(|ctx| {
     let heard = Heard::default();
     let folded = |ctx: &mut Ctx, id: &str| ProjectRow {
@@ -411,7 +417,9 @@ fn menus_rows_under_the_pointer_show_their_buttons_in_place_of_their_mark() {
       .child(chat(ctx, "chosen"))
       .into()
   });
-  let [folder, down, right, more, new] = SYMBOLS.map(|name| sight.glyphs(name)[0].size);
+  let [folder, right, more, new] = SYMBOLS.map(|name| sight.glyphs(name)[0].size);
+  // What is turned is drawn without the pixel around it.
+  let down = (right.1 - 2.0, right.0 - 2.0);
   let whole = [(SIDEBAR, 32.0)];
   let dot = [(8.0, 8.0)];
   let rests = |sight: &mut Sight| {

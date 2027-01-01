@@ -2,3 +2,7 @@
 # that: Visual Studio's writes into the old file, which other checkouts have as well.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
+
+# Only for the relay, which is built for Linux on any computer.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use simpleharness::known::SignInTo;
-use simpleharness::place::{Dialog, Page, Place};
+use simpleharness::place::{Dialog, Page, Pane, Place};
 use simpleharness::web::Missing;
 use simpleharness_link::settings::Project;
 use simpleharness_link::turn::FailureKind;
@@ -18,7 +18,7 @@ use crate::support::scene::{
 };
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
-use crate::{accounts, agents, panes, server_form, servers};
+use crate::{accounts, agents, browser, panes, server_form, servers};
 
 const SIDE_PANE: [&str; 15] = [
   "details",
@@ -196,7 +196,10 @@ fn drawn_rest_the_panes() {
     screen.awaits_id("place-of-panes");
     looks_at(&mut screen, size, name);
   };
-  let changes = |screen: &mut Screen<'_>| click(screen, "title-bar-changes");
+  let changes = |screen: &mut Screen<'_>| {
+    screen.desk.side.open(Pane::Changes { file: None });
+    screen.settle();
+  };
   let reads = |screen: &mut Screen<'_>| {
     presses(screen, "3 files");
     screen.desk.side.open(panes::file(panes::CSV_RS));
@@ -210,6 +213,18 @@ fn drawn_rest_the_panes() {
   shows(csv(Far::Fixed), SIZE, &step("Delegated"), "helper-finished");
   let tasks = step("Starts the server");
   shows(csv_server_runs(), SIZE, &tasks, "background-tasks-open");
+  let several = |screen: &mut Screen<'_>| {
+    let paths = ["src/import/arrivals_and_departures.rs", panes::CSV_RS];
+    let files = paths.map(panes::file);
+    let [changes, tasks] = [Pane::Changes { file: None }, Pane::Tasks { task: None }];
+    for pane in [changes.clone(), tasks].into_iter().chain(files).chain([changes]) {
+      screen.desk.side.open(pane);
+    }
+    screen.settle();
+  };
+  shows(csv_server_runs(), SIZE, &several, "side-pane-several-tabs");
+  let empty = |screen: &mut Screen<'_>| click(screen, "title-bar-panes");
+  shows(csv_server_runs(), SIZE, &empty, "side-pane-empty");
 
   let mut world = scene::world_with(arrival_times());
   let other = world.chats.iter_mut().find(|chat| chat.listed.id == ROUTES);
@@ -237,7 +252,7 @@ fn drawn_rest_the_browser() {
   stage.web().last().is_missing(Missing::NoAnswer);
   looks(&mut screen, "browser-page-not-reached");
   stage.web().last().has_come();
-  click(&mut screen, "add-browser");
+  browser::adds_a_page(&mut screen);
   looks(&mut screen, "browser-new-page");
   for (address, title) in [
     (

@@ -32,6 +32,7 @@ fn runs(chat: &mut Conversation, id: u32) {
     background: true,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
 }
 

@@ -18,22 +18,25 @@ use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, What};
+use simpleharness_link::install::{Install, Installed, Program};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, serve_one};
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Theme};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Theme, Typed};
+use simpleharness_link::sign_in::Handed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind};
 use tokio::io::{DuplexStream, duplex};
+use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::unconstrained;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use super::screen::{Opened, Screen, is_a_sentence, say, soon, with};
+use super::screen::{FOR_THE_LONGEST, Opened, SOON, SaysItWorks, Screen, is_a_sentence, say, soon, with};
 use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
 use crate::support::model::{Model, Say, serve};
@@ -77,7 +80,7 @@ impl Near {
     (screen, model, account, project)
   }
 
-  fn count(&self, table: &str) -> i64 {
+  pub fn count(&self, table: &str) -> i64 {
     let file = self.data().join("simpleharness.db");
     let database = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let count = format!("SELECT count(*) FROM {table}");
@@ -94,7 +97,17 @@ pub fn near(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
   near_in(folder.path(), means(agents), test);
 }
 
+pub fn near_with_the_longest(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near)) {
+  let _says = SaysItWorks::begin();
+  let folder = tempfile::tempdir().unwrap();
+  near_for(FOR_THE_LONGEST, folder.path(), means(agents), test);
+}
+
 pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
+  near_for(SOON, folder, means, test);
+}
+
+fn near_for(patience: Duration, folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
   let runtime = Runtime::new().unwrap();
   runtime.block_on(async {
     std::fs::create_dir_all(data(folder)).unwrap();
@@ -103,19 +116,21 @@ pub fn near_in(folder: &Path, means: Means, test: impl AsyncFnOnce(&Near)) {
       folder: folder.into(),
     };
     test(&near).await;
-    soon(near.work.close()).await;
+    timeout(patience, near.work.close()).await.expect("in time");
     // What was said last is still being saved.
-    until(|| !near.work.works()).await;
+    let saved = waits_until(|| !near.work.works());
+    timeout(patience, saved).await.expect("in time");
   });
 }
 
 pub async fn until(is_so: impl Fn() -> bool) {
-  let waits = async {
-    while !is_so() {
-      sleep(Duration::from_millis(10)).await;
-    }
-  };
-  soon(waits).await;
+  soon(waits_until(is_so)).await;
+}
+
+async fn waits_until(is_so: impl Fn() -> bool) {
+  while !is_so() {
+    sleep(Duration::from_millis(10)).await;
+  }
 }
 
 #[derive(Default)]
@@ -465,7 +480,7 @@ pub fn web(name: &str, url: &str) -> ServerForm {
   }
 }
 
-fn state<'a>(screen: &'a Screen, name: &str) -> Option<&'a ServerState> {
+pub fn state<'a>(screen: &'a Screen, name: &str) -> Option<&'a ServerState> {
   let mut servers = screen.servers.as_ref().unwrap().iter();
   servers.find(|server| server.name == name).map(|server| &server.state)
 }
@@ -534,6 +549,7 @@ fn runner_keeps_the_list_of_chats_in_every_window() {
     let elsewhere = Ask::Begin {
       project: r"C:\somewhere\else".into(),
       mode: None,
+      servers: Default::default(),
     };
     is_a_sentence(&one.refused(elsewhere).await);
 
@@ -916,8 +932,29 @@ fn runner_remembers_something_for_the_window() {
     let too_much = json!("x".repeat(64 * 1024));
     is_a_sentence(&screen.refused(Ask::Remember(too_much)).await);
     remembers(near, Some(&value)).await;
+    for (computer, value) in [("mini", json!(1)), ("laptop", json!(2))] {
+      let computer = computer.to_owned();
+      screen
+        .done(Ask::RememberWith {
+          computer,
+          value: Some(value),
+        })
+        .await;
+    }
   });
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let screen = remembers(near, Some(&value)).await;
+    let is_kept = async |computer: &str, expected: Option<Value>| {
+      let kept = screen.ask(Ask::RememberedWith(computer.to_owned())).await;
+      assert_eq!(kept, Ok(Reply::Remembered(expected)), "{computer}");
+    };
+    is_kept("mini", Some(json!(1))).await;
+    let computer = "mini".to_owned();
+    screen.done(Ask::RememberWith { computer, value: None }).await;
+    is_kept("mini", None).await;
+    is_kept("laptop", Some(json!(2))).await;
+    screen.done(Ask::ForgetOthers).await;
+    is_kept("laptop", None).await;
     remembers(near, Some(&value)).await;
   });
 }
@@ -1028,4 +1065,185 @@ fn runner_cannot_open_what_is_no_database() {
   let opened = runtime.block_on(Work::open(folder.path(), means(Arc::new(OfSettings))));
   let why = opened.err().unwrap().sentence;
   assert!(why.contains("simpleharness.db") && why.ends_with('.'), "{why}");
+}
+
+#[derive(Default)]
+pub(super) struct Installer {
+  begun: AtomicUsize,
+  pub(super) goes: Arc<Notify>,
+}
+
+impl Agents for Installer {
+  fn installs(&self, _: Install, _: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    self.begun.fetch_add(1, Ordering::SeqCst);
+    let goes = self.goes.clone();
+    Box::pin(async move {
+      goes.notified().await;
+      Ok(Installed {
+        has_worked: true,
+        is_late: false,
+        output: String::new(),
+      })
+    })
+  }
+
+  fn agent<'a>(
+    &'a self,
+    _: &'a SettingsStore,
+    _: &'a str,
+    _: agent::Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    panic!("nobody was to talk to one")
+  }
+}
+
+#[test]
+fn runner_installs_an_agent_once_and_to_its_end() {
+  let installer = Arc::new(Installer::default());
+  let codex = || {
+    Ask::Install(Install {
+      program: Program::Codex,
+      is_update: false,
+    })
+  };
+
+  near(installer.clone(), async |near| {
+    let (one, other) = (Screen::following(near).await, Screen::following(near).await);
+    let first = asks(&one, codex());
+    until(|| near.work.works()).await;
+    let refusal = asks(&other, codex()).reply().await.unwrap_err();
+    is_a_sentence(&refusal);
+
+    drop((one, first));
+    assert!(near.work.works(), "it goes on without the window that wanted it");
+    installer.goes.notify_one();
+    until(|| !near.work.works()).await;
+
+    let again = asks(&other, codex());
+    installer.goes.notify_one();
+    let Ok(Reply::Installed(installed)) = again.reply().await else {
+      panic!("it says how it ended");
+    };
+    assert!(installed.has_worked);
+  });
+}
+
+#[test]
+fn runner_hands_the_browser_on_only_to_what_waits_for_this_sign_in() {
+  let runtime = Runtime::new().unwrap();
+  let asked = Arc::new(Mutex::new(Vec::new()));
+  let (port, _served) = runtime.block_on(async {
+    let heard = asked.clone();
+    let router = Router::new().fallback(move |request: axum::extract::Request| {
+      heard.lock().unwrap().push(request.uri().to_string());
+      async { ([("Location", "/done")], "You are signed in") }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let served = AbortOnDropHandle::new(tokio::spawn(axum::serve(listener, router).into_future()));
+    (port, served)
+  });
+  let page = format!("https://sign-in.example/?redirect_uri=http%3A%2F%2F127.0.0.1%3A{port}%2Fcallback");
+  let shared = SigningIn::with([&*page.leak()]);
+
+  near(Arc::new(Accounts(shared.clone())), async |near| {
+    let (mut one, other) = (Screen::following(near).await, Screen::following(near).await);
+    let account = one.add_account("Main", "http://127.0.0.1:9").await;
+    let comes = |port: u16, path: &str| Ask::BrowserCameBack {
+      port,
+      path: path.into(),
+    };
+    let refused = async |screen: &Screen, ask: Ask| {
+      is_a_sentence(&asks(screen, ask).reply().await.unwrap_err());
+    };
+    refused(&one, comes(port, "/callback?code=1")).await;
+
+    let signs_in = asks(&one, Ask::SignIn(account));
+    one.until(|one| one.pages.len() == 1).await;
+    refused(&other, comes(port, "/callback?code=2")).await;
+    refused(&one, comes(port.wrapping_add(1), "/callback?code=3")).await;
+    assert!(asked.lock().unwrap().is_empty());
+
+    let Ok(Reply::Handed(page)) = asks(&one, comes(port, "//elsewhere.example/?code=4")).reply().await else {
+      panic!("it is asked");
+    };
+    assert_eq!((page.status, &*page.text), (200, "You are signed in"));
+    assert_eq!(page.location.unwrap().as_str(), format!("http://127.0.0.1:{port}/done"));
+    assert_eq!(*asked.lock().unwrap(), ["//elsewhere.example/?code=4"]);
+
+    shared.signed_in.notify_one();
+    signs_in.reply().await.unwrap();
+    refused(&one, comes(port, "/callback?code=5")).await;
+  });
+}
+
+#[test]
+fn runner_takes_the_browser_in_for_a_sign_in_on_another_computer() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut one = Screen::following(near).await;
+    let free = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = free.local_addr().unwrap().port();
+    let taken = asks(&one, Ask::Receive(port)).reply().await.unwrap_err();
+    is_a_sentence(&taken);
+    assert!(taken.told.sentence.contains(&port.to_string()), "{taken:?}");
+    drop(free);
+
+    let Ok(Reply::Receives(reception)) = asks(&one, Ask::Receive(port)).reply().await else {
+      panic!("nobody else has the port now");
+    };
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let address = format!("http://127.0.0.1:{port}/callback?code=7");
+    let strange = client
+      .get(&address)
+      .header("Host", "evil.example")
+      .send()
+      .await
+      .unwrap();
+    assert_eq!(strange.status(), 400);
+
+    let browser = tokio::spawn(client.get(&address).header("Cookie", "of=another").send());
+    one.until(|one| !one.came_back.is_empty()).await;
+    let (visit, path) = one.came_back.remove(0);
+    assert_eq!(path, "/callback?code=7");
+    let page = Some(Handed {
+      status: 200,
+      location: None,
+      kind: Some("text/html".into()),
+      text: "You are signed in".into(),
+    });
+    one.done(Ask::ShowBrowser { visit, page }).await;
+    let shown = browser.await.unwrap().unwrap().text().await.unwrap();
+    assert_eq!(shown, "You are signed in");
+
+    one.done(Ask::StopReceiving(reception)).await;
+    let is_over = async || TcpListener::bind(("127.0.0.1", port)).await.is_ok();
+    soon(async {
+      while !is_over().await {
+        sleep(Duration::from_millis(10)).await;
+      }
+    })
+    .await;
+  });
+}
+
+#[test]
+fn runner_tells_no_window_the_key_that_one_has_typed() {
+  const KEY: &str = "sk-typed-in-another-window";
+  near(Arc::new(OfSettings), async |near| {
+    let (one, mut other) = (Screen::following(near).await, Screen::following(near).await);
+    let account = one.add_account("Main", "http://127.0.0.1:9").await;
+    let change = Change::AccountKey {
+      account: account.clone(),
+      key: Some(Typed::new(KEY)),
+    };
+    let reply = asks(&one, Ask::Change(change)).reply().await;
+    assert!(!serde_json::to_string(&reply).unwrap().contains(KEY));
+    let has_it = |screen: &Screen| {
+      let settings = screen.settings.as_ref().unwrap();
+      settings.account(&account).is_some_and(|own| own.key.is_some())
+    };
+    other.until(has_it).await;
+    let told = serde_json::to_string(other.settings.as_ref().unwrap()).unwrap();
+    assert!(!told.contains(KEY));
+  });
 }

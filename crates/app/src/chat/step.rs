@@ -21,7 +21,7 @@ use simpleharness_ui::sent::{came_back, command, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
-pub(crate) use self::groups::keep_open;
+pub(crate) use self::groups::{has_any, keep_open};
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
@@ -31,7 +31,7 @@ use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::{Pane, Place, Side};
-use crate::story::{Line, Message, Opens, Says, Step, Unread};
+use crate::story::{Line, Opens, Says, Step};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -99,13 +99,14 @@ impl Component for StepLine {
     } = ctx.props::<StepLineProps>().clone();
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
-    let reading = ctx.use_context::<Reading>();
+    let (reading, look) = (ctx.use_context::<Reading>(), ctx.app_ref().theme().clone());
     let on_press = {
       let (desk, line, element) = (desk.clone(), line.clone(), element.clone());
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
-          thought::toggle(&chat, thought, reading.as_ref(), &element, nested);
+          let how = (nested, !look.reduced_motion());
+          thought::toggle(&chat, thought, reading.as_ref(), &element, how);
           if nested {
             thought::goes_inside(&chat, &[line]);
           }
@@ -169,11 +170,13 @@ impl Component for StepLine {
       ctx.focus_visible(&self.element);
     }
     if let Says::Thought(thought) = &line.says {
+      let (line, folding) = thought::draw(ctx, &chat, thought, nested, self.on_press.clone());
       return Column::new()
         .width(ALL)
         .overflow_visible()
         .ref_element(self.element.clone())
-        .child(thought::draw(ctx, &chat, thought, nested, self.on_press.clone()));
+        .child(line)
+        .with_children(folding);
     }
     let Says::Step(said) = &line.says else {
       return Column::new();
@@ -217,7 +220,6 @@ impl Component for StepLine {
       .link_in_pane(link_in_pane)
       .on_link(self.on_link.clone());
     let below = match &said.opens {
-      Opens::Message(message) => self.message(ctx, message, (&id, &named), is_open, shown_as),
       _ if is_open => below(ctx, (&chat, helper), &line, said, (&id, &named)),
       _ => None,
     };
@@ -264,49 +266,6 @@ impl Component for StepLine {
   }
 }
 
-impl StepLine {
-  fn message(
-    &self,
-    ctx: &mut Ctx,
-    message: &Message,
-    (id, name): (&str, &str),
-    is_open: bool,
-    shown_as: impl Fn(&Pane) -> Pane,
-  ) -> Option<Element> {
-    let words = Words::of(ctx);
-    let text = is_open.then(|| mail::message(&format!("{id}-message"), name, &message.text));
-    let why = message.unread.as_ref().filter(|_| is_open).map(|why| {
-      let why = match why {
-        Unread::Said(why) => why.clone(),
-        Unread::Told(why) => words.told(why),
-      };
-      in_place_of_output(&format!("{id}-why"), &why)
-    });
-    let waits = message.waits.as_ref().map(|waits| {
-      let is_open = waits
-        .opens
-        .as_ref()
-        .is_some_and(|pane| self.pane.get(&self.desk.side, &shown_as(pane)));
-      let (did, about) = waits.did.says(&words, &self.desk.clock);
-      let line = step(format!("{id}-waits"), State::Running { since: waits.since }, &did);
-      line
-        .about(about)
-        .link_in_pane(is_open)
-        .on_link(self.on_link.clone())
-        .into()
-    });
-    let all = [text, why, waits].into_iter().flatten().collect::<Vec<Element>>();
-    (!all.is_empty()).then(|| {
-      let all = Column::new()
-        .width(ALL)
-        .overflow_visible()
-        .spacing(Space::Sm)
-        .with_children(all);
-      all.into()
-    })
-  }
-}
-
 fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
   line.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
@@ -319,7 +278,7 @@ pub fn name(about: &[Word]) -> String {
   words.collect::<Vec<_>>().join(" ")
 }
 
-fn with_command(id: &str, ran: Option<&str>, printed: Element) -> Element {
+pub(super) fn with_command(id: &str, ran: Option<&str>, printed: Element) -> Element {
   let Some(ran) = ran else { return printed };
   let both = Column::new()
     .width(ALL)
@@ -338,7 +297,8 @@ pub fn below(
   (id, name): (&str, &str),
 ) -> Option<Element> {
   match &step.opens {
-    Opens::Nothing | Opens::Pane(_) | Opens::Message(_) => None,
+    Opens::Nothing | Opens::Pane(_) => None,
+    Opens::Brief(brief) => Some(mail::brief(&format!("{id}-brief"), name, brief)),
     Opens::Output {
       task,
       answer,
@@ -388,7 +348,8 @@ pub fn below(
       Some(used.into())
     }
     Opens::Sent(of) => {
-      let sent = sent(&format!("{id}-sent"), of.clone());
+      let ran = step.did.explained().map(|explained| &*explained.command);
+      let sent = with_command(id, ran, sent(&format!("{id}-sent"), of.clone()));
       if step.pictures.is_empty() {
         return Some(sent);
       }

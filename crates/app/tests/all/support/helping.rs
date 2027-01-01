@@ -308,6 +308,7 @@ fn works_on_the_winter(chat: &mut Conversation) {
       background: false,
       begun: chat.at,
       state: TaskState::Running,
+      from_terminal: false,
     });
     chat.prints(9, WINTER_PRINTED);
     chat.wait(8);

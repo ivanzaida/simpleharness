@@ -24,6 +24,7 @@ pub struct Heard {
   has_come_to: Mutex<String>,
   is_quiet: AtomicBool,
   has_not_begun: AtomicBool,
+  is_led_by_the_person: AtomicBool,
   asks_who_it_is: AtomicUsize,
   hands: Arc<Hands>,
 }
@@ -47,6 +48,7 @@ impl Heard {
       has_come_to: Mutex::default(),
       is_quiet: AtomicBool::new(false),
       has_not_begun: AtomicBool::new(true),
+      is_led_by_the_person: AtomicBool::new(false),
       asks_who_it_is: AtomicUsize::new(0),
       hands: hands.clone(),
     }
@@ -59,6 +61,13 @@ impl Heard {
   pub fn goes_to(&self, address: &str) {
     self.has_not_begun.store(false, Ordering::Relaxed);
     address.clone_into(&mut lock(&self.going));
+  }
+
+  /// On Windows lurq_browser counts what we send to an address as the person's, with where a server sends it on from there. On a
+  /// Mac it counts neither, unless something was pressed in the page just before.
+  pub fn is_led_by_the_person(&self, by_person: bool) -> bool {
+    let is_led = by_person || self.has_not_begun();
+    self.is_led_by_the_person.fetch_or(is_led, Ordering::Relaxed) || is_led
   }
 
   /// By a person. Until something is there, what failed before is covered, for behind it is the browser's own page.
@@ -77,6 +86,7 @@ impl Heard {
   }
 
   pub fn stays_after_all(&self) {
+    self.hands.leads_the_page_no_more();
     self.has_not_begun.store(false, Ordering::Relaxed);
     self.is_where_it_was();
   }
@@ -161,6 +171,7 @@ impl Heard {
 
   /// It was stopped or refused, or it was a file, unless it has come.
   fn is_where_it_was(&self) {
+    self.is_led_by_the_person.store(false, Ordering::Relaxed);
     self.uncovers();
     let has_come_to = lock(&self.has_come_to).clone();
     let goes_somewhere = self.address.with_untracked(|address| !address.is_empty());
@@ -219,11 +230,13 @@ impl Heard {
   }
 
   pub fn arrives(&self, came: Came) {
+    self.is_led_by_the_person.store(false, Ordering::Relaxed);
     match came {
       // Such as an answer without a page, which is no failure of the way there.
       Came::Why { going } if !self.is_missing() => self.fails(Missing::Other, Some(&going)),
       Came::Why { .. } => {}
       Came::Page { address } => {
+        self.hands.leads_the_page_no_more();
         // The page that has opened this one can write there, and no address of another may stand above that.
         if address == "about:blank" {
           lock(&self.has_come_to).clear();

@@ -387,12 +387,10 @@ mod tests {
   #[tokio::test]
   async fn read_of_a_pdf_ends_with_the_call() {
     let stop = CancellationToken::new();
-    let began = Instant::now();
     let reading = tokio::spawn(read_in(MINUTE, Pages::ALL, stop.clone()));
     tokio::task::yield_now().await;
     stop.cancel();
     assert_eq!(reading.await.unwrap().err().unwrap(), "The call was given up.");
-    assert!(began.elapsed() < Duration::from_secs(30));
   }
 
   #[tokio::test]

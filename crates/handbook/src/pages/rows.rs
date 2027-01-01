@@ -11,8 +11,8 @@ use simpleharness_ui::controls::{Rename, switch};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{
-  ChatRow, Mark, ProjectRow, badge, button, card, card_heading, changed, cut, folding, help, row, show_more,
-  sidebar_link,
+  ChatRow, Elsewhere, Mark, ProjectRow, Reached, badge, button, card, card_heading, changed, cut, folding, help, row,
+  show_more, sidebar_link,
 };
 use simpleharness_ui::theme::{Radius, Shade, Type};
 
@@ -112,6 +112,14 @@ fn lines() -> Shown {
       CARD,
       "With a detail",
       row("ferry-times").symbol("folder").detail(r"E:\code").on_click(|_| {}),
+    )
+    .within(
+      CARD,
+      "With a value",
+      row("From")
+        .symbol("folder")
+        .value(r"D:\apps\simpleharness\data")
+        .note("640 MB"),
     )
     .within(
       CARD,
@@ -225,6 +233,14 @@ struct Project {
   mark: Option<Mark>,
   is_folded: bool,
   is_selected: bool,
+  elsewhere: Option<Elsewhere>,
+}
+
+fn on_mini_pc(reached: Reached) -> Option<Elsewhere> {
+  Some(Elsewhere {
+    computer: "Mini PC".into(),
+    reached,
+  })
 }
 
 fn projects() -> Shown {
@@ -234,6 +250,7 @@ fn projects() -> Shown {
     mark,
     is_folded,
     is_selected: false,
+    elsewhere: None,
   };
   let drawn = |project| {
     keeps(project, |ctx, kept| {
@@ -244,11 +261,14 @@ fn projects() -> Shown {
         mark,
         is_folded,
         is_selected,
+        elsewhere,
       } = kept.get();
       ProjectRow {
         id: folder.into(),
         folder: folder.to_owned(),
         differs_in: differs_in.map(str::to_owned),
+        name: None,
+        elsewhere,
         folded: is_folded.then_some((2, mark)),
         is_selected: is_selected && is_folded,
         buttons: vec![
@@ -287,6 +307,22 @@ fn projects() -> Shown {
     )
     .within(
       SIDEBAR,
+      "Only on another computer",
+      drawn(Project {
+        elsewhere: on_mini_pc(Reached::Well),
+        ..project("/home/kim/timetable-bot", Some(Mark::Works), true)
+      }),
+    )
+    .within(
+      SIDEBAR,
+      "Only on one that is offline",
+      drawn(Project {
+        elsewhere: on_mini_pc(Reached::Offline),
+        ..project("/home/kim/timetable-bot", None, false)
+      }),
+    )
+    .within(
+      SIDEBAR,
       "Folded, with a chat that is done",
       drawn(project(r"E:\code\notes-site", Some(Mark::New), true)),
     )
@@ -305,7 +341,9 @@ fn chat(id: &str, name: &str, age: &str, mark: Option<Mark>, more: Element) -> C
     id: id.into(),
     name: name.to_owned(),
     mark,
+    agent: None,
     next_message: None,
+    elsewhere: None,
     age: age.to_owned(),
     is_selected: false,
     menu: Some(more),
@@ -336,10 +374,10 @@ impl Component for WithMenu {
       ..chat("chat-with-menu", "Broken links on mobile", "5d", None, more)
     };
     let menu = menu(&self.handle)
-      .item(item("Rename").id("chat-rename"))
-      .item(item("Archive"))
+      .item(item("Rename").id("chat-rename").icon("pencil"))
+      .item(item("Archive").icon("archive"))
       .separator()
-      .item(item("Delete"))
+      .item(item("Delete").icon("trash-2"))
       .width(200.0);
     Column::new()
       .child(row.with_open_menu(self.handle.is_open()))
@@ -354,7 +392,20 @@ fn chats(ctx: &mut Ctx) -> Shown {
     chat(id, name, age, mark, more)
   };
   let csv = "Last CSV row missing";
-  let works = chat("chat-works", csv, "now", Some(Mark::Works));
+  let works = [
+    ("Claude Code", "Claude Code works"),
+    ("Codex", "Codex works"),
+    ("DeepSeek", "DeepSeek works"),
+    ("OpenRouter", "An agent without a colour works"),
+  ];
+  let works = works.map(|(agent, says)| {
+    let row = ChatRow {
+      agent: Some(agent.into()),
+      ..chat(&format!("chat-works-{agent}"), csv, "now", Some(Mark::Works))
+    };
+    (says, row)
+  });
+  let command = chat("chat-works", csv, "now", Some(Mark::Works));
   let needs = chat("chat-needs", "Winter timetable parser", "4m", Some(Mark::Needs));
   let new = chat("chat-new", "Speed up route search", "2h", Some(Mark::New));
   let read = chat("chat-read", "Read HEIC photo dates", "1d", None);
@@ -364,6 +415,11 @@ fn chats(ctx: &mut Ctx) -> Shown {
     ..chat(&format!("chat-planned-{age}"), csv, age, None)
   });
   let [planned, missed] = planned;
+  let planned_at_work = ChatRow {
+    next_message: Some(evening),
+    agent: Some("Codex".into()),
+    ..chat("chat-planned-works", csv, "now", Some(Mark::Works))
+  };
   let missed = ChatRow {
     mark: Some(Mark::Needs),
     ..missed
@@ -386,15 +442,27 @@ fn chats(ctx: &mut Ctx) -> Shown {
     renaming: Some(from_the_start(name)),
     ..chat("chat-renaming", csv, "now", None)
   };
-  component("rows::ChatRow")
-    .on(Shade::Frame)
-    .within(SIDEBAR, "An agent works", works)
+  let elsewhere = [Reached::Well, Reached::OtherVersion, Reached::Offline].map(|reached| ChatRow {
+    elsewhere: on_mini_pc(reached),
+    ..chat(&format!("chat-elsewhere-{reached:?}"), csv, "3h", None)
+  });
+  let [there, other_version, offline] = elsewhere;
+  let shown = component("rows::ChatRow").on(Shade::Frame);
+  let shown = works
+    .into_iter()
+    .fold(shown, |shown, (says, row)| shown.within(SIDEBAR, says, row));
+  shown
+    .within(SIDEBAR, "Only a command works", command)
     .within(SIDEBAR, "It waits for you", needs)
     .within(SIDEBAR, "Finished, not read yet", new)
     .within(SIDEBAR, "Nothing new", read)
+    .within(SIDEBAR, "On another computer", there)
+    .within(SIDEBAR, "On one of another version", other_version)
+    .within(SIDEBAR, "On one that is offline", offline)
     .within(SIDEBAR, "Open", open)
     .within(SIDEBAR, "A long name", long)
     .within(SIDEBAR, "Messages are planned in it", planned)
+    .within(SIDEBAR, "And its agent works", planned_at_work)
     .within(SIDEBAR, "One of them was missed, not seen yet", missed)
     .within(SIDEBAR, "Its name is being changed", renaming)
     .within(

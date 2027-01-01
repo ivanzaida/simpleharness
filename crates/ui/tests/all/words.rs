@@ -279,6 +279,14 @@ fn words_when_a_planned_message_goes() {
   ] {
     assert_eq!(&*says.for_time(time(at), thursday, &zone), said);
   }
+  for (at, said) in [
+    ("2026-03-12 09:00", "as of 9:00"),
+    ("2026-03-11 09:00", "as of yesterday at 9:00"),
+    ("2026-03-05 18:30", "as of 5 March at 18:30"),
+    ("2025-12-31 18:30", "as of 31 December 2025 at 18:30"),
+  ] {
+    assert_eq!(&*says.as_of_time(time(at), thursday, &zone), said);
+  }
 }
 
 #[test]
@@ -451,14 +459,18 @@ fn words_what_is_called_by_a_name() {
       title: title.to_owned(),
       begun: 0,
       changed: 0,
+      written: 0,
       put_away: false,
       mode: Mode::Read,
       now: Now::Idle,
       ended: None,
+      agent_at_work: None,
+      last_agent: None,
       over_before: 0,
       still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
+      servers: Default::default(),
       missed: None,
       worktree: None,
     };

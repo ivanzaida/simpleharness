@@ -190,6 +190,7 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
       background: true,
       begun: now() - 60_000,
       state: TaskState::Running,
+      from_terminal: false,
     });
   });
   let desk = stage.desk();
@@ -412,10 +413,31 @@ fn known_opens_web_pages_and_nothing_else() {
     "ms-settings:privacy",
     "http://127.0.0.1:8080/",
   ] {
-    stage.tells(&News::Show(Url::parse(page).unwrap()));
+    stage.tells(&News::SignInAt {
+      page: Url::parse(page).unwrap(),
+      to: SignInTo::Account("codex".to_owned()),
+    });
   }
   stage.settle();
   assert_eq!(stage.shown(), ["https://example.com/sign-in", "http://127.0.0.1:8080/"]);
+}
+
+#[test]
+fn known_opens_no_page_that_would_come_back_to_the_wrong_computer() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    let page = "https://example.com/?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2F";
+    world.sign_in_page = Some(Url::parse(page).unwrap());
+  });
+  stage.is_on("workshop");
+  let desk = stage.desk();
+  let to = SignInTo::Account("codex-work".to_owned());
+  desk.known.sign_in(to.clone());
+  let refused = || desk.known.sign_in_of(&to).and_then(|own| own.refused);
+  stage.until("it says why", || refused().is_some());
+  stage.settle();
+  assert!(refused().unwrap().told.sentence.contains("on workshop itself"));
+  assert_eq!(stage.shown(), [""; 0]);
 }
 
 #[test]

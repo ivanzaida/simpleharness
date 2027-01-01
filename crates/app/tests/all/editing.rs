@@ -9,6 +9,7 @@ use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Ended, Image};
 use simpleharness_ui::chat::SOON_REMOVED;
+use simpleharness_ui::motion::OPENS;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 
@@ -270,6 +271,10 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
     let pointed = screen.points_at(&own.unwrap());
     assert!(pointed.iter().any(|at| at.is_disabled), "`{button}` is not dimmed");
   }
+  screen.click(TEXT);
+  screen.key("Ctrl+End");
+  screen.write("And then?");
+  screen.key("Left");
   held.go();
   screen.awaits_id("message-stop");
   screen.settle();
@@ -283,7 +288,9 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
   assert_eq!((&*with.account, with.model.as_deref()), (CLAUDE, Some("opus")));
   assert_eq!(said(&stage), [FIRST, &new]);
   assert!(!screen.is_there(BANNER));
-  assert_eq!(screen.value(TEXT), DRAFT, "what stood there before is there again");
+  screen.write(" what");
+  let typed = format!("And then what?\n\n{DRAFT}");
+  assert_eq!(screen.value(TEXT), typed, "what stood there before is there again");
   assert!(!screen.is_there(&format!("message-{of}")));
   assert!(screen.shows(&new) && !screen.shows("All three tests pass"));
   assert!(
@@ -291,6 +298,53 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
       .asked(|ask| matches!(ask, Ask::Say { .. }).then_some(()))
       .is_empty()
   );
+}
+
+#[test]
+fn editing_that_is_sent_lets_the_box_get_lower_by_and_by_to_the_draft_below() {
+  let long = ["Read the timetable"; 6].join("\n");
+  for (draft, moves) in [(DRAFT, true), (DRAFT, false), ("", true)] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    screen.click(TEXT);
+    shown(&screen).draft.text.set(draft.to_owned());
+    screen.settle();
+    let low = screen.bounds("message").height;
+    edits(&mut screen, SECOND);
+    let own = shown(&screen).editing.get_untracked().unwrap();
+    own.draft.text.set(long.clone());
+    screen.settle();
+    screen.hold_still();
+    if !moves {
+      screen.reduce_motion();
+    }
+    let high = screen.bounds("message").height;
+    assert!(high > low + 1.0);
+    screen.key("Enter");
+    screen.until("it is taken", |screen| !screen.is_there(BANNER));
+    screen.after(Duration::ZERO);
+    assert_eq!(screen.value(TEXT), draft);
+    let begins = screen.bounds("message").height;
+    if !moves {
+      assert_eq!(begins, low);
+      continue;
+    }
+    assert!((begins - high).abs() < 2.0, "{begins} and not {high}");
+    screen.after(OPENS / 2);
+    let half = screen.bounds("message").height;
+    assert!(half > low + 1.0 && half < high - 1.0, "{low}, {half}, {high}");
+    screen.after(OPENS / 2);
+    assert_eq!(screen.bounds("message").height, low);
+
+    shown(&screen).draft.text.set(long.clone());
+    screen.turn();
+    screen.after(REST);
+    shown(&screen).draft.text.set(DRAFT.to_owned());
+    screen.turn();
+    screen.after(Duration::ZERO);
+    let now = screen.bounds("message").height;
+    assert!(now < high - 30.0, "it moves once for each message: {now}");
+  }
 }
 
 #[test]
@@ -313,6 +367,24 @@ fn editing_sends_the_draft_below_only_with_a_press_that_is_meant_for_it() {
   screen.wait(DOUBLE);
   screen.key("Enter");
   screen.until("it is sent", |_| says() == 1);
+}
+
+#[test]
+fn editing_leaves_a_line_that_was_begun_before_the_runner_answered() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.write(DRAFT);
+  edits(&mut screen, SECOND);
+  screen.write(" All.");
+  let held = stage.holds(is_instead);
+  screen.key("Enter");
+  screen.awaits_id("message-take-back");
+  screen.key("Shift+Enter");
+  held.go();
+  screen.awaits_id("message-stop");
+  screen.settle();
+  screen.write("+");
+  assert_eq!(screen.value(TEXT), format!("\n+{DRAFT}"));
 }
 
 #[test]
@@ -387,6 +459,36 @@ fn editing_that_is_broken_off_takes_along_what_was_refused_of_it() {
     assert!(!screen.is_there(BANNER), "after {how}");
     assert_eq!(screen.value(TEXT), DRAFT);
     assert!(!screen.is_there("refused-close") && !screen.is_there("left-out-close"));
+  }
+}
+
+#[test]
+fn editing_that_is_refused_and_broken_off_gives_the_box_its_height_at_once() {
+  let long = ["Read the timetable"; 6].join("\n");
+  for how in ["Escape", CROSS, "pencil"] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    screen.write(DRAFT);
+    let low = screen.bounds("message").height;
+    edits(&mut screen, SECOND);
+    let own = shown(&screen).editing.get_untracked().unwrap();
+    own.draft.text.set(long.clone());
+    stage.refuses(is_instead, "The disk is full.");
+    screen.settle();
+    screen.key("Enter");
+    screen.awaits("The disk is full.");
+    screen.settle();
+    screen.hold_still();
+    assert!(screen.bounds("message").height > low + 30.0);
+    match how {
+      "Escape" => screen.key("Escape"),
+      "pencil" => screen.click(&pencil(&stage, SECOND)),
+      cross => screen.click(cross),
+    }
+    screen.turn();
+    screen.after(Duration::ZERO);
+    assert_eq!(screen.value(TEXT), DRAFT, "{how}");
+    assert_eq!(screen.bounds("message").height, low, "{how}");
   }
 }
 

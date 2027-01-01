@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use lurq::app::events::MouseEvent;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
-use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
 use simpleharness_link::import::{Found, Hurdle, Importable, Origin, Program};
@@ -11,6 +10,7 @@ use simpleharness_link::import::{Found, Hurdle, Importable, Origin, Program};
 use crate::controls::{quiet, symbol};
 use crate::dialog::refused;
 use crate::i18n::Words;
+use crate::motion::come_and_go;
 use crate::rows::{self, Entry};
 use crate::theme::{NOT_NOW, Shade, Space, Type};
 use crate::words::in_one_line;
@@ -64,6 +64,7 @@ fn whence(words: &Words, found: &Found) -> String {
 
 pub fn left(
   words: &Words,
+  id: &str,
   found: &Importable,
   on_import: impl Fn(MouseEvent) + Send + Sync + 'static,
 ) -> Option<Column> {
@@ -105,18 +106,17 @@ pub fn left(
           .color(Shade::Soft)
           .flex(1.0),
       )
-      .child(quiet(&opens).size(ButtonSize::Sm).id(IMPORT).on_click(on_import))
+      .child(quiet(&opens).size(ButtonSize::Sm).id(id.to_owned()).on_click(on_import))
   });
   let unread = found
     .unread
     .iter()
-    .map(|told| Element::from(refused(&words.told(told))));
+    .map(|told| words.told(told))
+    .map(|told| (told.to_string(), refused(&told)));
   Some(
     Column::new()
-      .spacing(Space::Sm)
       .padding_horizontal(Space::Lg)
       .padding_vertical(Space::Sm)
-      .with_children(unread)
-      .with_children(line),
+      .child(come_and_go("left").gap(Space::Sm).rows(unread).row_if("line", line)),
   )
 }

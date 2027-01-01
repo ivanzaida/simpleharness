@@ -2599,6 +2599,7 @@ async fn live_claude_code_knows_the_words_in_which_it_was_stopped() {
     text: text.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   };
   let up_to = async |after: u64, is_it: &dyn Fn(&[Step], bool) -> bool| {
     let (mut watch, mut steps, mut ended, mut last) = (chat.watch(after), Vec::new(), false, after);

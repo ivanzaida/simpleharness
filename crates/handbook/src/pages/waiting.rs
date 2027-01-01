@@ -10,7 +10,6 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::later::{End, Every, Times};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
-use simpleharness_ui::theme::Space;
 use simpleharness_ui::waiting::{Goes, Holds, Message, Missed, OnPress, Sender, UnreadLine, Waiting};
 
 use crate::pages::Page;
@@ -318,13 +317,14 @@ impl Component for Tried {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (id, messages) = (ctx.props::<Begins>().id, self.messages.get());
     let next = messages.iter().map(|message| message.number).max().unwrap_or_default() + 1;
-    let waiting = (!messages.is_empty()).then(|| Waiting {
+    let waiting = Waiting {
       id: format!("waiting-{id}").into(),
       ctrl_enter_sends: first_for_ctrl_enter(&messages),
+      moves: true,
       messages: messages.into(),
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
-    });
+    };
     let more = {
       let messages = self.messages.clone();
       move |_| {
@@ -334,9 +334,8 @@ impl Component for Tried {
     };
     Column::new()
       .width(ALL)
-      .spacing(Space::Sm)
       .align_items(Alignment::Start)
-      .with_children(waiting)
+      .child(waiting)
       .child(quiet("One more").id(format!("more-{id}")).on_click(more))
   }
 }

@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{
-  Begun, Changed, Compacted, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
+  Begun, Changed, Compacted, Entry, Goes, Listed, Message, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, OneOf, Planned, PlannedBy, Times};
@@ -72,6 +72,7 @@ fn of_task(ended: Option<TaskEnd>) -> OfTask {
     },
     call: "call-7".into(),
     command: "cargo run -- serve".into(),
+    description: Some("Serves the timetable".into()),
     begun: 1_797_000_000_000,
     ended,
     lines: vec!["Listening on http://localhost:8080".into()],
@@ -90,6 +91,7 @@ fn entry(what: What) -> Entry {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   }
 }
 
@@ -379,21 +381,29 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       title: "Fix it".into(),
       begun: 1,
       changed: 2,
+      written: 2,
       put_away: false,
       mode: Mode::Autopilot,
       now,
       ended,
+      agent_at_work: (now != Now::Idle).then(|| "Codex".into()),
+      last_agent: ended.map(|_| "Codex".into()),
       over_before: 12,
       still_open: ended.map(|_| 8).into_iter().collect(),
       next_planned: Some(3),
       agent_has_planned: true,
       missed: ended.map(|_| 4),
       worktree: None,
+      servers: [("GitHub".to_owned(), false)].into(),
     };
     let sent = serde_json::to_value(&listed).unwrap();
     assert_eq!(sent["mode"], json!("autopilot"));
     assert_eq!(json!([sent["now"], sent["ended"]]), names);
-    assert_eq!(serde_json::from_value::<Listed>(sent).unwrap(), listed);
+    assert_eq!(serde_json::from_value::<Listed>(sent.clone()).unwrap(), listed);
+    let mut of_an_older_runner = sent;
+    of_an_older_runner.as_object_mut().unwrap().remove("agent_at_work");
+    let read: Listed = serde_json::from_value(of_an_older_runner).unwrap();
+    assert_eq!((read.now, read.agent_at_work), (now, None));
   }
 }
 
@@ -455,4 +465,17 @@ fn chat_entry_with_newer_fields_is_read_and_one_of_a_newer_kind_is_not() {
   assert!(read(json!({"dreamed": "of sheep"})).is_err());
   assert!(read(json!({"step": {"thought": "hm"}})).is_ok());
   assert!(read(json!({"step": {"dreamed": "hm"}})).is_err());
+}
+
+#[test]
+fn chat_message_says_on_which_phone_it_was_written_and_needs_not() {
+  let before = serde_json::from_value::<Message>(json!({"text": "Go on."})).unwrap();
+  assert_eq!(before.device, None);
+  let message = Message {
+    device: Some("iPhone".into()),
+    ..before
+  };
+  let sent = serde_json::to_value(&message).unwrap();
+  assert_eq!(sent["device"], "iPhone");
+  assert_eq!(serde_json::from_value::<Message>(sent).unwrap(), message);
 }
