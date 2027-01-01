@@ -517,7 +517,7 @@ impl Whole {
     let (keys, comes_with_a_key) = (self.keys.clone(), self.came_with_a_key.clone());
     let came_with_a_key = self.came_with_a_key.clone();
     let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
-    let can_name_files = message.can_name_files();
+    let (names_files, can_name_files) = (message.names_files, message.can_name_files());
     let field = TextInput::new(message.text.clone())
       .multiline()
       .rows(1, MOST_LINES)
@@ -539,7 +539,11 @@ impl Whole {
           event.prevent_default();
           return;
         }
-        typed.hears_edit(&event, &edited.field);
+        let how = edited.how(&event);
+        typed.hears_edit(&event, &how);
+        if names_files {
+          edited.tells_of_edit(&event, how);
+        }
         if can_name_files {
           edited.hears_edit(&event);
         }

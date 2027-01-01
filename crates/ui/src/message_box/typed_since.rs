@@ -1,15 +1,16 @@
-use std::collections::HashMap;
 use std::iter;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::events::{EditCommand, TextInputEvent};
-use lurq::components::{InputSelection, TextInputController};
+use lurq::components::{InputEditError, InputSelection, TextInputController};
 use lurq::core::Signal;
 
-use super::naming::caret_after;
+use super::slash::How;
 
-/// The box takes it from whoever is around, as it does with `Drops`, and whoever sends the message begins and ends it.
+/// As many as lurq keeps.
+const MOST_STEPS: usize = 128;
+
 #[derive(Clone, Default)]
 pub struct TypedSince(Arc<Mutex<Own>>);
 
@@ -23,11 +24,13 @@ struct Sent {
   box_text: Signal<String>,
   text: String,
   now: Written,
-  /// Ctrl+Z brings back a text only.
-  stood_there: HashMap<String, Vec<Range<usize>>>,
+  /// The same text can have stood there as what was sent and as what was typed.
+  undo: Vec<Written>,
+  redo: Vec<Written>,
   caret: Option<usize>,
 }
 
+#[derive(Clone, Default)]
 struct Written {
   text: String,
   new: Vec<Range<usize>>,
@@ -43,15 +46,15 @@ pub struct NotSent {
 impl TypedSince {
   pub fn begins(&self, box_text: &Signal<String>) {
     let text = box_text.get_untracked();
-    let now = Written {
-      text: text.clone(),
-      new: Vec::new(),
-    };
     self.own().sent = Some(Sent {
       box_text: box_text.clone(),
-      stood_there: HashMap::from([(text.clone(), Vec::new())]),
+      now: Written {
+        text: text.clone(),
+        new: Vec::new(),
+      },
+      undo: Vec::new(),
+      redo: Vec::new(),
       text,
-      now,
       caret: None,
     });
   }
@@ -60,7 +63,19 @@ impl TypedSince {
     self.own().sent.as_ref().map(|sent| sent.text.clone())
   }
 
-  /// What is left of the box without the message. It changes nothing in the box.
+  pub fn is_new(&self, bytes: &Range<usize>) -> bool {
+    let own = self.own();
+    let holds = |new: &Range<usize>| new.start <= bytes.start && bytes.end <= new.end;
+    own.sent.as_ref().is_some_and(|sent| sent.now.new.iter().any(holds))
+  }
+
+  /// Its word takes the place of what was selected when it began, by the bytes of the text that stood there then.
+  pub fn is_composing(&self) -> bool {
+    let field = self.own().field.clone();
+    field.is_some_and(|field| field.selection() == Err(InputEditError::Composing))
+  }
+
+  /// It changes nothing in the box.
   pub fn ends(&self) -> NotSent {
     let (sent, field) = {
       let mut own = self.own();
@@ -85,7 +100,6 @@ impl TypedSince {
   /// Once the text of the rest is in the box.
   pub fn selects(&self, rest: &NotSent) {
     let field = self.own().field.clone();
-    // While an input method writes, its word stays where it is.
     _ = field.map(|field| field.select(rest.anchor, rest.caret));
   }
 
@@ -103,30 +117,55 @@ impl TypedSince {
   }
 
   /// lurq tells of an edit before it is made.
-  pub(super) fn hears_edit(&self, event: &TextInputEvent, field: &TextInputController) {
-    let selected = field.selection().ok().map(|selection| selection.range());
-    let brings_back = matches!(
-      event.keyboard.edit_command(),
-      Some(EditCommand::Undo | EditCommand::Redo)
-    );
+  pub(super) fn hears_edit(&self, event: &TextInputEvent, how: &How) {
     let mut own = self.own();
     let Some(sent) = own.sent.as_mut().filter(|sent| sent.box_text.id() == event.value.id()) else {
       return;
     };
     sent.now.catches_up(&event.value.get_untracked());
     let text = &event.new_value;
-    match selected.filter(|_| !brings_back) {
-      Some(selected) => sent.now.is_edited(text, selected.start, caret_after(event, &selected)),
-      None => sent.now.catches_up(text),
+    match how {
+      How::BringsBack => sent.brings_back(text, event.keyboard.edit_command() == Some(EditCommand::Redo)),
+      How::Writes {
+        in_place_of,
+        goes_on_typing,
+      } => {
+        if !goes_on_typing {
+          keeps(&mut sent.undo, sent.now.clone());
+        }
+        sent.redo.clear();
+        sent.now.is_edited(text, in_place_of);
+      }
     }
-    if let Some(new) = sent.stood_there.get(text).filter(|_| brings_back) {
-      sent.now.new.clone_from(new);
-    }
-    sent.stood_there.insert(text.clone(), sent.now.new.clone());
   }
 
   fn own(&self) -> MutexGuard<'_, Own> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+impl Sent {
+  fn brings_back(&mut self, text: &str, is_redo: bool) {
+    let (from, to) = match is_redo {
+      true => (&mut self.redo, &mut self.undo),
+      false => (&mut self.undo, &mut self.redo),
+    };
+    keeps(to, self.now.clone());
+    match from.iter().rposition(|step| step.text == text) {
+      Some(at) => {
+        self.now = from.swap_remove(at);
+        from.truncate(at);
+      }
+      // From before it was sent.
+      None => self.now.catches_up(text),
+    }
+  }
+}
+
+fn keeps(steps: &mut Vec<Written>, step: Written) {
+  steps.push(step);
+  if steps.len() > MOST_STEPS {
+    steps.remove(0);
   }
 }
 
@@ -138,15 +177,17 @@ impl Written {
     self.becomes(text, before, behind);
   }
 
-  /// Of letters that are the same only the caret tells which ones are new.
-  fn is_edited(&mut self, text: &str, selected_from: usize, caret: usize) {
-    let behind = text.get(caret..).filter(|behind| self.text.ends_with(behind));
-    let Some(behind) = behind.map(str::len) else {
-      return self.catches_up(text);
-    };
-    let (was, is) = (&self.text[..self.text.len() - behind], &text[..caret]);
-    let before = same(was.chars(), is.chars()).min(selected_from);
-    self.becomes(text, before, behind);
+  fn is_edited(&mut self, text: &str, in_place_of: &Range<usize>) {
+    let behind = self.text.get(in_place_of.end..);
+    let has_both_ends = self
+      .text
+      .get(..in_place_of.start)
+      .is_some_and(|before| text.starts_with(before))
+      && behind.is_some_and(|behind| text[in_place_of.start..].ends_with(behind));
+    match has_both_ends {
+      true => self.becomes(text, in_place_of.start, self.text.len() - in_place_of.end),
+      false => self.catches_up(text),
+    }
   }
 
   fn becomes(&mut self, text: &str, before: usize, behind: usize) {
@@ -163,7 +204,14 @@ impl Written {
       .filter(|new| new.end > gone.end)
       .map(|new| moved(new.start.max(gone.end))..moved(new.end));
     let now = before.chain(iter::once(gone.start..gone.start + comes)).chain(behind);
-    self.new = now.filter(|new| new.start < new.end).collect();
+    let mut all: Vec<Range<usize>> = Vec::new();
+    for new in now.filter(|new| new.start < new.end) {
+      match all.last_mut().filter(|last| last.end == new.start) {
+        Some(last) => last.end = new.end,
+        None => all.push(new),
+      }
+    }
+    self.new = all;
   }
 
   fn new_before(&self, at: usize) -> usize {
@@ -179,35 +227,44 @@ fn same(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) -> u
 
 #[cfg(test)]
 mod tests {
-  use super::Written;
+  use std::ops::Range;
 
-  /// Where the selection began, the text after the edit and the caret in that.
-  type Edit = (usize, &'static str, usize);
+  use super::{MOST_STEPS, Written, keeps};
+
+  type Edit = (Range<usize>, &'static str);
 
   #[test]
   fn typed_since_keeps_what_was_typed_wherever_that_was() {
-    let cases: [(&str, &[Edit], &str, usize); 9] = [
-      ("abc", &[(3, "abcd", 4), (4, "abcde", 5)], "de", 2),
-      ("abc", &[(0, "xabc", 1), (1, "xyabc", 2)], "xy", 2),
-      ("abc", &[(1, "axbc", 2), (4, "axbcy", 5)], "xy", 2),
-      ("abc", &[(0, "aabc", 1)], "a", 1),
-      ("the cat", &[(0, "the", 3)], "the", 3),
-      ("abc", &[(3, "abcd", 4), (4, "abc", 3)], "", 0),
-      ("abc", &[(3, "abcde", 5), (1, "ae", 1)], "e", 0),
-      ("aé", &[(1, "aéé", 3)], "é", 2),
-      ("", &[(0, "x", 1)], "x", 1),
+    let cases: [(&str, &[Edit], &str, usize); 10] = [
+      ("abc", &[(3..3, "abcd"), (4..4, "abcde")], "de", 1),
+      ("abc", &[(0..0, "xabc"), (1..1, "xyabc")], "xy", 1),
+      ("abc", &[(1..1, "axbc"), (4..4, "axbcy")], "xy", 2),
+      ("abc", &[(0..0, "aabc")], "a", 1),
+      ("the cat", &[(0..7, "the")], "the", 1),
+      ("abc", &[(3..3, "abcd"), (3..4, "abc")], "", 0),
+      ("abc", &[(3..3, "abcde"), (1..4, "ae")], "e", 1),
+      ("abc", &[(3..3, "abcde"), (4..4, "abcdxe")], "dxe", 1),
+      ("aé", &[(1..1, "aéé")], "é", 1),
+      // Not what it says it is, so the two texts are compared.
+      ("abc", &[(9..9, "abcd")], "d", 1),
     ];
-    for (sent, edits, rest, caret) in cases {
+    for (sent, edits, rest, ranges) in cases {
       let mut written = Written {
         text: sent.to_owned(),
         new: Vec::new(),
       };
-      for (from, text, caret) in edits {
-        written.is_edited(text, *from, *caret);
+      for (in_place_of, text) in edits {
+        written.is_edited(text, in_place_of);
       }
       let left: String = written.new.iter().map(|new| &written.text[new.clone()]).collect();
-      let at = edits.last().map_or(0, |(_, _, caret)| written.new_before(*caret));
-      assert_eq!((&*left, at), (rest, caret), "{sent} {edits:?}");
+      assert_eq!((&*left, written.new.len()), (rest, ranges), "{sent} {edits:?}");
     }
+  }
+
+  #[test]
+  fn typed_since_keeps_no_more_steps_than_can_be_undone() {
+    let mut steps = Vec::new();
+    (0..MOST_STEPS + 9).for_each(|_| keeps(&mut steps, Written::default()));
+    assert_eq!(steps.len(), MOST_STEPS);
   }
 }

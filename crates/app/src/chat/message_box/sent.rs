@@ -3,10 +3,12 @@ use std::time::Duration;
 
 use lurq::core::Signal;
 use simpleharness_link::chat::Now;
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::When;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::message_box::TypedSince;
 use simpleharness_ui::signals::{set, until};
+use simpleharness_ui::words::slash;
 
 use super::just_put::comes_back;
 use super::through::forgets_presses;
@@ -39,34 +41,52 @@ pub fn typed_since(chat: &OpenChat) -> TypedSince {
   chat.own::<TypedSince>(Key::Entry(0)).get_untracked()
 }
 
+/// What is typed while the message is on its way changes the one of the draft.
+#[derive(Clone, Default)]
+struct PickedWhenSent(Option<Command>);
+
 pub fn begins(chat: &OpenChat) {
+  let draft = chat.in_box_untracked();
   chat.own(Key::Entry(0)).set(WasTaken(false));
-  typed_since(chat).begins(&chat.in_box_untracked().text);
+  chat
+    .own(Key::Entry(0))
+    .set(PickedWhenSent(draft.picked.get_untracked()));
+  typed_since(chat).begins(&draft.text);
 }
 
-/// The draft in the box, but with the words that were there when it was sent.
 pub fn as_it_was_sent(chat: &OpenChat) -> Draft {
   let draft = chat.in_box_untracked();
-  match typed_since(chat).sent() {
-    Some(text) => Draft {
-      text: Signal::new(text),
-      ..draft
-    },
-    None => draft,
+  let Some(text) = typed_since(chat).sent() else {
+    return draft;
+  };
+  let PickedWhenSent(picked) = chat.own(Key::Entry(0)).get_untracked();
+  Draft {
+    text: Signal::new(text),
+    picked: Signal::new(picked),
+    ..draft
   }
 }
 
-/// Takes the message out of the box, and nothing that was typed since. Only between two inputs.
+pub fn forgets_picked_when_sent(chat: &OpenChat, stays: impl Fn(&Command) -> bool) {
+  let picked = chat.own::<PickedWhenSent>(Key::Entry(0));
+  picked.update(|PickedWhenSent(picked)| _ = picked.take_if(|picked| !stays(picked)));
+}
+
+/// Only between two inputs.
 pub fn leaves_the_box(chat: &OpenChat, edited: bool) {
   let (since, sent) = (typed_since(chat), chat.in_box_untracked());
+  let is_typed = |picked: &Command| {
+    let at = sent.text.with_untracked(|text| slash::written(text, picked.name()));
+    at.is_some_and(|at| since.is_new(&at))
+  };
+  let picked = sent.picked.get_untracked().filter(is_typed);
   let rest = since.ends();
   chat.own(Key::Entry(0)).set(WasTaken(true));
   if !edited {
-    let picked = sent.picked.get_untracked();
     sent.is_emptied();
     if !rest.text.is_empty() {
       set(&sent.text, rest.text.clone());
-      sent.begins_with_command(picked);
+      set(&sent.picked, picked);
       since.selects(&rest);
     }
     return;
@@ -74,18 +94,22 @@ pub fn leaves_the_box(chat: &OpenChat, edited: bool) {
   chat.stops_editing();
   forgets_presses(chat);
   chat.caret_goes_where_the_up_key_left_it();
-  if !rest.text.trim().is_empty() {
-    let below = chat.in_box_untracked();
-    set(&below.picked, None);
-    below.text.update(|below| {
-      *below = match below.trim().is_empty() {
-        true => rest.text,
-        false => format!("{}\n\n{below}", rest.text),
-      };
-    });
-    below.begins_with_command(sent.picked.get_untracked());
-    chat.caret.set(Some(rest.caret));
+  if rest.text.is_empty() {
+    return;
   }
+  let below = chat.in_box_untracked();
+  let is_blank = rest.text.trim().is_empty();
+  below.text.update(|below| {
+    let between = match is_blank || below.trim().is_empty() {
+      true => "",
+      false => "\n\n",
+    };
+    *below = format!("{}{between}{below}", rest.text);
+  });
+  if !is_blank {
+    set(&below.picked, picked);
+  }
+  chat.caret.set(Some(rest.caret));
 }
 
 pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {

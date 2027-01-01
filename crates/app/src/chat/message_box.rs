@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::ctx::{Ctx, Interval, Timeout};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
@@ -41,6 +41,8 @@ use crate::place::{Page, Place};
 use crate::story::{Helper, HelperIsAt, Line, Says, last_turn_is_over};
 
 const ID: &str = "message";
+/// Nothing tells that an input method has given up its word.
+const LOOKS_AGAIN: Duration = Duration::from_millis(50);
 
 #[derive(Clone, PartialEq)]
 pub struct MessageBoxProps {
@@ -61,6 +63,7 @@ pub struct MessageBox {
   command_that_runs: Memo<Option<String>>,
   is_suggesting: Memo<bool>,
   between_inputs: Timeout,
+  until_a_word_is_written: Interval,
 }
 
 impl Component for MessageBox {
@@ -168,6 +171,10 @@ impl Component for MessageBox {
       let chat = chat.clone();
       ctx.create_timeout(Duration::ZERO, move || in_turn::acts(&chat))
     };
+    let until_a_word_is_written = {
+      let chat = chat.clone();
+      ctx.create_interval(LOOKS_AGAIN, move || in_turn::acts(&chat))
+    };
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
@@ -182,6 +189,7 @@ impl Component for MessageBox {
       command_that_runs,
       is_suggesting,
       between_inputs,
+      until_a_word_is_written,
     }
   }
 
@@ -192,6 +200,9 @@ impl Component for MessageBox {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     if in_turn::has_acts(&self.chat) {
       self.between_inputs.restart();
+      self.until_a_word_is_written.start();
+    } else {
+      self.until_a_word_is_written.stop();
     }
     let (chat, words, works) = (&self.chat, Words::of(ctx), self.works());
     let edits = chat.editing.with(|editing| {

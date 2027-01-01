@@ -1601,6 +1601,31 @@ fn slash_and_message_leave_in_the_box_what_is_typed_before_the_runner_answers() 
 }
 
 #[test]
+fn slash_name_written_while_a_picked_one_is_on_its_way_is_ours() {
+  for is_refused in [false, true] {
+    let stage = Stage::drawn();
+    let is_say = |ask: &Ask| matches!(ask, Ask::Say { .. });
+    if is_refused {
+      stage.refuses(is_say, "The disk is full.");
+    }
+    let held = stage.holds(is_say);
+    let mut screen = opened(&stage);
+    let own = picks_own_plan(&stage, &mut screen);
+    writes(&mut screen, "a bridge");
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Ctrl+A");
+    writes(&mut screen, "/plan next");
+    held.go();
+    screen.until("the runner has answered", |s| !shown(s).sending.get_untracked());
+    screen.settle();
+    assert_eq!(screen.value(TEXT), "/plan next");
+    assert!(screen.shows("Plan first"), "refused: {is_refused}");
+    assert_eq!(said(&stage), [message("/plan a bridge", Some(own))]);
+  }
+}
+
+#[test]
 fn slash_compact_waits_like_a_message_while_an_agent_works() {
   let stage = working();
   let mut screen = opened(&stage);

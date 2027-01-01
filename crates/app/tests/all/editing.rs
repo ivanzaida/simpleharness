@@ -370,6 +370,24 @@ fn editing_sends_the_draft_below_only_with_a_press_that_is_meant_for_it() {
 }
 
 #[test]
+fn editing_leaves_a_line_that_was_begun_before_the_runner_answered() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.write(DRAFT);
+  edits(&mut screen, SECOND);
+  screen.write(" All.");
+  let held = stage.holds(is_instead);
+  screen.key("Enter");
+  screen.awaits_id("message-take-back");
+  screen.key("Shift+Enter");
+  held.go();
+  screen.awaits_id("message-stop");
+  screen.settle();
+  screen.write("+");
+  assert_eq!(screen.value(TEXT), format!("\n+{DRAFT}"));
+}
+
+#[test]
 fn editing_that_is_refused_leaves_the_words_in_the_box_and_says_why() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
