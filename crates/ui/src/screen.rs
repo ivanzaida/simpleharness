@@ -737,7 +737,15 @@ impl Screen {
   }
 
   pub fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
-    self.click_at(from.0, from.1, MouseButton::Left, 0);
+    self.drag_after(0, from, to);
+  }
+
+  pub fn drag_with_the_second_press(&mut self, from: (f32, f32), to: (f32, f32)) {
+    self.drag_after(1, from, to);
+  }
+
+  fn drag_after(&mut self, clicks: u32, from: (f32, f32), to: (f32, f32)) {
+    self.click_at(from.0, from.1, MouseButton::Left, clicks);
     self.tree.mouse_down(from.0, from.1, MouseButton::Left);
     self.tree.mouse_move(to.0, to.1);
     self.turn();

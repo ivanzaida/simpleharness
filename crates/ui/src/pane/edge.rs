@@ -106,7 +106,7 @@ impl Component for Drawn {
       .size(LINE, ALL)
       .rounded(Radius::Full)
       .background(BackgroundColor::CurrentForeground);
-    let (starts, moves, ends) = (self.clone(), self.clone(), self.clone());
+    let (starts, moves, ends, twice) = (self.clone(), self.clone(), self.clone(), self.clone());
     let (moved, clicked, tapped) = (on_change.clone(), on_change.clone(), on_change.clone());
     Row::new()
       .id(id)
@@ -135,7 +135,11 @@ impl Component for Drawn {
         }
       })
       .on_drag_end(move |_: DragEvent| ends.with(|stand| stand.dragged_from = None))
-      .on_dblclick(move |_: MouseEvent| clicked(Widened::Back))
+      // The second press has begun a drag before it is told as a double click.
+      .on_dblclick(move |_: MouseEvent| {
+        twice.with(|stand| stand.dragged_from = None);
+        clicked(Widened::Back);
+      })
       .on_double_tap(move |event: TapEvent| {
         if event.fingers == 1 {
           tapped(Widened::Back);

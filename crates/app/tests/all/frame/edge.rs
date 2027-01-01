@@ -76,6 +76,14 @@ fn edge_of_the_pane_is_dragged_from_320_to_where_the_chat_has_440() {
   }
   screen.double_click(EDGE);
   assert_eq!(wide(&mut screen), 400.0);
+  for by in [1.0, -30.0] {
+    drags(&mut screen, -100.0);
+    let (x, y) = screen.bounds(EDGE).center();
+    screen.drag_with_the_second_press((x, y), (x + by, y));
+    assert_eq!(wide(&mut screen), 400.0, "a second press that slips by {by}");
+  }
+  drags(&mut screen, -10.0);
+  assert_eq!(wide(&mut screen), 410.0);
 }
 
 #[test]
@@ -98,22 +106,43 @@ fn edge_of_the_pane_follows_the_pointer_and_nothing_slides() {
 }
 
 #[test]
-fn edge_of_the_pane_is_dragged_beside_each_line_of_a_long_chat() {
+fn edge_of_the_pane_is_dragged_beside_the_text_of_a_long_chat() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
-  let edge = screen.bounds(EDGE);
-  let mut expected = 400.0;
-  let mut y = edge.y + 2.0;
-  while y < edge.y + edge.height {
-    for by in [-20.0, 12.0] {
+  screen.resize(SIZE.0, 500);
+  screen.settle();
+  let mut replies = screen.ids("reply-");
+  let last = replies.last().expect("there is a reply").clone();
+  let stood = screen.bounds(&last).y;
+  screen.scroll("lines-in-sight", -150.0);
+  screen.settle();
+  assert_eq!(
+    screen.bounds(&last).y,
+    stood + 150.0,
+    "the chat is longer than what one sees"
+  );
+  let seen = lines(&mut screen);
+  replies.retain(|reply| {
+    let line = screen.bounds(reply);
+    line.y >= seen.y && line.y + line.height <= seen.y + seen.height
+  });
+  assert!(!replies.is_empty());
+  let mut copied_before = None;
+  for reply in replies {
+    let line = screen.bounds(&reply);
+    let y = line.y + 10.0;
+    screen.drag((line.x + 1.0, y), (line.x + line.width - 1.0, y));
+    screen.key("Ctrl+C");
+    let copied = screen.copied();
+    assert_ne!(copied, copied_before, "{reply} is a text to select");
+    for by in [-20.0, 20.0] {
+      let before = wide(&mut screen);
       let x = screen.bounds(EDGE).center().0;
       screen.drag((x, y), (x + by, y));
-      expected -= by;
-      assert_eq!(wide(&mut screen), expected, "at {y} by {by}");
+      assert_eq!(wide(&mut screen), before - by, "beside {copied:?}");
     }
-    y += 23.0;
+    copied_before = copied;
   }
-  assert!(expected > 500.0, "the chat is long");
 }
 
 #[test]
