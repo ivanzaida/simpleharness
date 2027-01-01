@@ -870,7 +870,7 @@ fn sliding_fades_the_line_of_the_changes_that_its_chat_came_with() {
 #[test]
 fn sliding_brings_the_line_of_the_first_change_in_its_own_time() {
   let stage = Stage::drawn();
-  let mut screen = held(&stage, 800);
+  let mut screen = held(&stage, 740);
   let files = screen.desk.known.shown().get_untracked().files.clone();
   let changed = files.get_untracked();
   for (now, lasts, to) in [(Default::default(), FOLDS, 0.0), (changed, OPENS, HIGH)] {

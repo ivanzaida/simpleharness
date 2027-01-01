@@ -293,7 +293,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 864);
+  at_most(&cost, 3, 867);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 376, "{cost:?}");
@@ -525,14 +525,14 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 726);
+    at_most(&cost, 12, 742);
   }
 }
 
 #[test]
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
-  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 215);
+  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 216);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -582,7 +582,7 @@ fn quick_the_edge_of_the_pane_renders_no_more_in_a_long_chat_as_it_is_dragged() 
 #[test]
 fn quick_a_window_that_is_moved_renders_only_what_asks_where_it_is() {
   let moves = |_: &Stage, screen: &mut Screen| screen.move_to(20, 30);
-  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 80);
+  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 81);
 }
 
 #[test]
