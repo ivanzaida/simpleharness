@@ -11,6 +11,7 @@ use simpleharness_link::crash::Crash;
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::storage::Storage;
+use simpleharness_link::terminal::Said;
 use simpleharness_link::told;
 use simpleharness_link::update::Update;
 use simpleharness_link::wire::{LONGEST, WireError};
@@ -24,8 +25,10 @@ use super::notices::Notices;
 use super::origins::Origins;
 use super::room::Parts;
 use super::rooms::Commands;
+use super::terminals::All;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
 use crate::mcp::servers::Hold;
+use crate::terminal::is_possible;
 
 const NEXT_TRY: Duration = Duration::from_secs(1);
 const REMEMBERED: usize = 100;
@@ -33,6 +36,7 @@ const REMEMBERED: usize = 100;
 pub struct Windows {
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
+  terminals: watch::Receiver<All>,
   notices: Arc<Notices>,
   updates: watch::Receiver<Update>,
   storage: watch::Receiver<Option<Storage>>,
@@ -128,7 +132,7 @@ impl Telling {
 impl Windows {
   pub fn new(
     parts: Arc<Parts>,
-    commands: watch::Receiver<Commands>,
+    (commands, terminals): (watch::Receiver<Commands>, watch::Receiver<All>),
     notices: Arc<Notices>,
     updates: watch::Receiver<Update>,
     storage: watch::Receiver<Option<Storage>>,
@@ -138,6 +142,7 @@ impl Windows {
     Arc::new(Self {
       parts,
       commands,
+      terminals,
       notices,
       updates,
       storage,
@@ -155,6 +160,7 @@ impl Windows {
       parts: self.parts.clone(),
       // Before the list is read, so that no change is missed.
       commands: self.commands.clone(),
+      terminals: self.terminals.clone(),
       usage: self.parts.usage.follow(),
       updates: self.updates.clone(),
       storage: self.storage.clone(),
@@ -269,6 +275,7 @@ struct Overview {
   window: Window<Messages>,
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
+  terminals: watch::Receiver<All>,
   usage: watch::Receiver<Vec<AccountUsage>>,
   updates: watch::Receiver<Update>,
   storage: watch::Receiver<Option<Storage>>,
@@ -308,6 +315,9 @@ impl Overview {
       let now = followed.borrow_and_update().clone();
       self.say(News::Origins(now)).await?;
     }
+    self.say_of_terminal(None, Said::Possible(is_possible())).await?;
+    let mut terminals = All::new();
+    self.tell_of_terminals(&mut terminals).await?;
     let mut worktrees = self.parts.worktrees.follow();
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
@@ -357,6 +367,7 @@ impl Overview {
           let now = origins.as_mut().map(|origins| origins.borrow_and_update().clone());
           self.say(News::Origins(now.unwrap_or_default())).await?;
         }
+        Ok(()) = self.terminals.changed() => self.tell_of_terminals(&mut terminals).await?,
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {
           Ok(changed) => {
@@ -383,6 +394,28 @@ impl Overview {
       Some(now) => self.say(News::Storage(now)).await,
       None => Ok(()),
     }
+  }
+
+  async fn say_of_terminal(&self, chat: Option<ChatId>, said: Said) -> Result<(), Untold> {
+    self.say(News::Terminal { chat, said }).await
+  }
+
+  async fn tell_of_terminals(&mut self, told: &mut All) -> Result<(), Untold> {
+    let now = self.terminals.borrow_and_update().clone();
+    let before = std::mem::replace(told, now.clone());
+    for (chat, terminal) in &before {
+      if !now.contains_key(chat) {
+        self.say_of_terminal(Some(*chat), Said::Closed(terminal.id)).await?;
+      }
+    }
+    for (chat, terminal) in now {
+      if before.get(&chat) != Some(&terminal) {
+        self
+          .say_of_terminal(Some(chat), Said::Terminal(Box::new(terminal)))
+          .await?;
+      }
+    }
+    Ok(())
   }
 
   async fn tell_of(&mut self, changed: ListNews) -> Result<(), Untold> {

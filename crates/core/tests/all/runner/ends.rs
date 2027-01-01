@@ -331,6 +331,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     storage: _,
     others: _,
     reports: _,
+    shell: _,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());

@@ -30,6 +30,7 @@ pub mod skills;
 pub mod storage;
 pub mod store;
 pub mod tasks;
+pub mod terminal;
 pub mod times;
 pub mod tools;
 pub mod update;

@@ -640,6 +640,7 @@ impl World {
       | Ask::Open { .. }
       | Ask::Close { .. }
       | Ask::Output { .. }
+      | Ask::Terminal { .. }
       | Ask::SignInWith(_, _)
       | Ask::SignIn(_)
       | Ask::CancelSignIn(_)
