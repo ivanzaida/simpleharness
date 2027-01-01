@@ -37,6 +37,7 @@ const WELCOME: &str = "<title>Welcome, Kim</title><body>\
   <a href=#there style='position:absolute;left:0;top:120px;width:200px;height:50px'>There</a>";
 const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
   <script>onclick=()=>{while(true);}</script>";
+const UNDRAWN: &str = "<title>Undrawn</title><link rel=stylesheet href=/never><body>Tide at noon";
 const LEAKY: &str = "<title>Leaky</title><body style='margin:0'><form action=/leaky>\
   <input name=word type=password aria-label=Password style='position:absolute;left:0;top:20px;width:200px;height:40px'></form>\
   <input aria-label=Name style='position:absolute;left:0;top:80px;width:200px;height:40px'>";
@@ -262,6 +263,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
     "/stays" => ("200 OK", STAYS.to_owned()),
     "/media" => ("200 OK", MEDIA.to_owned()),
     "/hangs" => ("200 OK", HANGS.to_owned()),
+    "/undrawn" => ("200 OK", UNDRAWN.to_owned()),
     "/opener" => ("200 OK", OPENER.to_owned()),
     "/fails" => ("500 Internal Server Error", String::new()),
     "/fares" => ("200 OK", FARES.to_owned()),
