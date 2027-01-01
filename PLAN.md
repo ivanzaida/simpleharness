@@ -632,6 +632,10 @@ What the screens share:
     below it, and no line of its own in between.
   - Never put together are a question, a plan, a helper, a pipeline and a command in the background: each stands alone and
     divides the steps around it. To read the output of that command is a step like any other.
+  - Decided, not built: helpers that are done do not fill the chat. From the second on they fold into one grey line, with the steps
+    between them: "Delegated 12 tasks to Codex, explored 8 files 1 min 4 s". Opened, it has each of them as a line of its own, which
+    opens as it does now. One that still works, waits for you, has failed or was stopped keeps its own line and is always seen. What is
+    done folds up to the first that still works, so that nothing moves among those that do.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
@@ -641,7 +645,8 @@ What the screens share:
   - After 20 turns that began by themselves the chat says so and waits. "Go on" lets the agent go on up to 20 more times.
 - A message that an agent has planned stands in such a line as well once it goes, with a clock, its words, "planned by Codex, 3 of 6",
   and all of its words below it at a click. Under it one can copy it, go back to before it or begin another chat there, but not edit
-  it. What you have planned stands in your bubble.
+  it. In the middle of a turn it stands as close to the step above it as two steps stand to each other. What you have planned
+  stands in your bubble.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
   menu with the server switches. Autopilot is orange for as long as it is on.

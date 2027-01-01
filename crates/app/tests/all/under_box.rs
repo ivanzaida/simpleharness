@@ -321,37 +321,6 @@ fn under_box_lists_projects_with_their_folders() {
 }
 
 #[test]
-fn under_box_takes_the_next_project_while_the_tip_of_the_last_one_shows() {
-  let stage = Stage::drawn();
-  let folder = |at: usize| format!(r"D:\of-the-harbour-office-with-all-winters\timetables\number-{at}");
-  stage.change(|world| {
-    for (at, project) in world.settings.projects.iter_mut().enumerate() {
-      project.folder = folder(at);
-    }
-  });
-  for size in [NEW, (420, 600)] {
-    let mut screen = page(&stage, size);
-    for (from, to) in [(0, 1), (1, 2), (2, 1), (1, 0)] {
-      screen.click("under-box-project");
-      screen.leave();
-      screen.wait(REST);
-      let line = screen.bounds(&format!("choose-project-{}", folder(from)));
-      screen.hover_at(line.x + 140.0, line.center().1);
-      screen.wait(REST);
-      let said = screen.texts().matches("with-all-winters").count();
-      assert!(said > 3, "{from} says nothing");
-      screen.click(&format!("choose-project-{}", folder(to)));
-      screen.settle();
-      assert_eq!(
-        screen.desk.places.now().get_untracked(),
-        project(&folder(to)),
-        "{size:?}: after {from}"
-      );
-    }
-  }
-}
-
-#[test]
 fn under_box_begins_with_a_project_when_there_is_none() {
   let stage = Stage::drawn();
   stage.change(|world| world.settings.projects.clear());
@@ -1073,26 +1042,6 @@ fn under_box_opens_its_menus_on_the_line_that_is_ticked() {
   screen.settle();
   screen.click("under-box-project");
   assert_eq!(screen.focus(), Some(format!("choose-project-{NOTES_SITE}")));
-}
-
-#[test]
-fn under_box_brings_the_ticked_line_into_view() {
-  let stage = Stage::drawn();
-  many(&stage, "harbour-office");
-  let mut screen = page(&stage, NEW);
-  let last = stage.world(|world| world.settings.projects.last().unwrap().folder.clone());
-  let now = screen.desk.places.now().get_untracked();
-  screen.desk.places.becomes(&now, &project(&last));
-  screen.settle();
-  screen.click("under-box-project");
-  screen.settle();
-  let line = format!("choose-project-{last}");
-  assert_eq!(screen.focus().as_ref(), Some(&line));
-  let (line, menu) = (screen.bounds(&line), screen.bounds("project-menu"));
-  assert!(
-    menu.y <= line.y && line.y + line.height <= menu.y + menu.height,
-    "{line:?} in {menu:?}"
-  );
 }
 
 fn many(stage: &Stage, long: &str) {

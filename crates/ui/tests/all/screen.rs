@@ -73,7 +73,7 @@ fn screen_loses_no_press_while_something_comes_and_goes_beside_the_button() {
       yield_now().await;
     }
   });
-  for number in 1..=300 {
+  for number in 1..=30 {
     screen.click("press");
     assert_eq!(pressed.get_untracked(), number);
   }

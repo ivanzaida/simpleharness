@@ -701,17 +701,11 @@ impl Component for Unfolding {
     let frames = {
       let (of, inside, is_open) = (moved.clone(), inside.clone(), is_open.clone());
       let is_out_of_view = is_out_of_view.clone();
-      let wide = Mutex::new(None);
       frames(ctx, &moved, move || {
         let is_open = *is_open.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut wide = wide.lock().unwrap_or_else(PoisonError::into_inner);
-        let (now, is_new) = (of.room.width(), of.way().leg.is_some_and(|leg| leg.passed.is_zero()));
         // Where it is, is known only once it was laid out.
         if only_in_view && of.room.is_attached() && !of.is_in_view() {
           is_out_of_view.store(true, Ordering::Relaxed);
-          return None;
-        }
-        if wide.replace(now).is_some_and(|before| before != now && !is_new) {
           return None;
         }
         Some(match is_open {
