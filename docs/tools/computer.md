@@ -34,6 +34,8 @@ does goes through the same check as a call of any other tool.
 
 - **What comes back.** A script can read what changed and use it to decide the next step in the same call. Repeated looks at the
   same window with identical controls and no action between them show the text once, keeping the requested pictures.
+  After the first look at a window, the answer can show just the changes and the controls near them. The script still gets
+  the full text. Use `show(win.look({ full: true }))` to see it again. A look inside one control always shows its text.
   When the script is over, the agent gets what it asked to see and what has changed in the windows that it used. It
   stands between two lines, as with [the web](web.md), as something that does not come from you. If you said no to something, that stands
   behind them, for no program can say it in your place.

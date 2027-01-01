@@ -11,7 +11,7 @@ const WORDS: [(&str, &[Slot]); 13] = [
   ("open", &[Slot::AnyOf(&["app"])]),
   ("window", &[Slot::AnyOf(&["title"])]),
   ("windows", &[]),
-  ("look", &[Slot::Object(&["inside", "picture"])]),
+  ("look", &[Slot::Object(&["inside", "picture", "full"])]),
   ("press", &[Slot::AnyOf(&["control"])]),
   ("set", &[Slot::AnyOf(&["control"]), Slot::AnyOf(&["value"])]),
   (
@@ -179,10 +179,7 @@ fn does(session: &mut Session, place: &mut Place, at: u32, action: Do) -> Result
       app?;
       let window = place.window.expect("it comes with the app");
       if let Gave::Look { text, picture_in_shown } = session.does(Some(at), window, step)? {
-        let handle = session.windows[window].window.handle;
-        session
-          .shown
-          .show(Some(handle), session.past.len(), text, picture_in_shown);
+        session.show_in(Some(window), text, picture_in_shown);
       }
     }
   }

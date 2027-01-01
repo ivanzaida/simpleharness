@@ -19,6 +19,7 @@ pub struct Known {
   who: Who,
   window: Handle,
   pub last: Option<Last>,
+  pub shown: Option<String>,
   /// Only one that was in an answer, for in that the model counts its points.
   pub picture: Option<Framed>,
 }
@@ -69,6 +70,7 @@ impl Kept {
         who: who.clone(),
         window,
         last: None,
+        shown: None,
         picture: None,
       });
       known.len() - 1

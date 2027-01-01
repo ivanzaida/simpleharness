@@ -347,6 +347,69 @@ pub fn with_their_cards(tree: &Tree, those: &[usize], room: usize) -> (String, u
   (text, left_out)
 }
 
+pub(in crate::hands) fn difference(before: &str, now: &str, tree: &Tree) -> Option<String> {
+  let root = now.lines().next()?;
+  if before.lines().next()? != root || !root.starts_with(|c: char| c.is_ascii_digit()) {
+    return None;
+  }
+  let shorter = |text: String| (text.len() + 64 < now.len()).then_some(text);
+  if now == before {
+    return shorter(format!("{root} [controls unchanged]"));
+  }
+  // A warning or a gap in the list has no control number to compare.
+  fn lines(text: &str) -> Option<Vec<(u32, &str)>> {
+    text
+      .lines()
+      .map(|line| {
+        let number = line.trim_start().split_once(' ')?.0.parse::<u32>().ok()?;
+        Some((number, line))
+      })
+      .collect()
+  }
+  let was = lines(before)?;
+  let is = lines(now)?;
+  let old: HashMap<_, _> = was.iter().copied().collect();
+  let current: HashSet<_> = is.iter().map(|(n, _)| *n).collect();
+  let retained = was.iter().map(|(n, _)| n).filter(|n| current.contains(n));
+  if !retained.eq(is.iter().map(|(n, _)| n).filter(|n| old.contains_key(n))) {
+    return None;
+  }
+  let gone: Vec<_> = was
+    .iter()
+    .filter(|(n, _)| !current.contains(n))
+    .map(|(n, _)| n.to_string())
+    .collect();
+  let changed: HashSet<_> = is
+    .iter()
+    .filter(|(n, line)| old.get(n) != Some(line))
+    .map(|(n, _)| *n)
+    .collect();
+  let at: Vec<_> = tree
+    .nodes
+    .iter()
+    .enumerate()
+    .filter_map(|(at, node)| changed.contains(&node.number).then_some(at))
+    .collect();
+  if at.len() != changed.len() {
+    return None;
+  }
+  let mut text = String::from("[Changes since last look, with context]");
+  if !gone.is_empty() {
+    text += &format!("\nNo longer listed: {}", gone.join(", "));
+  }
+  if at.is_empty() {
+    text += &format!("\n{root}");
+  } else {
+    let (cards, left) = with_their_cards(tree, &at, now.len());
+    if left > 0 {
+      return None;
+    }
+    text.push('\n');
+    text += cards.trim_end();
+  }
+  shorter(text)
+}
+
 pub fn changes(then: &Tree, now: &Tree, in_this_answer: &HashMap<u32, String>, room: usize) -> String {
   report(then, now, in_this_answer, room).0
 }
@@ -516,6 +579,21 @@ mod tests {
 
   fn whole(tree: &Tree) -> String {
     look(tree, None, &shown(tree, None), true)
+  }
+
+  #[test]
+  fn look_keeps_reordering_and_missing_numbers_visible() {
+    let tree = rows(50);
+    let now = whole(&tree);
+    let mut lines: Vec<_> = now.lines().collect();
+    lines.swap(10, 11);
+    assert!(difference(&lines.join("\n"), &now, &tree).is_none());
+    let before = format!("{now}    999 list item \"Earlier\"\n");
+    let short = difference(&before, &now, &tree).unwrap();
+    assert!(short.contains("No longer listed: 999"), "{short}");
+    let focused = now.replace("\"Row 20\"", "\"Row 20\" (focused)");
+    assert!(difference(&focused, &now, &tree).unwrap().contains("Row 20"));
+    assert!(difference(&now, &format!("{now}... more"), &tree).is_none());
   }
 
   #[test]

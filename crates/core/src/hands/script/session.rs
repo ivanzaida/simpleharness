@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use simpleharness_link::on_screen;
 
-use super::answer::{Failure, Shown, Taken, title};
+use super::answer::{Displayed, Failure, Shown, Taken, title};
 use super::heard::Heard;
 use super::known::{Framed, Kept, Known, Last};
 use super::words::{Awaited, Spot, Step, View, refused};
@@ -72,6 +72,7 @@ pub struct Opened {
   pub is_used: bool,
   /// If no answer has told of the window yet, it is as it was first read in this call.
   pub before: Option<Last>,
+  pub(super) reported: bool,
   text_only: bool,
   looks: Vec<Looked>,
   cards: Vec<String>,
@@ -80,6 +81,7 @@ pub struct Opened {
 
 struct Looked {
   text: String,
+  full: bool,
   tree: Rc<Tree>,
   is_of_all: bool,
   needs_picture: bool,
@@ -323,6 +325,7 @@ impl Session {
       app,
       is_used: false,
       before,
+      reported: false,
       text_only: false,
       looks: Vec::new(),
       cards: Vec::new(),
@@ -358,7 +361,7 @@ impl Session {
     self.call.stop.check()?;
     self.uses(window);
     match step {
-      Step::Look { inside, picture } => self.looks(at, window, inside, picture),
+      Step::Look { inside, picture, full } => self.looks(at, window, inside, picture, full),
       Step::WaitFor { what, limit } => self.waits(at, window, &what, limit),
       step => {
         self.acts(at, window, step)?;
@@ -388,7 +391,14 @@ impl Session {
     Ok(window)
   }
 
-  fn looks(&mut self, at: Option<u32>, to: usize, inside: Option<u32>, picture: View) -> Result<Gave, Trouble> {
+  fn looks(
+    &mut self,
+    at: Option<u32>,
+    to: usize,
+    inside: Option<u32>,
+    picture: View,
+    full: bool,
+  ) -> Result<Gave, Trouble> {
     if matches!(picture, View::Overview | View::Detail(_)) {
       self.shown.has_room()?;
     }
@@ -431,6 +441,7 @@ impl Session {
     }
     opened.looks.push(Looked {
       text: text.clone(),
+      full,
       tree: seen.tree,
       is_of_all: inside.is_none(),
       needs_picture: picture == View::Auto && inside.is_none() && seen.tells != Tells::All,
@@ -451,17 +462,31 @@ impl Session {
   pub fn show(&mut self, text: String, picture: Option<usize>) {
     // A text-only look is a plain JS string. Only fold it when it identifies one window unambiguously.
     let done = self.past.len();
-    let mut matching = self.windows.iter().filter(|opened| {
+    let mut matching = self.windows.iter().enumerate().filter(|(_, opened)| {
       opened
         .looks
         .last()
         .is_some_and(|look| look.done_before == done && look.text == text)
     });
     let window = match (matching.next(), matching.next()) {
-      (Some(opened), None) => Some(opened.window.handle),
+      (Some((at, _)), None) => Some(at),
       _ => None,
     };
-    self.shown.show(window, done, text, picture);
+    self.show_in(window, text, picture);
+  }
+
+  pub(super) fn show_in(&mut self, window: Option<usize>, text: String, picture: Option<usize>) {
+    let look = window.map(|at| {
+      let opened = &self.windows[at];
+      let last = opened.looks.last().expect("showing a look");
+      let full = opened.looks.iter().any(|look| look.full && look.text == text);
+      Displayed {
+        window: opened.window.handle,
+        tree: last.is_of_all.then(|| Rc::downgrade(&last.tree)),
+        full,
+      }
+    });
+    self.shown.show(look, self.past.len(), text, picture);
   }
 
   pub(super) fn overview(&self) -> Option<Largest> {

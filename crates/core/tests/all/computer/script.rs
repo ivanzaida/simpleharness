@@ -158,12 +158,13 @@ fn computer_says_what_is_wrong_with_an_argument() {
     ),
     (
       "win.look({ depth: 3 })",
-      "`look` knows no `depth`. It takes `inside` and `picture`.",
+      "`look` knows no `depth`. It takes `inside`, `picture` and `full`.",
     ),
     (
       "win.look(12)",
-      "`look` takes an object with `inside` or `picture`, not 12.",
+      "`look` takes an object with `inside`, `picture` or `full`, not 12.",
     ),
+    ("win.look({ full: 1 })", "`look` takes `full` as true or false, not 1."),
     (
       "win.look({ picture: 1 })",
       "`look` takes `picture` as true, false or [x, y, width, height], not 1.",
@@ -1478,6 +1479,57 @@ fn computer_cuts_an_answer_that_is_too_long() {
   assert_eq!(twice.pictures.len(), 1);
   assert_eq!(twice.text.matches(NOTES).count(), 1);
   assert!(twice.text.ends_with("[Picture 1, as above]"), "{}", twice.text);
+}
+
+#[test]
+fn computer_shortens_only_looks_the_agent_has_seen() {
+  let world = MadeUp::new();
+  let fields = (0..50).map(|i| field(&format!("Item {i}"), "old"));
+  let window = world.window(&world.app("Notes"), "many", fields);
+  let mut hands = Hands::seeing(&world);
+  hands.says(&format!("{WINDOW} win.look();"));
+  let first = hands.says(LOOK);
+  assert!(first.contains("Item 49"), "{first}");
+  let end = hands.run(&format!("{WINDOW} return win.look({{picture:true}})"));
+  assert!(
+    end.text.contains("[controls unchanged]") && !end.text.contains("Item 49"),
+    "{}",
+    end.text
+  );
+  assert_eq!(end.pictures.len(), 1);
+  assert_eq!(
+    hands.says(&format!("{WINDOW} return win.look().includes('Item 49')")),
+    "true"
+  );
+  world.sets(&window, "Item 20", "new");
+  let changed = hands.says(LOOK);
+  assert!(
+    changed.contains("[Changes") && changed.contains("Item 20\" = \"new") && !changed.contains("Item 49"),
+    "{changed}"
+  );
+  assert!(changed.contains("Item 15") && changed.contains("Item 22"), "{changed}");
+  let all = hands.says(&format!("{WINDOW} show(win.look()); show(win.look({{full:true}}))"));
+  assert!(
+    all.contains("Item 49") && !all.contains("[controls unchanged]"),
+    "{all}"
+  );
+  assert!(
+    hands
+      .says(&format!("{WINDOW} return {{view:win.look()}}"))
+      .contains("Item 49")
+  );
+  let item = last_number(&all, "Item 20");
+  assert!(
+    hands
+      .says(&format!("{WINDOW} return win.look({{inside:{item}}})"))
+      .contains("Item 20")
+  );
+  hands.says(LOOK);
+  hands.says(&format!("{WINDOW} win.set({item}, 'another')"));
+  world.sets(&window, "Item 20", "new");
+  assert!(hands.says(LOOK).contains("Item 20"));
+  hands.who = who("another");
+  assert!(hands.says(LOOK).contains("Item 49"));
 }
 
 #[test]

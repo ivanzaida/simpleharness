@@ -27,6 +27,7 @@ pub enum Step {
   Look {
     inside: Option<u32>,
     picture: View,
+    full: bool,
   },
   Press(u32),
   Set(u32, String),
@@ -77,7 +78,12 @@ impl Reader<'_> {
     Ok(match self.word {
       "look" => {
         let [options] = self.arguments(given)?;
-        let options = self.options(options, &["inside", "picture"])?;
+        let options = self.options(options, &["inside", "picture", "full"])?;
+        let full = match options.get("full") {
+          None => false,
+          Some(Value::Bool(full)) => *full,
+          Some(other) => return Err(self.wrong("`full` as true or false", other)),
+        };
         let picture = match options.get("picture") {
           None => View::Auto,
           Some(Value::Bool(false)) => View::Text,
@@ -88,6 +94,7 @@ impl Reader<'_> {
         Step::Look {
           inside: options.get("inside").map(|inside| self.control(inside)).transpose()?,
           picture,
+          full,
         }
       }
       "press" => {

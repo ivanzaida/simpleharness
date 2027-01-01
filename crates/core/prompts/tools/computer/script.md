@@ -11,4 +11,5 @@ win.scroll(12, { down: 5 });           // or up, left, right
 win.drag(12, 15);
 win.waitFor({ text: "Saved" }, 10);    // or { control: "Save" }, which gives its number, or { gone: "Saving" }; seconds
 show(value);                           // puts a text, an object or a look into the answer, as `return` does
+// Later looks may show only changes. Use show(win.look({full:true})) for all controls. JS always gets the full text.
 memory.name = "kept";                  // `memory` is there again in your next call

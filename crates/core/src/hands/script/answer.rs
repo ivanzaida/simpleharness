@@ -1,10 +1,13 @@
+use std::ops::Range;
+use std::rc::Weak;
+
 use serde_json::Value;
 
 use super::known::{Framed, Last};
 use super::session::{Outcome, Past, Session};
 use super::words::refused;
 use crate::hands::look::Tree;
-use crate::hands::look::text::{only_the_pixels_differ, report, what_fits};
+use crate::hands::look::text::{difference, only_the_pixels_differ, report, what_fits};
 use crate::hands::{End, Handle, Mark, Picture, Tells, Trouble, Wanted, Way, Why, Window};
 use crate::tools::picture::fit_together;
 
@@ -28,8 +31,15 @@ pub struct Shown {
   text: String,
   cut: usize,
   last_look: Option<(Handle, usize, String)>,
+  looks: Vec<(Range<usize>, Displayed)>,
   taken: Vec<Taken>,
   in_answer: Vec<usize>,
+}
+
+pub(super) struct Displayed {
+  pub window: Handle,
+  pub tree: Option<Weak<Tree>>,
+  pub full: bool,
 }
 
 pub struct Taken {
@@ -84,13 +94,22 @@ impl Shown {
     }
   }
 
-  pub(super) fn show(&mut self, window: Option<Handle>, done_before: usize, text: String, picture: Option<usize>) {
+  pub(super) fn show(&mut self, look: Option<Displayed>, done_before: usize, text: String, picture: Option<usize>) {
+    let window = look.as_ref().map(|look| look.window);
     let repeated = self
       .last_look
       .as_ref()
       .is_some_and(|(handle, done, previous)| Some(*handle) == window && *done == done_before && previous == &text);
-    if !repeated {
+    if repeated {
+      if let Some((_, previous)) = self.looks.last_mut() {
+        previous.full |= look.is_some_and(|look| look.full);
+      }
+    } else {
       self.text(&text);
+      if let Some(look) = look.filter(|_| self.cut == 0) {
+        let end = self.text.len();
+        self.looks.push((end - text.len()..end, look));
+      }
       self.last_look = window
         .filter(|_| self.cut == 0)
         .map(|handle| (handle, done_before, text));
@@ -210,9 +229,10 @@ impl Session {
     let failed = failure.is_some();
     let refusal = failure.as_ref().and_then(|failure| failure.refusal);
     parts.extend(failure.map(|failure| self.failed(failure)));
+    let text = self.shown_text(failed);
     let shown = &self.shown;
-    if !shown.text.is_empty() {
-      parts.push(shown.text.clone());
+    if !text.is_empty() {
+      parts.push(text);
     }
     if shown.cut > 0 {
       parts.push(format!(
@@ -254,6 +274,44 @@ impl Session {
       by_esc: self.stopped == Some(Why::Esc),
       memory,
     }
+  }
+
+  // Only after checking actions and pictures against the complete text that the script saw.
+  fn shown_text(&mut self, failed: bool) -> String {
+    let mut text = std::mem::take(&mut self.shown.text);
+    let complete = !failed && self.shown.cut == 0;
+    if complete {
+      let mut replacements = Vec::new();
+      for (range, look) in std::mem::take(&mut self.shown.looks) {
+        let previous = &mut self.known(look.window).shown;
+        let now = &text[range.clone()];
+        let Some(tree) = look
+          .tree
+          .and_then(|tree| tree.upgrade())
+          .filter(|tree| tree.tells(None) == Tells::All && tree.dialogs_before.is_empty() && !tree.is_minimized)
+        else {
+          *previous = None;
+          continue;
+        };
+        if !look.full
+          && let Some(before) = previous
+          && let Some(short) = difference(before, now, &tree)
+        {
+          replacements.push((range, short));
+        }
+        *previous = Some(now.to_owned());
+      }
+      for (range, short) in replacements.into_iter().rev() {
+        text.replace_range(range, &short);
+      }
+    }
+    for at in 0..self.windows.len() {
+      let opened = &self.windows[at];
+      if opened.is_used && (!complete || opened.reported) {
+        self.known(opened.window.handle).shown = None;
+      }
+    }
+    text
   }
 
   /// Also of a script that has caught the error, or did not come to another function after it.
@@ -359,10 +417,12 @@ impl Session {
       };
       let (window, title) = (opened.window.clone(), title(&opened.window));
       let is_act_untold = opened.is_act_untold(&self.shown);
+      self.windows[at].reported = true;
       match self.look().and_then(|look| look.since(&window, Some(before.mark))) {
         Ok(since) => {
           let lines = self.windows[at].lines_in_the_answer(&self.shown, failure);
           let (mut text, complete) = report(&before.tree, &since.tree, &lines, room);
+          self.windows[at].reported = !text.is_empty();
           if Some(at) == self.acted_in_last
             && failure.is_none()
             && complete
