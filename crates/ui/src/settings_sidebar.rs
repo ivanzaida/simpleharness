@@ -23,6 +23,8 @@ pub enum Page {
   Agents,
   Usage,
   Servers,
+  Worktrees,
+  Devices,
   /// By the folder of the project, for two can have the same name.
   Project(Arc<str>),
 }
@@ -39,6 +41,8 @@ pub struct SettingsSidebar {
   pub id: Arc<str>,
   pub open: Page,
   pub projects: Arc<[Project]>,
+  /// Not in a window that works with another computer: they are those of this one.
+  pub has_devices: bool,
   pub are_pages_disabled: bool,
   pub open_entry: ElementRef,
   /// Made once, in `create`, as the other one.
@@ -50,6 +54,7 @@ impl PartialEq for SettingsSidebar {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.open, &self.projects, self.are_pages_disabled)
       == (&other.id, &other.open, &other.projects, other.are_pages_disabled)
+      && self.has_devices == other.has_devices
       && Arc::ptr_eq(&self.on_open, &other.on_open)
       && Arc::ptr_eq(&self.on_back, &other.on_back)
   }
@@ -112,6 +117,10 @@ impl Component for Drawn {
       .id(id("back"))
       .on_click(Keys::of(ctx).presses().once(&id("back"), move || on_back()));
     let heading = |says: &str| heading(&words.t(says)).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
+    let devices = shown.has_devices.then(|| {
+      let label = words.t("settings_sidebar.devices");
+      link("monitor-smartphone", &label, None, id("devices"), Page::Devices)
+    });
     let projects = shown.projects.iter().map(|project| {
       let page = Page::Project(project.folder.clone());
       link(
@@ -149,6 +158,14 @@ impl Component for Drawn {
         id("servers"),
         Page::Servers,
       ))
+      .child(link(
+        "git-branch",
+        &words.t("common.worktrees"),
+        None,
+        id("worktrees"),
+        Page::Worktrees,
+      ))
+      .with_children(devices)
       .with_children((!shown.projects.is_empty()).then(|| heading("settings_sidebar.projects")))
       .child(scrolls(ctx, scroll(Column::new().width(ROWS).with_children(projects))))
   }

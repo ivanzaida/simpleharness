@@ -37,6 +37,7 @@ const WELCOME: &str = "<title>Welcome, Kim</title><body>\
   <a href=#there style='position:absolute;left:0;top:120px;width:200px;height:50px'>There</a>";
 const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
   <script>onclick=()=>{while(true);}</script>";
+const UNDRAWN: &str = "<title>Undrawn</title><link rel=stylesheet href=/never><body>Tide at noon";
 const LEAKY: &str = "<title>Leaky</title><body style='margin:0'><form action=/leaky>\
   <input name=word type=password aria-label=Password style='position:absolute;left:0;top:20px;width:200px;height:40px'></form>\
   <input aria-label=Name style='position:absolute;left:0;top:80px;width:200px;height:40px'>";
@@ -56,7 +57,9 @@ const EDITORS: &str = "<title>Editors</title><style>body{margin:0}</style>\
   if(what==='design')edited.designMode='on';else edited.body.contentEditable=true;\
   edited.addEventListener('input',()=>document.title=`Written ${edited.body.innerText.trim()}`)</script>";
 const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
-  box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";
+  box.style.display=location.search.slice(1);\
+  const place=box.style.display==='inline'?'position:absolute;left:0;top:0;':'';\
+  box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"'+place+'width:200px;height:60px\">'</script>";
 const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
   onclick='told.textContent=`Pressed ${++this.value}`' value=0>Press</button><div id=told></div>\
   <button style='margin-top:200px'>Far from it</button>";
@@ -84,9 +87,6 @@ const MOVES: &str = "<title>Moves</title><style>body{margin:0}body>*{position:ab
   <button style='top:60px' onclick=\"setTimeout(()=>document.title=`Deletes ${confirm('Delete it?')} ${++n}`)\">Delete</button>\
   <a style='top:120px' target=inner href=/fares?inner>Inner</a><iframe style='top:180px' name=inner src=/fares></iframe>\
   <script>n=0</script>";
-const MIRRORS: &str = "<title>Mirrors</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
-  <input type=date value=2026-12-25 style='top:120px' oninput=\"setAttribute('value',value);document.title=`Day ${value}`\">\
-  <select style='top:180px' onchange='document.title=`Harbour ${value}`'><option>Amrum<option>Skerry</select>";
 const TWO: &str = "<title>Two</title><iframe src=/staff></iframe><script>\
   const other=document.createElement('iframe');other.src=`http://${location.search.slice(1)}/staff`;document.body.append(other)</script>";
 const OFFERS: &str = "<title>Offers</title><script>location='/file';\
@@ -101,12 +101,9 @@ const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(p
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\
   <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>\
   <a href=/closes target=_blank rel=opener style='position:absolute;left:0;top:120px;width:200px;height:100px'>Closes</a>";
-const CLOSES: &str = "<title>Closes</title><body>Signed in<script>setTimeout(close,3000)</script>";
+const CLOSES: &str = "<title>Closes</title><body>Signed in<script>fetch('/closing').then(close)</script>";
 const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
   addEventListener('blur',()=>{if(document.title!=='Stops')document.title='Outside'});addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
-const FIELD_STYLE: &str =
-  "<style>body{margin:0}input,select,button{position:absolute;left:0;width:200px;height:40px}</style>";
-
 /// `lurq_browser` does not ask on a Mac whether a page may know where one is.
 fn wishes(page: &str) -> String {
   let wishes = match cfg!(target_os = "macos") {
@@ -116,28 +113,11 @@ fn wishes(page: &str) -> String {
   page.replacen("<script>", &format!("<script>const WISHES = {wishes};"), 1)
 }
 
-fn fields(title: &str, which: &str) -> String {
-  let control = match which {
-    "checkbox" => "<input id=field type=checkbox style='top:0' onchange='document.title=\"Changed checkbox\"'>",
-    "radio" => "<input id=field type=radio style='top:0' onchange='document.title=\"Changed radio\"'>",
-    "range" => {
-      "<input id=field type=range min=0 max=100 style='top:0' oninput='document.title=\"Changed range\"'>\
-      <button style='top:50px' onclick='field.value=90;field.dispatchEvent(new Event(\"input\",{bubbles:true}))'>Slide</button>"
-    }
-    "colour" => {
-      "<input id=field type=color style='top:0' oninput='document.title=\"Changed colour\"'>\
-      <button style='top:50px' onclick='field.value=\"#ff0000\";field.dispatchEvent(new Event(\"input\",{bubbles:true}))'>Paint</button>"
-    }
-    "select" => "<select id=field style='top:0'><option>Amrum<option>Skerry</select>",
-    _ => "<input id=field style='top:0'>",
-  };
-  format!("<title>{title}</title>{FIELD_STYLE}{control}")
-}
-
 /// It ends when it is let go of.
 pub struct Site {
   at: SocketAddr,
   asked: Arc<Mutex<Vec<String>>>,
+  may_close: Arc<AtomicBool>,
   is_over: Arc<AtomicBool>,
 }
 
@@ -150,17 +130,31 @@ impl Site {
     let listener = TcpListener::bind(address).unwrap();
     let at = listener.local_addr().unwrap();
     let (asked, is_over): (Arc<Mutex<Vec<String>>>, Arc<AtomicBool>) = Default::default();
-    let (hears, ends) = (asked.clone(), is_over.clone());
+    let may_close = Arc::new(AtomicBool::new(false));
+    let (hears, closes, ends) = (asked.clone(), may_close.clone(), is_over.clone());
     thread::spawn(move || {
       for stream in listener.incoming().flatten() {
         if ends.load(Ordering::Relaxed) {
           return;
         }
-        let hears = hears.clone();
-        thread::spawn(move || answers(stream, &hears));
+        let (hears, closes, ends) = (hears.clone(), closes.clone(), ends.clone());
+        thread::spawn(move || {
+          answers(stream, &hears, || {
+            closes.load(Ordering::Relaxed) || ends.load(Ordering::Relaxed)
+          })
+        });
       }
     });
-    Self { at, asked, is_over }
+    Self {
+      at,
+      asked,
+      may_close,
+      is_over,
+    }
+  }
+
+  pub fn lets_its_page_close(&self) {
+    self.may_close.store(true, Ordering::Relaxed);
   }
 
   pub fn page(&self, path: &str) -> String {
@@ -191,7 +185,7 @@ impl Drop for Site {
   }
 }
 
-fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
+fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn() -> bool) {
   let mut asked = Vec::new();
   let mut part = [0; 4096];
   while !asked.windows(4).any(|end| end == b"\r\n\r\n") {
@@ -226,6 +220,12 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       thread::sleep(Duration::from_secs(3));
       ("404 Not Found", String::new())
     }
+    "/closing" => {
+      while !may_close() {
+        thread::sleep(Duration::from_millis(20));
+      }
+      ("200 OK", String::new())
+    }
     "/slow" => ("200 OK", wishes(SLOW)),
     "/never" => return thread::sleep(Duration::from_secs(60)),
     "/enter" => (
@@ -247,6 +247,14 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       let to = path.split_once('?').map_or("", |(_, to)| to);
       return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
     }
+    "/slowly" => {
+      let (after, to) = path.split_once('?').and_then(|(_, rest)| rest.split_once(',')).unwrap();
+      thread::sleep(Duration::from_millis(after.parse().unwrap()));
+      if !to.is_empty() {
+        return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
+      }
+      ("200 OK", html("Slowly"))
+    }
     "/stays" if method == "POST" => (
       "200 OK\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
       WELCOME.to_owned(),
@@ -255,6 +263,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/stays" => ("200 OK", STAYS.to_owned()),
     "/media" => ("200 OK", MEDIA.to_owned()),
     "/hangs" => ("200 OK", HANGS.to_owned()),
+    "/undrawn" => ("200 OK", UNDRAWN.to_owned()),
     "/opener" => ("200 OK", OPENER.to_owned()),
     "/fails" => ("500 Internal Server Error", String::new()),
     "/fares" => ("200 OK", FARES.to_owned()),
@@ -265,7 +274,6 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/full" => ("200 OK", FULL.to_owned()),
     "/later" => ("200 OK", wishes(LATER)),
     "/moves" => ("200 OK", MOVES.to_owned()),
-    "/mirrors" => ("200 OK", MIRRORS.to_owned()),
     "/two" => ("200 OK", TWO.to_owned()),
     "/offers" => ("200 OK", OFFERS.to_owned()),
     "/leaves" => ("200 OK", LEAVES.to_owned()),
@@ -273,16 +281,11 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/links" => ("200 OK", LINKS.to_owned()),
     "/closes" => ("200 OK", CLOSES.to_owned()),
     "/stops" => ("200 OK", STOPS.to_owned()),
-    "/fields" => {
-      let which = path.split_once('?').map_or("", |(_, which)| which);
-      let title = if is_signed_in {
-        "Fields for Kim"
-      } else {
-        "Fields for nobody"
-      };
-      ("200 OK", fields(title, which))
-    }
     "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
+    "/boxless" => (
+      "200 OK",
+      include_str!("../../../../core/tests/all/browser/boxless.html").to_owned(),
+    ),
     "/import" => ("200 OK", wishes(include_str!("agents.html"))),
     "/leaky" => ("200 OK", LEAKY.to_owned()),
     "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),

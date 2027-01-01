@@ -104,6 +104,13 @@ pub(super) fn reset_time(until: Option<u64>) -> String {
     .map_or(String::new(), |at| format!(" It can be used again at {at}."))
 }
 
+pub(super) fn free(names: &[String]) -> String {
+  match names.is_empty() {
+    true => " None of its other accounts is free.".into(),
+    false => format!(" Free: {}.", super::listed(names)),
+  }
+}
+
 pub(super) fn accounts(names: &[String]) -> String {
   if names.is_empty() {
     return String::new();

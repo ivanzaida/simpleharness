@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 use std::future::pending;
 use std::iter;
+use std::mem::take;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use futures_util::StreamExt;
@@ -8,6 +10,7 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{self as shown, Begun, Compacted, Message, Picture, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::memory::Written;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -21,7 +24,7 @@ use super::compacting::{Compacts, NOTHING_RUNS, NoneRuns, Summary, failed};
 use super::database::{self, Session};
 use super::fill::{Fill, keep_window};
 use super::history::{self, History};
-use super::memory::{Cover, SpelledOut};
+use super::memory::{Around, Cover, SpelledOut};
 use super::shared::{Asker, Instead, New, Shared, State, Waiting, WithFiles};
 use super::{Answerer, ChatError, Reason, memory, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Fullness, Letters, Mail, Meanwhile, Part};
@@ -74,7 +77,7 @@ enum How {
 
 enum Wanted {
   Turn { reason: Reason, goes_on: bool },
-  Memory { request: String, cover: Cover },
+  Memory { request: String },
 }
 
 struct ToldBefore<'a> {
@@ -82,6 +85,7 @@ struct ToldBefore<'a> {
   until: u64,
   anew: bool,
   wanted: Wanted,
+  cover: Result<Cover, String>,
 }
 
 impl ToldBefore<'_> {
@@ -91,10 +95,12 @@ impl ToldBefore<'_> {
       until,
       anew,
       wanted,
+      cover,
     } = self;
     let (chat, begun) = (shared.chat, by.begun());
     let keeps = by.agent.keeps_what_was_cut_off();
     let (commands, changed_files) = (by.commands.clone(), shared.state().files.shown());
+    let (cover, missed) = noting(cover);
     let known = shared.store.read(move |look| {
       let Begun { agent, account, .. } = &begun;
       let memory = memory::last(look, chat)?;
@@ -108,14 +114,14 @@ impl ToldBefore<'_> {
       };
       let mut history = History::of(agent, account, last, lost, keeps);
       history.knows_pictures(database::picture_sizes(look, chat)?);
-      if let Wanted::Memory { cover, .. } = &wanted {
+      history.covers(cover.clone());
+      if let Wanted::Memory { .. } = &wanted {
         history.tells_results();
-        history.covers(cover.clone());
       }
       database::between(look, chat, last.unwrap_or(0), until, |entry| history.add(entry))?;
       let (mut fill, mut spelled_out) = (None, None);
       match wanted {
-        Wanted::Memory { request, .. } => history.asks_for_summary(request),
+        Wanted::Memory { request } => history.asks_for_summary(request),
         Wanted::Turn { reason, goes_on } => {
           match goes_on {
             true => history.turn_goes_on(),
@@ -124,8 +130,15 @@ impl ToldBefore<'_> {
           }
           fill = Some(Fill::look_up(look, chat, &begun)?);
           let plan = plan_first::look_up(look, chat)?;
-          let so_far = SoFar { changed_files, plan };
-          match history.spell_out(|command, message| commands.told(command, message, &so_far)) {
+          let told = |command: &Command, message: &str| {
+            let mut changed_files = changed_files.clone();
+            for file in &mut changed_files {
+              file.path = cover(take(&mut file.path));
+              file.from = file.from.take().map(|from| cover(from));
+            }
+            commands.told(command, message, &SoFar { changed_files, plan })
+          };
+          match history.spell_out(told) {
             Ok(told) => spelled_out = told,
             Err(why) => return Ok(Err(why)),
           }
@@ -149,9 +162,13 @@ impl ToldBefore<'_> {
         parts.collect::<rusqlite::Result<Vec<_>>>()
       };
       let in_words = history.without_earlier_pictures().map(loaded).transpose()?;
+      let parts = loaded(history)?;
+      if let Some(why) = missed.why() {
+        return Ok(Err(Told::said(why.trim_end_matches('.'))));
+      }
       Ok(Ok(Known {
         session,
-        parts: loaded(history)?,
+        parts,
         in_words: in_words.map(|parts| {
           let (prompt, images) = in_one(&parts);
           EarlierPicturesInWords { prompt, images }
@@ -162,6 +179,34 @@ impl ToldBefore<'_> {
     });
     known.await?.map_err(ChatError::CannotBeUsed)
   }
+}
+
+/// A turn that tells nothing of the chat begins also if the secrets cannot be read.
+struct Missed {
+  why: Option<String>,
+  is_wanted: Arc<AtomicBool>,
+}
+
+impl Missed {
+  fn why(self) -> Option<String> {
+    self.why.filter(|_| self.is_wanted.load(Ordering::Relaxed))
+  }
+}
+
+fn noting(cover: Result<Cover, String>) -> (Cover, Missed) {
+  let is_wanted = Arc::new(AtomicBool::default());
+  let (cover, why) = match cover {
+    Ok(cover) => (cover, None),
+    Err(why) => {
+      let is_wanted = is_wanted.clone();
+      let notes = move |text: String| {
+        is_wanted.fetch_or(!text.is_empty(), Ordering::Relaxed);
+        text
+      };
+      (Arc::new(notes) as Cover, Some(why))
+    }
+  };
+  (cover, Missed { why, is_wanted })
 }
 
 pub(super) struct Keeper {
@@ -233,6 +278,7 @@ impl Running {
 struct OfTurn {
   chat: Weak<Shared>,
   begun: u64,
+  around: Weak<dyn Around>,
   room: mpsc::UnboundedSender<Room>,
 }
 
@@ -253,8 +299,8 @@ impl Letters for OfTurn {
 
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
     Box::pin(async {
-      match self.chat.upgrade() {
-        Some(chat) => chat.give(self.begun).await,
+      match self.chat.upgrade().zip(self.around.upgrade()) {
+        Some((chat, around)) => chat.give(self.begun, &*around).await,
         None => Vec::new(),
       }
     })
@@ -378,6 +424,7 @@ impl Keeper {
   /// What comes on another way than the steps was sent after them: the words before a question, or the call for a
   /// helper before what that one does.
   async fn catch_up(&mut self) {
+    self.shared.knows_secrets().await;
     self.hear_steps().await;
     while let Some(call) = self.tell_news() {
       // Its step was sent before the helper began, but maybe after the last look.
@@ -425,6 +472,10 @@ impl Keeper {
       News::Refused { note, forgotten } => {
         self.shared.forget(note).await;
         let _ = forgotten.send(());
+        return;
+      }
+      News::Called { call, entry } => {
+        let _ = entry.send(self.shared.state().messages_of_turn.get(&call).copied());
         return;
       }
       News::Made {
@@ -503,6 +554,7 @@ impl Keeper {
         reason: given.reason,
         goes_on: how == How::GoesOn,
       },
+      cover: given.by.around.cover().await,
     };
     let known = async {
       // The database then has all that the agent has to know.
@@ -529,10 +581,14 @@ impl Keeper {
       .shared
       .change(|state| state.suggestion_hears_of_beginning(offers_history));
     self.spelled_out = spelled_out.or(self.spelled_out.take());
-    let turn = turn_of(&given.by, session.clone(), parts, in_words);
+    let turn = agent::Turn {
+      covers: self.shared.covers(),
+      ..turn_of(&given.by, session.clone(), parts, in_words)
+    };
     let mail = Mail::new(OfTurn {
       chat: Arc::downgrade(&self.shared),
       begun: given.begun,
+      around: Arc::downgrade(&given.by.around),
       room: self.room.0.clone(),
     });
     let run = given.stop.child_token();
@@ -562,8 +618,8 @@ impl Keeper {
       anew,
       wanted: Wanted::Memory {
         request: compacts.request(),
-        cover,
       },
+      cover: Ok(cover),
     };
     let known = async {
       self.shared.saved(compacts.begun).await?;
@@ -732,7 +788,7 @@ impl Keeper {
       return self.end(Ended::Stopped, None).await;
     }
     if given.by.agent.takes_messages() {
-      let meanwhile = self.shared.give(given.begun).await;
+      let meanwhile = self.shared.give(given.begun, &*given.by.around).await;
       self.shared.change(|state| {
         let numbers = meanwhile.iter().map(|message| message.number);
         numbers.for_each(|number| state.enter_meanwhile(number));
@@ -758,6 +814,7 @@ impl Keeper {
       // All that the helper did was sent before the answer, its end as well.
       self.tell_news();
     }
+    self.shared.knows_secrets().await;
     let Some(turn) = &mut self.turn else { return };
     match event {
       Some(Event::Step(step)) => {
@@ -854,7 +911,8 @@ impl Keeper {
     }
   }
 
-  fn ask(&mut self, question: Question) {
+  fn ask(&mut self, mut question: Question) {
+    self.shared.state().masks.question(&mut question);
     match question {
       Question::Approval(asked) => {
         let shown = shown::Question::Approval(asked.what.shown());
@@ -958,6 +1016,7 @@ fn turn_of(
     effort: by.effort,
     session,
     leaves_no_trace: false,
+    covers: None,
     in_words,
     parts,
   }

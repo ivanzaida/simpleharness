@@ -5,7 +5,9 @@ pub mod chats;
 pub mod closing;
 pub mod command_line;
 pub mod crashed;
+pub mod data;
 pub mod desk;
+pub mod devices;
 pub mod dialogs;
 #[cfg(windows)]
 pub mod ended;
@@ -28,6 +30,7 @@ pub mod settings;
 pub mod side;
 pub mod sidebar;
 pub mod start;
+mod storage;
 pub mod story;
 mod updates;
 pub mod web;

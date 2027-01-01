@@ -662,7 +662,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 30] {
+fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 32] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -702,6 +702,8 @@ fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 30] {
       json!({"name": "Harbour", "brief": "Look at the harbour."}),
     ),
     ("hold_file", json!({"files": ["d.txt"], "reason": "I write it."})),
+    ("worktree_add", json!({"branch_name": "winter"})),
+    ("worktree_delete", json!({"branch_name": "winter"})),
     ("send_message", json!({"chat": nobody, "message": "Hello?"})),
     (
       "schedule",
@@ -810,7 +812,15 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       let [mut asked, failed] = allow_all(&mut screen, chat).await;
       assert_eq!(
         failed,
-        ["web_fetch", "browser", "start_chat", "send_message"],
+        [
+          "web_fetch",
+          "browser",
+          "start_chat",
+          // The project has no repository.
+          "worktree_add",
+          "worktree_delete",
+          "send_message"
+        ],
         "{mode:?}"
       );
       let asks = |tool: &BuiltIn| match tool.asks_up_to {

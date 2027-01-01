@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,6 +63,7 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>,
   let mut done = daily.follow();
   let mut gate = rooms.gate().follow();
   let mut begins = JoinSet::new();
+  let mut holds = HashMap::new();
   loop {
     // Before anything is looked at, so that no change is missed.
     settings.mark_unchanged();
@@ -93,6 +94,9 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>,
     let can_begin = pass.is_some();
     drop(pass);
     let there = there(&parts, &timetable.borrow_and_update());
+    let mut held = |chat| holds.remove(chat).unwrap_or_else(|| parts.servers.hold(*chat));
+    let now_held = there.iter().map(|(chat, _)| (*chat, held(chat))).collect();
+    holds = now_held;
     let wakes = there.iter().filter_map(|(_, upcoming)| upcoming.wakes);
     // What cannot be looked at now would wake us at once, again and again.
     let wakes = wakes.filter(|wakes| (is_well && can_begin) || *wakes > now.timestamp());

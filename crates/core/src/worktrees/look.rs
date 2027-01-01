@@ -48,7 +48,7 @@ pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<(
   Ok((contents, None))
 }
 
-fn names(all: BTreeSet<String>) -> Names {
+pub fn names(all: BTreeSet<String>) -> Names {
   Names {
     count: all.len() as u64,
     first: all.into_iter().take(MOST_NAMED).collect(),
