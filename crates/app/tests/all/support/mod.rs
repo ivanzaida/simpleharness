@@ -9,6 +9,7 @@ pub mod scene;
 pub mod screen;
 pub mod settings;
 pub mod stage;
+pub mod terminals;
 pub mod usage;
 pub mod web;
 pub mod window;

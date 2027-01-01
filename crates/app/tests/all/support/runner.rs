@@ -21,6 +21,7 @@ use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::storage::Storage;
 use simpleharness_link::task::Task;
+use simpleharness_link::terminal::Wish;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::Update;
 use simpleharness_link::woken::Untold;
@@ -32,6 +33,7 @@ use url::Url;
 
 use super::conversation::Conversation;
 use super::stage::{Reach, SIGN_IN_PAGE, lock};
+use super::terminals::Terminals;
 use super::world::{Answer, World, refused};
 
 const GONE: &str = "The runner is gone.";
@@ -224,6 +226,7 @@ struct Before {
   update: Update,
   storage: Option<Storage>,
   crash: Option<Box<Crash>>,
+  terminals: Terminals,
   chats: BTreeMap<ChatId, Known>,
 }
 
@@ -270,6 +273,7 @@ impl Before {
       update: world.update.clone(),
       storage: world.storage.clone(),
       crash: world.crash.clone(),
+      terminals: world.terminals.clone(),
       chats: world.chats.iter().map(|chat| (chat.listed.id, known(chat))).collect(),
     }
   }
@@ -347,6 +351,9 @@ impl Inside {
     if world.crash != before.crash {
       queue.put_for_all(follow, &News::Crash(world.crash.clone()));
     }
+    for news in world.terminals.since(&before.terminals) {
+      queue.put_for_all(follow, &news);
+    }
     for chat in &world.chats {
       let known = before.chats.get(&chat.listed.id);
       let last = known.map_or(0, |known| known.last);
@@ -406,7 +413,8 @@ impl Inside {
         .queue
         .put(To::Window(window.clone()), News::Storage(storage.clone()));
     }
-    for news in [
+    let terminals = world.terminals.all();
+    for news in terminals.into_iter().chain([
       News::Settings(world.settings.clone()),
       News::Servers(world.servers.clone()),
       News::Held(world.held.clone()),
@@ -417,7 +425,7 @@ impl Inside {
       News::Update(world.update.clone()),
       News::Crash(world.crash.clone()),
       News::Chats(world.chats.iter().map(Conversation::shown).collect()),
-    ] {
+    ]) {
       self.queue.put(To::Window(window.clone()), news);
     }
   }
@@ -744,6 +752,18 @@ impl Here {
           biased;
           () = window.gone() => refused("The window is gone."),
           printed = printed => printed.map(Reply::Output),
+        };
+      }
+
+      Ask::Terminal {
+        chat,
+        wish: Wish::Look(look),
+      } => {
+        let view = self.finds(life, |inside| inside.world.terminals.looks(chat, look));
+        return tokio::select! {
+          biased;
+          () = window.gone() => refused("The window is gone."),
+          view = view => view.map(Reply::Terminal),
         };
       }
 
