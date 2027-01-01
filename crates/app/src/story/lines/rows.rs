@@ -398,7 +398,7 @@ fn each(group: &Summary, places: &[usize], items: &[Item]) -> Arc<[Arc<Line>]> {
     // A failed step needs its own line, even between two calls of the same tool.
     matches!(one.state, State::Done { .. }) && matches!(two.state, State::Done { .. }) && a.same_tool(b)
   };
-  if group.only_reads() {
+  if group.counts_each_step() {
     return places.iter().filter_map(|at| items[*at].line.clone()).collect();
   }
   places.chunk_by(same).map(|run| repeated(run, items)).collect()

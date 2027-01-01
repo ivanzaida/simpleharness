@@ -626,14 +626,15 @@ What the screens share:
   and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - The steps between two texts of an agent are one folded line. While they are the last, they are in the line at work. A single
     step says what it was, two or more what was done, with the lines changed and the time:
-    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, how often
-    the output of a background task was read, "read output 8 times", and the servers used; where there is no room, servers are cut
-    first. When the last step failed, the line says so in orange and stays folded. Opened, it has each step as a line of its own,
-    a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is the
-    output of one background task; of two tasks it is two lines. If nothing was done but to read the output of one task, the
-    folded line names it, "Read the output of Starting the app 3 times", and opens straight into each reading if nothing came between
-    them. The only step of the line at work, while it runs, is said by that line already: opened, it has its command and output right
-    below it, and no line of its own in between.
+    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then the worktrees that were made or deleted,
+    commands, what was read, how often the output of a background task was read, "read output 8 times", and the servers used; where there is
+    no room, servers are cut first. When the last step failed, the line says so in orange and stays folded. Opened, it has each step as a
+    line of its own, a failed one in orange and folded as well. One tool used several times in a row is one line there, "3 times", and so is
+    the output of one background task; of two tasks it is two lines. A worktree is named, "Made worktree csv-crate"; several in a row are
+    "Made 2 worktrees" and open into a line for each, and so are those deleted. One where that failed is not counted among them. If nothing
+    was done but to read the output of one task, the folded line names it, "Read the output of Starting the app 3 times", and opens straight
+    into each reading if nothing came between them. The only step of the line at work, while it runs, is said by that line already: opened,
+    it has its command and output right below it, and no line of its own in between.
   - Never put together are a question, a plan, a pipeline, a command in the background and a helper that is not done: each stands
     alone and divides the steps around it. To read the output of that command is a step like any other.
   - Helpers that are done do not fill the chat. From the second on they fold into the grey line of the steps around them, which begins with

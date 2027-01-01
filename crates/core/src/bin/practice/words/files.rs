@@ -173,6 +173,37 @@ pub async fn in_a_worktree(scene: &mut Scene<'_>) {
   }
 }
 
+pub async fn in_two_worktrees(scene: &mut Scene<'_>) {
+  const DELETED: &str = "practice-csv-crate";
+  const KEPT: &str = "practice-own-reader";
+  if scene
+    .try_to("worktree_add", json!({"branch_name": DELETED}))
+    .await
+    .is_none()
+  {
+    return;
+  }
+  // It is still there from the last time.
+  let is_refused = scene
+    .try_to("worktree_add", json!({"branch_name": KEPT}))
+    .await
+    .is_none();
+  if !is_refused {
+    scene
+      .say("Each version gets a folder and a branch of its own. The project stays as it is.")
+      .await;
+  }
+  let mut told = String::new();
+  for branch in [DELETED, KEPT].into_iter().take(1 + usize::from(is_refused)) {
+    if let Some(deleted) = scene.try_to("worktree_delete", json!({"branch_name": branch})).await {
+      told += &format!("{deleted}\n\n");
+    }
+  }
+  if !told.is_empty() {
+    scene.say(told.trim_end()).await;
+  }
+}
+
 pub async fn outside(scene: &mut Scene<'_>) {
   let file = scene.place.outside().to_string_lossy().into_owned();
   scene.say("The timetable is in another folder. I read it there.").await;
