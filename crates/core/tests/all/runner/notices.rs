@@ -116,7 +116,14 @@ fn notice_comes_when_an_agent_is_done_or_needs_the_person_and_goes_once_it_is_se
       windows.shows(chat, DONE).await,
       [DONE, of, "Written. It has one letter."]
     );
-    assert_eq!(windows.count(), 2);
+    let stays: Vec<_> = windows
+      .shown
+      .lock()
+      .unwrap()
+      .iter()
+      .map(|notice| notice.stays)
+      .collect();
+    assert_eq!(stays, [true, false]);
     one.done(Ask::LooksAt(Some(chat))).await;
     windows.shows_nothing(chat).await;
 
@@ -170,8 +177,8 @@ fn notice_comes_at_the_computer_that_was_used_last() {
 
 #[test]
 fn notice_of_another_computer_names_it_and_goes_by_what_is_wanted_here() {
-  near(async |near, windows| {
-    const MINI: &str = "0123abcd";
+  const MINI: &str = "0123abcd";
+  let windows = near(async |near, windows| {
     let one = Screen::following(near).await;
     let shows = async |needs_person, notice: Option<&str>| {
       let notice = notice.map(|what| Told {
@@ -204,7 +211,17 @@ fn notice_of_another_computer_names_it_and_goes_by_what_is_wanted_here() {
     shows(true, Some(NEEDS_YES)).await;
     until(|| there().is_some_and(|[what, ..]| what == NEEDS_YES)).await;
     assert_eq!(windows.count(), 2);
+    let stays: Vec<_> = windows
+      .shown
+      .lock()
+      .unwrap()
+      .iter()
+      .map(|notice| notice.stays)
+      .collect();
+    assert_eq!(stays, [false, true]);
   });
+  let there = windows.of(Address::on(MINI, 7).unwrap());
+  assert_eq!(there, None, "with no runner here nobody would take it away");
 }
 
 #[test]
@@ -235,6 +252,24 @@ fn notice_of_a_question_goes_with_its_answer_a_stop_and_the_chat() {
     one.say(chat, &account, "go on").await;
     windows.shows(chat, DONE).await;
     one.done(Ask::Delete(chat)).await;
+    windows.shows_nothing(chat).await;
+  });
+}
+
+#[test]
+fn notice_of_a_question_that_was_seen_comes_once_the_window_is_gone() {
+  near(async |near, windows| {
+    let (mut one, _model, account, project) = near.set_up([writes("a.txt"), Say::text("Done.")]).await;
+    let chat = one.begin(&project, Some(Mode::Read)).await;
+    one.open(chat).await;
+    let shows_it = Screen::following(near).await;
+    shows_it.done(Ask::LooksAt(Some(chat))).await;
+    one.say(chat, &account, "go").await;
+    one.until_asked(chat).await;
+    assert_eq!(windows.count(), 0);
+    drop(shows_it);
+    windows.shows(chat, NEEDS_YES).await;
+    one.done(Ask::Stop(chat)).await;
     windows.shows_nothing(chat).await;
   });
 }
@@ -351,22 +386,22 @@ fn notice_comes_again_once_the_window_with_the_chat_is_gone() {
 }
 
 #[test]
-fn notice_of_what_is_done_outlives_the_runner_and_one_of_a_question_does_not() {
+fn notice_of_what_is_done_outlives_the_runner_and_one_that_needs_the_person_does_not() {
   let folder = tempfile::tempdir().unwrap();
   let windows = Arc::new(Played::default());
-  let mut chats = [0; 2];
+  let mut chats = [0; 3];
   near_in(folder.path(), with(&windows), async |near| {
     let script = [Say::text("Done."), writes("a.txt")];
     let (one, _model, account, project) = near.set_up(script).await;
-    for (chat, what) in chats.iter_mut().zip([DONE, NEEDS_YES]) {
+    for (chat, what) in chats.iter_mut().zip([DONE, NEEDS_YES, STOPPED]) {
       *chat = one.begin(&project, Some(Mode::Read)).await;
       one.say(*chat, &account, "go").await;
       windows.shows(*chat, what).await;
     }
   });
-  let [done, asked] = chats;
+  let [done, asked, stopped] = chats;
   assert!(windows.of(done).is_some());
-  assert_eq!(windows.of(asked), None);
+  assert_eq!([windows.of(asked), windows.of(stopped)], [None, None]);
 
   near_in(folder.path(), with(&windows), async |near| {
     let one = Screen::following(near).await;

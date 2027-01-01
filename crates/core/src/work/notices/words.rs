@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Failure, FailureKind};
 use simpleharness_link::visible::seen;
 
 use super::Notice;
-use super::board::Subject;
+use super::board::{About, Subject};
 
 const MOST: usize = 200;
 
@@ -106,6 +106,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
+    stays: about.about() == About::Needs,
   }
 }
 

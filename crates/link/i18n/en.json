@@ -408,6 +408,7 @@
   },
   "notice": {
     "new_chat": "{{agent}} suggests a new chat",
+    "open_chat": "Open chat",
     "chats_wait": "Two chats wait for you",
     "chats_wrote": {
       "one": "It and {{title}} have written {{count}} message to each other without you.",
