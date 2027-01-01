@@ -10,7 +10,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::{below, shown, system};
-use crate::tools::path::is_volume_in_a_folder;
+use crate::tools::path::{is_volume_in_a_folder, on_this_computer};
 
 /// So that the app can also work there.
 const TO_SPARE: u64 = 200 * 1000 * 1000;
@@ -123,23 +123,21 @@ fn is_outside(from: &Path, to: &Path) -> Result<(), Told> {
 
 /// Once the app has gone back from there, what is left would be open to every agent that works there.
 fn is_where_no_agent_works(to: &Path, worked_in: &[WorkedIn]) -> Result<(), Told> {
-  let real_to = real(to);
+  let real_to = on_this_computer(to, &leads_to).unwrap_or_else(|| to.into());
   // A server that does not answer would hold this up, and nothing on one can be chosen.
-  let mut near = worked_in.iter().filter(|one| !is_a_share(one.folder()));
-  match near.find(|one| below(&real_to, &real(one.folder())).is_some()) {
+  let holds = |one: &&WorkedIn| {
+    let folder = on_this_computer(one.folder(), &leads_to);
+    folder.is_some_and(|folder| below(&real_to, &folder).is_some())
+  };
+  match worked_in.iter().find(holds) {
     Some(WorkedIn::Project(project)) => Err(told!("storage.in_project", project = shown(project))),
     Some(WorkedIn::Trusted(folder)) => Err(told!("storage.in_trusted", folder = shown(folder))),
     None => Ok(()),
   }
 }
 
-/// Also of one that is not there yet: what is there of the way to it can lead elsewhere.
-fn real(folder: &Path) -> PathBuf {
-  let found = folder.ancestors().find_map(|around| {
-    let rest = folder.strip_prefix(around).ok()?;
-    Some(fs::canonicalize(around).ok()?.join(rest))
-  });
-  found.unwrap_or_else(|| folder.into())
+fn leads_to(path: &Path) -> io::Result<Option<PathBuf>> {
+  is_link(path)?.then(|| fs::read_link(path)).transpose()
 }
 
 /// `Ok(false)` if nothing is there, too. Nothing behind a link is looked at.
@@ -195,5 +193,36 @@ mod tests {
     let why = leads_there(&folder, &look).unwrap_err();
     assert_eq!(why.key, "storage.leads_elsewhere");
     assert_eq!(looked_at.into_inner(), [link.parent().unwrap(), link]);
+  }
+
+  #[cfg(windows)]
+  #[test]
+  fn target_never_asks_a_share_that_a_trusted_folder_leads_to() {
+    let links = [
+      (r"\\?\C:\none\moved", r"\\server.invalid\team"),
+      (r"\\?\C:\none\twice", r"moved\maps"),
+      (r"\\?\C:\none\here", r"C:\none\other\..\near"),
+    ];
+    let leads_to = |path: &Path| {
+      assert!(!is_a_share(path), "{} is looked at", path.display());
+      let found = links.iter().find(|(link, _)| path == Path::new(link));
+      Ok(found.map(|(_, target)| PathBuf::from(target)))
+    };
+    for (folder, real) in [
+      (r"C:\none\moved", None),
+      (r"C:\none\moved\ferries", None),
+      (r"C:\none\twice\ferries", None),
+      (r"\\server.invalid\team", None),
+      (r"C:\none\here\ferries", Some(r"\\?\C:\none\near\ferries")),
+    ] {
+      let found = on_this_computer(Path::new(folder), &leads_to);
+      assert_eq!(found.as_deref(), real.map(Path::new), "{folder}");
+    }
+    let unreadable = |path: &Path| match path.ends_with("moved") {
+      true => Err(io::ErrorKind::PermissionDenied.into()),
+      false => leads_to(path),
+    };
+    let found = on_this_computer(Path::new(r"C:\none\moved\ferries"), &unreadable);
+    assert_eq!(found.unwrap(), Path::new(r"\\?\C:\none\moved\ferries"));
   }
 }
