@@ -36,7 +36,7 @@ class Install(unittest.TestCase):
         (self.root / "designs/icon/256.png").write_bytes(b"icon")
         release = self.root / "target/release"
         release.mkdir(parents=True)
-        for suffix in ("", "-runner", "-pdf", "-hands"):
+        for suffix in ("", "-runner", "-pdf", "-hands", "-remote"):
             (release / f"simpleharness{suffix}.exe").write_bytes(b"program")
         for name in LICENCES:
             shutil.copyfile(ROOT / name, self.root / name)
@@ -85,6 +85,16 @@ function Copy-Item($LiteralPath, $Destination) {
         self.assertFalse((self.installed / (name + ".old")).exists())
         self.assertEqual((neighbour / name).read_bytes(), b"neighbour")
         self.assertEqual((neighbour / (name + ".old")).read_bytes(), b"backup")
+
+    def test_data_beside_the_programs_stay_as_they_are(self):
+        data = self.installed / "data"
+        data.mkdir(parents=True)
+        (data / "simpleharness.db").write_bytes(b"chats")
+        for state in ("fresh", "update"):
+            with self.subTest(state=state):
+                result = self.install()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([(file.name, file.read_bytes()) for file in data.iterdir()], [("simpleharness.db", b"chats")])
 
     def test_missing_licence_stops_before_touching_the_installation(self):
         for name in LICENCES:

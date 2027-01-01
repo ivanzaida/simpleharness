@@ -4,7 +4,7 @@ use simpleharness_core::question::Question;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use simpleharness_link::messages::News;
-use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, Problem, Said, Shot};
+use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, Problem, Said, Shot, Within};
 use simpleharness_link::turn::Image;
 use tokio::time::sleep;
 
@@ -60,6 +60,7 @@ async fn live_browser_uses_hidden_pages_and_those_beside_the_chat_in_one_script(
     let save = Does::Click {
       on: On::Text("Save".into()),
       twice: false,
+      within: None,
     };
     assert_eq!(click.does, save, "no script has reached the window");
     let mut now = there(3, &here);
@@ -106,14 +107,54 @@ async fn live_browser_uses_hidden_pages_and_those_beside_the_chat_in_one_script(
   );
   let expected = format!(
     "out of sight\n\n[1] button \"Save\"\n\nThere is no `shown.evaluate` here. No script of yours runs in a page \
-     that the user sees. Open the same address with `page.goto`, and take `page.evaluate`. `shown` has `look`, `click`, \
-     `fill`, `press`, `selectOption`, `waitForSelector`, `problems`, `ask`, `close`, `waitForURL`, `screenshot`, `mouse`.\n\n\
+     that the user sees. Open the same address with `page.goto`, and take `page.evaluate`. `shown` has `goto`, \
+     `goBack`, `goForward`, `look`, `click`, `fill`, `press`, `selectOption`, `waitForSelector`, `problems`, `ask`, `close`, \
+     `waitForURL`, `screenshot`, `mouse`.\n\n\
      true\n\n[Image 1: a PNG image of 30 x 20 pixels]\n\n[\n  \"Uncaught: a is null\"\n]\n\n[\n  {{\n    \"address\": \
      \"{here}\",\n    \"title\": \"Ferry times\"\n  }}\n]\n\n1\n\nThe page is at {here}\nTitle: Hidden\n\nThe page beside \
      the chat is at {here}\nTitle: Ferry times\nThe user has had it to themselves meanwhile, so it may be otherwise than when \
      you last looked."
   );
   assert_eq!(inner(&text), expected);
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_goes_back_and_to_an_address_beside_the_chat() {
+  let chat = Chat::new(Mode::Write);
+  let mut window = Played::opens(&chat.windows).await;
+  let code = "const shown = await browser.show('http://localhost:8080/');
+    await shown.goto('/settings');
+    await shown.goBack();
+    await shown.goForward({ timeout: 20000 });
+    try { await shown.press('Alt+ArrowLeft'); } catch (error) { show(error.message); }";
+  let (answer, ()) = along(&chat, code, async {
+    window.opens_page(there(3, "http://localhost:8080/")).await;
+    for (does, leads_to) in [
+      (
+        Does::GoTo {
+          address: "/settings".into(),
+          within: None,
+        },
+        "http://localhost:8080/settings",
+      ),
+      (Does::GoBack { within: None }, "http://localhost:8080/"),
+      (
+        Does::GoForward {
+          within: Some(Within::new(20_000)),
+        },
+        "http://localhost:8080/settings",
+      ),
+    ] {
+      let asked = window.is_asked().await;
+      assert_eq!(asked.does, does);
+      window.says(asked.call, Ok(Said::Done(there(3, leads_to)))).await;
+    }
+  })
+  .await;
+  let said = inner(&succeeds(answer));
+  assert!(said.contains("Take `shown.goBack()`."), "{said}");
+  assert!(said.contains("is at http://localhost:8080/settings"), "{said}");
 }
 
 #[tokio::test]

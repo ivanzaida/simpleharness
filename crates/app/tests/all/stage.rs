@@ -748,10 +748,15 @@ fn short(note: &Note) -> String {
     News::Limits(_) => "limits".to_owned(),
     News::Usage(_) => "usage".to_owned(),
     News::Update(_) => "update".to_owned(),
+    News::Storage(_) => "storage".to_owned(),
     News::Crash(_) => "crash".to_owned(),
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),
+    News::NotRead(_) => "not read".to_owned(),
+    News::WorktreesChanged => "worktrees".to_owned(),
+    News::Origins(_) => "origins".to_owned(),
+    News::Notice { chat, .. } => format!("notice of {chat}"),
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),
@@ -774,7 +779,8 @@ fn short(note: &Note) -> String {
     News::Tasks { look, .. } => format!("{look}: tasks"),
     News::Changes { look, .. } => format!("{look}: changes"),
     News::Lost { look, .. } => format!("{look}: lost"),
-    News::Show(url) => format!("shows {url}"),
+    News::SignInAt { page, .. } => format!("shows {page}"),
+    News::BrowserCameBack { path, .. } => format!("came back to {path}"),
     News::InPage { call, .. } => format!("{call}: in a page"),
     News::LeavePage(call) => format!("{call}: leaves the page"),
     News::FromScript { chat, .. } => format!("{chat}: from a command"),
@@ -809,6 +815,7 @@ fn say(text: &str) -> Ask {
       text: text.to_owned(),
       images: Vec::new(),
       command: None,
+      device: None,
     },
     with: with("codex"),
     place: None,
@@ -846,6 +853,7 @@ fn task(id: u32, background: bool) -> Task {
     background,
     begun: scene::now(),
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 
@@ -887,7 +895,7 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "limits", "usage", "update", "crash", "chats"
+      "answer", "settings", "servers", "held", "not read", "origins", "limits", "usage", "update", "crash", "chats"
     ]
   );
   assert_eq!(
@@ -897,6 +905,7 @@ fn stage_answers_before_it_tells() {
   let begin = Ask::Begin {
     project: FERRY_TIMES.to_owned(),
     mode: Some(Mode::Read),
+    servers: Default::default(),
   };
   assert_eq!(line.asks(begin), ["answer", "chat 2"]);
   assert_eq!(line.asks(open(0, 1)), ["answer", "1: tasks", "1: changes"]);
@@ -1360,6 +1369,7 @@ fn stage_gives_nothing_twice() {
   let begin = || Ask::Begin {
     project: FERRY_TIMES.to_owned(),
     mode: None,
+    servers: Default::default(),
   };
   assert_eq!(line.answer(begin()), Ok(Reply::Begun(2)));
   line.asks(Ask::Delete(2));
@@ -1696,6 +1706,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     waiting: 1,
     message: taken.message,
     with: taken.with,
+    once: Some(1),
   };
   for told in [true, false] {
     let news = told.then(|| "1: 1 waits 2 waits for Codex 3 waits for Claude Code".to_owned());
@@ -1722,8 +1733,10 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
       text: "Four.".to_owned(),
       images: Vec::new(),
       command: None,
+      device: None,
     },
     with: with("codex"),
+    once: Some(2),
   });
   assert_eq!(line.asks(open(8, 2)).pop().unwrap(), "2: 4 is not sent");
   assert_eq!(line.asks(send_now(4)).pop().unwrap(), "2: 9 10");

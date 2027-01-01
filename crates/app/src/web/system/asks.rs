@@ -365,19 +365,13 @@ impl Asking {
     false
   }
 
-  /// Says whether something else stands in the field now.
-  pub fn chooses(&self, number: u64, chosen: Option<Chosen>) -> bool {
+  pub fn chooses(&self, number: u64, chosen: Option<Chosen>) {
     let opened = self.waiting.change(|waiting| {
       let is_it = |(opened, _): &mut (Opened, Chooses)| opened.number == number;
       waiting.opens.take_if(is_it)
     });
-    let (Some((Opened { opens, .. }, chooses)), Some(chosen)) = (opened, chosen) else {
-      return false;
-    };
-    let is_another = match (&opens, &chosen) {
-      (Opens::List { chosen: before, .. }, Chosen::Choice(choice)) => *before != Some(*choice),
-      (Opens::Picker(picker), Chosen::Value(value)) => picker.value != *value,
-      _ => false,
+    let (Some((_, chooses)), Some(chosen)) = (opened, chosen) else {
+      return;
     };
     match (chooses, chosen) {
       (Chooses::Command(reply), Chosen::Command(command)) => reply.give(command),
@@ -385,7 +379,6 @@ impl Asking {
       (Chooses::Value(reply), Chosen::Value(value)) => reply.give(value),
       _ => {}
     }
-    is_another
   }
 
   pub fn allows_to_save(&self, number: u64, may: bool) {

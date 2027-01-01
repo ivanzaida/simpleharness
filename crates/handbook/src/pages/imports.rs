@@ -86,7 +86,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let hinders = |hurdle, name, place| card().child(row(&words, &hindered(hurdle, name, place), false));
   let line = |servers: Vec<Found>, unread: &[&str]| {
     let unread = unread.iter().map(|sentence| Told::said(*sentence)).collect();
-    let line = left(&words, &Importable { servers, unread }, |_| {});
+    let line = left(&words, "imports-left", &Importable { servers, unread }, |_| {});
     Column::new().with_children(line)
   };
   let long = Found {

@@ -29,6 +29,7 @@ const LEAST_OF_A_LONG_NAME: f32 = 80.0;
 pub const MODES: f32 = 372.0;
 const SERVERS: f32 = 284.0;
 const PLACES: f32 = 300.0;
+const COMPUTERS: f32 = 284.0;
 
 /// The menus stand beside the row, with whoever shows it. What has none cannot be chosen, and has no arrow.
 #[derive(Clone, PartialEq)]
@@ -36,6 +37,9 @@ pub struct SettingsRow {
   pub id: Arc<str>,
   pub project: String,
   pub project_menu: Option<Handle>,
+  /// `None` on this one, unless another one can be chosen.
+  pub computer: Option<String>,
+  pub computers_menu: Option<Handle>,
   /// `None` in the project's folder once the chat has begun, and in a new one if there is no choice.
   pub works: Option<Works>,
   pub places_menu: Option<Handle>,
@@ -103,6 +107,7 @@ impl Component for Line {
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
     let works = settings.works(ctx);
+    let computer = settings.computer(ctx);
     let trouble = row.account_trouble.as_deref().map(|trouble| {
       let text = ctx.app_ref().measure_text(&behind(trouble), &Type::Caption.style());
       text.width * ctx.theme().text_scale() + Space::Xs.px()
@@ -111,9 +116,11 @@ impl Component for Line {
     let mut project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
     let mut account = account.map(|account| gives_way(1, least_of_account, account));
     let mut works = works.map(|works| gives_way(-1, LEAST_OF_A_LONG_NAME, works));
+    let mut computer = computer.map(|computer| gives_way(0, LEAST_OF_A_LONG_NAME, computer));
     if is_short {
       project = cut_further(project);
       (account, works) = (account.map(cut_further), works.map(cut_further));
+      computer = computer.map(cut_further);
     }
     let begins = Row::new()
       .ref_element(self.begins.clone())
@@ -122,6 +129,7 @@ impl Component for Line {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .child(project)
+      .with_children(computer)
       .with_children(works)
       .with_children(account)
       .child(stays(mode).ref_element(self.last.clone()));
@@ -189,6 +197,18 @@ impl Settings<'_> {
         menu: self.row.project_menu.as_ref(),
       },
     )
+  }
+
+  fn computer(&self, ctx: &mut Ctx) -> Option<Element> {
+    let computer = Setting {
+      name: "computer",
+      symbol: Some("monitor"),
+      says: &written_out(self.row.computer.as_deref()?),
+      trouble: None,
+      shade: Shade::Soft,
+      menu: self.row.computers_menu.as_ref(),
+    };
+    Some(self.with_words(ctx, &computer))
   }
 
   fn works(&self, ctx: &mut Ctx) -> Option<Element> {
@@ -379,6 +399,54 @@ pub enum Opens {
 
 pub fn project_menu(handle: &Handle, opens: Opens) -> Menu {
   at_the_start(menu(handle).width(WIDTH).grows(), opens)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputerLine {
+  pub id: Arc<str>,
+  pub name: Arc<str>,
+  pub is_chosen: bool,
+  pub is_offline: bool,
+  /// Since the window was opened. Before that nobody knows what a chat there can begin with.
+  pub has_been_there: bool,
+  pub branch_or_commit: Option<Arc<str>>,
+  /// `None` until somebody has counted them.
+  pub uncommitted: Option<usize>,
+}
+
+pub fn computers_menu(
+  words: &Words,
+  handle: &Handle,
+  computers: &[ComputerLine],
+  chooses: impl Fn(usize) + Clone + Send + Sync + 'static,
+) -> Menu {
+  let lines = computers.iter().enumerate().map(|(at, computer)| {
+    let chooses = chooses.clone();
+    let line = item(&written_out(&computer.name))
+      .id(computer.id.to_string())
+      .icon("monitor")
+      .checked(computer.is_chosen);
+    let line = match (computer.is_offline, &computer.branch_or_commit) {
+      (true, _) if !computer.has_been_there => {
+        let why = words.t("under_box.offline");
+        line.icon("monitor-off").unavailable(&why)
+      }
+      (true, _) => line.icon("monitor-off").says(&behind(&words.t("under_box.offline"))),
+      (false, Some(branch)) => line.says(&behind(&written_out(branch))),
+      (false, None) => line,
+    };
+    let uncommitted = computer.uncommitted.filter(|many| *many > 0 && !computer.is_offline);
+    let line = match uncommitted {
+      Some(many) => line.beside(&words.t_count("under_box.not_committed", many)),
+      None => line,
+    };
+    line.on_select(move || chooses(at))
+  });
+  at_the_start(menu(handle).width(COMPUTERS).grows(), Opens::Below)
+    .id("computers-menu")
+    .lines(lines)
+    .separator()
+    .child(note(&words.t("under_box.own_copies")))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

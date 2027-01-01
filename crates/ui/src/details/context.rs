@@ -10,7 +10,7 @@ use crate::bar::Bar;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::in_one_line;
-use crate::rows::{card, row};
+use crate::rows::row;
 use crate::words;
 
 const NEARLY_FULL: u64 = 90;
@@ -62,8 +62,8 @@ impl Component for ContextCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let context = ctx.props::<Context>().clone();
-    let (words, is_open) = (Words::of(ctx), context.is_open.get());
-    let agents = context.agents.iter().filter(|_| is_open).map(|held| {
+    let words = Words::of(ctx);
+    let agents = context.agents.iter().map(|held| {
       let holds = words.short(held.holds);
       let row = row(&in_one_line(&held.agent))
         .id(format!("context-{}", held.agent))
@@ -82,8 +82,8 @@ impl Component for ContextCard {
         false => row.note(&*says),
       }
     });
-    let heading = heading(&words, &context).drawn(Keys::of(ctx).presses());
-    card().child(heading).with_children(agents)
+    let rows = || agents.map(Element::from).collect();
+    heading(&words, &context).over(Keys::of(ctx).presses(), rows)
   }
 }
 

@@ -185,6 +185,10 @@ impl Scroll {
     Self(self.0.max_height(height))
   }
 
+  pub fn shrinks(self) -> Self {
+    Self(self.0.flex_shrink(1.0).min_height(0.0))
+  }
+
   pub fn scroll_state(self, state: ScrollState) -> Self {
     Self(self.0.with_scroll_state(state))
   }

@@ -113,6 +113,7 @@ fn told(whats: impl IntoIterator<Item = What>) -> Vec<Told> {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   };
   (1..).zip(whats).map(entry).collect()
 }

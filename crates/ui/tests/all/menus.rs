@@ -20,7 +20,7 @@ use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{self, Listening};
-use simpleharness_ui::menu::{Handle, Line, Menu, OnPage, WIDE, WIDTH, choice, item, menu, more, note, search};
+use simpleharness_ui::menu::{ByKey, Handle, Line, Menu, OnPage, WIDE, WIDTH, choice, item, menu, more, note, search};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::badge;
 
@@ -361,6 +361,62 @@ fn menus_say_why_a_choice_cannot_be_used_now() {
   screen.key("Down");
   screen.key("Enter");
   assert_eq!(heard.take(), ["delete"]);
+}
+
+#[test]
+fn menus_choose_a_line_by_its_letter() {
+  let heard = Heard::default();
+  let line = {
+    let heard = heard.clone();
+    move |id: &'static str, key, can_be, keeps_open| ByKey {
+      item: item(id).id(id),
+      key,
+      can_be,
+      keeps_open,
+      does: Arc::new(heard.hears(id)),
+    }
+  };
+  let mut screen = opened(move |_, menu| {
+    let away = line("Archive", "A", false, true);
+    let away = ByKey {
+      item: away.item.unavailable("still working"),
+      ..away
+    };
+    menu
+      .width(200.0)
+      .by_key(line("Rename", "R", true, false))
+      .by_key(away)
+      .by_key(line("Pin", "P", true, true))
+      .item(item("Delete").id("Delete"))
+  });
+  assert_eq!(screen.text("menu"), "Rename R Archive still working Pin P Delete");
+  assert_eq!(screen.sticks_out_of("menu"), [""; 0]);
+
+  screen.key("D");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("Delete"),
+    "others are found by their name"
+  );
+  for key in ["A", "Ctrl+R", "Shift+R", "Alt+R"] {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(heard.take(), [""; 0], "{key}");
+    assert!(screen.is_there("menu"), "{key}");
+  }
+  screen.key("P");
+  screen.settle();
+  assert_eq!(heard.take(), ["Pin"]);
+  assert!(screen.is_there("menu"));
+  screen.hold("P", 3);
+  assert_eq!(heard.take(), ["Pin"], "one that is held is pressed once");
+
+  screen.key("R");
+  screen.settle();
+  assert_eq!(heard.take(), ["Rename"]);
+  assert!(!screen.is_there("menu"));
+  screen.key("R");
+  assert_eq!(heard.take(), [""; 0], "it is heard only while the menu is open");
 }
 
 #[test]

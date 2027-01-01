@@ -15,12 +15,13 @@ use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
 use self::floats::Heights;
+pub(crate) use self::floats::is_same;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, NOT_DIMMED, TOLD, TYPED, draw_line, told};
 pub use self::line::{CODE, Line, QUIET, TROUBLE};
 use self::line::{MORE, STARTS, STILL};
 use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
-use crate::keys::{Covering, Keys, SignalId};
+use crate::keys::{Covering, Keys, SignalId, Stroke};
 use crate::rows::{Entry, cut, meant};
 use crate::sight::InPlace;
 use crate::signals::set;
@@ -211,6 +212,7 @@ pub fn menu(handle: &Handle) -> Menu {
     begins_at: None,
     stops: Vec::new(),
     hears_first: None,
+    by_key: Vec::new(),
   }
 }
 
@@ -251,6 +253,7 @@ pub struct Menu {
   begins_at: Option<ElementRef>,
   stops: Vec<ElementRef>,
   hears_first: Option<Hears>,
+  by_key: Vec<Heard>,
 }
 
 #[derive(Clone, Copy)]
@@ -272,6 +275,23 @@ struct Picked {
   element: ElementRef,
   can_be: bool,
   takes: Does,
+}
+
+#[derive(Clone)]
+pub struct ByKey {
+  pub item: MenuItem,
+  pub key: &'static str,
+  /// Without it neither the item nor its key does anything, and the key is not shown.
+  pub can_be: bool,
+  pub keeps_open: bool,
+  pub does: Arc<dyn Fn() + Send + Sync>,
+}
+
+#[derive(Clone)]
+struct Heard {
+  stroke: Stroke,
+  keeps_open: bool,
+  does: Does,
 }
 
 #[derive(Clone)]
@@ -347,6 +367,31 @@ impl Menu {
 
   pub fn items(self, items: impl IntoIterator<Item = MenuItem>) -> Self {
     items.into_iter().fold(self, Self::item)
+  }
+
+  /// Its key is heard only while the menu is open and nothing is typed in it.
+  pub fn by_key(mut self, line: ByKey) -> Self {
+    let ByKey {
+      item,
+      key,
+      can_be,
+      keeps_open,
+      does,
+    } = line;
+    let pressed = does.clone();
+    let item = item
+      .disabled(!can_be)
+      .keeps_open(keeps_open)
+      .on_select(move || pressed());
+    if !can_be {
+      return self.item(item);
+    }
+    self.by_key.push(Heard {
+      stroke: Stroke::from(key),
+      keeps_open,
+      does,
+    });
+    self.item(item.shortcut(key))
   }
 
   pub fn separator(self) -> Self {

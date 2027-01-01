@@ -1,4 +1,4 @@
-//! Only the number of a chat goes through here. So whatever else stands in an address, no window that is open hears of it.
+//! Only the number of a chat and the id of its computer go through here. So whatever else stands in an address, no window that is open hears of it.
 
 use std::io;
 use std::path::Path;
@@ -9,6 +9,7 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::pipe::{Came, Pipe, Reached, Went, address, lets_come_to_the_front, reach};
 use super::{PAUSE, aside};
+use crate::address::Address;
 use crate::chat::ChatId;
 
 /// A window that is only just being made takes it a moment later.
@@ -26,13 +27,13 @@ impl Door {
   }
 
   /// `None` if a window that is open has taken it. Of two programs that are started at once, one gets the door.
-  pub async fn or_hand_over(folder: &Path, chat: Option<ChatId>) -> io::Result<Option<Self>> {
+  pub async fn or_hand_over(folder: &Path, chat: Option<Address>) -> io::Result<Option<Self>> {
     let address = of_windows(folder).await?;
     let deadline = Instant::now() + PATIENCE;
     while Instant::now() < deadline {
       match reach(&address).map_err(io::Error::other)? {
         Reached::Runner(window) => {
-          if hands_over(window, chat, deadline).await {
+          if hands_over(window, chat.as_ref(), deadline).await {
             return Ok(None);
           }
         }
@@ -50,11 +51,11 @@ impl Door {
   }
 
   /// `None` if the window is only to come to the front.
-  pub async fn next(&mut self) -> Option<ChatId> {
+  pub async fn next(&mut self) -> Option<Address> {
     loop {
       let program = self.0.next().await;
       if let Ok(Ok(chat)) = timeout(PATIENCE, hears(program)).await {
-        return (chat != NO_CHAT).then_some(chat);
+        return chat;
       }
     }
   }
@@ -66,21 +67,33 @@ async fn of_windows(folder: &Path) -> io::Result<String> {
   Ok(format!("{runner}-window"))
 }
 
-async fn hears(mut program: Came) -> io::Result<ChatId> {
-  let mut chat = [0; size_of::<ChatId>()];
-  program.read_exact(&mut chat).await?;
+async fn hears(mut program: Came) -> io::Result<Option<Address>> {
+  let chat = program.read_u64_le().await?;
+  let mut computer = vec![0; program.read_u8().await?.into()];
+  program.read_exact(&mut computer).await?;
   program.write_all(&[TAKEN]).await?;
   // If we closed it first, the program could not read the answer any more.
   tokio::spawn(async move {
     let _ = timeout(PATIENCE, program.read_u8()).await;
   });
-  Ok(ChatId::from_le_bytes(chat))
+  Ok(match (chat, &*computer) {
+    (NO_CHAT, _) => None,
+    (chat, []) => Some(chat.into()),
+    (chat, computer) => str::from_utf8(computer)
+      .ok()
+      .and_then(|computer| Address::on(computer, chat)),
+  })
 }
 
-async fn hands_over(mut window: Went, chat: Option<ChatId>, deadline: Instant) -> bool {
+async fn hands_over(mut window: Went, chat: Option<&Address>, deadline: Instant) -> bool {
   lets_come_to_the_front(&window);
+  let (number, computer) = (chat.map_or(NO_CHAT, Address::chat), chat.and_then(Address::computer));
+  let computer = computer.unwrap_or_default().as_bytes();
   let taken = async {
-    window.write_all(&chat.unwrap_or(NO_CHAT).to_le_bytes()).await?;
+    window.write_u64_le(number).await?;
+    // An address takes no longer one.
+    window.write_u8(u8::try_from(computer.len()).unwrap_or(0)).await?;
+    window.write_all(computer).await?;
     window.read_u8().await
   };
   matches!(timeout_at(deadline, taken).await, Ok(Ok(TAKEN)))
@@ -99,7 +112,7 @@ mod tests {
   }
 
   async fn hands(folder: &Path, chat: Option<ChatId>) -> Option<Door> {
-    soon(Door::or_hand_over(folder, chat)).await.unwrap()
+    soon(Door::or_hand_over(folder, chat.map(Address::from))).await.unwrap()
   }
 
   #[tokio::test]
@@ -109,8 +122,15 @@ mod tests {
     for chat in [Some(12), None, Some(u64::MAX)] {
       let (handed, heard) = tokio::join!(hands(folder.path(), chat), soon(window.next()));
       assert!(handed.is_none());
-      assert_eq!(heard, chat);
+      assert_eq!(heard, chat.map(Address::from));
     }
+    let there = Address::on(&"a1".repeat(32), 12);
+    let (handed, heard) = tokio::join!(
+      soon(Door::or_hand_over(folder.path(), there.clone())),
+      soon(window.next())
+    );
+    assert!(handed.unwrap().is_none());
+    assert_eq!(heard, there);
     let elsewhere = tempfile::tempdir().unwrap();
     assert!(hands(elsewhere.path(), Some(1)).await.is_some());
     drop(window);
@@ -124,11 +144,11 @@ mod tests {
     let starts = (1..=8).map(|chat| {
       let path = path.clone();
       tokio::spawn(async move {
-        let door = Door::or_hand_over(&path, Some(chat)).await.unwrap();
+        let door = Door::or_hand_over(&path, Some(chat.into())).await.unwrap();
         let Some(mut door) = door else { return Vec::new() };
         let mut heard = vec![chat];
         while heard.len() < 8 {
-          heard.extend(soon(door.next()).await);
+          heard.extend(soon(door.next()).await.map(|heard| heard.chat()));
         }
         heard
       })
@@ -153,7 +173,7 @@ mod tests {
     drop(first);
     let (handed, heard) = tokio::join!(hands(folder.path(), Some(3)), soon(second.next()));
     assert!(handed.is_none());
-    assert_eq!(heard, Some(3));
+    assert_eq!(heard, Some(3.into()));
   }
 
   #[tokio::test]
@@ -168,6 +188,6 @@ mod tests {
     drop(other);
     let (handed, heard) = tokio::join!(hands(folder.path(), Some(4)), soon(window.next()));
     assert!(handed.is_none());
-    assert_eq!(heard, Some(4));
+    assert_eq!(heard, Some(4.into()));
   }
 }

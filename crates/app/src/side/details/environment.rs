@@ -6,15 +6,17 @@ use lurq::components::Column;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_link::worktree::{Busy, Stage, Worktree};
+use simpleharness_link::worktree::{Busy, Stage, Worktree, WorktreeId};
 use simpleharness_ui::details::{Environment, OwnWorktree};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::signals::until;
+use simpleharness_ui::signals::{set, until};
 
-use super::{CardProps, card_if_any};
+use super::{CardProps, Kept, card_if_any};
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::side::worktree::{Of, OfWorktree, of_chat};
+use crate::side::worktree::{BranchBeside, BranchBesideProps, Of, OfWorktree, beside, follows_all_of, of_chat};
+use crate::way::Computer;
 
 const BRANCH: &str = "branch";
 
@@ -22,6 +24,8 @@ pub struct EnvironmentOfChat {
   desk: Desk,
   stands: Memo<Stands>,
   of: OfWorktree,
+  beside: Signal<Vec<WorktreeId>>,
+  shows_all: Signal<bool>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -61,7 +65,15 @@ impl Component for EnvironmentOfChat {
       let refused = chat.refused.clone();
       move || (stands.get(), lines.with(|lines| lines.len()), refused.get())
     };
+    follows_all_of(ctx, &desk, &chat);
+    let made = ctx.signal(Vec::new());
+    ctx.on_effect({
+      let (desk, chat, made) = (desk.clone(), chat.clone(), made.clone());
+      move || set(&made, beside(&desk, &chat))
+    });
     Self {
+      beside: made,
+      shows_all: Kept::with(&chat).shows_all_worktrees,
       of: OfWorktree::new(ctx, &desk, &chat, id, says_more),
       desk,
       stands,
@@ -86,6 +98,7 @@ impl Component for EnvironmentOfChat {
         name: words.t("worktrees.new"),
         worktree: Some(worktree),
         helper: None,
+        is_beside: false,
         is_over: false,
         busy,
       };
@@ -94,6 +107,7 @@ impl Component for EnvironmentOfChat {
       OwnWorktree { path, branch }
     });
     let card = Environment {
+      computer: (self.desk.computer != Computer::THIS).then(|| names::name(&Words::of(ctx), &self.desk)),
       trusted,
       folder: folder.into(),
       branch: around
@@ -103,11 +117,15 @@ impl Component for EnvironmentOfChat {
       instructions: around.map(|around| around.instructions.as_slice().into()),
       on_press,
     };
-    Column::new()
+    let beside = self.beside.get().into_iter().map(|worktree| {
+      let chat = chat.clone();
+      Element::component_keyed::<BranchBeside>(format!("{worktree}"), BranchBesideProps { chat, worktree })
+    });
+    let card = Column::new()
       .width(Dimension::Pct(100.0))
-      .child(Element::from(card))
-      .with_children(menu)
-      .into()
+      .child(card.with_worktrees(&self.shows_all, beside.collect()))
+      .with_children(menu);
+    card_if_any(Some(card))
   }
 }
 

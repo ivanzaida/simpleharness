@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::future::{BoxFuture, join_all};
+use serde::{Deserialize, Serialize};
 use service::{Ask, Counter, MEGABYTE, News, Reply, Small};
 use simpleharness_link::local::{self, Local, Pipe, PipeError};
 use simpleharness_link::runner::{Runner, RunnerError, Talk, Way};
@@ -302,6 +303,37 @@ async fn runner_takes_64_mb_whole_and_refuses_more_before_it_is_sent() {
   assert_eq!(soon(link.ask(Ask::Long(1))).await.unwrap(), Reply::Said("x".into()));
 }
 
+struct OtherBuild;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OtherAsk {
+  WhatTheNextBuildCan { chat: u64 },
+  Long(usize),
+}
+
+impl Talk for OtherBuild {
+  const VERSION: &'static str = Small::<0>::VERSION;
+  type Ask = OtherAsk;
+  type Reply = Reply;
+  type News = News;
+}
+
+#[tokio::test]
+async fn runner_refuses_what_only_another_build_of_its_version_knows_and_goes_on() {
+  let runner = Piped::new().await;
+  let (link, _heard) = soon(Link::<OtherBuild>::open(&runner.local)).await.unwrap();
+  let refused = soon(link.ask(OtherAsk::WhatTheNextBuildCan { chat: 1 })).await;
+  let Err(RunnerError::Unanswered { why, .. }) = refused else {
+    panic!("{refused:?}");
+  };
+  assert_eq!(why.key, "runner.unknown_ask");
+  assert_eq!(
+    soon(link.ask(OtherAsk::Long(1))).await.unwrap(),
+    Reply::Said("x".into())
+  );
+}
+
 #[tokio::test]
 async fn runner_ends_only_the_connection_that_talks_rubbish() {
   let runner = Piped::new().await;
@@ -312,7 +344,6 @@ async fn runner_ends_only_the_connection_that_talks_rubbish() {
     b"GET / HTTP/1.1\r\n\r\n".to_vec(),
     message("{}"),
     message(r#"{"simpleharness":"#),
-    after_hello(&message(r#"{"ask":{"id":1,"ask":"what_the_next_version_can"}}"#)),
     after_hello(&message(r#"{"ask":{"id":1}}"#)),
     after_hello(&message(r#"{"wish":1}"#)),
     after_hello(b"\xff\xff\xff\xff"),
@@ -725,11 +756,34 @@ async fn runner_is_the_same_for_windows_that_start_at_once() {
   assert_eq!(processes.len(), 1);
 }
 
+struct Elsewhere(Local);
+
+impl Runner for Elsewhere {
+  fn name(&self) -> &str {
+    "Elsewhere"
+  }
+
+  fn is_on_this_computer(&self) -> bool {
+    false
+  }
+
+  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
+    self.0.reach()
+  }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn runner_of_an_older_version_makes_room_when_it_does_nothing() {
   let stage = Stage::new();
   let (old, mut heard) = open::<0>(&stage.local(0)).await.unwrap();
   let first = process(&old).await;
+  // On another computer it would only be started again, as old as before.
+  let refused = open::<1>(&Elsewhere(stage.local(0))).await.err();
+  assert!(
+    matches!(&refused, Some(RunnerError::OtherVersion { version, .. }) if version == "1.9.0"),
+    "{refused:?}"
+  );
+  assert_eq!(process(&old).await, first);
   soon(old.ask(Ask::Hold(true))).await.unwrap();
   let refused = open::<1>(&stage.local(1)).await.err();
   assert!(

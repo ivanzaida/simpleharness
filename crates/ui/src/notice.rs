@@ -34,6 +34,15 @@ const LONGEST_PIECE: usize = 30;
 
 /// Of the buttons it decides only how they look.
 pub fn failed(ctx: &mut Ctx, why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+  with_helps(ctx, "alert", says(why, Shade::Attention), helps)
+}
+
+/// Nothing has failed: a person may do something about it.
+pub fn stands(ctx: &mut Ctx, how: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+  with_helps(ctx, "status", says(how, Shade::Text), helps)
+}
+
+fn with_helps(ctx: &mut Ctx, role: &'static str, says: Column, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
     .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm))
@@ -50,11 +59,11 @@ pub fn failed(ctx: &mut Ctx, why: &str, helps: impl IntoIterator<Item = Button>)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .with_children(helps);
-  let why = says(why, Shade::Attention)
+  let says = says
     .shrink_order(1)
     .shrink_limit(ShrinkLimit::ContentOr(READABLE))
     .shrink_then(3, ShrinkLimit::MinSize);
-  card("alert").child(why).child(helps).into()
+  card(role).child(says).child(helps).into()
 }
 
 pub fn working(what: &str) -> Element {

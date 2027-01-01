@@ -24,7 +24,8 @@ use simpleharness_ui::theme::{Shade, Space};
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, LINKS, NOTES_SITE, claude, codex, csv_server_runs, deepseek_flash,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, LINKS, NOTES_SITE, PARSER, claude, codex, csv_server_runs,
+  deepseek_flash,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -45,10 +46,10 @@ fn page(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::of(stage, SIZE, |ctx| {
     let desk = Desk::of(ctx);
     let chat = desk.known.shown().get();
-    let has_panes = !desk.side.panes().get().is_empty();
+    let has_panes = desk.side.opened().get().is_open;
     let details = (!has_panes).then(|| {
       let key = format!("details-{}", chat.identity);
-      ctx.mount_keyed::<Details>(&key, DetailsProps { chat })
+      ctx.mount_keyed::<Details>(&key, DetailsProps { chat, lie_over: false })
     });
     Row::new()
       .id("details")
@@ -127,6 +128,7 @@ fn command(id: u32, command: &str, begun: u64, state: TaskState) -> Task {
     background: true,
     begun,
     state,
+    from_terminal: false,
   }
 }
 
@@ -242,8 +244,8 @@ fn details_open_what_stands_in_them() {
   ] {
     screen.wait(TO_SEE_IT);
     screen.click(id);
-    let panes = screen.desk.side.panes().get_untracked();
-    assert!(panes.len() == 1 && panes[0].pane == pane, "{id}");
+    let opened = screen.desk.side.opened().get_untracked();
+    assert_eq!((&*opened.tabs, opened.is_open), (&[pane.clone()][..], true), "{id}");
     screen.desk.side.close(&pane);
     screen.settle();
   }
@@ -263,7 +265,7 @@ fn details_open_what_stands_in_them() {
   screen.click("branch");
   screen.settle();
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
-  assert!(screen.desk.side.panes().get_untracked().is_empty());
+  assert!(!screen.desk.side.opened().get_untracked().is_open);
 }
 
 #[test]
@@ -556,7 +558,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       on_press: Arc::new(|_| {}),
     };
     let key = format!("details-{}", chat.identity);
-    let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat });
+    let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat, lie_over: false });
     let left = Column::new().flex(1.0).padding(Space::Lg).child(Element::from(message));
     let right = Column::new().width(WIDE).height(500.0).child(details);
     Row::new()
@@ -775,6 +777,7 @@ fn details_are_as_they_were_after_a_pane() {
   let stage = Stage::with(world);
   stage.refuses(is_reconnect, "It is not there.");
   let mut screen = page(&stage);
+  screen.resize(1400, 900);
   screen.click("context");
   screen.click("more-helpers");
   screen.click("reconnect-Postgres");
@@ -878,4 +881,22 @@ fn details_stand_where_they_are_drawn() {
   screen.settle();
   let folder = screen.bounds("project-folder");
   assert_eq!((folder.x, folder.y, folder.width), (1232.0, 88.0, 280.0));
+}
+
+#[test]
+fn details_name_the_servers_that_are_on_in_this_chat() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage);
+  assert!(screen.is_there("server-GitHub"));
+  stage.chat(PARSER, |chat| {
+    _ = chat.listed.servers.insert("GitHub".to_owned(), false)
+  });
+  screen.settle();
+  assert!(screen.is_there("server-GitHub"));
+  stage.chat(CSV, |chat| _ = chat.listed.servers.insert("GitHub".to_owned(), false));
+  screen.until("it is off here", |screen| !screen.is_there("server-GitHub"));
+  screen.open(PARSER);
+  screen.settle();
+  stage.chat(PARSER, |chat| chat.listed.servers.clear());
+  screen.until("it is on there", |screen| screen.is_there("server-GitHub"));
 }

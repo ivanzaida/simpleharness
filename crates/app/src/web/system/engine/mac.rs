@@ -201,15 +201,9 @@ pub fn tell_the_theme(_page: &WebPage, theme: Theme) {
   });
 }
 
-/// For some seconds the page may do what it may after a press.
-pub fn is_so(page: &WebPage, script: &str) -> impl Future<Output = Option<bool>> + Send + 'static {
-  let said = page.eval(script);
-  async move { said.await.ok()?.as_bool() }
-}
-
-/// WebKit asks before it sends one again, and `lurq_browser` answers no, but not where the address names a place in the page.
-pub fn no_form_is_sent_again(_page: &WebPage, then: impl FnOnce(Option<&str>) + Send + 'static) {
-  then(None);
+/// As the page is loaded again, for a place in it is taken for a move to there: see `docs/lurq-faults.md`.
+pub fn may_send_a_form_unasked(address: &str) -> bool {
+  address.contains('#')
 }
 
 pub fn may_not_start(_page: &WebPage, _tells: impl FnOnce() + Send + 'static) {}

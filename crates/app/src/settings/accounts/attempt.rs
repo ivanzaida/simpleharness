@@ -13,6 +13,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::grows;
 use simpleharness_ui::signals::{set, until};
 use tokio_util::task::AbortOnDropHandle;
 
@@ -198,7 +199,7 @@ impl Attempt {
     Column::new()
       .key(format!("{at:?}"))
       .ref_element(self.places[at as usize].clone())
-      .child(field)
+      .child(grows("field", field))
   }
 
   pub fn leads(&self, ctx: &Ctx) {

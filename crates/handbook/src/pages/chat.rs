@@ -366,6 +366,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     acts,
     sum: None,
     shows: Shows::Always,
+    from: None,
   };
   let copies = |label: &str| Act::Copies {
     label_read_out: label.into(),
@@ -477,6 +478,15 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     )
     .within(
       COLUMN,
+      "Written on a phone, which is always said",
+      at_the_right(UnderMessage {
+        from: Some("Kim’s iPhone".into()),
+        shows: Shows::WithThePointer,
+        ..under("under-from", Under::YourMessage, MINUTE, message(None))
+      }),
+    )
+    .within(
+      COLUMN,
       "Not shown until the pointer or the focus is on it",
       at_the_right(UnderMessage {
         shows: Shows::WithThePointer,
@@ -530,7 +540,7 @@ fn pane(step: Step, is_open: bool) -> Step {
 
 fn tests(id: &str, state: State, did: &str) -> Step {
   let passed = match state {
-    State::Running { .. } => None,
+    State::Running { .. } | State::LastSeen { .. } => None,
     State::Failed { .. } => Some("1 failed"),
     State::Done { .. } | State::Stopped { .. } => Some("3 passed"),
   };
@@ -567,6 +577,18 @@ fn steps(ctx: &mut Ctx) -> Shown {
       below(
         tests("step-running", State::Running { since: now - 4000 }, "Running"),
         true,
+      ),
+    )
+    .within(
+      COLUMN,
+      "Running when its computer was last reached",
+      tests(
+        "step-last-seen",
+        State::LastSeen {
+          since: now - 64_000,
+          at: now - 60_000,
+        },
+        "Running",
       ),
     )
     .within(
@@ -635,6 +657,9 @@ fn at_work(ctx: &mut Ctx) -> Shown {
     on_press: Arc::new(|| {}),
     on_link: Arc::new(|_| {}),
     below: None,
+    moves: true,
+    words_pass_over: true,
+    folds: None,
   };
   let runs = |did: &str, about: Word| Does::Runs {
     did: did.to_owned(),
@@ -874,12 +899,11 @@ fn more(shown: Shown) -> Shown {
     )
     .within(
       COLUMN,
-      "What the agent says of the command of a task, under the pointer and with the focus",
-      below(step("step-explained", took(6000), "Read the output of"), false).about([Word::Command(Explained {
-        command: "cargo test --test csv_rows".to_owned(),
-        agent: "Codex".to_owned(),
-        says: "Runs the tests of the import".to_owned(),
-      })]),
+      "The output of a task in the words of its agent, with the command under the pointer and with the focus",
+      below(step("step-explained", took(6000), "Read"), false).about([
+        Word::Plain("the output of".to_owned()),
+        said("cargo test --test csv_rows", "Runs the tests of the import"),
+      ]),
     )
 }
 

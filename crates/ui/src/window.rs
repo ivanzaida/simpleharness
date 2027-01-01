@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, FrameCallback};
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::window::{WindowHandle, WindowInfo};
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
@@ -14,7 +14,9 @@ use simpleharness_link::settings::Theme;
 
 use crate::clock::Clock;
 use crate::dialogs::{Dialog, Dialogs, Host, Opened};
+use crate::held::{self, Held};
 use crate::keys::{IS_A_MAC, Keys};
+use crate::motion::dark;
 use crate::signals::set;
 use crate::theme::{self, Shade, height};
 
@@ -41,6 +43,7 @@ impl<D: Dialog> Around<D> {
     ctx.provide(self.clock.clone());
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());
+    Held::provide(ctx);
     ctx.provide(HasLights(Signal::new(IS_A_MAC)));
     ctx.provide(window);
   }
@@ -51,10 +54,15 @@ impl<D: Dialog> Around<D> {
     let dialogs = ctx.mount::<Host<D>>(());
     let dimmed = ctx.mount::<Dimmed<D>>(());
     let front = ctx.mount::<Front>(());
+    let held = ctx.mount::<held::Over>(());
     // lurq hangs layers in the order of the tree. Beside the chrome the dialogs would come behind `keys`, which then hears a
     // key before what stands in them.
     let content = Column::new().size(ALL, ALL).child(page(ctx)).child(dialogs);
-    let window = chrome.content(content).overlay(dimmed).overlay(self.keys.last());
+    let window = chrome
+      .content(content)
+      .overlay(dimmed)
+      .overlay(held)
+      .overlay(self.keys.last());
     self
       .keys
       .first(Column::new().size(ALL, ALL))
@@ -86,7 +94,12 @@ pub fn with_buttons(title_bar: ChromeTitleBar, buttons: impl Into<Element>) -> C
 /// Without it the bar gets the press too and drags the window. The system then keeps the release, and nothing is clicked. A test
 /// sees that with `Screen::click_drags` alone.
 pub fn pressable<D: Dialog>(control: impl Into<Element>) -> Element {
-  Element::component_with::<Pressable<D>>((), vec![control.into()])
+  pressable_with::<D>(control, None::<Element>)
+}
+
+pub(crate) fn pressable_with<D: Dialog>(control: impl Into<Element>, over: Option<impl Into<Element>>) -> Element {
+  let over = over.map(Into::into);
+  Element::component_with::<Pressable<D>>((), [control.into()].into_iter().chain(over).collect())
 }
 
 pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
@@ -203,32 +216,43 @@ impl<D: Dialog> Component for Pressable<D> {
 struct Dimmed<D> {
   dialogs: Dialogs<D>,
   window: WindowHandle,
+  frames: FrameCallback,
 }
 
 impl<D: Dialog> Component for Dimmed<D> {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let dialogs = Dialogs::<D>::of(ctx);
     Self {
-      dialogs: Dialogs::of(ctx),
+      frames: dialogs.veils().frames(ctx),
+      dialogs,
       window: ctx.use_context().expect("`Around::provide` has provided it"),
     }
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = self.dialogs.all().get();
+    if self.dialogs.dims_and_moves(ctx, &open) && !self.frames.is_active() {
+      self.frames.start();
+    }
+    let veils = self.dialogs.veils();
     // One for each, for a dialog over another dims the page a second time.
-    let scrims = open.iter().filter(|opened| opened.dialog().dims()).map(|opened| {
-      Row::new()
-        .id(format!("scrim-{}", opened.number()))
-        .size(ALL, ALL)
-        .background(Shade::Scrim)
+    let scrims = open
+      .iter()
+      .filter(|opened| opened.dialog().dims())
+      .map(|opened| dark(veils.seen(opened.number())).id(format!("scrim-{}", opened.number())));
+    let title_bar = (!open.is_empty()).then(|| {
+      Stack::new()
+        .width(ALL)
+        .height(self.window.title_bar_inset())
+        .with_children(scrims)
     });
     Stack::new()
-      .width(ALL)
-      .height(self.window.title_bar_inset())
+      .size(ALL, ALL)
       .hit_test(HitTestBehavior::None)
-      .with_children(scrims)
+      .with_children(title_bar)
+      .with_children(veils.leaving().into_iter().map(dark))
   }
 }
 
