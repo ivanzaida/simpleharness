@@ -12,6 +12,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::accounts::Becomes;
 use crate::clock::Clock;
+use crate::controls::{ON, icon_button_in_list};
 use crate::details::helps;
 use crate::dialog::{refused, says};
 use crate::i18n::{Part, Words};
@@ -305,6 +306,202 @@ pub fn branch_menu(
       Some(why) => remove.unavailable(why),
       None => remove,
     })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickOfListed {
+  OpenChat,
+  OpenFolder,
+  CopyPath,
+  Restore,
+  Remove,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListedPicks {
+  /// Then no chat leads to it, and the app neither restores nor removes it.
+  pub is_made_with_git: bool,
+  pub has_folder: bool,
+  /// Not where its folder is on another computer, for no program here can show it.
+  pub can_open_folder: bool,
+  pub why_unseen: Option<Arc<str>>,
+  pub why_not_removed: Option<Arc<str>>,
+}
+
+#[derive(Clone)]
+pub struct Listed {
+  pub id: Arc<str>,
+  pub name: Arc<str>,
+  pub whose: Arc<str>,
+  pub stands: Stands,
+  pub files_not_committed: usize,
+  /// Said instead of what is in it, for that is another thing in a moment.
+  pub busy: Option<Arc<str>>,
+  pub is_running: bool,
+  pub is_restoring: bool,
+  pub refused: Option<Arc<str>>,
+  pub picks: ListedPicks,
+  pub menu: Handle,
+  /// Made once, in `create`.
+  pub on_pick: Arc<dyn Fn(PickOfListed) + Send + Sync>,
+}
+
+impl PartialEq for Listed {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.name, &self.whose) == (&other.id, &other.name, &other.whose)
+      && (&self.stands, self.files_not_committed) == (&other.stands, other.files_not_committed)
+      && (&self.busy, self.is_running, self.is_restoring) == (&other.busy, other.is_running, other.is_restoring)
+      && (&self.refused, &self.picks, &self.menu) == (&other.refused, &other.picks, &other.menu)
+      && Arc::ptr_eq(&self.on_pick, &other.on_pick)
+  }
+}
+
+impl From<Listed> for Element {
+  fn from(listed: Listed) -> Self {
+    Element::component_keyed::<ListedLine>(listed.id.clone(), listed)
+  }
+}
+
+impl Listed {
+  fn can_be_restored(&self) -> bool {
+    let can_be_restored = matches!(
+      self.stands,
+      Stands::Lost {
+        can_be_restored: true,
+        ..
+      }
+    );
+    can_be_restored && !self.picks.is_made_with_git
+  }
+
+  fn note(&self, words: &Words) -> Option<Arc<str>> {
+    if let Stands::Lost { why, .. } = &self.stands {
+      return Some(why.clone());
+    }
+    let many = self.files_not_committed;
+    let files = (many > 0).then(|| words.t_count("worktree.not_committed", many));
+    self.busy.clone().or_else(|| match (self.stands.says(words), files) {
+      (Some(stands), Some(files)) => {
+        Some(words.t_args("worktree.and_not_committed", [("stands", stands), ("files", files)]))
+      }
+      (stands, files) => stands.or(files),
+    })
+  }
+
+  fn menu(&self, words: &Words) -> Menu {
+    let menu = menu(&self.menu)
+      .id(format!("{}-menu", self.id))
+      .width(MENU)
+      .placement(Placement::BottomEnd)
+      .offset(0.0, Space::Xs.px());
+    if !self.menu.is_open() {
+      return menu;
+    }
+    let line = |name: &str, key, pick| {
+      let on_pick = self.on_pick.clone();
+      item(&words.t(key))
+        .id(format!("{}-{name}", self.id))
+        .on_select(move || on_pick(pick))
+    };
+    let picks = &self.picks;
+    let menu = match &picks.why_unseen {
+      Some(why) => menu.child(note(why)).separator(),
+      None => menu,
+    };
+    let chat = (!picks.is_made_with_git).then(|| line("chat", "worktree.open_chat", PickOfListed::OpenChat));
+    let menu = menu.items(chat);
+    let menu = if self.can_be_restored() {
+      let restore = line("restore", "worktree.restore", PickOfListed::Restore);
+      menu.item(restore.disabled(self.is_restoring))
+    } else {
+      menu
+        .items(
+          picks
+            .can_open_folder
+            .then(|| line("open", "worktree.open_folder", PickOfListed::OpenFolder)),
+        )
+        .items(
+          picks
+            .has_folder
+            .then(|| line("copy", "worktree.copy_path", PickOfListed::CopyPath)),
+        )
+    };
+    if picks.is_made_with_git {
+      return menu;
+    }
+    let remove = line("remove", "worktree.remove", PickOfListed::Remove);
+    menu.separator().item(match &picks.why_not_removed {
+      Some(why) => remove.unavailable(why),
+      None => remove,
+    })
+  }
+}
+
+struct ListedLine {
+  keys: Keys,
+  restore: Becomes<()>,
+}
+
+impl Component for ListedLine {
+  type Props = Listed;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      keys: Keys::of(ctx),
+      restore: Becomes::new(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let listed = ctx.props::<Listed>().clone();
+    let words = Words::of(ctx);
+    let (name, whose) = (name_in_one_line(&listed.name), in_one_line(&listed.whose));
+    let note = listed.note(&words);
+    let read_as = [Some(&*name), Some(&*whose), note.as_deref()];
+    let read_as: Vec<&str> = read_as.into_iter().flatten().collect();
+    let mut shown = row(&name)
+      .id(listed.id.clone())
+      .symbol("git-branch")
+      .tall()
+      .shares_with_its_detail()
+      .detail(from_the_left(whose.clone()))
+      .read_as(words.t_args("worktree.read_as", [("branch", read_as.join(", "))]))
+      .running(listed.is_running);
+    if let Some(note) = &note {
+      shown = shown.note(&**note);
+    }
+    let can_be_restored = listed.can_be_restored();
+    if can_be_restored {
+      let (own, on_pick) = (format!("restore-{}", listed.id), listed.on_pick.clone());
+      let restore = helps(&words.t("worktree.restore"), Shade::Attention)
+        .id(&*own)
+        .ref_element(self.restore.at.clone())
+        .describe("a11y_name", words.t_args("worktree.restore_it", [("branch", &*name)]))
+        .loading(listed.is_restoring)
+        .on_click(self.keys.presses().once(&own, move || on_pick(PickOfListed::Restore)));
+      shown = shown.control(restore);
+    }
+    let options = icon_button_in_list("ellipsis", &words.t("worktree.more"))
+      .describe("a11y_name", words.t_args("common.of.more", [("name", &*name)]))
+      .state(ON, listed.menu.is_open());
+    let options = listed.menu.on(options).id(format!("options-{}", listed.id)).mount(ctx);
+    self
+      .restore
+      .hands_on_the_focus(ctx, can_be_restored.then_some(()), listed.menu.button());
+    let refused = listed.refused.as_deref().map(|why| {
+      let below_the_name = 2.0 * Space::Sm.px() + Space::Lg.px();
+      Column::new()
+        .padding_left(below_the_name)
+        .padding_right(Space::Sm)
+        .padding_bottom(Space::Sm)
+        .child(refused(why))
+    });
+    Column::new()
+      .width(ALL)
+      .child(shown.help(options))
+      .child(listed.menu(&words))
+      .with_children(refused)
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

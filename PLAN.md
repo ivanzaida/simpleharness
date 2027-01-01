@@ -558,12 +558,14 @@ What the screens share:
     "Agents". Numbers from before stay above it. "Add money" opens the page of DeepSeek or OpenRouter in the browser.
   - "Refresh" asks all of them again. Below the list stands when the oldest of its numbers was said, and which APIs say nothing;
     those are not in the list. Without an account the page leads to "Agents".
-  - "Worktrees", drawn and not built, has those of all projects, for each project six at first and then "Show more". A line has the
+  - "Worktrees" has those of all projects, for each project six at first and then "Show more". A line has the
     branch, the chat or the helper that it belongs to, and what is in it and nowhere else: "1 commit, 2 files not committed", or "merged",
     or "still working". Its menu has "Open chat", "Open folder", "Copy path" and "Remove worktree", which asks and names the files as
     in the chat, and is grey while somebody works in it. The newest stand first, but those whose folder is gone before them, with
     "Restore" and with "Remove worktree", which then only takes the line away; one that you have removed is not in the list. One that
-    was made with git says so, and has only its folder and its path.
+    was made with git says so, and has only its folder and its path. What the app knows stands there at once, and what git has to say
+    comes for each project by itself. Where git says nothing, the reason stands below the project. While one looks at the page, it
+    looks again every few seconds.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and

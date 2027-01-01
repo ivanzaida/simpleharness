@@ -13,7 +13,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Contents, Names, Obstacle, Stand, WorktreeId, Worktrees as Possible};
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::{OwnedMutexGuard, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::instructions::project::{git_folder, git_line};
@@ -37,6 +37,7 @@ mod look;
 mod name;
 pub mod of_chats;
 pub mod of_helpers;
+pub mod of_projects;
 mod repository;
 pub mod table;
 
@@ -98,6 +99,7 @@ pub struct Worktrees {
   git: Git,
   store: Arc<Store>,
   listener: OnceLock<Listener>,
+  changed: watch::Sender<()>,
   /// For each repository, held while a name is taken or given back. What takes long in a new worktree goes on without it.
   doors: Mutex<Doors<PathBuf>>,
   /// Taken before the others, so that nobody makes one that somebody else removes at this moment.
@@ -117,6 +119,7 @@ impl Worktrees {
       git: Git::new(program, data),
       store,
       listener: OnceLock::new(),
+      changed: watch::Sender::new(()),
       doors: Mutex::default(),
       alone: Mutex::default(),
     }
@@ -125,6 +128,10 @@ impl Worktrees {
   /// Only the first one hears of anything.
   pub fn tell(&self, listener: Listener) {
     let _ = self.listener.set(listener);
+  }
+
+  pub fn follow(&self) -> watch::Receiver<()> {
+    self.changed.subscribe()
   }
 
   pub async fn possible(&self, project: &str) -> Possible {
@@ -188,6 +195,7 @@ impl Worktrees {
   }
 
   async fn tells(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+    self.changed.send_replace(());
     if let Some(listener) = self.listener.get() {
       self.chats(id).await?.into_iter().for_each(listener);
     }
@@ -815,6 +823,28 @@ impl Worktrees {
     }
   }
 
+  /// Nobody was asked about its branch, so that stays, also if another one has all of it.
+  pub async fn forget_gone(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+    let (row, _alone) = self.alone(id).await?;
+    match row.stage {
+      Stage::Made => {}
+      Stage::Wanted | Stage::Making => return Err(WorktreeError::ChangedSince),
+      Stage::Removing | Stage::Removed | Stage::Left => return Ok(()),
+    }
+    let Some(Found::Gone | Found::Replaced) = self.other_than_ours(&row).await? else {
+      return Err(WorktreeError::ChangedSince);
+    };
+    if let Ok(repository) = Repository::around(&self.git, row.project.as_ref()).await {
+      let _door = self.door(&repository).await;
+      self.forget_own_part(&repository, &row).await?;
+    }
+    let removed = Row {
+      stage: Stage::Removed,
+      ..row
+    };
+    self.save(&removed).await
+  }
+
   /// All of it lies in the project or in its repository. If those are gone, there is nothing to be taken back.
   async fn give_up_making(&self, row: Row) -> Result<(), WorktreeError> {
     let project = PathBuf::from(&row.project);
@@ -1249,12 +1279,14 @@ fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
   let Some(own) = own_of(top)? else {
     return Ok(Some(Found::Forgotten));
   };
-  // The mark can have become a link as well.
-  let there = Workspace::open(&own, &[], None)?.find(MARK).ok();
-  let is_ours = there
-    .and_then(|there| git_line(&there))
-    .is_some_and(|there| there == mark);
+  let is_ours = mark_in(&own)?.is_some_and(|there| there == mark);
   Ok((!is_ours).then_some(Found::Replaced))
+}
+
+/// The mark can have become a link as well.
+fn mark_in(own: &Path) -> Result<Option<String>, GitError> {
+  let there = Workspace::open(own, &[], None)?.find(MARK).ok();
+  Ok(there.and_then(|there| git_line(&there)))
 }
 
 /// It blocks. No server is asked: git's part of a worktree on a share is never found.

@@ -78,6 +78,8 @@ pub enum Obstacle {
   ImpossibleName {
     name: String,
   },
+  /// For so long that nobody waits for it any more.
+  DoesNotAnswer,
   /// In the words of git or of Windows.
   Fault {
     said: String,
@@ -92,6 +94,41 @@ pub struct Look {
   pub chats: Vec<ChatId>,
   /// It cannot be removed as long as this goes on.
   pub busy: Option<Busy>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+  pub project: String,
+  pub worktree: Worktree,
+  /// If several have it, the one that works in it itself, and of those the first.
+  pub chat: ChatId,
+  /// `None` if the chat itself works in it or has made it, and for one whose helper somebody has gone back behind.
+  pub name_of_helper: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InProject {
+  pub all: Vec<Found>,
+  /// Then those that were made with git are missing in `all`.
+  pub why_not_all: Option<Obstacle>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Found {
+  Kept {
+    worktree: WorktreeId,
+    /// Its folder is gone, or is no longer this worktree.
+    is_lost: bool,
+  },
+  MadeWithGit(MadeWithGit),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeWithGit {
+  pub folder: String,
+  pub branch: Option<String>,
+  pub commit: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

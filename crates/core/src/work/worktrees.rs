@@ -12,9 +12,9 @@ use simpleharness_link::server::Switches;
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
-use simpleharness_link::worktree::{Busy, Look, Stage, WorktreeId};
+use simpleharness_link::worktree::{Busy, InProject, Kept, Look, Obstacle, Stage, Stand, WorktreeId};
 use tokio::task::spawn_blocking;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
@@ -24,10 +24,13 @@ use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
 use crate::tools::in_worktrees::keep_empty;
 use crate::worktrees::of_helpers::OfHelper;
+use crate::worktrees::of_projects::Owner;
 use crate::worktrees::table::Row;
 
 /// The window that has begun a chat opens it a moment later. Without this its servers would be connected twice.
 const UNTIL_IT_IS_OPEN: Duration = Duration::from_secs(5);
+
+const PATIENCE: Duration = Duration::from_secs(30);
 
 struct OfChat {
   helper: Option<u32>,
@@ -155,14 +158,23 @@ impl Work {
   }
 
   pub(super) async fn look_at_worktree(&self, id: WorktreeId) -> Result<Look, Refusal> {
-    let worktrees = &self.parts.worktrees;
-    let row = worktrees.row(id).await?;
-    let stand = worktrees.stand(&row).await?;
+    let row = self.parts.worktrees.row(id).await?;
+    let stand = self.parts.worktrees.stand(&row).await?;
+    self.look_with(&row, stand).await
+  }
+
+  pub(super) async fn look_at_worktree_for_a_while(&self, id: WorktreeId) -> Result<Look, Refusal> {
+    let row = self.parts.worktrees.row(id).await?;
+    let stand = self.parts.worktrees.stand_within(&row, PATIENCE).await?;
+    self.look_with(&row, stand).await
+  }
+
+  async fn look_with(&self, row: &Row, stand: Stand) -> Result<Look, Refusal> {
     Ok(Look {
-      busy: self.busy(&row).await?,
+      busy: self.busy(row).await?,
       worktree: row.shown(),
       stand,
-      chats: worktrees.chats(id).await?,
+      chats: self.parts.worktrees.chats(row.id).await?,
     })
   }
 
@@ -259,6 +271,11 @@ impl Work {
     self.with_nobody_in(id, remove).await
   }
 
+  pub(super) async fn forget_worktree(&self, id: WorktreeId) -> Result<(), Refusal> {
+    let forget = async |_: &CancellationToken| Ok(self.parts.worktrees.forget_gone(id).await?);
+    self.with_nobody_in(id, forget).await
+  }
+
   pub(super) async fn restore_worktree(&self, id: WorktreeId) -> Result<(), Refusal> {
     let worktrees = &self.parts.worktrees;
     kit::is_there(&worktrees.row(id).await?.project)?;
@@ -287,6 +304,63 @@ impl Work {
       },
     );
     join_all(looks).await.into_iter().collect()
+  }
+
+  /// One that nobody has any more is left out: nobody could say what it belongs to.
+  pub(super) async fn all_worktrees(&self) -> Result<Vec<Kept>, Refusal> {
+    let Parts { chats, worktrees, .. } = &*self.parts;
+    let owners = worktrees.owners().await?;
+    let all = worktrees.there().await?.into_iter();
+    let owned = all.filter_map(|row| Some((owners.get(&row.id).copied()?, row)));
+    let kept = owned.map(async |(Owner { chat, helper }, row)| {
+      let name = async |helper| chats.chat(chat).await.ok()?.name_of_helper(helper).await.ok()?;
+      let name_of_helper = match helper {
+        Some(helper) => name(helper).await,
+        None => None,
+      };
+      Kept {
+        worktree: row.shown(),
+        name_of_helper,
+        project: row.project,
+        chat,
+      }
+    });
+    Ok(join_all(kept).await)
+  }
+
+  pub(super) async fn worktrees_in_project(&self, project: &str) -> Result<InProject, Refusal> {
+    let projects = self.folders_with(project)?;
+    let folder = project.to_owned();
+    let is_there = spawn_blocking(move || kit::is_there(&folder));
+    match timeout(PATIENCE, is_there).await {
+      Ok(is_there) => is_there.map_err(|_| fault())??,
+      Err(_) => {
+        return Ok(InProject {
+          all: Vec::new(),
+          why_not_all: Some(Obstacle::DoesNotAnswer),
+        });
+      }
+    }
+    Ok(self.parts.worktrees.in_project(project, projects, PATIENCE).await?)
+  }
+
+  pub(super) async fn look_at_made_with_git(&self, project: &str, folder: &str) -> Result<Stand, Refusal> {
+    self.folders_with(project)?;
+    Ok(
+      self
+        .parts
+        .worktrees
+        .stand_of_made_with_git(project, folder, PATIENCE)
+        .await?,
+    )
+  }
+
+  fn folders_with(&self, project: &str) -> Result<Vec<String>, Refusal> {
+    let settings = self.parts.settings.now();
+    if settings.project(project).is_none() {
+      return Err(refused(told!("project.not_in_settings", folder = project)));
+    }
+    Ok(settings.projects.iter().map(|project| project.folder.clone()).collect())
   }
 
   async fn all_there_of_chat(&self, chat: ChatId) -> Result<Vec<OfChat>, Refusal> {

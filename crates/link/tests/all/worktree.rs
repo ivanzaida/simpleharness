@@ -7,7 +7,8 @@ use simpleharness_link::chat::{Listed, Now};
 use simpleharness_link::messages::{Ask, News, Reply, Shown};
 use simpleharness_link::settings::Settings;
 use simpleharness_link::worktree::{
-  Beginning, Busy, Contents, Look, Names, Obstacle, Stage, Stand, Unfiltered, Worktree, Worktrees,
+  Beginning, Busy, Contents, Found, InProject, Kept, Look, MadeWithGit, Names, Obstacle, Stage, Stand, Unfiltered,
+  Worktree, Worktrees,
 };
 
 const FERRY_TIMES: &str = r"E:\code\ferry-times";
@@ -77,7 +78,14 @@ fn worktree_is_asked_for_in_whole() {
       worktree: 5,
       seen: "a1b2".into(),
     },
+    Ask::ForgetWorktree(5),
     Ask::RestoreWorktree(5),
+    Ask::AllWorktrees,
+    Ask::WorktreesInProject(FERRY_TIMES.into()),
+    Ask::LookAtMadeWithGit {
+      project: FERRY_TIMES.into(),
+      folder: r"E:\code\winter".into(),
+    },
     Ask::DeleteWithWorktrees {
       chat: 3,
       seen: BTreeMap::from([(5, "a1b2".into()), (6, String::new())]),
@@ -112,6 +120,7 @@ fn worktree_and_all_that_is_said_of_it_arrive_whole() {
     Obstacle::ImpossibleName {
       name: "caf\u{fffd}/a:b.txt".into(),
     },
+    Obstacle::DoesNotAnswer,
     Obstacle::Fault {
       said: "fatal: bad config line 1 in file .git/config".into(),
     },
@@ -152,9 +161,30 @@ fn worktree_and_all_that_is_said_of_it_arrive_whole() {
     chats: vec![3, 4],
     busy,
   });
+  let all = Reply::AllWorktrees(vec![Kept {
+    project: FERRY_TIMES.into(),
+    worktree: worktree(Stage::Made),
+    chat: 3,
+    name_of_helper: Some("tests".into()),
+  }]);
+  let in_project = Reply::WorktreesInProject(InProject {
+    all: vec![
+      Found::Kept {
+        worktree: 5,
+        is_lost: true,
+      },
+      Found::MadeWithGit(MadeWithGit {
+        folder: r"E:\code\winter".into(),
+        branch: None,
+        commit: "f".repeat(40),
+      }),
+    ],
+    why_not_all: Some(Obstacle::DoesNotAnswer),
+  });
+  let made_with_git = Reply::MadeWithGit(Box::new(Stand::There(contents())));
   let obstacles = obstacles.map(Worktrees::Impossible).map(Reply::Worktrees);
   let removed = [vec![], vec!["last-csv-row".to_owned()]].map(Reply::WorktreeRemoved);
-  for reply in [Reply::Worktrees(possible)]
+  for reply in [Reply::Worktrees(possible), all, in_project, made_with_git]
     .into_iter()
     .chain(obstacles)
     .chain(looks.map(Box::new).map(Reply::Worktree))
