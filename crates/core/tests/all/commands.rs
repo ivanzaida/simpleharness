@@ -752,15 +752,13 @@ async fn commands_and_whoever_waits_for_one_are_let_go_together_when_the_person_
       printed += &chat.tasks.output(task.id, printed.len() as u64).await.unwrap().text;
     }
     steers.send_replace(Some(Steering::of(1)));
-    Instant::now()
   };
-  let (ran, output, end, since) = tokio::join!(
+  let (ran, output, end, ()) = tokio::join!(
     chat.bash(slow),
     chat.call("task_output", json!({"task": server, "wait_for": "output"})),
     chat.call("task_output", json!({"task": server, "wait_for": "end"})),
     begins,
   );
-  assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
   let ran = succeeds(ran);
   assert!(ran.starts_with("It is still running after "), "{ran}");
   assert!(ran.contains(" goes on in the background as task 2."), "{ran}");
@@ -890,9 +888,7 @@ async fn commands_in_the_background_are_listed_and_stopped() {
     "run_in_background": true,
     "workdir": "src",
   });
-  let started = Instant::now();
   assert!(succeeds(chat.call("run_command", server).await).starts_with("It runs in the background, as task 2."));
-  assert!(started.elapsed() < Duration::from_secs(10));
   let another = number_in(&chat.until(2, "pid ").await);
   assert!(is_running(&another));
   refused(

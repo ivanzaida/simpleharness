@@ -1,12 +1,15 @@
+use std::collections::HashSet;
 use std::future::pending;
 
 use simpleharness_link::chat::{Goes, Picture, Suggestion, Waiting};
+use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::woken::Untold;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, pictures, said};
+use super::meanwhile::steers;
 use super::*;
 
 pub(super) fn begun_by(agent: &str) -> Begun {
@@ -33,10 +36,12 @@ pub(super) struct Shown {
   /// `None` until it was told of it.
   takes_messages: bool,
   pub waiting: Option<Vec<Waiting>>,
-  entered: Vec<(u64, u64)>,
+  pub entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
   suggestion: Option<Suggestion>,
+  goal: Option<Box<Goal>>,
+  series: HashSet<String>,
 }
 
 impl Shown {
@@ -50,6 +55,8 @@ impl Shown {
       untold: Vec::new(),
       planned: Vec::new(),
       suggestion: None,
+      goal: None,
+      series: HashSet::new(),
     }
   }
 
@@ -65,6 +72,7 @@ impl Shown {
             planned,
             takes_messages,
             suggestion,
+            goal,
             entered,
             ..
           } => {
@@ -74,11 +82,15 @@ impl Shown {
               && self.waiting.as_ref() == Some(&waiting)
               && self.untold == untold
               && self.planned == planned
-              && self.suggestion == suggestion;
+              && self.suggestion == suggestion
+              && self.goal == goal;
             self.takes_messages = takes_messages;
             assert!(!is_same, "it is no news");
+            let of_an_agent = planned.iter().filter(|plan| plan.planned_by.is_some());
+            let series = of_an_agent.filter(|plan| plan.times.every.is_some());
+            self.series.extend(series.map(|plan| plan.words.clone()));
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
-            self.suggestion = suggestion;
+            (self.suggestion, self.goal) = (suggestion, goal);
             self.entered.extend(entered);
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),
@@ -89,12 +101,16 @@ impl Shown {
     }
   }
 
-  /// Each message of these tests has words of its own.
+  /// Each message of these tests has words of its own, but for a series of an agent: of that an earlier one can be in the chat.
   fn has_each_message_once(&self) {
-    for words in self.words() {
-      let is_it =
-        |entry: &&Entry| matches!(&entry.what, What::Said(text) | What::SaidMeanwhile(text) if *text == words);
-      assert_eq!(self.entries.iter().find(is_it), None, "it is in the chat and waits");
+    for row in self.waiting.iter().flatten() {
+      let has_entered = self.entered.iter().any(|(waited_as, _)| *waited_as == row.number);
+      assert!(!has_entered, "it is in the chat and waits: {row:#?}");
+      let words = &row.words;
+      let is_it = |entry: &&Entry| matches!(&entry.what, What::Said(text) | What::SaidMeanwhile(text) if text == words);
+      let is_in_series = |entry: &&Entry| entry.planned_by.is_some() && self.series.contains(words);
+      let mut said = self.entries.iter().filter(|entry| !is_in_series(entry));
+      assert_eq!(said.find(is_it), None, "it is in the chat and waits");
     }
   }
 
@@ -228,6 +244,29 @@ async fn conversation_message_waits_until_the_turn_is_done() {
 }
 
 #[tokio::test]
+async fn conversation_list_hears_at_once_of_a_message_that_has_to_wait() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![text("One.")]), answers("Two.")]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  let id = chat.id();
+  sidebar
+    .see(id, |chat| chat.now == Now::Working && chat.title == "One?")
+    .await;
+  let first = sidebar.chats[&id].written;
+  clock_moves_on();
+  waits(&chat, "Two?", "Codex").await;
+  sidebar.see(id, |chat| chat.written > first).await;
+  let second = sidebar.chats[&id].written;
+  go.cancel();
+  begins_next(&chat, by("Codex", &agent)).await;
+  sidebar.see(id, |chat| chat.now == Now::Idle).await;
+  assert_eq!(sidebar.chats[&id].written, second);
+}
+
+#[tokio::test]
 async fn conversation_list_says_that_a_turn_is_over_also_if_the_next_one_follows_at_once() {
   let runner = Runner::new().await;
   let mut sidebar = Sidebar::new(&runner.chats).await;
@@ -292,7 +331,8 @@ async fn conversation_list_names_a_helper_that_goes_on_after_its_turn() {
 
   go.cancel();
   sidebar.see(chat.id(), |chat| chat.over_before > begun).await;
-  assert_eq!(sidebar.chats[&chat.id()].still_open, [begun]);
+  let listed = &sidebar.chats[&chat.id()];
+  assert_eq!(listed.still_open, [begun]);
   assert_eq!((chat.turn_of(&who()), chat.turn_of(helper)), (None, Some(begun)));
   chat.helped().send(ends).await.unwrap();
   sidebar.see(chat.id(), |chat| chat.still_open.is_empty()).await;
@@ -445,13 +485,13 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
     ])
     .await;
   assert!(!chat.send_now(shown.number("4")).unwrap());
-  let four = [("3", codex()), ("1", codex()), ("4", codex()), ("2", after("DeepSeek"))];
+  let four = [("3", codex()), ("4", codex()), ("1", after("DeepSeek")), ("2", codex())];
   shown.until_waiting(&four).await;
 
   go.cancel();
   begins_next(&chat, by("Codex", &agent)).await;
   shown
-    .until_waiting(&[("1", NOT_SENT), ("4", NOT_SENT), ("2", NOT_SENT)])
+    .until_waiting(&[("4", NOT_SENT), ("1", NOT_SENT), ("2", NOT_SENT)])
     .await;
   assert!(!chat.is_answering());
   assert!(chat.send_now(shown.number("4")).unwrap());
@@ -462,6 +502,130 @@ async fn conversation_message_that_is_sent_now_is_the_next_one() {
   shown.until_ended(3).await;
   assert!(!chat.is_answering(), "the others wait for the person");
   assert!(!chat.send_now(4711).unwrap());
+}
+
+#[tokio::test]
+async fn conversation_messages_sent_now_while_an_agent_works_go_in_the_order_of_the_presses() {
+  let cases = [
+    (false, "Codex", ["A", "B", "C"]),
+    (false, "Codex", ["C", "B", "A"]),
+    (false, "Claude Code", ["B", "A", "C"]),
+    (true, "Claude Code", ["A", "B", "C"]),
+    (true, "Claude Code", ["C", "B", "A"]),
+  ];
+  for (takes, agent, pressed) in cases {
+    let case = format!("takes: {takes}, for {agent}, {pressed:?}");
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let script = Script::with([hangs(vec![])], false, takes);
+    chat.say(message("Go."), by("Codex", &script)).await.unwrap();
+    waits(&chat, "Waits", "Codex").await;
+    for words in ["A", "B", "C"] {
+      waits(&chat, words, agent).await;
+    }
+    let mut order = vec!["Waits", "A", "B", "C"];
+    shown.until(|shown| shown.words() == order).await;
+    if takes {
+      steers(&chat, "Steers", "Codex").await;
+      order.insert(0, "Steers");
+      shown.until(|shown| shown.words() == order).await;
+    }
+    let numbers = pressed.map(|words| shown.number(words));
+    for number in numbers.into_iter().chain([numbers[0]]) {
+      assert!(!chat.send_now(number).unwrap(), "{case}");
+    }
+    let steering: &[&str] = if takes { &["Steers"] } else { &[] };
+    let order = [steering, &pressed, &["Waits"]].concat();
+    in_time(chat.all_saved()).await;
+    let id = chat.id();
+    drop((chat, shown));
+    let runner = runner.crash().await;
+    let chat = runner.chats.chat(id).await.unwrap();
+    let mut shown = Shown::of(&chat);
+    shown.until(|shown| !shown.words().is_empty()).await;
+    assert_eq!(shown.words(), order, "{case}");
+  }
+}
+
+#[tokio::test]
+async fn conversation_message_sent_now_stays_before_later_presses_while_it_is_changed() {
+  for is_changed in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let agent = Script::new([hangs(vec![])]);
+    chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+    for words in ["Waits", "A", "B", "C"] {
+      waits(&chat, words, "Claude Code").await;
+    }
+    shown.until(|shown| shown.words().len() == 4).await;
+    let [a, b, c] = ["A", "B", "C"].map(|words| shown.number(words));
+    chat.send_now(a).unwrap();
+    let (taken, who) = chat.take_into_box(a, 1, pending()).await.unwrap().unwrap();
+    let first = if is_changed {
+      let changed = chat.wait(message("A, but"), who, Some(a));
+      assert!(in_time(changed).await.unwrap());
+      chat.send_now(b).unwrap();
+      chat.send_now(c).unwrap();
+      "A, but"
+    } else {
+      chat.send_now(b).unwrap();
+      chat.send_now(c).unwrap();
+      chat.put_back(a, taken, who).await.unwrap();
+      "A"
+    };
+    shown
+      .until_waiting(&[
+        (first, after("Codex")),
+        ("B", after("Codex")),
+        ("C", after("Codex")),
+        ("Waits", after("Codex")),
+      ])
+      .await;
+    in_time(chat.stop()).await;
+  }
+}
+
+#[tokio::test]
+async fn conversation_messages_sent_before_a_turn_begins_go_in_that_order() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([hangs(vec![]), answers("A."), answers("B."), answers("C.")]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["X", "B", "A"] {
+    waits(&chat, words, "Codex").await;
+  }
+  in_time(chat.stop()).await;
+  shown
+    .until_waiting(&[("X", NOT_SENT), ("B", NOT_SENT), ("A", NOT_SENT)])
+    .await;
+  let [a, b] = ["A", "B"].map(|words| shown.number(words));
+  assert!(chat.send_now(a).unwrap());
+  assert!(!chat.send_now(b).unwrap(), "the first of them begins the turn");
+  assert!(!chat.send_now(b).unwrap(), "pressed twice, it stays behind");
+  chat.wait_first(message("C"), begun_by("Codex"), None).await.unwrap();
+  shown
+    .until_waiting(&[
+      ("A", Goes::Now),
+      ("B", after("Codex")),
+      ("X", NOT_SENT),
+      ("C", after("Codex")),
+    ])
+    .await;
+  assert!(!chat.send_now(shown.number("X")).unwrap());
+  let line = [
+    ("A", Goes::Now),
+    ("B", after("Codex")),
+    ("C", after("Codex")),
+    ("X", after("Codex")),
+  ];
+  shown.until_waiting(&line).await;
+  for (turn, number) in [(2, a), (3, b)] {
+    assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
+    shown.until_ended(turn).await;
+  }
 }
 
 #[tokio::test]
@@ -762,4 +926,51 @@ async fn conversation_shows_a_slow_window_no_message_twice() {
   }
   assert_eq!(left, [2, 1, 0]);
   shown.until_ended(4).await;
+}
+
+#[tokio::test]
+async fn conversation_list_names_the_agent_whose_turn_runs_and_then_the_next_one() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = [CancellationToken::new(), CancellationToken::new()];
+  let codex = Script::new([until(&go[0], vec![text("One.")])]);
+  let claude = Script::new([until(&go[1], vec![text("Two.")])]);
+  let names = |chat: &Listed| chat.agent_at_work.clone();
+  sidebar.see_all(&runner).await;
+  assert_eq!(names(&sidebar.chats[&chat.id()]), None);
+
+  chat.say(message("One?"), by("Codex", &codex)).await.unwrap();
+  waits(&chat, "Two?", "Claude Code").await;
+  sidebar.see(chat.id(), |chat| chat.now == Now::Working).await;
+  assert_eq!(
+    names(&sidebar.chats[&chat.id()]).as_deref(),
+    Some("Codex"),
+    "the other one only waits"
+  );
+
+  go[0].cancel();
+  begins_next(&chat, by("Claude Code", &claude)).await;
+  sidebar
+    .see(chat.id(), |chat| chat.agent_at_work.as_deref() == Some("Claude Code"))
+    .await;
+  go[1].cancel();
+  sidebar.see(chat.id(), |chat| chat.now == Now::Idle).await;
+  assert_eq!(names(&sidebar.chats[&chat.id()]), None);
+}
+
+#[tokio::test]
+async fn conversation_list_names_the_agent_that_compacts_a_chat_of_another_one() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let mut window = Window::new(runner.chat().await, 0);
+  window.ask("One?", by("Codex", &Script::new([answers("One.")]))).await;
+  let claude = Script::new([hangs(vec![text("1. The")])]);
+  let chat = window.chat.clone();
+  chat.compact(String::new(), by("Claude Code", &claude)).await.unwrap();
+  sidebar
+    .see(chat.id(), |chat| chat.agent_at_work.as_deref() == Some("Claude Code"))
+    .await;
+  in_time(chat.stop()).await;
+  sidebar.see(chat.id(), |chat| chat.agent_at_work.is_none()).await;
 }

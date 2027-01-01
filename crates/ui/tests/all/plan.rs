@@ -45,6 +45,7 @@ fn beside_answers(theme: Theme) -> Screen {
       all: 5,
       steps,
       on_press: on_press.clone(),
+      moves: true,
     };
     Column::new()
       .child(Answers {
@@ -144,13 +145,15 @@ fn plan_says_what_it_does_and_each_state_has_a_symbol_of_its_own() {
       all: 4,
       steps: Some(steps.into()),
       on_press: Arc::new(|| {}),
+      moves: true,
     };
     plan(&words, shown)
   });
   screen.settle();
   assert_eq!(screen.label("plan"), "Skip blank lines and log them 1 of 4 done");
   let marks = screen.painted().into_iter().filter_map(|quad| match quad.content {
-    QuadContent::Text { text, .. } if quad.x < 30.0 && text.chars().all(|letter| letter >= '\u{e000}') => {
+    // The corner of the one that turns goes up to 33.
+    QuadContent::Text { text, .. } if quad.x < 36.0 && text.chars().all(|letter| letter >= '\u{e000}') => {
       Some(text.to_string())
     }
     _ => None,

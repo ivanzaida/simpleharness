@@ -7,7 +7,7 @@ use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::menu::{Handle, Menu, item, menu, trouble};
+use simpleharness_ui::menu::{ByKey, Handle, Menu, item, menu, trouble};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
@@ -76,8 +76,11 @@ impl Component for ChatMenu {
       let dialogs = self.desk.dialogs.clone();
       move || dialogs.open(Dialog::DeleteChat { chat })
     };
-    let put = if shown.chat.put_away {
-      item(&words.t("search.menu.bring_back")).id("chat-bring-back")
+    let (put, can_be_put) = if shown.chat.put_away {
+      let back = item(&words.t("search.menu.bring_back"))
+        .id("chat-bring-back")
+        .icon("archive-restore");
+      (back, true)
     } else {
       let why = match busy(known, &shown) {
         Some(Busy::Waits) => words.t("search.menu.waits_for_you"),
@@ -85,31 +88,36 @@ impl Component for ChatMenu {
         Some(Busy::Runs(_)) => words.t("search.menu.command_runs"),
         None => "".into(),
       };
-      item(&words.t("search.menu.archive"))
+      let away = item(&words.t("search.menu.archive"))
         .id("chat-archive")
-        .unavailable(&why)
+        .icon("archive")
+        .unavailable(&why);
+      (away, why.is_empty())
     };
     let refused = self.errand.refused().map(|refusal| trouble(&words.told(&refusal.told)));
     let menu = menu
-      .item(
-        item(&words.t("common.rename"))
-          .id("chat-rename")
-          .disabled(is_away)
-          .on_select(rename),
-      )
-      .item(
-        put
-          .disabled(is_away)
-          .keeps_open(true)
-          .on_select(self.puts(shown, handle)),
-      );
+      .by_key(ByKey {
+        item: item(&words.t("common.rename")).id("chat-rename").icon("pencil"),
+        key: "R",
+        can_be: !is_away,
+        keeps_open: false,
+        does: Arc::new(rename),
+      })
+      .by_key(ByKey {
+        item: put,
+        key: "A",
+        can_be: !is_away && can_be_put,
+        keeps_open: true,
+        does: Arc::new(self.puts(shown, handle)),
+      });
     let menu = refused.into_iter().fold(menu, Menu::child);
-    menu.separator().item(
-      item(&words.t("common.delete"))
-        .id("chat-delete")
-        .disabled(is_away)
-        .on_select(delete),
-    )
+    menu.separator().by_key(ByKey {
+      item: item(&words.t("common.delete")).id("chat-delete").icon("trash-2"),
+      key: "D",
+      can_be: !is_away,
+      keeps_open: false,
+      does: Arc::new(delete),
+    })
   }
 }
 

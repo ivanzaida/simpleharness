@@ -37,6 +37,8 @@ enum Part {
   Pictures(Vec<Illustration>),
 }
 
+pub const APART: Space = text::APART;
+
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
 #[derive(Clone)]

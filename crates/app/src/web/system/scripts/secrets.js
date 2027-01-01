@@ -64,18 +64,11 @@
   for (const kind of ["pointerdown", "focusin", "keydown", "input", "change"]) {
     addEventListener(kind, hears, { capture: true, passive: true });
   }
-  let draggedAt = -Infinity;
-  const isTold = (event) => {
-    if (event.type !== "pointermove") return true;
-    if (!event.buttons || event.timeStamp - draggedAt < 300) return false;
-    draggedAt = event.timeStamp;
-    return true;
+  const composes = (event) => {
+    if (event.isTrusted) says("composes");
   };
-  for (const kind of ["compositionstart", "compositionupdate", "compositionend", "input", "pointermove", "pointerup"]) {
-    const touches = (event) => {
-      if (event.isTrusted && isTold(event)) says({ touched: { surely: kind.startsWith("composition") } });
-    };
-    addEventListener(kind, touches, { capture: true, passive: true });
+  for (const kind of ["compositionstart", "compositionupdate", "compositionend"]) {
+    addEventListener(kind, composes, { capture: true, passive: true });
   }
   addEventListener("blur", () => {
     let front = document.activeElement;

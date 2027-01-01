@@ -1,16 +1,4 @@
 {
-  "answer": {
-    "wants": "Answer {{who}}",
-    "does": "Answering {{who}}",
-    "did": "Answered {{who}}",
-    "helper": "{{helper}} is answering {{who}}"
-  },
-  "ask_agent": {
-    "wants": "Ask {{who}}",
-    "does": "Asking {{who}}",
-    "did": "Asked {{who}}",
-    "helper": "{{helper}} is asking {{who}}"
-  },
   "hold": {
     "wants": "Hold {{files}} “{{why}}”",
     "does": "Holding {{files}} “{{why}}”",
@@ -77,11 +65,11 @@
     "did": "Waited for {{who}}",
     "helper": "{{helper}} is waiting for {{who}}"
   },
-  "write_to": {
-    "wants": "Write to {{who}}",
-    "does": "Writing to {{who}}",
-    "did": "Wrote to {{who}}",
-    "helper": "{{helper}} is writing to {{who}}"
+  "write_message": {
+    "wants": "Write a message",
+    "does": "Writing a message",
+    "did": "Wrote a message",
+    "helper": "{{helper}} is writing a message"
   },
   "ask": {
     "wants": "Ask a question",
@@ -102,9 +90,13 @@
     "helper": "{{helper}} is closing the input of {{task}}"
   },
   "group": {
+    "delegated": "Delegated {{what}}{{servers}}",
+    "delegated_to": "Delegated {{tasks}} to {{agent}}{{servers}}",
+    "delegated_to_and": "Delegated {{tasks}} to {{agent}}, {{what}}{{servers}}",
     "edited": "Edited {{what}}{{servers}}",
     "ran": "Ran {{what}}{{servers}}",
     "explored": "Explored {{what}}{{servers}}",
+    "read": "Read {{what}}{{servers}}",
     "used": "Used {{what}}{{servers}}",
     "also_used": ", used {{names}}",
     "both": "{{one}} and {{two}}",
@@ -112,10 +104,14 @@
   },
   "counts": {
     "commands": { "one": "{{count}} command", "other": "{{count}} commands" },
+    "tasks": { "one": "{{count}} task", "other": "{{count}} tasks" },
+    "edited": { "one": "edited {{count}} file", "other": "edited {{count}} files" },
     "ran": { "one": "ran {{count}} command", "other": "ran {{count}} commands" },
     "explored_files": { "one": "explored {{count}} file", "other": "explored {{count}} files" },
     "explored_folders": { "one": "explored {{count}} folder", "other": "explored {{count}} folders" },
     "explored_searches": { "one": "explored {{count}} search", "other": "explored {{count}} searches" },
+    "output": { "one": "output once", "other": "output {{count}} times" },
+    "read_output": { "one": "read output once", "other": "read output {{count}} times" },
     "tools": { "one": "{{count}} tool", "other": "{{count}} tools" },
     "used": { "one": "used {{count}} tool", "other": "used {{count}} tools" },
     "times": { "one": "{{count}} time", "other": "{{count}} times" },
@@ -264,14 +260,9 @@
     "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
-    "failed_unread": "failed before it read this",
     "has_question": "has a question",
     "held_by_another": "held by another chat",
-    "not_delivered": "not delivered",
     "not_now": "not now",
-    "not_read_yet": "not read yet",
-    "stopped_unread": "stopped before it read this",
-    "went_on_alone": "went on alone",
     "failed_steps": { "one": "{{count}} failed", "other": "{{count}} failed" },
     "without_browser": "without a browser",
     "needs_browser": "needs Edge or Chrome",

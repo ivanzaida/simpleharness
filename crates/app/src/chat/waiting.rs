@@ -14,6 +14,7 @@ use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press, 
 
 use crate::chat::asking::first;
 use crate::chat::attached::queue::Queue;
+use crate::chat::comes::WasOpen;
 use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
 use crate::chat::transcript::{self, leads_there};
@@ -38,6 +39,7 @@ pub struct WaitingRows {
   can_send_planned: Memo<bool>,
   makes_worktree: Memo<bool>,
   has_ctrl_enter: Memo<bool>,
+  was_open: WasOpen,
 }
 
 impl Component for WaitingRows {
@@ -69,6 +71,7 @@ impl Component for WaitingRows {
       can_send_planned,
       makes_worktree,
       has_ctrl_enter,
+      was_open: WasOpen::default(),
     }
   }
 
@@ -102,6 +105,7 @@ impl Component for WaitingRows {
       id: ID.into(),
       messages: mail.chain(waiting).chain(planned).collect(),
       ctrl_enter_sends,
+      moves: self.was_open.moves(&chat),
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
     }
@@ -160,7 +164,7 @@ fn removes_mail(desk: &Desk, open: &OpenChat, untold: u64) {
 
 fn from_another(known: &Known, chat: &OpenChat, queued: &Queued, works: bool) -> Option<Message> {
   let (agent, from) = match &queued.mail.from {
-    Party::Chat { chat, title } => {
+    Party::Chat { chat, title, .. } => {
       let title = known.title_of(*chat).unwrap_or_else(|| title.clone());
       (String::new(), Sender::Chat(title.into()))
     }

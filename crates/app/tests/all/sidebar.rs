@@ -1,5 +1,6 @@
 mod folders;
 mod here;
+mod moving;
 mod near;
 mod onward;
 mod pictures;
@@ -20,6 +21,7 @@ use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
+use simpleharness_ui::marks::Colours;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::screen::written_with_ctrl;
@@ -27,8 +29,10 @@ use simpleharness_ui::sidebar::WIDTH;
 use simpleharness_ui::theme::Shade;
 
 use crate::support::conversation::Conversation;
+use crate::support::later::with;
 use crate::support::scene::{
-  self, CSV, DUPLICATES, FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PARSER, PHOTO_SORTER, ROUTES, SEARCH, codex, now, stands,
+  self, CSV, DUPLICATES, FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PARSER, PHOTO_SORTER, ROUTES, SEARCH, claude, codex,
+  deepseek_flash, now, stands,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -113,7 +117,7 @@ fn goes_to(screen: &mut Screen, id: &str) {
 
 fn rows(screen: &Screen) -> Vec<String> {
   let is_control = |id: &str| {
-    ["-more", "-less", "-new-chat", "-icon"]
+    ["-more", "-less", "-new-chat", "-icon", "-mark"]
       .iter()
       .any(|end| id.ends_with(end))
   };
@@ -159,7 +163,10 @@ fn inside(screen: &mut Screen, id: &str) -> Vec<Quad> {
   let bounds = screen.bounds(id);
   let mut quads = screen.painted();
   quads.retain(|quad| {
-    let (x, y) = (quad.x + quad.width / 2.0, quad.y + quad.height / 2.0);
+    // `painted` gives a turned quad by its turned corner.
+    let (right, down, turned) = (quad.width / 2.0, quad.height / 2.0, quad.transform);
+    let x = quad.x + turned.a * right + turned.c * down;
+    let y = quad.y + turned.b * right + turned.d * down;
     let is_in = (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y);
     is_in && quad.opacity > 0.0
   });
@@ -186,11 +193,19 @@ pub fn mark(screen: &mut Screen, id: &str) -> Option<Mark> {
     .filter_map(|quad| filled(quad, 8.0, 8.0))
     .collect();
   match dots[..] {
-    [] => screen.text(id).contains(LOADER_CIRCLE).then_some(Mark::Works),
+    [] => (ring(screen, id).is_some() || screen.text(id).contains(LOADER_CIRCLE)).then_some(Mark::Works),
     [dot] if dot == Shade::Attention.value(Theme::Dark) => Some(Mark::Needs),
     [dot] if dot == Shade::Link.value(Theme::Dark) => Some(Mark::New),
     _ => panic!("`{id}` has the marks {dots:?}"),
   }
+}
+
+fn ring(screen: &mut Screen, id: &str) -> Option<Color> {
+  let quads = inside(screen, id);
+  quads.iter().find_map(|quad| match &quad.content {
+    QuadContent::Svg { data } if quad.width == 20.0 => data.stroke_override(),
+    _ => None,
+  })
 }
 
 /// Without the symbols, which are letters of a font of their own, in the part of Unicode that is for no language.
@@ -199,6 +214,38 @@ fn says(screen: &Screen, id: &str) -> String {
   let words = text.split_whitespace();
   let words = words.filter(|word| !word.starts_with(|letter| ('\u{E000}'..='\u{F8FF}').contains(&letter)));
   words.collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn sidebar_menu_of_a_project_hears_a_letter_for_its_lines() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let photos = project(PHOTO_SORTER);
+  let menu = format!("{photos}-menu");
+  let opens = |screen: &mut Screen| {
+    screen.wait(DOUBLE);
+    screen.hover(&photos);
+    screen.click(&format!("{photos}-more"));
+    screen.settle();
+    assert!(screen.is_there(&menu));
+  };
+  opens(&mut screen);
+  assert_eq!(
+    says(&screen, &menu),
+    "New chat N Project settings S Remove from the list"
+  );
+  assert_eq!(screen.sticks_out_of(&menu), [""; 0]);
+  screen.key("N");
+  screen.settle();
+  assert_eq!(page(&screen), new_chat(PHOTO_SORTER));
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert_eq!(screen.value("message-text"), "", "the letter is not written there");
+
+  opens(&mut screen);
+  screen.key("S");
+  screen.settle();
+  assert_eq!(page(&screen), Place::Settings(Page::Project(PHOTO_SORTER.to_owned())));
 }
 
 #[test]
@@ -217,9 +264,10 @@ fn sidebar_has_projects_in_their_order_and_the_last_used_chat_first() {
   assert_eq!(rows(&screen), expected([CSV, PARSER, ROUTES]));
   for (id, name, age) in [
     (CSV, "Last CSV row missing", "now"),
-    (PARSER, "Winter timetable parser", "4m"),
+    (PARSER, "Winter timetable parser", ""),
     (ROUTES, "Speed up route search", "2h"),
-    (HEIC, "Read HEIC photo dates", "1d"),
+    (HEIC, "Read HEIC photo dates", ""),
+    (DUPLICATES, "Skip duplicate imports", "3d"),
     (SEARCH, "Move search to header", "1w"),
   ] {
     let row = says(&screen, &chat(id));
@@ -496,9 +544,9 @@ fn sidebar_shows_the_most_urgent_mark_of_a_folded_project() {
 fn sidebar_says_by_itself_how_long_ago_something_happened() {
   let stage = Stage::drawn();
   let mut screen = alone(&stage);
-  assert!(says(&screen, &chat(CSV)).ends_with("now") && says(&screen, &chat(PARSER)).ends_with("4m"));
+  assert!(says(&screen, &chat(CSV)).ends_with("now") && says(&screen, &chat(ROUTES)).ends_with("2h"));
   screen.wait(Duration::from_secs(5 * 60));
-  assert!(says(&screen, &chat(CSV)).ends_with("5m") && says(&screen, &chat(PARSER)).ends_with("9m"));
+  assert!(says(&screen, &chat(CSV)).ends_with("5m") && says(&screen, &chat(ROUTES)).ends_with("2h"));
 }
 
 #[test]
@@ -508,6 +556,7 @@ fn sidebar_never_says_that_a_chat_is_older_than_the_one_below_it() {
     done(FARES, FERRY_TIMES, "Fares for bicycles", 10_000),
     done(SUMMER, FERRY_TIMES, "Summer timetable 2026", 50_000),
   ];
+  world.seen.as_mut().unwrap().all_before = now();
   let stage = Stage::with(world);
   let mut screen = alone(&stage);
   let (above, below) = (chat(FARES), chat(SUMMER));
@@ -731,53 +780,6 @@ fn sidebar_without_a_project_has_only_the_plus_and_the_settings() {
 }
 
 #[test]
-fn sidebar_opens_the_next_row_while_the_tip_of_the_last_one_shows() {
-  let stage = Stage::with({
-    let mut world = scene::world();
-    for (id, title) in [(601, "The first"), (602, "The second"), (603, "The third")] {
-      let title = format!("{title} of the timetables of all the winters before this one");
-      world.chats.push(done(id, NOTES_SITE, &title, id - 600));
-    }
-    world
-  });
-  let rest = Duration::from_secs(1);
-  for size in [(1536, 900), (720, 480)] {
-    let mut screen = Screen::on(&stage);
-    screen.resize(size.0, size.1);
-    screen.settle();
-    if !screen.is_there(&chat(601)) {
-      screen.click("title-bar-sidebar");
-      screen.settle();
-    }
-    let listed = rows(&screen);
-    let at = listed.iter().position(|id| *id == chat(601)).unwrap();
-    assert_eq!(listed[at + 2], chat(603));
-    for (from, to) in [(at, at + 1), (at + 1, at + 2), (at + 2, at + 1), (at + 1, at)] {
-      if !screen.is_there(&chat(601)) {
-        screen.click("title-bar-sidebar");
-        screen.settle();
-      }
-      screen.leave();
-      screen.wait(rest);
-      let row = screen.bounds(&listed[from]);
-      let before = screen.painted().len();
-      screen.hover_at(row.x + 60.0, row.center().1);
-      screen.wait(rest);
-      assert!(
-        screen.painted().len() > before,
-        "{size:?}: {} says nothing",
-        listed[from]
-      );
-      screen.click(&listed[to]);
-      screen.settle();
-      let shown = page(&screen);
-      let wanted = Place::Chat(listed[to].trim_start_matches("chat-").parse().unwrap());
-      assert_eq!(shown, wanted, "{size:?}: after {}", listed[from]);
-    }
-  }
-}
-
-#[test]
 fn sidebar_says_nothing_of_projects_before_the_runner_was_there() {
   let stage = Stage::drawn();
   stage.reach(Reach::Fails("There is no such file.".to_owned()));
@@ -859,4 +861,65 @@ fn sidebar_takes_long_and_strange_names() {
   }
   screen.settle();
   assert_eq!(screen.sticks_out_of("sidebar"), Vec::<String>::new());
+}
+
+#[test]
+fn sidebar_shows_the_agent_whose_turn_runs_whoever_is_chosen_for_the_next_message() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  let parser = chat(PARSER);
+  let of = |agent: &str| Some(Colours::of(agent, Theme::Dark).agent);
+  screen.open(PARSER);
+  screen.settle();
+  assert_eq!(ring(&mut screen, &parser), of("Codex"));
+  let open = screen.desk.known.shown().get_untracked();
+  open.chosen.set(Some(with(&claude())));
+  screen.settle();
+  assert_eq!(ring(&mut screen, &parser), of("Codex"));
+
+  stage.chat(PARSER, |chat| chat.ends(Ended::Done));
+  screen.settle();
+  assert_eq!((ring(&mut screen, &parser), mark(&mut screen, &parser)), (None, None));
+  for by in [claude(), deepseek_flash()] {
+    stage.chat(PARSER, |chat| {
+      chat.said("Go on.");
+      chat.begins(&by);
+    });
+    screen.settle();
+    assert_eq!(ring(&mut screen, &parser), of(&by.agent), "{}", by.agent);
+    stage.chat(PARSER, |chat| chat.ends(Ended::Done));
+  }
+  stage.chat(PARSER, |chat| chat.compacts(&codex(), ""));
+  screen.settle();
+  assert_eq!(ring(&mut screen, &parser), of("Codex"));
+
+  // An older runner tells of no agent.
+  stage.chat(PARSER, |chat| chat.listed.agent_at_work = None);
+  screen.settle();
+  assert_eq!(ring(&mut screen, &parser), None);
+  assert_eq!(mark(&mut screen, &parser), Some(Mark::Works));
+}
+
+#[test]
+fn sidebar_renders_nothing_while_ten_chats_are_at_work() {
+  let mut world = scene::world();
+  let agents = [claude(), codex(), deepseek_flash()];
+  world.chats = (0..10)
+    .map(|number| {
+      let mut chat = done(700 + number, FERRY_TIMES, &format!("Chat {number}"), number * MINUTE);
+      chat.said("And now?");
+      chat.begins(&agents[number as usize % 3]);
+      chat
+    })
+    .collect();
+  let stage = Stage::with(world);
+  let mut screen = alone(&stage);
+  for number in 0..10 {
+    assert!(ring(&mut screen, &chat(700 + number)).is_some(), "{number}");
+  }
+  screen.hold_still();
+  let mut frames = 0;
+  let renders = screen.renders(|screen| frames = screen.draws_in(Duration::from_secs(1)));
+  assert!(frames >= 20, "{frames}");
+  assert!(renders.is_empty(), "{renders:?}");
 }

@@ -135,6 +135,10 @@ pub enum News {
     note: u64,
     forgotten: oneshot::Sender<()>,
   },
+  Called {
+    call: String,
+    entry: oneshot::Sender<Option<u64>>,
+  },
 }
 
 #[derive(Clone, Debug)]
@@ -153,6 +157,17 @@ impl Changes {
       },
       receiver,
     )
+  }
+
+  /// The chat has heard all that was sent before this once it answers. `None` if the agent tells of this call only later.
+  pub async fn entry_of(&self, call: &str) -> Option<u64> {
+    let (entry, found) = oneshot::channel();
+    let called = News::Called {
+      call: call.into(),
+      entry,
+    };
+    self.news.send(called).await.ok()?;
+    found.await.ok()?
   }
 
   /// Blocks until the chat has a note of it. Only then may it be done: after a crash nobody would find it otherwise.

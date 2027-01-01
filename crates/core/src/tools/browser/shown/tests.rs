@@ -2,7 +2,7 @@ use std::fs;
 
 use simpleharness_link::approval::{self as asked_for, Decision, Need, Offer};
 use simpleharness_link::messages::{Ask, News};
-use simpleharness_link::pages::{Happened, Problem};
+use simpleharness_link::pages::{Happened, Problem, Within};
 use simpleharness_link::turn::Image;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -181,6 +181,7 @@ fn elsewhere(address: Url, by_way_of: &[&str]) -> PageAnswer {
   Err(WhyNot::Elsewhere {
     address,
     by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
   })
 }
 
@@ -254,6 +255,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: On::Number(12),
         twice: false,
+        within: None,
       },
     ),
     (
@@ -261,6 +263,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Click {
         on: text("Save"),
         twice: true,
+        within: None,
       },
     ),
     (
@@ -268,6 +271,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Fill {
         on: text("\"Name\""),
         text: "7".into(),
+        within: None,
       },
     ),
     (
@@ -275,6 +279,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: None,
         keys: "Control+a".into(),
+        within: None,
       },
     ),
     (
@@ -282,6 +287,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Press {
         on: Some(On::Number(12)),
         keys: "Enter".into(),
+        within: None,
       },
     ),
     (
@@ -289,6 +295,76 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
       Does::Choose {
         on: On::Number(15),
         choice: "Blue".into(),
+        within: None,
+      },
+    ),
+    (
+      json!([1, "click", [12, {"button": "left", "timeout": 15_000}]]),
+      Does::Click {
+        on: On::Number(12),
+        twice: false,
+        within: Some(Within::new(15_000)),
+      },
+    ),
+    (
+      json!([1, "fill", [12, "Ada", {"timeout": 15_000}]]),
+      Does::Fill {
+        on: On::Number(12),
+        text: "Ada".into(),
+        within: Some(Within::new(15_000)),
+      },
+    ),
+    (
+      json!([1, "press", ["Enter", {"timeout": 1_500}]]),
+      Does::Press {
+        on: None,
+        keys: "Enter".into(),
+        within: Some(Within::new(1_500)),
+      },
+    ),
+    (
+      json!([1, "press", [12, "Enter", {"timeout": 90_000}]]),
+      Does::Press {
+        on: Some(On::Number(12)),
+        keys: "Enter".into(),
+        within: Some(Within::new(60_000)),
+      },
+    ),
+    (
+      json!([1, "selectOption", [15, "Blue", {"timeout": 0}]]),
+      Does::Choose {
+        on: On::Number(15),
+        choice: "Blue".into(),
+        within: Some(Within::new(60_000)),
+      },
+    ),
+    (
+      json!([1, "press", ["Meta+Shift+r"]]),
+      Does::Press {
+        on: None,
+        keys: "Meta+Shift+r".into(),
+        within: None,
+      },
+    ),
+    (
+      json!([1, "goBack", [{"timeout": 15_000, "waitUntil": "load"}]]),
+      Does::GoBack {
+        within: Some(Within::new(15_000)),
+      },
+    ),
+    (json!([1, "goForward", []]), Does::GoForward { within: None }),
+    (
+      json!([1, "goto", ["/settings?a=b#c"]]),
+      Does::GoTo {
+        address: "/settings?a=b#c".into(),
+        within: None,
+      },
+    ),
+    (
+      json!([1, "goto", ["http://localhost:8080/import"]]),
+      Does::GoTo {
+        address: "http://localhost:8080/import".into(),
+        within: None,
       },
     ),
     (
@@ -316,8 +392,8 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
     window.says(asked.call, done(HOME)).await;
   }
   let said = said(calls).await;
-  assert_eq!(said[..8], ["null"; 8]);
-  assert_eq!(said[8..], ["[]", AT_HOME]);
+  assert_eq!(said[..18], ["null"; 18]);
+  assert_eq!(said[18..], ["[]", AT_HOME]);
 }
 
 #[tokio::test]
@@ -328,14 +404,43 @@ async fn browser_pane_says_what_to_do_instead_of_what_is_only_for_hidden_pages()
     (json!([1, "look", ["nav a"]]), ONLY_THESE),
     (json!([1, "waitForSelector", ["#done"]]), ONLY_THESE),
     (json!([1, "screenshot", [1, "main"]]), ONLY_THESE),
-    (json!([1, "click", [1, {"button": "right"}]]), "with the left button"),
-    (json!([1, "click", [1, {"timeout": 100}]]), "with the left button"),
+    (
+      json!([1, "click", [1, {"button": "right", "timeout": 100}]]),
+      "`{ button: \"right\" }` is only for `page`",
+    ),
+    (
+      json!([1, "click", [1, {"modifiers": ["Control"]}]]),
+      "`{ modifiers: [\"Control\"] }` is only for `page`",
+    ),
+    (
+      json!([1, "click", [1, {"clickCount": 3}]]),
+      "`{ clickCount: 3 }` is only for `page`",
+    ),
+    (json!([1, "click", [1, {"force": true}]]), "unknown field `force`"),
     (json!([1, "selectOption", [1, ["Blue", "Red"]]]), "one choice is taken"),
     (json!([1, "selectOption", [1, {"index": 0}]]), "one choice is taken"),
     (json!([1, "press", ["Return"]]), "`Return` is no key"),
+    (json!([1, "press", ["Alt+ArrowLeft"]]), "Take `shown.goBack()`."),
+    (json!([1, "press", [3, "Alt+ArrowRight"]]), "Take `shown.goForward()`."),
+    (json!([1, "press", ["Control+l"]]), "Take `shown.goto` with an address"),
+    (json!([1, "press", ["Alt+d"]]), "Take `shown.goto` with an address"),
     (
-      json!([1, "fill", [1, "a", {"timeout": 100}]]),
-      "unknown field `timeout`",
+      json!([1, "press", ["Control+1"]]),
+      "`await browser.shown()` has them all.",
+    ),
+    (
+      json!([1, "press", ["Control+t"]]),
+      "Take `browser.show` with the address.",
+    ),
+    (json!([1, "press", ["Control+w"]]), "Take `shown.close()`."),
+    (json!([1, "goto", ["http://localhost:9000/"]]), "take `browser.show`"),
+    (json!([1, "goto", ["https://localhost:8080/"]]), "take `browser.show`"),
+    (json!([1, "goto", ["//far.example/a"]]), "take `browser.show`"),
+    (json!([1, "goto", ["javascript:alert(1)"]]), "begin with http://"),
+    (json!([1, "goto", []]), "It is called as `shown.goto(\"/settings\")`."),
+    (
+      json!([1, "fill", [1, "a", {"force": true}]]),
+      "unknown field `force`, expected `timeout`",
     ),
     (json!([1, "screenshot", [1, {"path": "a.png"}]]), "no file is written"),
     (json!([1, "evaluate", [{"expression": "1"}]]), "is only for `page`"),
@@ -528,6 +633,75 @@ async fn browser_pane_asks_again_before_it_does_anything_at_another_site() {
     !said.concat().contains("secret") && !said.concat().contains("Ferry times"),
     "{said:?}"
   );
+}
+
+#[tokio::test]
+async fn browser_pane_goes_on_with_the_time_that_is_left_at_another_site() {
+  let gone_on = |to: &str, left: u32| {
+    Err(WhyNot::Elsewhere {
+      address: url(to),
+      by_way_of: Vec::new(),
+      left: Some(left),
+    })
+  };
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "click", [12]],
+    [1, "waitForSelector", ["text=Saved", {"timeout": 9_000}]],
+  ]));
+  let call = window.is_asked().await.call;
+  window.says(call, gone_on(FAR, 1_000)).await;
+  chat.is_asked_for(YES).await;
+  let asked = window.is_asked().await;
+  let click = Does::Click {
+    on: On::Number(12),
+    twice: false,
+    within: Some(Within {
+      left: 1_000,
+      runs: true,
+    }),
+  };
+  assert_eq!(asked.does, click);
+  window.says(asked.call, gone_on("https://third.example/", 0)).await;
+
+  let call = window.is_asked().await;
+  assert!(
+    matches!(call.does, Does::List),
+    "nobody was asked for an act without time"
+  );
+  window.says(call.call, Ok(Said::Pages(vec![there(3, FAR)]))).await;
+  let asked = window.is_asked().await;
+  assert!(matches!(asked.does, Does::WaitForText { within: 9_000, .. }));
+  window.says(asked.call, gone_on(HOME, 0)).await;
+  let asked = window.is_asked().await;
+  assert!(matches!(asked.does, Does::WaitForText { within: 0, .. }));
+  window.says(asked.call, done(HOME)).await;
+  let said = said(calls).await;
+  assert!(
+    said[0].starts_with("! `click` could not be done in time, so nothing was done."),
+    "{said:?}"
+  );
+  assert_eq!(said[1], "null");
+}
+
+#[tokio::test]
+async fn browser_pane_asks_nobody_for_a_site_where_the_address_does_not_belong() {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "goto", ["http://localhost:8080/import"]],
+    [1, "goto", ["/import"]],
+  ]));
+  let call = window.is_asked().await.call;
+  window.says(call, elsewhere(url(FAR), &[])).await;
+  lists(&mut window, vec![there(3, FAR)]).await;
+  chat.is_asked_for(YES).await;
+  let asked = window.is_asked().await;
+  assert_eq!(asked.page.unwrap().site, "https://far.example");
+  window.says(asked.call, done("https://far.example/import")).await;
+  let said = said(calls).await;
+  assert!(said[0].contains("The page is at https://far.example"), "{said:?}");
+  assert_eq!(said[1], "null");
+  chat.nobody_is_asked();
 }
 
 #[tokio::test]
@@ -957,7 +1131,7 @@ async fn browser_pane_says_that_the_window_went_while_an_act_ran() {
   let calls = chat.calls(click);
   window.is_asked().await;
   drop(window);
-  let gone = "The page is gone, with what was typed and signed in to.";
+  let gone = "The page is gone, with what was typed.";
   assert_eq!(
     said(calls).await,
     [
@@ -1541,7 +1715,8 @@ async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_ther
     Refused::Dialog("Really?".into()),
     Refused::File,
     Refused::Program(url("mailto:a@b.example")),
-    Refused::Site("https://far.example".into()),
+    Refused::Site(Some("https://far.example".into())),
+    Refused::Site(None),
   ];
   window.says(call, with(&[59, 60, 61], &happened)).await;
   let first = said(calls).await;
@@ -1563,7 +1738,8 @@ async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_ther
     "{about}"
   );
   assert!(
-    about.contains("go on to another site, \"https://far.example\". This page is the user's own"),
+    about.contains("go on to another site, \"https://far.example\". This page is the user's own")
+      && about.contains("did not go all the way: this page is the user's own"),
     "{about}"
   );
   assert!(

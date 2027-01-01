@@ -1,4 +1,4 @@
-#[cfg_attr(target_os = "macos", path = "crash/mac.rs")]
+#[cfg_attr(any(target_os = "macos", target_os = "ios"), path = "crash/mac.rs")]
 #[cfg_attr(windows, path = "crash/windows.rs")]
 mod system;
 

@@ -39,7 +39,6 @@ pub enum Press {
   ZoomIn,
   ZoomOut,
   SignOut,
-  Close,
 }
 
 #[derive(Clone)]
@@ -54,7 +53,6 @@ pub struct AddressRow {
   pub is_shared: Option<bool>,
   /// `None` where nobody can change it.
   pub zoom_percent: Option<u16>,
-  pub can_be_closed: bool,
   /// The field takes the focus when this is another number than before, also as it comes, unless that is 0.
   pub asks_for_focus: u64,
   /// Made once, in `create`: a new one in each `render` would render the row each time.
@@ -67,7 +65,7 @@ impl PartialEq for AddressRow {
       && (&self.address, self.can_go_back, self.can_go_forward, self.loads)
         == (&other.address, other.can_go_back, other.can_go_forward, other.loads)
       && (self.is_refused, self.is_shared, self.zoom_percent) == (other.is_refused, other.is_shared, other.zoom_percent)
-      && (self.can_be_closed, self.asks_for_focus) == (other.can_be_closed, other.asks_for_focus)
+      && self.asks_for_focus == other.asks_for_focus
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -184,7 +182,6 @@ impl Component for Drawn {
     let of = OfPage {
       has_page,
       zoom: props.zoom_percent,
-      can_be_closed: props.can_be_closed,
     };
     let menu = of_the_page(&words, &self.more, &of, &props.on_press);
     strip()

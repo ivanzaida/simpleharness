@@ -15,12 +15,6 @@ use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::theme::{Space, Type};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Uses {
-  Agent(Arc<str>),
-  Several,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
   Close,
@@ -30,7 +24,7 @@ pub enum Answer {
 /// It needs what it fills to have a height, and takes the focus as it comes.
 #[derive(Clone)]
 pub struct InUse {
-  pub uses: Uses,
+  pub agent: Arc<str>,
   /// The focus goes into it again when this is another number than before.
   pub asks_for_focus: u64,
   /// Made once, in `create`.
@@ -39,7 +33,7 @@ pub struct InUse {
 
 impl PartialEq for InUse {
   fn eq(&self, other: &Self) -> bool {
-    (&self.uses, self.asks_for_focus) == (&other.uses, other.asks_for_focus)
+    (&self.agent, self.asks_for_focus) == (&other.agent, other.asks_for_focus)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -69,7 +63,7 @@ impl Component for Asks {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let InUse {
-      uses,
+      agent,
       asks_for_focus,
       on_press,
     } = ctx.props::<InUse>().clone();
@@ -78,10 +72,7 @@ impl Component for Asks {
       ctx.focus(&self.keep);
     }
     let words = Words::of(ctx);
-    let says = match &uses {
-      Uses::Agent(agent) => words.t_args("browser.in_use.uses", [("agent", written_out(agent))]),
-      Uses::Several => words.t("browser.in_use.several"),
-    };
+    let says = words.t_args("browser.in_use.uses", [("agent", written_out(&agent))]);
     let once = |id: &str, answer: Answer| {
       let on_press = on_press.clone();
       self.keys.presses().once(id, move || on_press(answer))

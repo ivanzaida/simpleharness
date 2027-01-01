@@ -11,7 +11,8 @@
 <input style="top: 120px" id="code" autocomplete="ONE-TIME-CODE" aria-label="Code">
 <input style="top: 170px" id="twin" aria-label="Twin">
 <div style="display: none" id="copy"></div>
-<select style="top: 220px" id="port" aria-label="Port"><option>Harbour<option value="s">Skerry</select>
+<select style="top: 220px" id="port"><option>Harbour<option value="s">Skerry</select>
+<label style="top: 220px; left: 260px" for="port">Port</label>
 <input style="top: 270px" id="day" type="date" aria-label="Day">
 <button style="top: 320px" onclick="saved.textContent = `Saved ${who.value} ${port.value} ${day.value}`">Save</button>
 <div style="top: 370px" id="saved"></div>
@@ -23,6 +24,7 @@
 <input style="top: 620px" type="file" aria-label="File">
 <button style="top: 720px" onclick="WISHES()">Where am I</button>
 <label style="top: 770px">Choose a file<input type="file" hidden></label>
+<label style="top: 820px">Pier <select disabled><option>East<option>West</select></label>
 <a style="top: 670px" href="mailto:kim@ferries.example">Mail</a>
 <div style="top: 1500px">Far below</div>
 <script>
