@@ -647,7 +647,7 @@ fn sliding_takes_a_page_of_the_browser_along() {
   screen.rest();
   screen.key("Esc");
   screen.rest();
-  screen.click("close-browser");
+  screen.click("close-panes");
   let mut before = None;
   for _ in 0..8 {
     screen.after(FRAME);

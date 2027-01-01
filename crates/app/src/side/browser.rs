@@ -13,8 +13,8 @@ use lurq::components::{Column, Row, Stack};
 use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
-use simpleharness_ui::keys::Stroke;
+use simpleharness_ui::browser::{AddressRow, Does, Instead, NewPage, Press, Who, Why};
+use simpleharness_ui::keys::{Keys, Stroke};
 use simpleharness_ui::pane::{Sum, pane};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
@@ -24,7 +24,7 @@ use self::agent::{AsksToClose, OfAgent, OverPage};
 use self::over::{Beside, Downloads, Over};
 use crate::desk::Desk;
 use crate::known::{OpenChat, lock};
-use crate::place::Pane;
+use crate::place::Places;
 use crate::side::panes::OnePaneProps;
 use crate::web::agent::hands::Hands;
 use crate::web::keyboard::Part;
@@ -57,7 +57,6 @@ pub struct Browser {
   of: Arc<OfChat>,
   shown: Ref<Option<u64>>,
   opens: Arc<dyn Fn(Arc<str>) + Send + Sync>,
-  is_in: Arc<AtomicBool>,
 }
 
 impl Component for Browser {
@@ -75,7 +74,6 @@ impl Component for Browser {
       of,
       shown: ctx.create_ref(None),
       opens: Arc::new(opens),
-      is_in: Arc::default(),
     }
   }
 
@@ -105,12 +103,10 @@ impl Component for Browser {
       chat: props.chat.clone(),
       of: self.of.clone(),
     };
-    let strip = (tabs.len() > 1).then(|| ctx.mount_keyed::<Strip>("tabs", of_chat.clone()));
     let page = tab.as_ref().and_then(|tab| tab.page.clone());
     let row = OnePage {
       number: front,
       is_refused: tab.as_ref().is_some_and(|tab| tab.is_refused),
-      is_only_one: tabs.len() == 1,
       lasts: tab.as_ref().map(Tab::lasts).unwrap_or_default(),
       asks_for_focus: 0,
       left_behind: tab.as_ref().and_then(Tab::left_behind),
@@ -144,7 +140,6 @@ impl Component for Browser {
     };
     let holds = Column::new()
       .size(ALL, ALL)
-      .with_children(strip)
       .child(
         Column::new()
           .width(ALL)
@@ -154,8 +149,36 @@ impl Component for Browser {
       )
       .with_children(of_agent)
       .child(Column::new().width(ALL).flex(1.0).min_height(0.0).child(below));
+    pane(Sum::default()).below(holds)
+  }
+
+  /// Whoever turns to a tab of another kind does not want to close the page now.
+  fn on_unmounted(&self) {
+    self.of.asks_no_more();
+  }
+}
+
+/// Around the pane with its tabs, while a page is in front.
+pub struct KeysOfPane {
+  of: Arc<OfChat>,
+  places: Places,
+  keys: Keys,
+  is_in: Arc<AtomicBool>,
+}
+
+impl KeysOfPane {
+  pub fn new(desk: &Desk, chat: &OpenChat) -> Self {
+    Self {
+      of: desk.pages.of(chat),
+      places: desk.places.clone(),
+      keys: desk.keys.clone(),
+      is_in: Arc::default(),
+    }
+  }
+
+  pub fn on(&self, pane: Column) -> Column {
     let (hears, is_in) = (self.of.clone(), self.is_in.clone());
-    let (places, keys) = (self.desk.places.clone(), self.desk.keys.clone());
+    let (places, keys) = (self.places.clone(), self.keys.clone());
     let begins = move |event: KeyboardEvent| {
       let keyboard = hears.keyboard();
       if event.focus_within {
@@ -173,6 +196,7 @@ impl Component for Browser {
     // Whoever writes an address or answers a page has not looked at what waits in the chat.
     let allows = Stroke::from("Ctrl+Enter");
     let ends = Row::new()
+      .key("ends")
       .absolute_position(0.0, 0.0)
       .on_key_down(move |event: KeyboardEvent| {
         if is_in.load(Ordering::Relaxed) && allows.is(&event) {
@@ -180,11 +204,9 @@ impl Component for Browser {
           event.prevent_default();
         }
       });
-    Column::new()
-      .size(ALL, ALL)
-      .ref_element(keyboard.pane().clone())
+    pane
+      .ref_element(self.of.keyboard().pane().clone())
       .on_key_down(begins)
-      .child(pane(Sum::default()).below(holds))
       .child(ends)
   }
 }
@@ -218,53 +240,12 @@ impl PartialEq for OfChatProps {
   }
 }
 
-/// By itself, because it renders with the title of each page.
-struct Strip {
-  on_press: Arc<dyn Fn(OnTab) + Send + Sync>,
-}
-
-impl Component for Strip {
-  type Props = OfChatProps;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    let (desk, chat) = (Desk::of(ctx), ctx.props::<OfChatProps>().chat.clone());
-    let on_press = move |press| match press {
-      OnTab::Front(number) => {
-        desk.pages.bring_to_front(&chat, number);
-        desk.pages.of(&chat).leads_the_keyboard_back();
-      }
-      OnTab::Close(number) => _ = desk.pages.closes_unless_it_is_used(&chat, number, false),
-    };
-    Self {
-      on_press: Arc::new(on_press),
-    }
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let of = ctx.props::<OfChatProps>().of.clone();
-    let tabs = of.tabs().get();
-    let shown = tabs.iter().map(|Tab { number, page, .. }| browser::Tab {
-      number: *number,
-      name: page
-        .as_ref()
-        .and_then(|page| name_of(&page.title().get(), &page.address().get())),
-      who: page.as_ref().map_or(Who::You, |page| who_is_in(&**page)),
-    });
-    Tabs {
-      tabs: shown.collect(),
-      front: of.front().get(),
-      on_press: self.on_press.clone(),
-    }
-  }
-}
-
 #[derive(Clone)]
 struct OnePage {
   number: u64,
   page: Option<Arc<dyn Page>>,
   lasts: SignInLasts,
   is_refused: bool,
-  is_only_one: bool,
   asks_for_focus: u64,
   left_behind: Option<String>,
   of_chat: OfChatProps,
@@ -284,7 +265,7 @@ impl PartialEq for OnePage {
       _ => false,
     };
     is_same
-      && (self.number, self.is_refused, self.is_only_one) == (other.number, other.is_refused, other.is_only_one)
+      && (self.number, self.is_refused) == (other.number, other.is_refused)
       && (self.asks_for_focus, self.lasts, &self.left_behind) == (other.asks_for_focus, other.lasts, &other.left_behind)
       && self.of_chat == other.of_chat
   }
@@ -320,12 +301,6 @@ impl Component for Address {
           }
         }
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
-        (Press::Close, _) => {
-          if desk.pages.closes_unless_it_is_used(&of_chat.chat, number, true) {
-            desk.side.close(&Pane::Browser);
-            desk.places.to_message_box();
-          }
-        }
         (_, None) => {}
         (Press::Shares(shares), Some(_)) => desk.pages.shares(&of_chat.chat, number, shares),
         (press @ (Press::Back | Press::Forward | Press::Reload | Press::StopLoading | Press::SignOut), Some(page)) => {
@@ -360,7 +335,6 @@ impl Component for Address {
     let OnePage {
       page,
       is_refused,
-      is_only_one,
       asks_for_focus,
       of_chat,
       ..
@@ -377,7 +351,6 @@ impl Component for Address {
         .filter(|_| self.lets_agents_in)
         .map(|page| page.hands().shown().is_shared.get()),
       zoom_percent: None,
-      can_be_closed: is_only_one && page.is_some(),
       asks_for_focus,
       on_press: self.on_press.clone(),
     }
@@ -439,7 +412,7 @@ impl Component for Shown {
       .child(ctx.mount_keyed::<Beside>("beside", props.clone()))
       .child(ctx.mount_keyed::<Over>("over", props.clone()));
     let of = &props.of_chat.of;
-    let is_asked_about = of.are_to_be_closed().iter().any(|tab| tab.number == props.number);
+    let is_asked_about = of.is_to_be_closed().is_some_and(|tab| tab.number == props.number);
     let asks_to_close = is_asked_about.then(|| ctx.mount_keyed::<AsksToClose>("closing", props.of_chat.clone()));
     let page = Column::new()
       .id("browser-page")

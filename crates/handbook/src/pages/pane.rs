@@ -106,6 +106,13 @@ const EACH: [(&str, &str); 7] = [
   ("file-code", "קישורים שבורים.md"),
 ];
 
+const PAGES: [(&str, &str); 4] = [
+  ("file-diff", "Changes"),
+  ("user", "New page"),
+  ("codex", "Harbour office"),
+  ("users", "Ferry times"),
+];
+
 fn tab(id: &str, (symbol, name): (&'static str, &str)) -> Tab {
   Tab {
     key: format!("{id}-{name}").into(),
@@ -158,6 +165,7 @@ fn strips() -> Shown {
     .on(Shade::Panel)
     .within(PANE, "One", tabs("one", &EACH[..1]))
     .within(PANE, "Several, to be tried", TabsToTry::shown("several", 3))
+    .within(PANE, "Pages of the browser", tabs("pages", &PAGES))
     .within(
       PANE,
       "More than have room, to be tried",

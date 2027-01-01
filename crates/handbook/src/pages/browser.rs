@@ -8,14 +8,13 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{
   AddressRow, AgentAsks, AgentRow, Answer, At, Before, Choice, Command, Download, Fault, InUse, Instead, LeftBehind,
-  NewPage, OnTab, Opened, Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Running, Saving, Tab, Tabs,
-  Uses, Who, Why, Wish,
+  NewPage, Opened, Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Running, Saving, Who, Why, Wish,
 };
 use simpleharness_ui::details::{self, Browser};
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::pages::Page;
-use crate::show::{Shown, all, component, note};
+use crate::show::{Shown, all, component};
 
 pub const PAGE: Page = Page::of("browser", "The browser in the side pane", draw);
 
@@ -32,7 +31,6 @@ const OFFICE: &str = "https://harbour-office.example/berths?month=1";
 fn draw(_: &mut Ctx) -> Element {
   all([
     cards(),
-    tabs(),
     addresses(),
     agents(),
     asks(),
@@ -84,105 +82,6 @@ fn cards() -> Shown {
     .within(CARD, "Long names", card(many, true))
 }
 
-fn tab(number: u64, name: &str, who: Who) -> Tab {
-  Tab {
-    number,
-    name: Some(name.into()),
-    who,
-  }
-}
-
-fn three() -> Vec<Tab> {
-  vec![
-    tab(1, "Ferry times", Who::Agent("Codex".into())),
-    tab(2, "Harbour office", Who::You),
-    tab(3, "csv - Rust", Who::YouAndAgents),
-  ]
-}
-
-fn many() -> Vec<Tab> {
-  let mut tabs = vec![
-    tab(
-      1,
-      "Harbour and Skerry Island, timetable",
-      Who::Agent("Claude Code".into()),
-    ),
-    tab(2, "Berths in January", Who::You),
-  ];
-  let more = ["csv - Rust", "Parcels", "מעבורות לאי"];
-  tabs.extend((3..).zip(more).map(|(number, name)| tab(number, name, Who::You)));
-  tabs
-}
-
-fn tabs() -> Shown {
-  let to_try = |id: &'static str, tabs: Vec<Tab>| Element::component_keyed::<TabsToTry>(id, tabs);
-  let new = vec![
-    tab(1, "Ferry times", Who::YouAndAgents),
-    Tab {
-      number: 2,
-      name: None,
-      who: Who::You,
-    },
-  ];
-  component("browser::Tabs")
-    .on(Shade::Panel)
-    .within(PANE, "To be tried", to_try("three", three()))
-    .within(PANE, "A new page", to_try("new", new))
-    .within(NARROW, "More than there is room for", to_try("many", many()))
-}
-
-struct TabsToTry {
-  tabs: Signal<Arc<[Tab]>>,
-  front: Signal<u64>,
-  on_press: Arc<dyn Fn(OnTab) + Send + Sync>,
-}
-
-impl Component for TabsToTry {
-  type Props = Vec<Tab>;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    let tabs: Arc<[Tab]> = ctx.props::<Vec<Tab>>().clone().into();
-    let last = tabs.last().map_or(0, |tab| tab.number);
-    let front = if tabs.len() == 2 { last } else { 1 };
-    let (tabs, front) = (ctx.signal(tabs), ctx.signal(front));
-    let on_press = {
-      let (tabs, front) = (tabs.clone(), front.clone());
-      move |press| match press {
-        OnTab::Front(number) => front.set(number),
-        OnTab::Close(number) => {
-          let left: Arc<[Tab]> = tabs
-            .get_untracked()
-            .iter()
-            .filter(|tab| tab.number != number)
-            .cloned()
-            .collect();
-          if !left.iter().any(|tab| tab.number == front.get_untracked()) {
-            front.set(left.first().map_or(0, |tab| tab.number));
-          }
-          tabs.set(left);
-        }
-      }
-    };
-    Self {
-      tabs,
-      front,
-      on_press: Arc::new(on_press),
-    }
-  }
-
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    let tabs = self.tabs.get();
-    if tabs.is_empty() {
-      return note("All are closed.").into();
-    }
-    Element::from(Tabs {
-      tabs,
-      front: self.front.get(),
-      on_press: self.on_press.clone(),
-    })
-  }
-}
-
 fn row(address: &str) -> AddressRow {
   AddressRow {
     field: ElementRef::new(),
@@ -193,7 +92,6 @@ fn row(address: &str) -> AddressRow {
     is_refused: false,
     is_shared: None,
     zoom_percent: None,
-    can_be_closed: false,
     asks_for_focus: 0,
     on_press: Arc::new(|_| {}),
   }
@@ -247,7 +145,6 @@ fn addresses() -> Shown {
         AddressRow {
           is_shared: Some(true),
           zoom_percent: Some(80),
-          can_be_closed: true,
           ..row("https://north-harbours.example/timetable")
         },
       ),
@@ -284,7 +181,7 @@ impl Component for RowToTry {
         Press::ZoomOut => row.zoom_percent = row.zoom_percent.map(|percent| (percent - 10).max(30)),
         Press::Back => (row.can_go_back, row.can_go_forward) = (false, true),
         Press::Forward => (row.can_go_back, row.can_go_forward) = (true, false),
-        Press::IsIn | Press::OpenOutside | Press::CopyAddress | Press::SignOut | Press::Close => {}
+        Press::IsIn | Press::OpenOutside | Press::CopyAddress | Press::SignOut => {}
       });
     };
     row.set(AddressRow {
@@ -649,18 +546,11 @@ fn opens(what: &str) -> Opens {
 }
 
 fn in_use() -> Shown {
-  component("browser::InUse")
-    .on(Shade::Panel)
-    .within(
-      PANE,
-      "A page is to be closed, which you can try",
-      Element::component_keyed::<InUseToTry>("one", Uses::Agent("Codex".into())),
-    )
-    .within(
-      PANE,
-      "Several pages",
-      Element::component_keyed::<InUseToTry>("several", Uses::Several),
-    )
+  component("browser::InUse").on(Shade::Panel).within(
+    PANE,
+    "A page is to be closed, which you can try",
+    Element::component_keyed::<InUseToTry>("one", ()),
+  )
 }
 
 /// It takes the focus as it comes, so it waits here until somebody asks for it.
@@ -670,7 +560,7 @@ struct InUseToTry {
 }
 
 impl Component for InUseToTry {
-  type Props = Uses;
+  type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
     let is_there = ctx.signal(false);
@@ -681,18 +571,13 @@ impl Component for InUseToTry {
     }
   }
 
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let uses = ctx.props::<Uses>().clone();
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     let comes = self.is_there.clone();
-    let id = match uses {
-      Uses::Agent(_) => "in-use-one",
-      Uses::Several => "in-use-several",
-    };
     let button = simpleharness_ui::controls::quiet("Close the page")
-      .id(id)
+      .id("in-use-one")
       .on_click(move |_| comes.set(true));
     let box_over = self.is_there.get().then(|| InUse {
-      uses,
+      agent: "Codex".into(),
       asks_for_focus: 0,
       on_press: self.on_press.clone(),
     });

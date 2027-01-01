@@ -42,7 +42,8 @@ fn whole_agent_works_in_a_page_that_the_person_takes_over_answers_in_and_closes(
     window.wait(DOUBLE);
     window.says("pane");
     window.awaits_in("browser-asks", ASKS);
-    window.press("close-browser");
+    let tabs = window.ids("close-page-");
+    window.press(tabs.last().expect("its page has a tab"));
     window.awaits_in("browser-in-use", "is using this page.");
     window.press("browser-close-anyway");
     window.awaits_the_end();

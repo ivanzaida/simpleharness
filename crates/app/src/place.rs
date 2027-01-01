@@ -269,7 +269,7 @@ pub enum Pane {
   Tasks {
     task: Option<u32>,
   },
-  /// The runner remembers this, so it says nothing of the pages.
+  /// Of all pages, each of which has a tab. The runner remembers this, so it says nothing of them.
   Browser,
 }
 
@@ -300,6 +300,9 @@ struct Tab {
   came: u64,
 }
 
+/// Before all that have been in front, which begin with 1.
+const BEHIND: u64 = 0;
+
 /// Of one chat, without the proposed change, which goes with its question.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tabs {
@@ -314,6 +317,13 @@ impl Tabs {
 
   fn find(&mut self, pane: &Pane) -> Option<&mut Tab> {
     self.all.iter_mut().find(|tab| tab.pane.is_like(pane))
+  }
+
+  /// The pages have ended with the window in which they were.
+  fn has_lost_the_pages(&mut self) {
+    let many = self.all.len();
+    self.all.retain(|tab| tab.pane != Pane::Browser);
+    self.is_open &= !self.all.is_empty() || many == 0;
   }
 
   fn is_as_if_never_opened(&self) -> bool {
@@ -695,6 +705,10 @@ impl Side {
     self.change(|stand| stand.close(pane));
   }
 
+  pub(crate) fn closes_in(&self, chat: ChatHere, pane: &Pane) {
+    self.change(|stand| stand.closes_in(chat, pane));
+  }
+
   /// In front, whatever is chosen in it. `shows` is for this very one.
   pub fn is_open(&self, pane: &Pane) -> bool {
     let is_like = |shown: &Pane| shown.is_like(pane);
@@ -737,7 +751,9 @@ impl Side {
     &self.0.kept
   }
 
-  pub(crate) fn put(&self, here: ChatHere, kept: KeptTabs) {
+  pub(crate) fn put(&self, here: ChatHere, mut kept: KeptTabs) {
+    let all = kept.of_chats.values_mut().chain(kept.of_new_chats.values_mut());
+    all.for_each(Tabs::has_lost_the_pages);
     self.change(|stand| {
       stand.of_chats = kept.of_chats;
       stand.of_new_chats = kept.of_new_chats;
@@ -844,6 +860,18 @@ impl Stand {
     self.is_closed_without_tabs();
   }
 
+  fn closes_in(&mut self, chat: ChatHere, pane: &Pane) {
+    if chat.identity == self.identity() {
+      self.close(pane);
+      return;
+    }
+    let change = chat.number.and_then(|number| self.changes_of_chats.get(&number));
+    let has_change = change.is_some_and(|change| change.shown.is_some());
+    let tabs = self.of_another(chat);
+    tabs.all.retain(|tab| !tab.pane.is_like(pane));
+    tabs.is_open &= has_change || !tabs.all.is_empty();
+  }
+
   fn is_closed_without_tabs(&mut self) {
     if self.own.all.is_empty() && self.change.shown.is_none() {
       self.own.is_open = false;
@@ -882,6 +910,8 @@ impl Stand {
       is_another_tab,
       its_tab_had_come,
     } = led.came_from;
+    // The page stays, and with it its tab.
+    let its_tab_had_come = its_tab_had_come.or((led.into == Pane::Browser).then_some(BEHIND));
     if its_tab_had_come.is_none() {
       self.close(&led.into);
     }
@@ -939,7 +969,11 @@ impl Stand {
       *self.of_another(chat) = own;
       return;
     }
-    if !has_room || (self.is_large && self.own.is_open) || self.own.find(&pane).is_some() {
+    if self.own.find(&pane).is_some() {
+      return;
+    }
+    if !has_room || (self.is_large && self.own.is_open) {
+      self.own.all.push(Tab { pane, came: BEHIND });
       return;
     }
     self.own.is_open = true;
