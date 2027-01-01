@@ -301,7 +301,7 @@ impl Chat {
       None => &self.lane,
       Some(helper) => &self.helpers.get(&helper)?.lane,
     };
-    lane.words_of(&of.call, &of.command)
+    lane.words_of(&of.call, of.begun, &of.command)
   }
 
   /// The text of a file that was read is shown nowhere, and there can be hundreds of them.
