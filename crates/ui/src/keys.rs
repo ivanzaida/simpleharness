@@ -116,8 +116,17 @@ struct Way {
   has_menu: bool,
   dialog: Option<u64>,
   last: Option<Duration>,
+  /// When that into which one wrote went by itself, until the keys have rested.
+  lost: Option<Duration>,
   /// Of an input method lurq tells only when its keys are let go of.
   writes_with_a_method: bool,
+}
+
+impl Way {
+  fn have_rested(&self, now: Duration, time: Duration) -> bool {
+    let has_paused = |since: Option<Duration>| since.is_none_or(|since| now.saturating_sub(since) >= time);
+    self.down.is_empty() && !self.writes_with_a_method && has_paused(self.last) && has_paused(self.lost)
+  }
 }
 
 impl Keys {
@@ -160,7 +169,9 @@ impl Keys {
   /// lurq closes a menu only for a left press beside it. One in a menu or a dialog is heard there alone, so each of them asks for
   /// this as well. Of a press of another button on a control that is off lurq tells nobody, and the menu stays open.
   pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
-    lock(&self.0.way).were_last = false;
+    let mut way = lock(&self.0.way);
+    (way.were_last, way.lost) = (false, None);
+    drop(way);
     match event.button {
       MouseButton::Left => self.0.presses.pointer_goes_down(event),
       MouseButton::Middle => {}
@@ -186,9 +197,13 @@ impl Keys {
 
   pub fn have_rested(&self, time: Duration) -> bool {
     let now = self.0.presses.passed();
-    let way = lock(&self.0.way);
-    let has_paused = way.last.is_none_or(|last| now.saturating_sub(last) >= time);
-    way.down.is_empty() && !way.writes_with_a_method && has_paused
+    lock(&self.0.way).have_rested(now, time)
+  }
+
+  /// A key that does more than write was still meant for what has gone, and counts as held until the keys have rested or
+  /// something is pressed with the pointer.
+  pub fn have_lost_what_they_were_for(&self) {
+    lock(&self.0.way).lost = Some(self.0.presses.passed());
   }
 
   pub fn covers(&self, open: Signal<bool>) -> Covering {
@@ -229,15 +244,19 @@ impl Keys {
     let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     let now = self.0.presses.passed();
     let mut way = lock(&self.0.way);
+    if way.have_rested(now, WRITES_ON) {
+      way.lost = None;
+    }
     way.down.insert(place(event));
-    way.is_held = event.repeat;
+    let is_held = event.repeat || (way.lost.is_some() && does_more_than_write(event));
+    way.is_held = is_held;
     way.were_last = true;
     way.has_menu = has_menu;
     way.last = Some(now);
     way.writes_with_a_method = event.composing;
     way.dialog = dialog.as_ref().map(Entered::number);
     drop(way);
-    if event.repeat && acts(event) {
+    if is_held && acts(event) {
       event.prevent_default();
     }
   }
@@ -338,6 +357,12 @@ fn acts(event: &KeyboardEvent) -> bool {
     (" ", _) | (_, "Space") => !writes && event.focus_takes_enter,
     _ => false,
   }
+}
+
+fn does_more_than_write(event: &KeyboardEvent) -> bool {
+  // With AltGr, which is both, one writes.
+  let is_shortcut = event.meta || event.ctrl != event.alt;
+  is_shortcut || event.key == "Enter" || acts(event)
 }
 
 fn place(event: &KeyboardEvent) -> String {

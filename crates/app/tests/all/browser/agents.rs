@@ -1573,6 +1573,27 @@ fn browser_agent_lets_a_change_wait_behind_the_page_in_which_one_writes() {
 }
 
 #[test]
+fn browser_agent_change_that_comes_before_a_page_is_not_allowed_by_a_key_for_it() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  window.screen.click("browser-reload");
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.hold_key("Control");
+  let question = wants_to_edit(&mut window, "e1");
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  window.screen.wait(Duration::from_secs(1));
+  let answers = || stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(())).len();
+  window.screen.key("Ctrl+Enter");
+  window.screen.let_go_of("Control");
+  window.screen.settle();
+  assert_eq!(answers(), 0);
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.key("Ctrl+Enter");
+  window.screen.settle();
+  assert_eq!(answers(), 1, "one has seen it meanwhile");
+}
+
+#[test]
 fn browser_agent_page_that_was_brought_back_stays_in_front_of_a_change() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);

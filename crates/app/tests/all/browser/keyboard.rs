@@ -691,6 +691,41 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
 }
 
 #[test]
+fn browser_keyboard_allows_no_approval_as_a_page_closes_itself() {
+  for (behind, place) in [
+    (true, "played-page"),
+    (true, "browser-reload"),
+    (false, "played-page"),
+    (false, "browser-reload"),
+  ] {
+    let stage = stage();
+    let mut screen = screen_on(&stage);
+    if behind {
+      screen.desk.side.open(Pane::Changes { file: None });
+    }
+    beside(&mut screen, TIMES);
+    waits_for_approval(&stage, &mut screen);
+    screen.click(place);
+    screen.settle();
+    screen.wait(A_PAUSE);
+    screen.hold_key("Control");
+    stage.web().last().closes_by_itself();
+    screen.until("it has closed itself", |_| stage.web().pages().is_empty());
+    screen.settle();
+    assert_eq!(screen.desk.side.is_open(&Pane::Changes { file: None }), behind);
+    screen.wait(A_PAUSE * 2);
+    screen.key("Ctrl+Enter");
+    screen.let_go_of("Control");
+    screen.settle();
+    assert_eq!(answers(&stage), 0, "{place}, {behind}: {:?}", screen.focus());
+    screen.wait(A_PAUSE);
+    screen.key("Ctrl+Enter");
+    screen.settle();
+    assert_eq!(answers(&stage), 1, "{place}, {behind}: it is meant for the chat now");
+  }
+}
+
+#[test]
 fn browser_keyboard_is_where_it_was_when_one_comes_back_to_a_tab() {
   let stage = stage();
   let mut screen = screen_on(&stage);

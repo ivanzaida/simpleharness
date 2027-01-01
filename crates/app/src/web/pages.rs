@@ -32,6 +32,7 @@ pub(super) struct Inner {
   pub(super) known: Known,
   side: Side,
   places: Places,
+  keys: Keys,
   pub(super) clock: Clock,
   pub(super) runtime: Handle,
   pub(super) calls: Mutex<HashMap<u64, AbortOnDropHandle<()>>>,
@@ -432,6 +433,7 @@ impl Pages {
     web: Arc<dyn Web>,
     known: &Known,
     (side, places): (&Side, &Places),
+    keys: &Keys,
     clock: Clock,
     runtime: Handle,
   ) -> Self {
@@ -447,6 +449,7 @@ impl Pages {
       known: known.clone(),
       side: side.clone(),
       places: places.clone(),
+      keys: keys.clone(),
       clock,
       runtime,
       calls: Mutex::default(),
@@ -919,6 +922,31 @@ impl Pages {
     self.looks_who_is_there();
   }
 
+  /// To be called before it goes without a press. Ctrl can be down already, and its Enter would allow something in the chat.
+  fn takes_the_keys_of(&self, own: &OfChat, number: u64) {
+    if own.front.get_untracked() == number && self.has_the_keys(own) {
+      self.0.keys.have_lost_what_they_were_for();
+    }
+  }
+
+  /// The same for a page that stays, but may go behind what comes by itself.
+  pub fn lose_the_keys_if_hidden(&self, chat: &OpenChat, by: impl FnOnce()) {
+    let had_them = self.known_of(chat).is_some_and(|own| self.has_the_keys(&own));
+    by();
+    if had_them && !self.has_a_page_in_front() {
+      self.0.keys.have_lost_what_they_were_for();
+    }
+  }
+
+  fn has_the_keys(&self, own: &OfChat) -> bool {
+    let is_shown = self
+      .0
+      .known
+      .shown()
+      .with_untracked(|shown| shown.identity == own.identity);
+    is_shown && self.has_a_page_in_front() && (own.keyboard.was_last_in_the_pane() || own.keyboard.is_in_the_pane())
+  }
+
   /// Said before a page goes, for another thread can draw between the two, and after it, for others come and go meanwhile.
   fn pane_goes_with_all_but(&self, own: &OfChat, goes: impl Fn(&Tab) -> bool) {
     let has_pages = || own.open.look(|open| !open.tabs.iter().all(goes));
@@ -1046,6 +1074,7 @@ async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
         return;
       }
       if !own.is_in_front_with(&tab, |keyboard| keyboard.is_in(Part::Address)) {
+        pages.takes_the_keys_of(&own, tab.number);
         pages.close_one(&own, tab.number);
         return;
       }
@@ -1089,6 +1118,7 @@ impl Pages {
   pub(super) fn closes_for_an_agent(&self, chat: ChatId, page_number: u64) {
     let Some(own) = self.of_number(chat) else { return };
     if let Some(tab) = own.tab_of(page_number) {
+      self.takes_the_keys_of(&own, tab.number);
       let had_the_keyboard = own.is_in_front_with(&tab, Keyboard::is_in_the_pane);
       if had_the_keyboard {
         own.keyboard.leaves_the_pane();
