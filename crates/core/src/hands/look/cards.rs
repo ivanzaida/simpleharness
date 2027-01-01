@@ -27,13 +27,19 @@ fn is_text(node: &Node) -> bool {
 }
 
 pub fn lines_near_each(tree: &Tree) -> Vec<Range<usize>> {
+  let near = lines_near(tree);
+  (0..tree.nodes.len()).map(|at| near(at, 0)).collect()
+}
+
+// Only the scroll target's own card counts lines without its rows. A look still shows the actual rows.
+fn lines_near(tree: &Tree) -> impl Fn(usize, usize) -> Range<usize> + '_ {
   let nodes = &tree.nodes;
   let mut texts_before = vec![0];
   for (at, node) in nodes.iter().enumerate() {
     texts_before.push(texts_before[at] + usize::from(is_text(node)));
   }
-  let texts_in = |at: usize| texts_before[nodes[at].end] - texts_before[at];
-  let box_around = |at: usize| {
+  let texts_in = move |at: usize| texts_before[nodes[at].end] - texts_before[at];
+  let box_around = move |at: usize| {
     let mut not_beside_it = texts_in(at);
     let holds_another = |around: &usize| {
       not_beside_it += usize::from(is_text(&nodes[*around]));
@@ -41,25 +47,48 @@ pub fn lines_near_each(tree: &Tree) -> Vec<Range<usize>> {
     };
     tree.above(at).find(holds_another).unwrap_or(0)
   };
-  let lines_near = |at: usize| {
-    let from = row_around(tree, at).unwrap_or_else(|| box_around(at));
-    let end = nodes[from].end;
+  move |at, omitted| {
+    let from = row_around(tree, at, omitted).unwrap_or_else(|| box_around(at));
+    let end = nodes[from].end - omitted;
     match end - from <= FEW {
       true => from..end,
       false => from.max(at.saturating_sub(BEFORE))..end.min(at + BEHIND + 1),
     }
-  };
-  (0..nodes.len()).map(lines_near).collect()
+  }
 }
 
 /// A card can have a list in it. But a branch of a tree is no row of the one around it.
-fn row_around(tree: &Tree, at: usize) -> Option<usize> {
+fn row_around(tree: &Tree, at: usize, omitted: usize) -> Option<usize> {
   let mut rows = once(at).chain(tree.above(at)).filter(|at| is_row(&tree.nodes[*at]));
   let is_branch = |row: &usize| tree.nodes[*row].kind == "tree item";
-  let has_few_lines = |row: &usize| tree.nodes[*row].end - row <= FEW;
+  let has_few_lines = |row: &usize| tree.nodes[*row].end - row - omitted <= FEW;
   let first = rows.next()?;
   let outer = rows.take_while(|row| !is_branch(&first) && !is_branch(row) && has_few_lines(row));
   Some(outer.last().unwrap_or(first))
+}
+
+pub(in crate::hands) fn scroll_only(kind: &str, offers: &[Offer]) -> bool {
+  matches!(kind, "table" | "list" | "tree" | "pane" | "grid") && offers == [Offer::Scroll]
+}
+
+fn scrolling_rows(tree: &Tree, at: usize) -> Vec<Range<usize>> {
+  let mut rows = Vec::new();
+  for child in tree.children(at) {
+    let node = &tree.nodes[child];
+    if is_row(node) {
+      rows.push(child..node.end);
+    } else if tree.nodes[at].kind == "pane"
+      && matches!(node.kind, "table" | "list" | "tree" | "grid")
+      && !node.offers.contains(&Offer::Scroll)
+      && !node.lacks_some_inside
+    {
+      // On macOS the scroll area owns the bars, while the table inside it owns the visible rows.
+      for row in tree.children(child).filter(|&i| is_row(&tree.nodes[i])) {
+        rows.push(row..tree.nodes[row].end);
+      }
+    }
+  }
+  rows
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -339,7 +368,7 @@ impl Book {
     let all = || 0..tree.nodes.len();
     let lines: Vec<_> = all().map(|at| self.lines.id(line(tree, at))).collect();
     let names: Vec<_> = all().map(|at| self.lines.id(name(&tree.nodes[at]))).collect();
-    let near = lines_near_each(tree).into_iter().enumerate();
+    let lines_near = lines_near(tree);
     let mut ids = HashSet::new();
     let mut repeated = HashSet::new();
     for node in &tree.nodes {
@@ -347,27 +376,29 @@ impl Book {
         repeated.insert(&node.id);
       }
     }
-    let known = near.map(|(at, near)| {
-      let (node, first) = (&tree.nodes[at], &tree.nodes[near.start]);
-      let above = tree.above(at).filter(|around| !near.contains(around));
-      let has_all_of_it = first.end == near.end;
-      let scrolls = matches!(node.kind, "table" | "list" | "tree" | "pane" | "grid")
-        && node.offers == [Offer::Scroll]
+    let known = all().map(|at| {
+      let node = &tree.nodes[at];
+      let scrolls = scroll_only(node.kind, &node.offers)
         && !node.id.is_empty()
         && !repeated.contains(&node.id)
         && !node.lacks_some_inside;
-      // A container's own card skips its scrolling rows. Other controls still compare them.
-      let mut skip_until = 0;
-      let include = |&i: &usize| {
-        if scrolls && tree.nodes[i].parent == Some(at) && is_row(&tree.nodes[i]) {
-          skip_until = tree.nodes[i].end;
-        }
-        i >= skip_until
-      };
+      let rows = if scrolls { scrolling_rows(tree, at) } else { Vec::new() };
+      let omitted = rows.iter().map(Range::len).sum();
+      let near = lines_near(at, omitted);
+      let first = &tree.nodes[near.start];
+      let above = tree.above(at).filter(|around| !near.contains(around));
+      let has_all_of_it = first.end == near.end + omitted;
+      let mut rows = rows.into_iter().peekable();
+      let mut skipped = 0;
       let (mut card_lines, controls): (Vec<_>, Vec<_>) = near
         .clone()
-        .filter(include)
-        .map(|i| (lines[i], tree.nodes[i].control))
+        .map(|i| {
+          while let Some(row) = rows.next_if(|row| row.start == i + skipped) {
+            skipped += row.len();
+          }
+          let index = i + skipped;
+          (lines[index], tree.nodes[index].control)
+        })
         .unzip();
       if scrolls {
         card_lines[at - near.start] = self.lines.id(node.scroll_card());

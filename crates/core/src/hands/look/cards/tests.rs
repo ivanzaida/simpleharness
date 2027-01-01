@@ -1,6 +1,6 @@
 use crate::hands::look::kinds::*;
 
-use super::super::super::{Offer, Point};
+use super::super::super::{Offer, Point, Target, act::require_full_card};
 use super::super::tree::tests::{raws, tree};
 use super::super::tree::{Controls, Raw};
 use super::*;
@@ -316,6 +316,81 @@ fn cards_refuse_a_row_that_stands_for_another_file_while_the_list_is_scrolled() 
   scene.renames("Another folder", "2 files");
   scene.raws[1].id = vec![500];
   assert!(scene.act(list).is_err());
+}
+
+#[test]
+fn cards_do_not_let_a_scroll_number_select_a_different_row_by_the_same_name() {
+  let mut scene = Scene::of(&GUESTS).all_in_sight();
+  scene.raws[1].offers = vec![Offer::Scroll];
+  scene.raws[3].value = Some("Ada".into());
+  scene.raws[6].value = Some("Eve".into());
+  let seen = scene.look();
+  let [list, row] = ["All", "Guest"].map(|name| number(&seen, name));
+  scene.removes("Guest");
+  let aim = scene.aims(AGENT, list).unwrap();
+  assert!(matches!(
+    require_full_card(Target::Control(list), &aim),
+    Err(Trouble::Refused(why)) if why.contains("scroll")
+  ));
+  assert!(scene.act(row).is_err());
+
+  scene.raws[1].offers.push(Offer::Set);
+  let ordinary = number(&scene.look(), "All");
+  assert_ne!(ordinary, list);
+  require_full_card(Target::Control(ordinary), &scene.aims(AGENT, ordinary).unwrap()).unwrap();
+  scene.says("Name", Some("Ada"));
+  assert!(scene.act(ordinary).is_err());
+}
+
+#[test]
+fn cards_keep_the_scroll_area_as_its_nested_rows_cross_forty_lines() {
+  for (container, row, cell) in [
+    (UIA_DataGridControlTypeId, UIA_DataItemControlTypeId, UIA_CustomControlTypeId),
+    (UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_EditControlTypeId),
+    (UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_EditControlTypeId),
+  ] {
+    let visible = |count| {
+      let mut lines = vec![
+        ("", UIA_WindowControlTypeId, "Orders"),
+        (" ", UIA_PaneControlTypeId, "Scroll area"),
+        ("  ", container, "Open orders"),
+      ];
+      for _ in 0..count {
+        lines.push(("   ", row, "Order"));
+        lines.push(("    ", cell, "Quantity"));
+      }
+      lines.push((" ", UIA_TextControlTypeId, "This week"));
+      let mut scene = Scene::of(&lines).all_in_sight();
+      scene.raws[1].offers = vec![Offer::Scroll];
+      scene.raws[1].scrolled = Some((None, Some(0.0)));
+      scene
+    };
+    let mut scene = visible(18);
+    assert_eq!(scene.tree().nodes.len(), FEW);
+    let seen = scene.look();
+    let [pane, order, quantity] = ["Scroll area", "Order", "Quantity"].map(|name| number(&seen, name));
+    scene.raws = visible(19).raws;
+    scene.raws[1].scrolled = Some((None, Some(50.0)));
+    scene.renames("Order", "Next order");
+    scene.act(pane).unwrap();
+    assert_eq!(number(&scene.look(), "Scroll area"), pane);
+    assert!(scene.act(order).is_err());
+    assert!(scene.act(quantity).is_err());
+    for name in ["Open orders", "This week"] {
+      scene.renames(name, "Other");
+      assert!(scene.act(pane).is_err());
+      scene.renames("Other", name);
+    }
+    scene.raws = visible(18).raws;
+    scene.act(pane).unwrap();
+    scene.raws[2].offers = vec![Offer::Scroll];
+    let outer = number(&scene.look(), "Scroll area");
+    scene.renames("Order", "Next order");
+    assert!(scene.act(outer).is_err());
+    scene.raws = visible(18).raws;
+    scene.raws[2].id = scene.raws[1].id.clone();
+    assert!(scene.act(pane).is_err());
+  }
 }
 
 const QUESTION: [(&str, UIA_CONTROLTYPE_ID, &str); 5] = [
