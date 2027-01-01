@@ -970,13 +970,30 @@
     !(FRAMES.has(localName(element)) && documentIn(element));
 
   const meant = (target, was) => resolve(target, was);
+  const faultOfDisabledList = (element) =>
+    isDisabled(element) ? fault("The list is disabled.", describe(about(element)), true) : null;
+  const listOf = (target, was) => {
+    const found = meant(target, was);
+    if (found.fault) return found;
+    const element = fieldOf(found.element, (element) => localName(element) === "select");
+    if (!element) {
+      if (!isVisible(found.element)) return isHidden(found.element);
+      const label = labelOf(found.element);
+      if (label && !label.control) {
+        return fault(`No list belongs to this label yet. If it does not come, take the number of the list from ${call("look()")}.`, describe(about(label)), true);
+      }
+      return fault("That is no list to choose from. If it only looks like one, press it, look, and press the option.", describe(about(found.element)));
+    }
+    if (!isVisible(element)) return isHidden(element);
+    return faultOfDisabledList(element) ?? { element };
+  };
   const elementOf = (number) => {
     const element = byNumber.get(number)?.element.deref();
     return element && isInPage(element) ? element : null;
   };
   const added = besideTheChat?.adds({
-    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, fieldOf, flat, isBoxless, isClosedFrame, isField, isRendered,
-    isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
+    about, allIn, bodyOf, describe, documentIn, edits, elementOf, fault, faultOfDisabledList, fieldOf, flat, isBoxless, isClosedFrame,
+    isField, isRendered, isSecret, isVisible, kindOf, localName, look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue, whatHasFocus,
   });
   return {
     ...added,
@@ -1014,6 +1031,13 @@
       const ready = await reach(element, true);
       const { kind, name } = about(element);
       return ready.fault ? ready : { ...ready, next, way: wayOf(element), number: number(element, kind, name) };
+    },
+    async list(target, was) {
+      const found = listOf(target, was);
+      if (found.fault) return found;
+      const ready = await reach(found.element, false);
+      const { kind, name } = about(found.element);
+      return ready.fault ? ready : { ...ready, number: number(found.element, kind, name), next };
     },
     async focus(target, was) {
       const found = meant(target, was);
@@ -1064,12 +1088,9 @@
       return { value: isSecret(element) ? null : cut(value, LONGEST_VALUE) };
     },
     async options(target, was, wanted) {
-      const found = meant(target, was);
+      const found = listOf(target, was);
       if (found.fault) return found;
-      const element = fieldOf(found.element, (element) => localName(element) === "select");
-      if (!element) return fault("That is no list to choose from. If it only looks like one, press it, look, and press the option.", describe(about(found.element)));
-      if (!isVisible(element)) return isHidden(element);
-      if (isDisabled(element)) return fault("The list is disabled.", describe(about(element)), true);
+      const { element } = found;
       const options = [...element.options];
       const chosen = [];
       for (const want of wanted) {

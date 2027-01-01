@@ -63,6 +63,13 @@ const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box st
 const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
   onclick='told.textContent=`Pressed ${++this.value}`' value=0>Press</button><div id=told></div>\
   <button style='margin-top:200px'>Far from it</button>";
+const LISTS: &str = "<title>Lists</title><style>body{margin:0;height:3000px}body>*{position:absolute;left:0;height:40px}</style>\
+  <label for=port style='top:0'>Port</label><button style='top:50px'>Fetch</button>\
+  <label for=berth style='top:2000px'>Berth</label>\
+  <select id=berth style='top:2050px'><option>North<option>South</select><script>\
+  document.querySelector('button').onclick=()=>setTimeout(()=>document.body.insertAdjacentHTML('beforeend',\
+  '<select id=port style=\"top:100px\"><option>Harbour<option>Skerry</select>'),1500);\
+  addEventListener('scroll',()=>berth.disabled=true)</script>";
 /// The query says where the window goes, and whether it comes back to where this page can write in it.
 const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div><script>\
   const [to,back]=location.search.slice(1).split(',');\
@@ -291,6 +298,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>, may_close: impl Fn
     "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),
     "/editors" => ("200 OK", EDITORS.to_owned()),
     "/closed" => ("200 OK", CLOSED.to_owned()),
+    "/lists" => ("200 OK", LISTS.to_owned()),
     "/presses" => ("200 OK", PRESSES.to_owned()),
     "/way" | "/around" => {
       let to = path.split_once('?').map_or("", |(_, to)| to);

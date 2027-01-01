@@ -107,6 +107,8 @@
       chooses(number, wanted) {
         const list = of.elementOf(number);
         if (!list) return gone;
+        const isOff = of.faultOfDisabledList(list);
+        if (isOff) return isOff;
         const fits = (option) => [option.value, option.label || option.text].some((said) => of.seen(said) === of.flat(wanted));
         const option = [...list.options].find(fits);
         if (!option) return of.fault("The list has no such option.", of.optionsOf(list), true);
