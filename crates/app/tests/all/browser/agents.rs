@@ -3,6 +3,7 @@ mod keyboard;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::ClipboardContent;
 use serde_json::json;
 use simpleharness::closing;
 use simpleharness::known::OpenChat;
@@ -628,6 +629,51 @@ fn browser_agent_asks_the_person_in_the_page() {
 }
 
 #[test]
+fn browser_agent_lets_what_it_asks_be_copied() {
+  let stage = codex_works_with(OFFICE);
+  let (mut window, _, number) = Beside::with_a_page_of_codex(&stage, OFFICE);
+  window.asks_the_person((number, OFFICE), WORDS);
+  let screen = &mut window.screen;
+  let copies = |screen: &mut Screen<'_>, from: (f32, f32), to: (f32, f32)| {
+    screen.paste(ClipboardContent::text("nothing yet"));
+    screen.drag(from, to);
+    screen.key("Ctrl+C");
+    screen.copied().expect("the clipboard has a text")
+  };
+  let below = screen.ids("step-").into_iter().find(|id| id.ends_with("-asks"));
+  let below = below.expect("the words stand below the step");
+  for id in [&*below, "browser-asks-words"] {
+    let all = screen.bounds(id);
+    let (from, end) = (
+      (all.x + 1.0, all.y + 8.0),
+      (all.x + all.width - 1.0, all.y + all.height - 1.0),
+    );
+    assert_eq!(copies(screen, from, end), WORDS, "{id}");
+    let part = copies(screen, from, (all.x + 120.0, from.1));
+    assert!(
+      part.len() > 3 && part.len() < WORDS.len() && WORDS.starts_with(&part),
+      "{id}: {part:?}"
+    );
+  }
+
+  let reply = screen.ids("reply-").pop().expect("there is a reply above");
+  let (above, words) = (screen.bounds(&reply), screen.bounds(&below));
+  let end = (words.x + words.width - 1.0, words.y + words.height - 1.0);
+  let copied = copies(screen, (above.x + 1.0, above.y + 10.0), end);
+  assert!(
+    copied.starts_with("The server is running") && copied.ends_with(WORDS),
+    "{copied:?}"
+  );
+
+  screen.desk.side.close(&simpleharness::place::Pane::Browser);
+  screen.settle();
+  assert!(!screen.is_there("browser-page"));
+  screen.click(below.trim_end_matches("-asks"));
+  screen.settle();
+  assert!(screen.is_there("browser-page"));
+}
+
+#[test]
 fn browser_agent_can_be_answered_with_the_keyboard_alone() {
   let stage = codex_works_with(OFFICE);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, OFFICE);
@@ -692,15 +738,28 @@ fn browser_agent_does_nothing_at_another_site_than_the_allowed_one() {
   let now = done(window.does((number, other), click(3)));
   assert_eq!((&*now.title, &*now.by_way_of), ("Admin", &[][..]));
   window.screen.click("played-page");
+  page.is_led_by_the_person_to("https://far.example/");
+  page.is_led_by_the_person_to(IMPORT);
+  let is_at_the_import = |by_way_of: &[&str]| WhyNot::Elsewhere {
+    address: url(IMPORT),
+    by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
+  };
+  assert_eq!(
+    window.does((number, other), look()),
+    Err(is_at_the_import(&[])),
+    "a link that they have pressed"
+  );
+
+  page.goes_by_itself_to(other);
+  window.does((number, other), look()).unwrap();
+  window.screen.click("played-page");
   page.goes_by_itself_to("https://far.example/");
   page.goes_by_itself_to(IMPORT);
   assert_eq!(
     window.does((number, other), look()),
-    Err(WhyNot::Elsewhere {
-      address: url(IMPORT),
-      by_way_of: Vec::new(),
-      left: None,
-    })
+    Err(is_at_the_import(&["https://far.example"])),
+    "a press that leads nowhere"
   );
 
   let gone = window.asks(&who("Codex"), Some((number, IMPORT)), click(4));

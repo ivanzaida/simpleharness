@@ -150,7 +150,7 @@ fn browser_real_agent_waits_until_you_have_answered_the_page() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 does not ask whether a page is to be left"
+  ignore = "lurq_browser 0.91 does not ask whether a page is to be left"
 )]
 #[test]
 fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
