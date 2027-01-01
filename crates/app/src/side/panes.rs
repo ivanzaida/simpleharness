@@ -158,7 +158,7 @@ impl Panes {
   }
 
   /// One that was in front is kept offstage until its tab is closed: how far it was scrolled and what was chosen in it is as it
-  /// was once it is back. The browser keeps its pages by itself, and none goes on where nobody sees it.
+  /// was once it is back. The browser keeps its pages by itself.
   fn mounts(&self, ctx: &mut Ctx, chat: &OpenChat, opened: &OpenTabs) -> Option<Element> {
     let (before, mut kept, mut shown) = (self.kept.get(), HashSet::new(), None);
     for pane in opened.tabs.iter() {

@@ -249,7 +249,7 @@ pub fn follows_what_is_proposed(known: Known, side: Side, pages: Pages) -> Effec
     let chat = known.shown().get();
     let (asked, decided) = (chat.asked.get(), chat.decided.get());
     let next = first(&asked).filter(|asked| can_be_compared(&asked.question));
-    side.follows(&Proposes {
+    let proposes = Proposes {
       chat: chat.identity,
       open: asked.iter().map(|asked| asked.number).collect(),
       next: next.map(|asked| asked.number),
@@ -257,7 +257,8 @@ pub fn follows_what_is_proposed(known: Known, side: Side, pages: Pages) -> Effec
       turn: chat.turn.get(),
       outlives_turn: decided.is_some_and(|decided| outlives_the_turn(&chat, &decided.asked.who)),
       is_written_in: pages.is_somebody_writing_in(&chat),
-    });
+    };
+    pages.lose_the_keys_if_hidden(&chat, || side.follows(&proposes));
   })
 }
 

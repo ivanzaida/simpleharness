@@ -19,7 +19,6 @@ pub struct Sum {
 }
 
 impl Sum {
-  /// Without anything to say it takes no room.
   pub(super) fn drawn(&self) -> Option<Element> {
     let note = self.note.as_deref().filter(|note| !note.is_empty());
     let lines = self.lines.filter(|lines| lines.added + lines.removed > 0);

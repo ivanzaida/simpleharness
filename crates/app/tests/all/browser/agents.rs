@@ -1553,6 +1553,67 @@ fn browser_agent_page_comes_to_the_front_once_nobody_has_to_decide() {
   assert!(window.screen.is_there("close-proposed"));
   window.shows(IMPORT, &who("Codex"));
   assert!(window.screen.is_there("browser-page"), "nobody has to decide about it");
+
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.desk.side.bring_back();
+  super::waits_for_approval(&stage, &mut window.screen);
+  window.shows(IMPORT, &who("Codex"));
+  let opened = window.screen.desk.side.opened().get_untracked();
+  assert!(opened.is_open && opened.shown().is_none(), "it stays empty");
+  assert!(!window.screen.is_there("browser-page"));
+  let page = window.screen.ids("tab-page-").remove(0);
+  assert_eq!(dot(&mut window, &page).as_deref(), Some("New"));
+  let question = window.chat().asked.with_untracked(|asked| asked[0].number);
+  allows(&mut window, question);
+  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(dot(&mut window, &page), None);
+}
+
+#[test]
+fn browser_agent_page_that_goes_with_the_empty_pane_allows_nothing_by_a_key_at_its_tab() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.desk.side.bring_back();
+  super::waits_for_approval(&stage, &mut window.screen);
+  let (page, _) = window.shows(IMPORT, &who("Codex"));
+  let is_at_its_tab = |window: &Beside<'_>| window.screen.focus().is_some_and(|at| at.starts_with("tab-page-"));
+  for _ in 0..60 {
+    if !is_at_its_tab(&window) {
+      window.screen.key("Tab");
+    }
+  }
+  assert!(is_at_its_tab(&window), "{:?}", window.screen.focus());
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.hold_key("Control");
+  page.closes_by_itself();
+  drop(page);
+  window
+    .screen
+    .until("it has closed itself", |_| stage.web().pages().is_empty());
+  window.screen.settle();
+  assert!(!window.screen.desk.side.opened().get_untracked().is_open);
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.key("Ctrl+Enter");
+  window.screen.settle();
+  let answers = stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(()));
+  assert!(answers.is_empty(), "{:?}", window.screen.focus());
+}
+
+#[test]
+fn browser_agent_change_waits_behind_the_empty_pane_over_the_chat() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(740, 900);
+  window.screen.settle();
+  window.screen.desk.side.bring_back();
+  window.screen.settle();
+  let question = wants_to_edit(&mut window, "e1");
+  assert!(!window.screen.desk.side.shows(&Pane::Proposed { question }));
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+  window.screen.click("tab-proposed");
+  window.screen.settle();
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
 }
 
 #[test]
@@ -1571,6 +1632,27 @@ fn browser_agent_lets_a_change_wait_behind_the_page_in_which_one_writes() {
   window.screen.settle();
   assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
   assert_eq!(dot(&mut window, "tab-proposed"), None);
+}
+
+#[test]
+fn browser_agent_change_that_comes_before_a_page_is_not_allowed_by_a_key_for_it() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  window.screen.click("browser-reload");
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.hold_key("Control");
+  let question = wants_to_edit(&mut window, "e1");
+  assert!(window.screen.desk.side.shows(&Pane::Proposed { question }));
+  window.screen.wait(Duration::from_secs(1));
+  let answers = || stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(())).len();
+  window.screen.key("Ctrl+Enter");
+  window.screen.let_go_of("Control");
+  window.screen.settle();
+  assert_eq!(answers(), 0);
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.key("Ctrl+Enter");
+  window.screen.settle();
+  assert_eq!(answers(), 1, "one has seen it meanwhile");
 }
 
 #[test]

@@ -81,11 +81,18 @@ impl From<PaneTabs> for Element {
   }
 }
 
-type FocusIsIn = Arc<Mutex<Option<Arc<str>>>>;
+type FocusIsIn = Arc<Mutex<Option<Focused>>>;
+
+#[derive(Clone)]
+struct Focused {
+  key: Arc<str>,
+  keeps_ctrl_enter: bool,
+}
 
 const THE_OTHERS: &str = "";
 
 struct Drawn {
+  keys: Keys,
   row: ElementRef,
   width: Signal<f32>,
   more: Handle,
@@ -107,7 +114,12 @@ impl Drawn {
 
   fn has_lost_the_focus(&self, is_there: impl Fn(&str) -> bool) -> bool {
     let mut focus_is_in = self.focus_is_in.lock().unwrap_or_else(PoisonError::into_inner);
-    focus_is_in.take_if(|key| !is_there(key)).is_some()
+    let gone = focus_is_in.take_if(|focused| !is_there(&focused.key));
+    // Ctrl can be down already, and its Enter would go on to the chat from wherever the focus is now.
+    if gone.as_ref().is_some_and(|gone| gone.keeps_ctrl_enter) {
+      self.keys.have_lost_what_they_were_for();
+    }
+    gone.is_some()
   }
 }
 
@@ -121,6 +133,7 @@ impl Component for Drawn {
       move |rect| set(&width, rect.width)
     });
     Self {
+      keys: Keys::of(ctx),
       row,
       width,
       more: Handle::new(ctx),
@@ -213,7 +226,11 @@ impl Component for Drawn {
         let button = self.more.on(button).id(format!("more-{id}")).mount(ctx);
         let dot = dot.map(|dot| dot.over_symbol((Space::Xs.px(), ABOVE_THE_SYMBOL), SYMBOL));
         let button = Row::new().flex_shrink(0.0).child(button).with_children(dot);
-        Some(tells_where_the_focus_is(button, &self.focus_is_in, &THE_OTHERS.into()).key("others"))
+        let others = Focused {
+          key: THE_OTHERS.into(),
+          keeps_ctrl_enter: false,
+        };
+        Some(tells_where_the_focus_is(button, &self.focus_is_in, &others).key("others"))
       }
     };
     let lines = hidden.iter().map(|at| {
@@ -277,6 +294,10 @@ impl Component for Drawn {
       .child(Column::new().key("between").flex(1.0))
       .child(buttons.key("buttons"))
   }
+
+  fn on_unmounted(&self) {
+    self.has_lost_the_focus(|_| false);
+  }
 }
 
 fn that_fit(widths: &[f32], front: usize, room: f32, more: f32) -> Vec<usize> {
@@ -299,18 +320,18 @@ fn that_fit(widths: &[f32], front: usize, room: f32, more: f32) -> Vec<usize> {
   shown
 }
 
-fn tells_where_the_focus_is(row: Row, focus_is_in: &FocusIsIn, key: &Arc<str>) -> Row {
-  let [comes, goes] = [(); 2].map(|()| (focus_is_in.clone(), key.clone()));
+fn tells_where_the_focus_is(row: Row, focus_is_in: &FocusIsIn, here: &Focused) -> Row {
+  let [comes, goes] = [(); 2].map(|()| (focus_is_in.clone(), here.clone()));
   row
     .on_focus(move || {
-      let (focus_is_in, key) = &comes;
-      *focus_is_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(key.clone());
+      let (focus_is_in, here) = &comes;
+      *focus_is_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(here.clone());
     })
     .on_blur(move || {
-      let (focus_is_in, key) = &goes;
+      let (focus_is_in, here) = &goes;
       let mut focus_is_in = focus_is_in.lock().unwrap_or_else(PoisonError::into_inner);
       // The next one may have said already that it has it.
-      focus_is_in.take_if(|now| now == key);
+      focus_is_in.take_if(|now| now.key == here.key);
     })
 }
 
@@ -446,6 +467,6 @@ impl Component for OneTab {
       None => tab.into(),
     };
     let around = Row::new().flex_shrink(1.0).min_width(0.0).max_width(WIDEST);
-    tells_where_the_focus_is(around, &focus_is_in, &key).child(tab)
+    tells_where_the_focus_is(around, &focus_is_in, &Focused { key, keeps_ctrl_enter }).child(tab)
   }
 }

@@ -88,12 +88,13 @@ impl Desk {
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
-    let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
+    let keys = Keys::new(dialogs.clone(), places.in_front().clone());
+    let pages = Pages::new(web, &known, (&side, &places), &keys, clock.clone(), runtime.clone());
     let proposed = asking::follows_what_is_proposed(known.clone(), side.clone(), pages.clone());
     Self(Arc::new(Inner {
       known,
       devices,
-      keys: Keys::new(dialogs.clone(), places.in_front().clone()),
+      keys,
       places,
       side,
       dialogs,
