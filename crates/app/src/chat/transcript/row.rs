@@ -264,6 +264,7 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
     | Item::Under { .. }
     | Item::Bottom(_)
     | Item::RoomBehindTheBox { .. }
+    | Item::RoomForTheName(_)
     | Item::RoomAbove(_) => false,
   }
 }
@@ -286,6 +287,7 @@ pub struct LineRow {
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
   opens: bool,
+  opens_from: Option<f32>,
   work_goes: Mutex<Option<WorkGoes>>,
   has_steps_that_go: Signal<bool>,
   on_steps_gone: Arc<dyn Fn() + Send + Sync>,
@@ -306,7 +308,7 @@ impl Component for LineRow {
     let element = ElementRef::new();
     let is_a_row = !matches!(
       item,
-      Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomAbove(_)
+      Item::Bottom(_) | Item::RoomBehindTheBox { .. } | Item::RoomForTheName(_) | Item::RoomAbove(_)
     );
     let placed = is_a_row.then(|| (item.name(), reading.row_comes(item.name(), &element)));
     let desk = Desk::of(ctx);
@@ -369,6 +371,7 @@ impl Component for LineRow {
     Self {
       line,
       opens,
+      opens_from: reading.takes_the_under_that_opens(&item.name()),
       work_goes: Mutex::new(work_goes),
       has_steps_that_go,
       on_steps_gone,
@@ -463,6 +466,13 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
+        let row = match self.opens_from {
+          Some(high) => {
+            let row = unfolds("opens", Some(row.into())).comes(Some(Shown { high, seen: 0.0 }));
+            Column::new().width(ALL).child(row)
+          }
+          None => row,
+        };
         return dims(self.with_the_steps_that_go(&props.of, *above, row)).ref_element(self.element.clone());
       }
       Item::Unread(row, asking, held) => {
@@ -486,7 +496,9 @@ impl Component for LineRow {
           .with_children(keeps_clear)
           .ref_element(self.element.clone());
       }
-      Item::Bottom(height) | Item::RoomAbove(height) => return Column::new().width(ALL).height(*height),
+      Item::Bottom(height) | Item::RoomForTheName(height) | Item::RoomAbove(height) => {
+        return Column::new().width(ALL).height(*height);
+      }
       Item::RoomBehindTheBox { more } => {
         return Column::new()
           .width(ALL)

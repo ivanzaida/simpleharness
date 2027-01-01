@@ -18,6 +18,7 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told;
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_link::woken::Untold;
+use simpleharness_ui::explained::Explained;
 
 use crate::chat::approval::can_be_compared;
 use crate::story::context::Contexts;
@@ -27,7 +28,7 @@ use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, AtWork, CompactsEnd, Does, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
+use crate::story::{Asked, AtWork, CompactsEnd, Does, Key, Line, OfTask, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -86,7 +87,7 @@ impl SoFar {
   }
 
   fn untold(&mut self, untold: Vec<Untold>) {
-    self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold));
+    self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold, |of| self.chat.words_of(of)));
     self.untold = untold;
     self.chat.mail_waits(&self.untold, &self.not_read_there);
   }
@@ -296,6 +297,14 @@ impl Chat {
     }
   }
 
+  fn words_of(&self, of: &OfTask) -> Option<Explained> {
+    let lane = match of.helper {
+      None => &self.lane,
+      Some(helper) => &self.helpers.get(&helper)?.lane,
+    };
+    lane.words_of(&of.call, of.begun, &of.command)
+  }
+
   /// The text of a file that was read is shown nowhere, and there can be hundreds of them.
   fn lighten(&mut self, event: &mut Event) {
     if let News::CameBack { id, back } = &mut event.news
@@ -477,7 +486,8 @@ impl Chat {
         is_meanwhile,
         ..
       } => {
-        let says = Says::Woken(woken.clone());
+        let says = Says::Woken(woken.with_words(|of| self.words_of(of)));
+        let Some(lane) = self.lane(helper) else { return };
         match is_meanwhile {
           true if helper.is_some() => {
             lane.goes_on();

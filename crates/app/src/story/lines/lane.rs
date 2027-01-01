@@ -12,6 +12,7 @@ use simpleharness_link::scripts::Script;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::step::State;
 use simpleharness_ui::under_message::Sum;
 use simpleharness_ui::waiting::Holds;
@@ -22,6 +23,7 @@ use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::programs::Programs;
+use crate::story::steps::words::said;
 use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change, sum};
 use crate::story::{
   Asked, Compacts, CompactsEnd, Does, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan,
@@ -926,7 +928,9 @@ impl Lane {
   }
 
   pub fn runs(&mut self, tasks: &[&Task]) {
-    let own = tasks.iter().filter_map(|task| Some((self.call_of(task)?, *task)));
+    let own = tasks
+      .iter()
+      .filter_map(|task| Some((self.call_of(&task.call, task.begun)?, *task)));
     let own: BTreeMap<usize, &Task> = own.collect();
     let known = mem::take(&mut self.tasks);
     let gone = known.into_iter().filter(|place| !own.contains_key(place));
@@ -948,10 +952,11 @@ impl Lane {
     }
   }
 
-  fn call_of(&self, task: &Task) -> Option<usize> {
-    let calls = self.calls.get(&task.call)?.iter().rev().copied();
+  /// Some agents count their calls anew in each turn.
+  fn call_of(&self, id: &str, begun: u64) -> Option<usize> {
+    let calls = self.calls.get(id)?.iter().rev().copied();
     let mut calls = calls.filter(|place| self.call(*place).is_some_and(|call| call.is("run_command")));
-    match self.turns.partition_point(|turn| turn.at <= task.begun) {
+    match self.turns.partition_point(|turn| turn.at <= begun) {
       0 => calls.next(),
       turn => calls.find(|place| self.items[*place].turn == turn),
     }
@@ -972,6 +977,11 @@ impl Lane {
 
   fn last_with(&self, id: &str) -> Option<usize> {
     self.calls.get(id)?.last().copied()
+  }
+
+  pub fn words_of(&self, id: &str, begun: u64, command: &str) -> Option<Explained> {
+    let call = self.call(self.call_of(id, begun)?)?;
+    said(call).filter(|said| said.command == command)
   }
 
   fn call(&self, place: usize) -> Option<&Call> {

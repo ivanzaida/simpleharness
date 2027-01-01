@@ -221,6 +221,7 @@ fn woken_says(woken: &Woken) -> String {
 }
 
 fn task_says(of: &story::OfTask) -> String {
+  let named = of.said.as_ref().map_or(&*of.command, |said| &said.says);
   match &of.happened {
     Happened::Ended {
       result,
@@ -229,9 +230,9 @@ fn task_says(of: &story::OfTask) -> String {
     } => {
       let result = together(result, words()).unwrap_or_default();
       let failed = if *has_failed { "!" } else { "" };
-      format!("{} has ended, {failed}{result}, {after}", of.command)
+      format!("{named} has ended, {failed}{result}, {after}")
     }
-    Happened::Printed { line, more } => format!("{} has printed {line} and {more} more", of.command),
+    Happened::Printed { line, more } => format!("{named} has printed {line} and {more} more"),
   }
 }
 
@@ -2313,8 +2314,12 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   assert_eq!(explains(step_of(last(&started))), of("npm start", "Codex", "Starts it"));
   chat.calls("o", "task_output", json!({"task": 3}));
   let read = step_of(&running(&told(&chat))[0]).clone();
-  assert_eq!(step_says(&read), "running: Reading the output of `npm start`");
+  assert_eq!(step_says(&read), "running: Reading the output of Starts it");
   assert_eq!(explains(&read), of("npm start", "Codex", "Starts it"));
+  chat.gives("o", "Ready.");
+  assert_eq!(step_says(&last_step(&chat)), "Read the output of Starts it (1 s)");
+  chat.uses("o2", "stop_task", json!({"task": 3}), "It is stopped.");
+  assert_eq!(step_says(&last_step(&chat)), "Stopped Starts it");
 
   let hands_on = json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"});
   chat.calls("e", "delegate", hands_on);
@@ -4509,6 +4514,7 @@ fn of_task(task: u32, printed: &str) -> OfTask {
     who: who("Codex"),
     call: format!("b{task}"),
     command: format!("cargo test {task}"),
+    description: None,
     begun: 1000,
     ended: Some(TaskEnd {
       code: 101,
@@ -4620,6 +4626,83 @@ fn story_tells_a_helper_what_its_tasks_have_done_without_naming_it_again() {
       "It has failed.",
     ]
   );
+}
+
+#[test]
+fn story_names_what_has_woken_an_agent_by_the_words_of_its_command() {
+  let of = |call: &str, begun: u64, command: &str, description: Option<&str>| OfTask {
+    call: call.to_owned(),
+    command: command.to_owned(),
+    description: description.map(str::to_owned),
+    begun,
+    ended: Some(TaskEnd {
+      code: 101,
+      at: begun + 4000,
+      left_running: false,
+    }),
+    ..of_task(1, "")
+  };
+  let run =
+    |command: &str, says: Option<&str>| json!({"command": command, "description": says, "run_in_background": true});
+  let mut chat = begun();
+  let mut turns = Vec::new();
+  // Codex counts its calls anew in each turn.
+  for (command, says) in [
+    ("cargo test", Some("Runs the tests")),
+    ("cargo test", None),
+    ("cargo doc", Some("Writes the pages")),
+  ] {
+    turns.push(chat.at);
+    chat.uses(
+      "a",
+      "run_command",
+      run(command, says),
+      "It runs in the background, as task 1.",
+    );
+    chat.ends(Ended::Done);
+    chat.wait(10);
+    chat.said("Go on");
+    chat.begins(&codex());
+  }
+  let [first, second, third] = turns[..] else {
+    unreachable!()
+  };
+  chat.ends(Ended::Done);
+  for (task, says) in [
+    (of("a", first, "cargo test", None), "Runs the tests"),
+    (of("a", second, "cargo test", None), "cargo test"),
+    (of("a", third, "cargo doc", None), "Writes the pages"),
+    (of("a", third, "cargo fmt", None), "cargo fmt"),
+    (of("gone", first, "cargo test", None), "cargo test"),
+    (of("gone", first, "cargo test", Some("Tests it all")), "Tests it all"),
+    (of("gone", first, "cargo test", Some(" \n")), "cargo test"),
+  ] {
+    let says = format!("{says} has ended, !exit code 101, 4000");
+    let mut story = Story::default();
+    story.take(waiting(chat.entries.clone(), vec![untold(90, task.clone(), None)]));
+    assert_eq!(read(&story.told().lines).last(), Some(&says), "before it is told");
+    let mut woken = chat.clone();
+    woken.add(What::Woken(vec![task.into()]));
+    assert_eq!(lines(&woken).last(), Some(&says));
+  }
+
+  chat.begins(&codex());
+  chat.calls(
+    "d1",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  hands(&mut chat, 1, "d1", "docs");
+  chat.as_helper(1, |chat| {
+    chat.calls("a", "run_command", run("cargo test", Some("Its own tests")))
+  });
+  let its = OfTask {
+    who: helper("DeepSeek", "Codex", 1),
+    ..of("a", chat.at, "cargo test", None)
+  };
+  chat.helps(1, HelperNews::Woken(vec![its]));
+  let its = read(&told(&chat).helpers[0].lines);
+  assert_eq!(its.last().unwrap(), "Its own tests has ended, !exit code 101, 4000");
 }
 
 #[test]

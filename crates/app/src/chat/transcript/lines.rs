@@ -9,6 +9,7 @@ use lurq::core::{ElementRef, Memo, RectObserver};
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use simpleharness_link::chat::{Goes, Waiting};
+use simpleharness_ui::chat::BYLINE;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::motion::HoldsStill;
 use simpleharness_ui::step::Thought;
@@ -101,6 +102,8 @@ pub enum Item {
     more: f32,
   },
   RoomAbove(f32),
+  /// Below what is not told yet. What follows is not to move when the name of the agent comes there.
+  RoomForTheName(f32),
 }
 
 impl Item {
@@ -115,6 +118,7 @@ impl Item {
       | Self::Unread(..)
       | Self::Bottom(_)
       | Self::RoomBehindTheBox { .. }
+      | Self::RoomForTheName(_)
       | Self::RoomAbove(_) => None,
     }
   }
@@ -133,6 +137,7 @@ impl Item {
       | Self::LeavingPlan(_)
       | Self::Bottom(_)
       | Self::RoomBehindTheBox { .. }
+      | Self::RoomForTheName(_)
       | Self::RoomAbove(_) => None,
     }
   }
@@ -149,6 +154,7 @@ impl Item {
       | Self::LeavingPlan(_)
       | Self::Bottom(_)
       | Self::RoomBehindTheBox { .. }
+      | Self::RoomForTheName(_)
       | Self::RoomAbove(_) => None,
     }
   }
@@ -165,6 +171,7 @@ impl Item {
       Self::Bottom(_) => "bottom".to_owned(),
       Self::RoomBehindTheBox { .. } => "covered".to_owned(),
       Self::RoomAbove(_) => "room-above".to_owned(),
+      Self::RoomForTheName(_) => "room-for-the-name".to_owned(),
     }
   }
 
@@ -189,7 +196,7 @@ impl Item {
       Self::LeavingPlan(leaves) => leaves.from.high,
       Self::Under { above, .. } => above + HIGH,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
-      Self::Bottom(height) | Self::RoomAbove(height) => *height,
+      Self::Bottom(height) | Self::RoomAbove(height) | Self::RoomForTheName(height) => *height,
       Self::RoomBehindTheBox { more } => {
         more + reading.covered_below().get_untracked() + reading.laid_out_room().height()
       }
@@ -234,6 +241,7 @@ impl PartialEq for Item {
       (Self::LeavingPlan(one), Self::LeavingPlan(two)) => Arc::ptr_eq(one, two),
       (Self::Bottom(one), Self::Bottom(two))
       | (Self::RoomAbove(one), Self::RoomAbove(two))
+      | (Self::RoomForTheName(one), Self::RoomForTheName(two))
       | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
       (
         Self::Line {
@@ -377,6 +385,7 @@ fn items(
   let mut items = Vec::with_capacity(lines.len() + 2);
   let mut reply: Option<Reply> = None;
   let (mut woken_before, mut mail_before) = (false, false);
+  let mut for_the_name = None;
   let mut behind = 0;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::OwnMessage(_) | Says::Agent { .. });
@@ -391,6 +400,8 @@ fn items(
         } | Says::GoesOnFrom { .. }
       )
       || matches!(&line.says, Says::Compacts(compacts) if !compacts.in_turn);
+    let goes_on = reply.as_ref().and_then(Reply::agent_that_goes_on);
+    let is_told_in_the_turn = goes_on.is_some_and(|agent| is_told_to(line, agent));
     if is_block {
       let reply = reply.take().filter(|reply| !reply.has_its_row);
       items.extend(reply.and_then(|reply| reply.row_below()));
@@ -403,6 +414,8 @@ fn items(
       Some(item) if is_block => item.below_its_row().unwrap_or(match &line.says {
         // The reply above it goes on, so it has no row that the room would be for.
         Says::OwnMessage(own) if own.is_meanwhile => BETWEEN_PARTS,
+        Says::You { is_meanwhile: true, .. } if goes_on.is_some() => BETWEEN_PARTS,
+        Says::Woken(_) if is_told_in_the_turn => BETWEEN_PARTS,
         _ => BETWEEN_BLOCKS,
       }),
       Some(_) => BETWEEN_PARTS,
@@ -468,6 +481,12 @@ fn items(
       });
     }
     (woken_before, mail_before) = (is_woken, ends_with_mail(line));
+    if !is_the_plan_at_work(line) {
+      for_the_name = matches!(line.key, Key::Untold(_)).then_some(match is_told_in_the_turn {
+        true => Space::Lg.px() + BYLINE,
+        false => BETWEEN_BLOCKS + ROW,
+      });
+    }
   }
   let head = reply.as_ref().map(|reply| reply.byline.key);
   let is_named = reply.is_some();
@@ -476,6 +495,8 @@ fn items(
   let mut read = shown(stands.at_work, &|| !stands.is_unfolded, head);
   read.retain(|(first, _)| *first >= behind);
   let plan = items.pop_if(|item| stands.works && matches!(item, Item::Line { line, .. } if is_the_plan_at_work(line)));
+  let for_the_name = for_the_name.filter(|_| stands.works);
+  items.extend(for_the_name.map(Item::RoomForTheName));
   items.extend(read.into_iter().flat_map(|(_, items)| items));
   if let Some(live) = stands.live {
     items.extend(words(live, head, is_open(live)));
@@ -485,7 +506,7 @@ fn items(
   items.extend(plan);
   // The name of the agent comes above the line, which is not to move for that.
   let above = match items.last() {
-    _ if is_named => BETWEEN_PARTS,
+    _ if is_named || for_the_name.is_some() => BETWEEN_PARTS,
     None => Space::Xl.px() + ROW_OF_A_STEP,
     Some(item) => item.below_its_row().unwrap_or(BETWEEN_BLOCKS) + ROW_OF_A_STEP,
   };
@@ -498,6 +519,13 @@ fn items(
   };
   items.push(Item::Bottom(below));
   items
+}
+
+fn is_told_to(line: &Line, agent: &str) -> bool {
+  let Says::Woken(woken) = &line.says else {
+    return false;
+  };
+  !begins_with_mail(line) && woken.waits_for.as_deref().is_none_or(|own| own == agent)
 }
 
 fn begins_with_mail(line: &Line) -> bool {
@@ -534,7 +562,14 @@ struct Reply<'l> {
   has_its_row: bool,
 }
 
-impl Reply<'_> {
+impl<'l> Reply<'l> {
+  fn agent_that_goes_on(&self) -> Option<&'l str> {
+    match &self.byline.says {
+      Says::Agent { by, ended: None, .. } => Some(&by.agent),
+      _ => None,
+    }
+  }
+
   fn row_below(&self) -> Option<Item> {
     Some(Item::Under {
       above: BETWEEN_PARTS,

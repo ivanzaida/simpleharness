@@ -222,6 +222,7 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
 fn cover_task(of: &mut OfTask, cover: &Cover) {
   let hide = |text: &mut String| *text = cover(take(text));
   hide(&mut of.command);
+  of.description.iter_mut().for_each(hide);
   of.lines.iter_mut().for_each(hide);
   hide(&mut of.printed);
 }
@@ -487,7 +488,37 @@ pub(super) fn told(memory: &Memory) -> String {
 
 #[cfg(test)]
 mod tests {
+  use simpleharness_link::question::Who;
+
   use super::*;
+
+  #[test]
+  fn memory_hears_of_no_secret_in_a_command_or_its_words() {
+    let of = |command: &str, says: &str| {
+      let of = OfTask {
+        task: 1,
+        who: Who {
+          agent: "Codex".into(),
+          helper_of: None,
+          helper: None,
+          script: None,
+        },
+        call: "a".into(),
+        command: command.into(),
+        description: Some(says.into()),
+        begun: 0,
+        ended: None,
+        lines: Vec::new(),
+        more_lines: 0,
+        printed: String::new(),
+      };
+      What::Woken(vec![of.into()])
+    };
+    let cover: Cover = Arc::new(|text| text.replace("hunter2", "●●●"));
+    let mut told = of("login hunter2", "Signs in with hunter2");
+    cover_what_the_app_tells(&mut told, &cover);
+    assert_eq!(told, of("login ●●●", "Signs in with ●●●"));
+  }
 
   #[test]
   fn memory_is_read_from_what_an_agent_writes() {

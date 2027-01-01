@@ -4,6 +4,7 @@ use std::sync::Arc;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part, Words};
 use simpleharness_ui::step::Word as Drawn;
 
@@ -51,6 +52,13 @@ impl Did {
     })
   }
 
+  pub fn explained(&self) -> Option<&Explained> {
+    self.places.iter().find_map(|(_, word)| match word {
+      Word::Said(explained) => Some(explained),
+      _ => None,
+    })
+  }
+
   /// Between two words of a step is more room than between those of a sentence, so what looks the same is one word.
   fn drawn(&self, (words, clock): (&Words, &Clock), parts: Vec<Part>, helper: Option<&str>) -> Vec<Drawn> {
     let mut drawn = Vec::new();
@@ -73,10 +81,6 @@ impl Did {
         Some(Word::Code(code)) => {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Code(code.clone()));
-        }
-        Some(Word::Command(explained)) => {
-          drawn.extend(whole(&mut plain));
-          drawn.push(Drawn::Command(explained.clone()));
         }
         Some(Word::Said(explained)) => {
           drawn.extend(whole(&mut plain));

@@ -14,7 +14,7 @@ use lurq::ui::{Button, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::tip;
-use crate::explained::scrolls;
+use crate::explained::{Explained, Holder, scrolls};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::joined;
@@ -70,6 +70,7 @@ pub enum Became {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Subject {
   Command(Arc<str>),
+  Said(Explained),
   Helper { name: Arc<str>, agent: Arc<str> },
   File(Arc<str>),
 }
@@ -78,6 +79,14 @@ impl Subject {
   fn name(&self) -> &str {
     match self {
       Self::Command(name) | Self::Helper { name, .. } | Self::File(name) => name,
+      Self::Said(explained) => &explained.says,
+    }
+  }
+
+  fn in_one_line(&self) -> String {
+    match self {
+      Self::Said(explained) => explained.says_in_one_line(),
+      _ => written_out(&joined(self.name())).into_owned(),
     }
   }
 
@@ -85,13 +94,21 @@ impl Subject {
     matches!(self, Self::Command(_))
   }
 
+  fn is_of_a_command(&self) -> bool {
+    matches!(self, Self::Command(_) | Self::Said(_))
+  }
+
   fn drawn_as(&self) -> Type {
-    if self.is_code() { Type::Code } else { Type::Label }
+    match self {
+      Self::Command(_) => Type::Code,
+      Self::Said(_) => Type::Name,
+      Self::Helper { .. } | Self::File(_) => Type::Label,
+    }
   }
 
   fn symbol(&self) -> &'static str {
     match self {
-      Self::Command(_) => "square-terminal",
+      Self::Command(_) | Self::Said(_) => "square-terminal",
       Self::Helper { agent, .. } => agent_symbol(agent),
       Self::File(_) => "lock-open",
     }
@@ -100,6 +117,7 @@ impl Subject {
   fn part(&self) -> &'static str {
     match self {
       Self::Command(_) => "command",
+      Self::Said(_) => "says",
       Self::Helper { .. } => "helper",
       Self::File(_) => "file",
     }
@@ -191,7 +209,7 @@ impl Component for Line {
     let woken = ctx.props::<Woken>().clone();
     let words = Words::of(ctx);
     let mut happened = Said::of(&words, &woken.happened);
-    let (room, name) = (self.width.get(), written_out(&joined(woken.of.name())).into_owned());
+    let (room, name) = (self.width.get(), woken.of.in_one_line());
     let (app, name) = (ctx.app_ref(), wide(ctx.app_ref(), &name, woken.of.drawn_as()));
     let needs = AROUND_TEXTS + name + happened.wide(app);
     if room > 0.0 && needs > room {
@@ -383,28 +401,29 @@ impl Said {
 }
 
 fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
-  let (name, is_code) = (woken.of.name(), woken.of.is_code());
-  let shown = written_out(&joined(name)).into_owned();
+  let (shown, is_of_a_command) = (woken.of.in_one_line(), woken.of.is_of_a_command());
   let is_open = matches!(
     woken.opens,
     Opens::Below { is_open: true } | Opens::Pane { is_open: true }
   );
   let symbol = icon(woken.of.symbol()).size(IconSize::Sm);
-  let symbol = if is_open || !is_code {
+  let symbol = if is_open || !is_of_a_command {
     symbol.color(Shade::Text)
   } else {
     symbol
   };
   let name_id = format!("{}-{}", woken.id, woken.of.part());
   let text = cut(Text::new(&shown).variant(woken.of.drawn_as()).nowrap());
-  let text = if is_code { text } else { text.color(Shade::Text) };
-  let named = whole_under_the_pointer(ctx, &name_id, name, is_code, text, |text, scrolls| {
-    let named = Row::new()
-      .flex_shrink(1.0)
-      .shrink_limit(ShrinkLimit::ContentOr(LEAST))
-      .child(text);
-    can_hold_a_card(&name_id, &shown, named, scrolls)
-  });
+  let text = if is_of_a_command { text } else { text.color(Shade::Text) };
+  let named = match &woken.of {
+    Subject::Said(explained) => {
+      let shown = shown.as_str().into();
+      explained.mount(ctx, &name_id, Holder::Woke { shown }, text)
+    }
+    of => whole_under_the_pointer(ctx, &name_id, of.name(), of.is_code(), text, |text, scrolls| {
+      can_hold_a_card(&name_id, &shown, holder().child(text), scrolls)
+    }),
+  };
   let note = happened.drawn(ctx, &format!("{}-note", woken.id));
   let inside = [symbol.into(), named, note]
     .into_iter()
@@ -420,6 +439,10 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
     on_press: (woken.opens != Opens::Nothing).then(|| Arc::new(move || on_press(Press::Opens)) as _),
   };
   frame.around(ctx, inside)
+}
+
+pub(crate) fn holder() -> Row {
+  Row::new().flex_shrink(1.0).shrink_limit(ShrinkLimit::ContentOr(LEAST))
 }
 
 fn said_of(words: &Words, untold: &Untold) -> (Arc<str>, Option<Arc<str>>) {
