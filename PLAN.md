@@ -881,8 +881,9 @@ What the screens share:
     to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
   - If the chat is compacted right after a turn, the notice of that turn comes once this is over. An agent that could not do it after your
     `/compact` is one that needs you. If the app wanted it, the notice stays that of the turn.
-  - A chat has one notice at most, and a newer one takes its place, but what is only done does not push away a question that still
-    waits. It goes as well when the question is answered in any window, when the next turn begins and when the chat is deleted.
+  - A chat has one notice at most, and a newer one takes its place, but what is only done does not push away one that still
+    needs you. It goes as well when the question is answered in any window, when the next turn begins, when a goal that
+    stood still goes on and when the chat is deleted.
     When the runner ends, a notice that something is done stays there, and one that needs you goes, also that an agent has stopped.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
     `simpleharness://chat/12`. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such

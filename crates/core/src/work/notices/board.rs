@@ -90,6 +90,8 @@ struct Own {
   helpers: HashMap<u32, String>,
   waiting: BTreeMap<u64, Waiting>,
   sight: Sight,
+  /// Work that stands still for another reason than a question, and nobody has seen it.
+  stop: Option<Subject>,
   /// Until it is sure that nothing follows at once.
   over: Option<Subject>,
   compacts_alone: bool,
@@ -131,6 +133,12 @@ pub enum About {
   Done,
   /// The work stands still until the person does something, also after it has failed.
   Needs,
+}
+
+impl Shown {
+  fn needs_the_person(self) -> bool {
+    matches!(self, Self::Question(_) | Self::End(About::Needs))
+  }
 }
 
 impl About {
@@ -191,8 +199,7 @@ impl Board {
 
   /// Of what needs the person, which would stay on the screen with no runner behind it.
   pub fn takes_all_away(&mut self) -> Vec<Act> {
-    let needs = |own: &Own| matches!(own.shown, Shown::Question(_) | Shown::End(About::Needs));
-    let chats = self.chats.iter_mut().filter(|(_, own)| needs(own));
+    let chats = self.chats.iter_mut().filter(|(_, own)| own.shown.needs_the_person());
     chats.filter_map(|(chat, own)| own.takes_away(*chat)).collect()
   }
 
@@ -217,11 +224,11 @@ impl Own {
       Happened::Begins { agent, account } => {
         (self.agent, self.account) = (agent, account);
         self.said = Said::default();
-        self.over = None;
+        (self.over, self.stop) = (None, None);
         // A helper or a command in JavaScript can still wait for an answer, and nobody need have seen that.
         return match self.shown {
           Shown::Question(_) => None,
-          _ => self.shows_newest_question(chat, is_wanted),
+          _ => self.shows_what_waits(chat, is_wanted),
         };
       }
       Happened::Now(Now::Idle) => {
@@ -235,9 +242,14 @@ impl Own {
       Happened::Now(Now::Working | Now::Waiting) | Happened::Deleted => return None,
       Happened::Goal(goal) => {
         self.works_for_goal = goal.as_ref().is_some_and(|goal| goal.state.is_at_work());
-        let over = of_goal(*goal?)?;
+        let stands_still = matches!(goal.as_ref().map(|goal| &goal.state), Some(State::StandsStill(_)));
+        let goes_on = |stop: &Subject| !stands_still && matches!(stop, Subject::GoalStandsStill { .. });
+        let act = self.stop_is_over(chat, goes_on, &is_wanted);
+        let Some(over) = goal.and_then(|goal| of_goal(*goal)) else {
+          return act;
+        };
         self.over = None;
-        return self.shows_end(chat, over, is_told);
+        return self.shows_end(chat, over, is_told).or(act);
       }
       Happened::Entry(entry) => entry,
     };
@@ -270,13 +282,14 @@ impl Own {
           self.goes_out_of_sight(now);
         }
         if let Shown::Question(_) = self.shown {
+          self.stop = None;
           return self.takes_away(chat);
         }
       }
       What::Withdrawn { question } => {
         self.waiting.remove(question);
         if self.shown == Shown::Question(*question) {
-          return self.shows_newest_question(chat, is_wanted);
+          return self.shows_what_waits(chat, is_wanted);
         }
       }
       What::Helped(Helped {
@@ -315,6 +328,10 @@ impl Own {
           why: why.clone(),
         });
       }
+      What::Compacted(Compacted::Memory(_)) => {
+        let is_it = |stop: &Subject| matches!(stop, Subject::NotSummedUp { .. });
+        return self.stop_is_over(chat, is_it, is_wanted);
+      }
       What::Runs { name, whose, .. } => {
         let (name, whose) = (name.clone(), whose.clone());
         let run = entry.number;
@@ -342,7 +359,7 @@ impl Own {
     for waiting in self.waiting.values_mut() {
       (waiting.is_unseen, waiting.since) = (false, now);
     }
-    self.over = None;
+    (self.over, self.stop) = (None, None);
     self.takes_away(chat)
   }
 
@@ -388,20 +405,44 @@ impl Own {
     is_wanted(About::Needs).then(|| self.shows(chat, Shown::Question(number), asks))
   }
 
-  fn shows_newest_question(&mut self, chat: ChatId, is_wanted: impl Fn(About) -> bool) -> Option<Act> {
+  fn shows_what_waits(&mut self, chat: ChatId, is_wanted: impl Fn(About) -> bool) -> Option<Act> {
+    if !is_wanted(About::Needs) {
+      return self.takes_away(chat);
+    }
     let mut unseen = self.waiting.iter().filter(|(_, waiting)| waiting.is_unseen);
-    let newest = unseen.next_back().filter(|_| is_wanted(About::Needs));
-    match newest.map(|(number, waiting)| (*number, waiting.asks.clone())) {
-      Some((number, asks)) => Some(self.shows(chat, Shown::Question(number), asks)),
+    let question = unseen.next_back();
+    let question = question.map(|(number, waiting)| (Shown::Question(*number), waiting.asks.clone()));
+    let stop = || Some((Shown::End(About::Needs), self.stop.clone()?));
+    match question.or_else(stop) {
+      Some((shown, what)) => Some(self.shows(chat, shown, what)),
       None => self.takes_away(chat),
     }
   }
 
-  /// What is only done does not push away the notice of a question that still waits.
+  fn stop_is_over(
+    &mut self,
+    chat: ChatId,
+    is_it: impl Fn(&Subject) -> bool,
+    is_wanted: impl Fn(About) -> bool,
+  ) -> Option<Act> {
+    self.stop.take_if(|stop| is_it(stop))?;
+    match self.shown {
+      Shown::End(About::Needs) => self.shows_what_waits(chat, is_wanted),
+      _ => None,
+    }
+  }
+
+  /// What is only done does not push away the notice of what still needs the person.
   fn shows_end(&mut self, chat: ChatId, what: Subject, is_told: impl Fn(About) -> bool) -> Option<Act> {
     let about = what.about();
-    let is_pushed_back = about == About::Done && matches!(self.shown, Shown::Question(_));
-    (is_told(about) && !is_pushed_back).then(|| self.shows(chat, Shown::End(about), what))
+    let is_pushed_back = about == About::Done && self.shown.needs_the_person();
+    if !is_told(about) || is_pushed_back {
+      return None;
+    }
+    if about == About::Needs {
+      self.stop = Some(what.clone());
+    }
+    Some(self.shows(chat, Shown::End(about), what))
   }
 
   fn shows(&mut self, chat: ChatId, shown: Shown, what: Subject) -> Act {
@@ -503,6 +544,31 @@ mod tests {
     fn ends(&mut self, ended: Ended) -> Option<Act> {
       assert_eq!(self.enters(What::Ended(ended)), None, "something may follow");
       self.happens(Happened::Now(Now::Idle))
+    }
+
+    fn hears_of_a_script(&mut self) -> Option<Act> {
+      self.enters(What::Runs {
+        called: None,
+        name: "winter".into(),
+        whose: Whose::Person,
+        file: String::new(),
+        text: String::new(),
+      });
+      let (run, title, text) = (self.last, "Winter".into(), "It snows.".into());
+      let what = ScriptNews::Notice { title, text };
+      self.enters(What::OfScript { run, what })
+    }
+
+    fn goal_is(&mut self, state: State) -> Option<Act> {
+      let goal = Goal {
+        condition: "All pass".into(),
+        check: Default::default(),
+        state,
+        worked: 0,
+        since: None,
+        last: None,
+      };
+      self.happens(Happened::Goal(Some(goal.into())))
     }
 
     fn looks(&mut self, window: u64, chat: Option<ChatId>) -> Option<Act> {
@@ -759,20 +825,7 @@ mod tests {
       assert_eq!(told.happens(Happened::Now(Now::Waiting)), None);
     }
 
-    told.enters(What::Runs {
-      called: None,
-      name: "winter".into(),
-      whose: Whose::Person,
-      file: String::new(),
-      text: String::new(),
-    });
-    let (run, title, text) = (told.last, "Winter".into(), "It snows.".into());
-    let what = ScriptNews::Notice { title, text };
-    assert_eq!(
-      told.enters(What::OfScript { run, what }),
-      None,
-      "the question still waits"
-    );
+    assert_eq!(told.hears_of_a_script(), None, "the question still waits");
     assert!(told.ends(Ended::Failed(failure())).is_some());
     assert_eq!(told.begins(), shows_it(), "the other one has taken its place");
     assert_eq!(told.enters(What::Withdrawn { question: of_routes }), TAKES_AWAY);
@@ -782,6 +835,50 @@ mod tests {
     told.looks(1, None);
     assert_eq!(told.begins(), None, "somebody has seen it");
     assert_eq!(told.ends(Ended::Done), shows_done(""));
+  }
+
+  #[test]
+  fn notice_that_work_stands_still_stays_until_it_goes_on_or_is_seen() {
+    let stopped = |told: &mut Chat| told.ends(Ended::Failed(failure()));
+    let not_summed_up = |told: &mut Chat| {
+      told.enters(compacts(false));
+      told.enters(What::Compacted(Compacted::Failed(failure())));
+      told.happens(Happened::Now(Now::Idle))
+    };
+    let goal_stands_still = |told: &mut Chat| told.goal_is(State::StandsStill(Why::NoProgress));
+    let all: [fn(&mut Chat) -> Option<Act>; 3] = [stopped, not_summed_up, goal_stands_still];
+    for stands_still in all {
+      let mut told = Chat::new();
+      told.begins();
+      let shown = stands_still(&mut told);
+      assert!(matches!(&shown, Some(Act::Show(_, what)) if what.about() == About::Needs));
+      assert_eq!(told.hears_of_a_script(), None, "it still stands still");
+      let (question, asks) = told.asks("One?");
+      assert_eq!(asks, shows_question("One?"));
+      assert_eq!(told.enters(What::Withdrawn { question }), shown, "nobody has seen it");
+      assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
+      told.looks(1, None);
+      assert!(told.hears_of_a_script().is_some());
+
+      stands_still(&mut told);
+      assert_eq!(told.begins(), TAKES_AWAY);
+      assert_eq!(told.ends(Ended::Done), shows_done(""));
+    }
+
+    let mut told = Chat::new();
+    told.begins();
+    goal_stands_still(&mut told);
+    assert_eq!(told.goal_is(State::Checking), TAKES_AWAY);
+    assert!(told.goal_is(State::Reached).is_some());
+    goal_stands_still(&mut told);
+    assert_eq!(told.happens(Happened::Goal(None)), TAKES_AWAY);
+
+    not_summed_up(&mut told);
+    told.enters(compacts(false));
+    assert_eq!(
+      told.enters(What::Compacted(Compacted::Memory(Box::default()))),
+      TAKES_AWAY
+    );
   }
 
   #[test]
