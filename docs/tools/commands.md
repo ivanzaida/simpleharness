@@ -105,7 +105,8 @@ the words of those that they can use here, and never a value.
   message that was planned and the list of them, and for what a [command of your own](../scripts.md) reads of the chat. If the secrets cannot be read, nothing
   of that is sent, and you or the agent are told why. A [worktree](../worktrees.md) gets its name without them, but one that is made
   already keeps the name of its folder and its branch. **What you write yourself goes as it is** to the agent that you write to, but with
-  `[hidden]` to another agent or account with which you try it again. An agent still knows what it has read or written in its
+  `[hidden]` to another agent or account with which you try it again. What you write after a [command of your own](../scripts.md) in
+  JavaScript stands in the chat with `[hidden]`, and only the command gets it as it is. An agent still knows what it has read or written in its
   own session. That of a model that is reached with a key, such as DeepSeek, is saved by the app: there it finds `[hidden]` in what it wrote
   in an earlier turn.
 - **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be

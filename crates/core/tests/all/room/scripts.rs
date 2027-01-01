@@ -16,7 +16,7 @@ use crate::support::program::here;
 
 const FOLDER: &str = "app/.simpleharness/commands";
 
-fn script(uses: &str, body: &str) -> String {
+pub(super) fn script(uses: &str, body: &str) -> String {
   format!(
     "import * as app from 'app';
 export const manifest = {{ api: 1, uses: {{ {uses} }} }};
@@ -30,7 +30,7 @@ export default async () => {{
   )
 }
 
-fn write(office: &Office, name: &str, text: &str) {
+pub(super) fn write(office: &Office, name: &str, text: &str) {
   let file = office.path(&format!("{FOLDER}/{name}.js"));
   fs::create_dir_all(file.parent().unwrap()).unwrap();
   fs::write(file, text).unwrap();
@@ -43,7 +43,7 @@ fn command(office: &Office, name: &str) -> Command {
   }
 }
 
-async fn starts(office: &Office, room: &Room, text: &str) -> Result<(), Refusal> {
+pub(super) async fn starts(office: &Office, room: &Room, text: &str) -> Result<(), Refusal> {
   let name = text[1..].split_whitespace().next().unwrap();
   let message = Message {
     command: Some(command(office, name)),
@@ -59,7 +59,7 @@ async fn asks_to_run(screen: &mut Screen) -> (u64, ToRun) {
   }
 }
 
-async fn allows(room: &Room, screen: &mut Screen, allows: Allows) -> ToRun {
+pub(super) async fn allows(room: &Room, screen: &mut Screen, allows: Allows) -> ToRun {
   let (number, to_run) = asks_to_run(screen).await;
   room.answer(number, Reply::ToRun(allows)).await.unwrap();
   to_run
@@ -75,7 +75,7 @@ fn ended(what: &What) -> Option<ScriptEnded> {
   }
 }
 
-async fn ends(screen: &mut Screen) -> (Vec<String>, ScriptEnded) {
+pub(super) async fn ends(screen: &mut Screen) -> (Vec<String>, ScriptEnded) {
   let seen = screen.until(|what| ended(what).is_some()).await;
   let shown = seen.iter().filter_map(|(_, what)| match what {
     What::OfScript {
@@ -111,7 +111,7 @@ fn whole(change: &FileChange) -> (&str, Option<&str>, Option<&str>) {
   (&change.path, leak(text(&change.before)), leak(text(&change.after)))
 }
 
-const TIDY: &str = "project: { write: ['out.txt'] }";
+pub(super) const TIDY: &str = "project: { write: ['out.txt'] }";
 
 #[tokio::test]
 async fn script_of_a_project_runs_nothing_before_the_yes_and_asks_again_after_each_change() {

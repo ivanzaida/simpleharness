@@ -3,9 +3,11 @@ use simpleharness_link::chat::Message;
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::State;
 use simpleharness_link::helper::MOST_AT_WORK;
+use simpleharness_link::scripts::{Allows, ScriptEnded};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::office::Given;
+use super::scripts::{TIDY, allows, ends, script, starts, write};
 use super::waking::goes_on_as_in_rooms;
 use super::*;
 use crate::support::repository::{commit, git};
@@ -689,4 +691,43 @@ async fn secrets_that_could_not_be_read_are_hidden_as_soon_as_they_can() {
   in_time(third).await;
   seen_hidden.cancel();
   screen.done().await;
+}
+
+#[tokio::test]
+async fn no_secret_typed_after_a_command_is_shown_or_saved_and_the_command_gets_it() {
+  let office = Office::new(&[]).await;
+  knows_both(&office).await;
+  let body = "await project.write('out.txt', args.text); await store.set('said', args.text); return args.text;";
+  write(&office, "tidy", &script(TIDY, body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+
+  office.keys.lock(true);
+  let refusal = starts(&office, &room, &both("/tidy {1}")).await.unwrap_err();
+  has(&refusal.told.sentence, "it is locked");
+  assert_eq!(room.chat().newest(), 0);
+  office.keys.lock(false);
+
+  starts(&office, &room, &both("/tidy {1} and {2}")).await.unwrap();
+  let seen = screen.until(|what| matches!(what, What::Runs { .. })).await;
+  let Some((run, What::Runs { text, .. })) = seen.last() else {
+    panic!("{seen:?}")
+  };
+  let shown = "/tidy [hidden] and [hidden]";
+  assert_eq!(text, shown);
+  allows(&room, &mut screen, Allows::Once).await;
+  let (told, how) = ends(&mut screen).await;
+  assert_eq!((told, how), (vec!["[hidden] and [hidden]".into()], ScriptEnded::Done));
+  let written = std::fs::read_to_string(office.path("app/out.txt")).unwrap();
+  assert_eq!(written, both("{1} and {2}"));
+  let listed = office.parts.chats.listed(room.chat().id()).await.unwrap();
+  assert_eq!(listed.title, shown);
+  is_nowhere_saved(&office, &room).await;
+
+  let (back, _) = room.go_back(*run, Default::default()).await.unwrap();
+  assert_eq!(back.text, shown);
+  let before = room.chat().newest();
+  let refusal = starts(&office, &room, &back.text).await.unwrap_err();
+  assert_eq!(refusal.told.key, "script.value_missing");
+  assert_eq!(room.chat().newest(), before);
 }

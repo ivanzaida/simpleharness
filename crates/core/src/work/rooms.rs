@@ -120,7 +120,7 @@ pub struct AtDoor {
   place: Arc<Place>,
   pub given_up: CancellationToken,
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
-  pub called: String,
+  pub called: Option<Message>,
   _servers: Hold,
   _begins: OwnedRwLockReadGuard<()>,
   _pass: Option<Pass>,
@@ -232,7 +232,7 @@ impl Rooms {
     let given_up = place.given_up().clone();
     AtDoor {
       given_up,
-      called: String::new(),
+      called: None,
       _servers: self.parts.servers.hold(chat),
       _begins: place.door.clone().read_owned().await,
       rooms: self.clone(),
@@ -269,7 +269,7 @@ impl Rooms {
     can(place).await?;
     let make = async || {
       if makes_worktree {
-        self.make_worktree(*chat, called, given_up).await?;
+        self.make_worktree(*chat, called.as_ref(), given_up).await?;
       }
       self.make(*chat, given_up).await
     };
@@ -332,7 +332,12 @@ impl Rooms {
     Ok(room)
   }
 
-  async fn make_worktree(&self, id: ChatId, called: &str, given_up: &CancellationToken) -> Result<(), Refusal> {
+  async fn make_worktree(
+    &self,
+    id: ChatId,
+    called: Option<&Message>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     let Parts { chats, worktrees, .. } = &*self.parts;
     let listed = chats.listed(id).await?;
     let wanted = |worktree: &&Worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making);
@@ -342,7 +347,7 @@ impl Rooms {
     let chat = chats.chat(id).await?;
     let next = chat.next_to_send();
     // With `called` it is made for something else, and this may wait.
-    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_empty()) {
+    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_none()) {
       if self.parts.settings.now().account(&by.account).is_none() {
         return Err(refused(told!("account.gone_take_another")));
       }
@@ -673,16 +678,19 @@ async fn hand_on(
 }
 
 /// Nothing if only a cut title is known that can end with half a secret. The worktree then has the number of its chat.
-fn name_of_worktree(listed: String, next: Option<Message>, called: &str, cover: &Cover) -> String {
+fn name_of_worktree(listed: String, next: Option<Message>, called: Option<&Message>, cover: &Cover) -> String {
   let is_of_next = |message: &Message| listed.is_empty() || listed == title(message);
-  if let Some(message) = next.filter(is_of_next) {
-    return title(&Message {
+  let covered = |message: Message| {
+    title(&Message {
       text: cover(message.text),
       ..message
-    });
+    })
+  };
+  if let Some(message) = next.filter(is_of_next) {
+    return covered(message);
   }
   match &*listed {
-    "" => cover(called.into()),
+    "" => called.cloned().map(covered).unwrap_or_default(),
     cut if cut.ends_with('…') => String::new(),
     _ => cover(listed),
   }

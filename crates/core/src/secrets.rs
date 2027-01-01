@@ -74,16 +74,25 @@ impl Secrets {
     self.all().iter().any(|secret| is_same_name(&secret.name, name))
   }
 
+  /// Also those of every project that have the name of one of this project.
+  fn of_project(&self) -> Vec<KeptSecret> {
+    let Some((settings, project)) = &self.of else {
+      return Vec::new();
+    };
+    let mut secrets = settings.now().secrets.clone();
+    secrets.retain(|secret| secret.project.as_ref().is_none_or(|its| its == project));
+    secrets
+  }
+
   /// All that a command of this project can have used, and none counts as used by it. It blocks. `known` has the keys of those
   /// that are hidden already.
   fn hide_all(&self, known: &mut HashSet<String>) -> Result<(), String> {
-    let Some((settings, project)) = &self.of else {
+    let Some((settings, _)) = &self.of else {
       return Ok(());
     };
     let mut failed = None;
-    for secret in &settings.now().secrets {
-      let is_here = secret.project.as_ref().is_none_or(|its| its == project);
-      if !is_here || known.contains(&secret.key) {
+    for secret in self.of_project() {
+      if known.contains(&secret.key) {
         continue;
       }
       match settings.value_of(&secret.id) {
@@ -102,6 +111,27 @@ impl Secrets {
       }
     }
     failed.map_or(Ok(()), Err)
+  }
+
+  /// It blocks.
+  fn count_as_used_if_in(&self, text: &str) -> Result<(), String> {
+    let Some((settings, _)) = &self.of else {
+      return Ok(());
+    };
+    for secret in self.of_project() {
+      let value = match settings.value_of(&secret.id) {
+        Ok(value) => value,
+        // The person has just removed it.
+        Err(why) if why.key == "secret.gone" => continue,
+        Err(why) => return Err(why.whole().sentence),
+      };
+      let alone = Hidden::default();
+      alone.add_any(&value);
+      if alone.finds_something(text) {
+        self.hidden.add_any(&value);
+      }
+    }
+    Ok(())
   }
 
   /// Each once, in the order in which they are named.
@@ -198,6 +228,19 @@ impl Covers {
       covers.secrets.hide_all(&mut known)
     });
     read.await.unwrap_or_else(|_| {
+      Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
+    })
+  }
+
+  /// A command gets the text as it is, so what it shows, keeps or runs hides the secrets in there as if it had used them.
+  pub async fn are_given_in(self: &Arc<Self>, text: &str) -> Result<(), String> {
+    self.read().await?;
+    if !self.whole().finds_something(text) {
+      return Ok(());
+    }
+    let (secrets, text) = (self.secrets.clone(), text.to_owned());
+    let counted = spawn_blocking(move || secrets.count_as_used_if_in(&text));
+    counted.await.unwrap_or_else(|_| {
       Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
     })
   }
