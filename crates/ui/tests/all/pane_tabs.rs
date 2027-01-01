@@ -183,11 +183,13 @@ fn pane_tabs_have_a_dot_for_what_waits_behind() {
 
   for scale in [1.0, 1.5] {
     let now = Signal::new(all.clone());
-    let mut screen = shows((520.0 * scale) as u32, &now);
+    let mut screen = shows(520, &now);
     screen.resize((520.0 * scale) as u32, (400.0 * scale) as u32);
     screen.scale(scale);
+    screen.reduce_motion();
     screen.settle();
-    screen.click("more-pane");
+    let (x, y) = screen.bounds("more-pane").center();
+    screen.click_at(x * scale, y * scale, MouseButton::Left, 1);
     screen.settle();
     let without = all_but_dots(&screen);
     now.set(with_dots(&all, &[needs, new]));

@@ -1818,7 +1818,7 @@ fn browser_agent_page_comes_to_the_front_after_the_question_about_closing() {
   const FARES: &str = "http://localhost:3000/";
   const WAY_BACK: &str = "the way back";
   type Does = fn(&mut Beside<'_>);
-  // Its tab is among those that do not fit.
+  // Not every tab fits, so some are chosen without a press on them.
   let the_empty_page: Does = |window| {
     let chat = window.chat();
     let pages = window.screen.desk.pages.of(&chat).tabs().get_untracked();
@@ -1839,7 +1839,7 @@ fn browser_agent_page_comes_to_the_front_after_the_question_about_closing() {
   };
   let the_change_to_be_allowed: Does = |window| {
     let question = wants_to_edit(window, "e2");
-    window.screen.click("tab-proposed");
+    window.screen.desk.side.goes_to(Pane::Proposed { question });
     window.screen.settle();
     allows(window, question);
   };
