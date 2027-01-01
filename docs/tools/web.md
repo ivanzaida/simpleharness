@@ -270,9 +270,10 @@ If the page asks you something by itself, or you stay in a field, the chat waits
 dot and the notice of Windows, until the page has its answer or you have left it. Once you take the page over the chat asks nothing about
 it, for then the agent goes on only when you give it back.
 
-On a Mac the page is one of WebKit, and all of this holds there as well, with two differences. `Control+a` goes to the beginning of the
+On a Mac the page is one of WebKit, and all of this holds there as well, with three differences. `Control+a` goes to the beginning of the
 line there, as in every app of the Mac, and `ControlOrMeta+a` selects all. A page never asks whether it may be left with something
-written in it, so `F5` and a link leave it at once.
+written in it, so `F5` and a link leave it at once. If the address
+names a place in the page, such as `#today`, an agent that loads it anew comes to its beginning, for only so is no form sent again.
 
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
 All pages that agents of one chat open there, those of its helpers too, share their cookies and sign-ins, also with the pages of servers

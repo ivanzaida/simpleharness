@@ -107,8 +107,9 @@ page.eval("document.forms[0].submit()"); // it is posted to `/stays#in`
 page.reload(); // `on_request` hears of no `Request::Resend`, and the server gets a second POST
 ```
 
-Mend: leave `FormResubmitted` out in `stays` as well. Until then `browser_real_loads_a_place_again_without_sending_the_form_again` is
-ignored on a Mac.
+Mend: leave `FormResubmitted` out in `stays` as well. Until then what an agent loads again there goes to the address without its place,
+by `may_send_a_form_unasked` in `crates/app/src/web/system/engine/mac.rs`. A person's own reload is not kept from it,
+so `browser_real_loads_a_place_again_without_sending_the_form_again` is ignored on a Mac.
 
 ## Mended in 0.91.0
 

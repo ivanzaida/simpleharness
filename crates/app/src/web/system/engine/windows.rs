@@ -78,6 +78,10 @@ pub fn tell_the_theme(page: &WebPage, theme: Theme) {
   drop(page.cdp("Emulation.setEmulatedMedia", json!({ "features": features })));
 }
 
+pub fn may_send_a_form_unasked(_address: &str) -> bool {
+  false
+}
+
 /// A browser that does not start for the same reason as before is still in the life that it was in.
 pub fn may_not_start(page: &WebPage, tells: impl FnOnce() + Send + 'static) {
   page.cdp("Page.getNavigationHistory", json!({})).then(move |said| {

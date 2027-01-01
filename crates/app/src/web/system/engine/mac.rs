@@ -201,6 +201,11 @@ pub fn tell_the_theme(_page: &WebPage, theme: Theme) {
   });
 }
 
+/// As the page is loaded again, for a place in it is taken for a move to there: see `docs/lurq-faults.md`.
+pub fn may_send_a_form_unasked(address: &str) -> bool {
+  address.contains('#')
+}
+
 pub fn may_not_start(_page: &WebPage, _tells: impl FnOnce() + Send + 'static) {}
 
 /// Of a step in a frame, or to the same address, WebKit tells nothing. The page answers only once it has begun the step.
