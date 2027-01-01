@@ -15,13 +15,13 @@ use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length, Recipe};
 
 use crate::controls::{ON, icon_button, symbol, tip};
 use crate::dialogs::Dialog;
-use crate::dot::{Dot, on_button};
+use crate::dot::Dot;
 use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::LEAST_OF_A_NAME;
 use crate::sidebar;
 use crate::theme::{NOT_NOW, Shade, Space, Type, height, icon};
-use crate::window::pressable;
+use crate::window::{pressable, pressable_with};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WITHOUT_SIDEBAR: f32 = 108.0;
@@ -345,7 +345,9 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRe
       })
       .mount(ctx);
     // Those at the end come and go, and what is made anew loses the focus.
-    pressable::<D>(on_button(dot, drawn, (height::ROW, SYMBOL))).key(name)
+    let around = (height::ROW - SYMBOL) / 2.0;
+    let dot = dot.map(|dot| dot.over_symbol((around, around), SYMBOL));
+    pressable_with::<D>(drawn, dot).key(name)
   })
 }
 

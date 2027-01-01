@@ -15,7 +15,7 @@ use lurq::ui::{ButtonPart, ButtonSize, Recipe};
 use super::choices::Choice;
 use super::{ALL, in_one_line, line};
 use crate::controls::{Tipped, focus, icon_button, plain, symbol, tip};
-use crate::dot::{Dot, on_symbol};
+use crate::dot::Dot;
 use crate::i18n::Words;
 use crate::keys::{Keys, Stroke};
 use crate::menu::{Handle, item, menu};
@@ -25,6 +25,7 @@ use crate::theme::{Radius, Shade, Space, Type, height};
 
 const WIDEST: f32 = 160.0;
 const SYMBOL: f32 = 14.0;
+const ABOVE_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
 const IN_MENU: f32 = 16.0;
 const CROSS: f32 = 14.0;
 const AROUND_THE_NAME: f32 = 4.0 * Space::Sm.px() + SYMBOL + CROSS;
@@ -205,21 +206,23 @@ impl Component for Drawn {
         let arrows = symbol("chevrons-right").size(IconSize::Sm);
         let button = plain(&words.number(hidden.len()))
           .size(ButtonSize::Sm)
-          .leading(on_symbol(dot, arrows, SYMBOL))
+          .leading(arrows)
           .style(ButtonPart::Root, |root| root.padding_x(Space::Xs))
           .style(ButtonPart::Label, |label| label.typography(Type::Label))
           .rules(&rules)
           .tooltip(tip(&label));
         let button = self.more.on(button).id(format!("more-{id}")).mount(ctx);
-        let button = Row::new().flex_shrink(0.0).child(button);
+        let dot = dot.map(|dot| dot.over_symbol((Space::Xs.px(), ABOVE_THE_SYMBOL), SYMBOL));
+        let button = Row::new().flex_shrink(0.0).child(button).with_children(dot);
         Some(tells_where_the_focus_is(button, &self.focus_is_in, &THE_OTHERS.into()).key("others"))
       }
     };
     let lines = hidden.iter().map(|at| {
       let (tab, on_press) = (&tabs[*at], on_press.clone());
+      let dot = tab.dot.map(|dot| dot.over_symbol((0.0, 0.0), IN_MENU));
       let key = tab.key.clone();
       item(&names[*at])
-        .leading(on_symbol(tab.dot, symbol(tab.symbol), IN_MENU))
+        .leading(Row::new().child(symbol(tab.symbol)).with_children(dot))
         .id(format!("hidden-{key}"))
         .on_select(move || on_press(Press::Front(key.clone())))
     });
@@ -423,11 +426,7 @@ impl Component for OneTab {
           closes_by_key();
         }
       })
-      .child(on_symbol(
-        dot,
-        symbol(sign).size(IconSize::Sm).color(of_the_name),
-        SYMBOL,
-      ))
+      .child(symbol(sign).size(IconSize::Sm).color(of_the_name))
       .child(cut(&name, Type::Label).color(of_the_name).tip(tip_of_the_name))
       .child(cross);
     let tab = match is_front {
@@ -435,7 +434,9 @@ impl Component for OneTab {
       false => tab,
     };
     let tab = match dot {
-      Some(dot) => tab.describe("a11y_description", words.t(dot.says())),
+      Some(dot) => tab
+        .describe("a11y_description", words.t(dot.says()))
+        .child(dot.over_symbol((0.0, ABOVE_THE_SYMBOL), SYMBOL)),
       None => tab,
     };
     let tab: Element = match whole {

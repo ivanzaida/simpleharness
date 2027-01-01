@@ -1110,6 +1110,56 @@ fn approvals_open_no_change_again_that_was_put_away_in_this_turn() {
 }
 
 #[test]
+fn approvals_let_a_change_wait_with_a_dot_where_the_pane_would_lie_over_the_chat() {
+  let stage = in_a_turn();
+  let mut screen = opened(&stage);
+  screen.resize(760, 900);
+  screen.click("message-text");
+  let dot = |screen: &mut Screen<'_>, id: &str| screen.said(id, "a11y_description");
+  let needs = Some("Needs you".to_owned());
+
+  let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
+  assert!(!proposes_something(&screen) && !screen.is_there("place-of-panes"));
+  assert_eq!(dot(&mut screen, "title-bar-panes"), needs);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.desk.side.open(CHANGES);
+  screen.settle();
+  assert_eq!(dot(&mut screen, "tab-proposed"), needs);
+  assert_eq!(dot(&mut screen, "title-bar-panes"), None, "it stands at the tab");
+  screen.click("close-panes");
+  screen.settle();
+  assert_eq!(dot(&mut screen, "title-bar-panes"), needs);
+
+  screen.click("approval-link-0");
+  screen.settle();
+  assert!(shows_change(&screen, first));
+  assert_eq!(dot(&mut screen, "tab-proposed"), None);
+  screen.click("close-panes");
+  screen.settle();
+  assert_eq!(dot(&mut screen, "title-bar-panes"), None, "it was seen");
+
+  answered(&mut screen, first, ONCE);
+  let second = wants_to_edit(&mut screen, "e2", "src/2.rs");
+  assert!(!proposes_something(&screen));
+  assert_eq!(dot(&mut screen, "title-bar-panes"), needs, "it is another one");
+  answered(&mut screen, second, DENIED);
+  assert_eq!(dot(&mut screen, "title-bar-panes"), None, "nothing waits any more");
+
+  screen.resize(1440, 900);
+  screen.desk.side.open(CHANGES);
+  screen.desk.side.enlarge(true);
+  screen.settle();
+  turn_ends(&mut screen);
+  screen.stage.chat(CSV, begins_a_turn);
+  wants_to_edit(&mut screen, "e3", "src/3.rs");
+  assert!(
+    screen.desk.side.is_open(&CHANGES),
+    "large it lies over the chat as well"
+  );
+  assert_eq!(dot(&mut screen, "tab-proposed"), needs);
+}
+
+#[test]
 fn approvals_give_the_pane_of_the_person_back_after_the_turn() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);
@@ -1403,7 +1453,13 @@ fn approvals_lead_on_from_a_change_that_is_closed_before_another_tab() {
     screen.resize(width, 900);
     screen.desk.side.open(CHANGES);
     let question = asked(&mut screen, edit([file("src/a.rs")]));
-    assert!(shows_change(&screen, question));
+    assert_eq!(
+      shows_change(&screen, question),
+      width != 760,
+      "it would lie over the chat"
+    );
+    screen.desk.side.goes_to(Pane::Proposed { question });
+    screen.settle();
     tabs_to(&mut screen, stop);
     screen.key(key);
     screen.settle();

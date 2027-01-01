@@ -560,16 +560,38 @@ fn held_with_a_narrow_window(stage: &Stage) -> Screen<'_> {
   screen
 }
 
+fn has_a_change_from_a_wider_window(screen: &mut Screen<'_>) -> Pane {
+  screen.resize(1200, 760);
+  let change = wants_to_edit(screen.stage);
+  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
+  screen.resize(760, 760);
+  screen.rest();
+  change
+}
+
 #[test]
-fn sliding_moves_nothing_for_a_change_that_opens_by_itself_over_the_chat() {
+fn sliding_moves_nothing_for_a_change_that_has_no_room_beside_the_chat() {
+  let stage = Stage::drawn();
+  let mut screen = held_with_a_narrow_window(&stage);
+  let before = stands(&mut screen);
+  let change = wants_to_edit(&stage);
+  let waits =
+    |screen: &mut Screen<'_>| screen.said("title-bar-panes", "a11y_description").as_deref() == Some("Needs you");
+  screen.until("the change waits", waits);
+  stays(&mut screen, before, "it waits");
+  assert!(!screen.is_there("place-of-panes") && !screen.desk.side.is_open(&change));
+  screen.picture("sliding-change-waits");
+}
+
+#[test]
+fn sliding_moves_nothing_for_a_change_that_opened_by_itself_in_a_wider_window() {
   let stage = Stage::drawn();
   let mut screen = held_with_a_narrow_window(&stage);
   let before = stands(&mut screen);
   assert_eq!(before.1.map(|side| side.is_some()), [false, true]);
 
-  let change = wants_to_edit(&stage);
-  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-  stays(&mut screen, before, "it opens");
+  let change = has_a_change_from_a_wider_window(&mut screen);
+  stays(&mut screen, before, "it is there");
   assert!(screen.is_there("place-of-panes"));
   screen.picture_of_a_moment("sliding-change-beside-details");
   presses(&mut screen, DETAILS);
@@ -590,9 +612,7 @@ fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_cha
   let stage = Stage::drawn();
   let mut screen = held_with_a_narrow_window(&stage);
   let before = stands(&mut screen);
-  let change = wants_to_edit(&stage);
-  screen.until("the change is there", |screen| screen.desk.side.is_open(&change));
-  screen.rest();
+  let change = has_a_change_from_a_wider_window(&mut screen);
   presses(&mut screen, DETAILS);
   screen.rest();
   presses(&mut screen, "helpers");
@@ -616,8 +636,9 @@ fn sliding_moves_nothing_for_a_pane_that_takes_the_place_of_another_over_the_cha
   let opened = stands(&mut screen);
   assert_eq!(opened.1, [None, None], "the person has opened it");
   let change = wants_to_edit(&stage);
-  screen.until("the next is there", |screen| screen.desk.side.is_open(&change));
-  stays(&mut screen, opened, "a change takes its place");
+  screen.until("the next is there", |screen| screen.is_there("tab-proposed"));
+  assert!(screen.desk.side.is_open(&CHANGES));
+  stays(&mut screen, opened, "a change waits behind");
   screen.desk.side.close(&CHANGES);
   screen.after(Duration::ZERO);
   assert!(screen.desk.side.is_open(&change));
