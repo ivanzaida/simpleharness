@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 use std::mem;
-use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -83,6 +82,8 @@ pub struct Screen {
   first: u64,
   /// Grows with everything that changes.
   state: u64,
+  /// Nothing was printed yet. The console clears the screen first, and that would leave an empty line above it.
+  is_untouched: bool,
   last_view: u64,
   views: VecDeque<Arc<Seen>>,
   repaint: Option<Repaint>,
@@ -123,6 +124,7 @@ impl Screen {
       title: String::new(),
       first: 0,
       state: 0,
+      is_untouched: true,
       last_view: 0,
       views: VecDeque::new(),
       repaint: None,
@@ -309,11 +311,20 @@ impl Screen {
     let cut = (1..SECOND_SCREEN.len())
       .rev()
       .find(|length| whole.ends_with(&SECOND_SCREEN[..*length]));
-    self.cut = whole.split_off(whole.len() - cut.unwrap_or(0));
+    let cut = cut.map_or_else(|| whole_letters(&whole), |cut| whole.len() - cut);
+    self.cut = whole.split_off(cut);
     let mut bytes = &*whole;
     while !bytes.is_empty() {
       // One screen counts its lines and the other has none, so nothing may go over the change between them.
-      let change = find(&bytes[1..], SECOND_SCREEN).map_or(bytes.len(), |at| at + 1);
+      let change = match bytes.starts_with(SECOND_SCREEN) {
+        true => bytes.len().min(SECOND_SCREEN.len() + 1),
+        false => find(bytes, SECOND_SCREEN).unwrap_or(bytes.len()),
+      };
+      let clears = bytes
+        .iter()
+        .position(|byte| *byte == b'J')
+        .filter(|_| self.is_untouched);
+      let change = clears.map_or(change, |at| change.min(at + 1));
       if self.was_resized_behind_the_second_screen
         && let Some(rest) = bytes.strip_prefix(LEAVES_SECOND_SCREEN)
         && rest.starts_with(TO_THE_TOP)
@@ -324,7 +335,11 @@ impl Screen {
         self.print_held(rest);
         return;
       }
-      let (piece, rest) = bytes.split_at(change.min(PIECE));
+      let piece = match change > PIECE {
+        true => whole_letters(&bytes[..PIECE]),
+        false => change,
+      };
+      let (piece, rest) = bytes.split_at(piece);
       self.feed_piece(piece);
       bytes = rest;
     }
@@ -372,6 +387,13 @@ impl Screen {
       self.first += (before + added).saturating_sub(after) as u64;
     }
     self.term.scroll_display(Scroll::Bottom);
+    if self.is_untouched {
+      let first = Line(-(after as i32)).0;
+      self.is_untouched = (first..i32::from(self.size.rows)).all(|row| self.text(Line(row)).is_empty());
+      if self.is_untouched {
+        self.term.grid_mut().clear_history();
+      }
+    }
     self.with_transcript(Transcript::goes_up_to_screen);
   }
 
@@ -419,78 +441,70 @@ impl Screen {
   fn repaint(&mut self, painted: &[u8]) {
     let mut theirs = Screen::new(self.size);
     theirs.parser.advance(&mut theirs.term, painted);
-    let fits = self.best_fit(&theirs);
-    self.move_by(fits.moved);
-    self.state += 1;
-    let shows = match (rfind(painted, SHOWS_CURSOR), rfind(painted, HIDES_CURSOR)) {
-      (Some(shows), Some(hides)) => Some(shows > hides),
-      (None, None) => None,
-      (shows, _) => Some(shows.is_some()),
-    };
-    if fits.is_same {
-      let cursor = theirs.term.grid().cursor.clone();
-      let ours = &mut self.term.grid_mut().cursor;
-      ours.point = cursor.point;
-      ours.input_needs_wrap = cursor.input_needs_wrap;
-      ours.template = cursor.template;
-      if let Some(shows) = shows {
-        let code = if shows { SHOWS_CURSOR } else { HIDES_CURSOR };
-        self.parser.advance(&mut self.term, code);
-      }
-      return;
-    }
-    // The console has lost the beginning of this line, and we have not.
+    let (moved, same) = self.best_fit(&theirs);
+    self.move_by(moved);
+    // The console has lost the beginning of the first line and how each was wrapped, and we have not.
     let grid = self.term.grid();
-    let whole: Vec<_> = fits.cut.map(|row| (row, grid[Line(row)].clone())).collect();
+    let kept: Vec<_> = same.into_iter().map(|row| (row, grid[Line(row)].clone())).collect();
     self.parser.advance(&mut self.term, painted);
-    for (row, cells) in whole {
+    self.state += 1;
+    for (row, cells) in kept {
       self.term.grid_mut()[Line(row)] = cells;
     }
   }
 
-  fn best_fit(&self, theirs: &Screen) -> Fit {
+  /// By how much ours has to move, and which of its rows it keeps then.
+  fn best_fit(&self, theirs: &Self) -> (i32, Vec<i32>) {
     let rows = i32::from(self.size.rows);
     let above = -(self.term.grid().history_size() as i32);
-    let their_rows: Vec<_> = (0..rows).map(|row| theirs.text(Line(row))).collect();
+    let trimmed = |screen: &Self, row: i32| {
+      let mut text = screen.text(Line(row));
+      text.truncate(text.trim_end_matches(' ').len());
+      text
+    };
+    let their_rows: Vec<_> = (0..rows).map(|row| trimmed(theirs, row)).collect();
     let cut = (0..rows)
       .find(|row| !theirs.wraps(Line(*row)))
       .map_or(rows, |row| row + 1);
-    let their_cut: String = their_rows[..cut as usize].concat();
+    // Where a wide letter goes to the next row, the console leaves a blank that is no part of the line.
+    let their_cut = their_rows[..cut as usize].concat().replace(' ', "");
     let by_cursor = self.term.grid().cursor.point.line.0 - theirs.term.grid().cursor.point.line.0;
     let first = by_cursor.saturating_sub(rows).max(above);
-    let ours: Vec<_> = (first..by_cursor + 2 * rows).map(|row| self.text(Line(row))).collect();
+    let ours: Vec<_> = (first..by_cursor + 2 * rows).map(|row| trimmed(self, row)).collect();
     let our = |row: i32| ours.get(usize::try_from(row - first).ok()?);
-    let fit = |moved: i32| {
+    let has_end = |moved: i32| {
       let line = moved + cut - 1;
       let is_end_of_line = cut < rows && line >= above && !self.wraps(Line(line));
-      let has_end = is_end_of_line && !their_cut.is_empty() && self.whole_line(line).ends_with(&their_cut);
-      let is_same = |row: i32| {
-        let theirs = &their_rows[row as usize];
-        row < cut && has_end || our(row + moved).map_or(theirs.is_empty(), |ours| ours == theirs)
+      let ours = is_end_of_line.then(|| self.whole_line(line).replace(' ', ""));
+      ours.is_some_and(|ours| !their_cut.is_empty() && ours != their_cut && ours.ends_with(&their_cut))
+    };
+    let same = |moved: i32| -> Vec<i32> {
+      let has_end = has_end(moved);
+      let is_same = |row: &i32| {
+        let theirs = &their_rows[*row as usize];
+        *row < cut && has_end || our(row + moved).map_or(theirs.is_empty(), |ours| ours == theirs)
       };
-      let same = (0..rows).filter(|row| is_same(*row));
-      let (mut all, mut of_text) = (0, 0);
-      for row in same {
-        all += 1;
-        of_text += i32::from(!their_rows[row as usize].is_empty());
-      }
-      (of_text, all, has_end)
+      (0..rows).filter(is_same).collect()
     };
     let places = (first..by_cursor + rows).filter(|moved| *moved >= above);
-    let fits = places.map(|moved| (moved, fit(moved)));
+    let fits = places.map(|moved| (moved, same(moved)));
     // Where nothing tells them apart, such as with empty lines, the cursor does.
-    let best = fits.max_by_key(|(moved, (text, all, _))| (*text, *all, -(moved - by_cursor).abs()));
-    let Some((moved, (_, all, has_end))) = best else {
-      return Fit {
-        moved: 0,
-        is_same: false,
-        cut: 0..0,
-      };
-    };
-    Fit {
-      moved,
-      is_same: all == rows && moved == by_cursor,
-      cut: 0..if has_end { cut } else { 0 },
+    let best = fits.max_by_key(|(moved, same)| {
+      let with_text = same.iter().filter(|row| !their_rows[**row as usize].is_empty());
+      (with_text.count(), same.len(), -(moved - by_cursor).abs())
+    });
+    let (moved, mut same) = best.unwrap_or_default();
+    let has_end = has_end(moved);
+    same.retain(|row| *row < cut && has_end || self.looks_like(row + moved, theirs, *row));
+    (moved, same)
+  }
+
+  /// Of two rows with the same letters.
+  fn looks_like(&self, row: i32, theirs: &Self, their_row: i32) -> bool {
+    let looks = |cell: &Cell| (cell.fg, cell.bg, cell.flags - SPACERS - Flags::WRAPLINE);
+    match (self.cells(Line(row)), theirs.cells(Line(their_row))) {
+      (Some(ours), Some(theirs)) => ours.iter().map(looks).eq(theirs.iter().map(looks)),
+      _ => false,
     }
   }
 
@@ -512,6 +526,7 @@ impl Screen {
       // Only a screen that grows takes lines back, and one that shrinks gives away those below the cursor first.
       let taller = rows.saturating_add(u16::try_from(count).unwrap_or(u16::MAX));
       self.term.resize(cells(taller));
+      self.term.grid_mut().cursor.point.line = Line(0);
       self.term.resize(cells(rows));
     }
   }
@@ -632,7 +647,7 @@ impl Screen {
     };
     let mut pieces: Vec<Piece> = Vec::new();
     for cell in &cells[..shown] {
-      if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+      if cell.flags.intersects(SPACERS) {
         continue;
       }
       let ink = ink(cell);
@@ -682,12 +697,6 @@ impl Screen {
       blinks: style.blinking,
     })
   }
-}
-
-struct Fit {
-  moved: i32,
-  is_same: bool,
-  cut: Range<i32>,
 }
 
 const SPACERS: Flags = Flags::WIDE_CHAR_SPACER.union(Flags::LEADING_WIDE_CHAR_SPACER);
@@ -800,6 +809,15 @@ fn end_of_repaint(held: &[u8]) -> Option<usize> {
   let begins = beginning_of_repaint(held)?;
   held[begins..].starts_with(HIDES_CURSOR).then_some(())?;
   Some(begins + find(&held[begins..], SHOWS_CURSOR)? + SHOWS_CURSOR.len())
+}
+
+/// Without the letter that is cut at the end. The parser (vte 0.15) loses what comes after one that it gets in two parts.
+fn whole_letters(bytes: &[u8]) -> usize {
+  let last = bytes.iter().rposition(|byte| byte & 0xc0 != 0x80).unwrap_or(0);
+  match std::str::from_utf8(&bytes[last..]) {
+    Err(error) if error.error_len().is_none() => last,
+    _ => bytes.len(),
+  }
 }
 
 fn find(bytes: &[u8], sought: &[u8]) -> Option<usize> {

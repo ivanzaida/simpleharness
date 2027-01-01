@@ -16,7 +16,7 @@ mod later;
 mod limits;
 mod made;
 mod naming;
-mod near;
+pub mod near;
 mod notices;
 mod on_screen;
 mod origins;
@@ -25,12 +25,12 @@ mod plans;
 mod programs;
 mod project;
 mod projects;
-mod screen;
+pub mod screen;
 mod scripts;
 mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code, unused_imports)]
-mod stage;
+pub mod stage;
 mod standstill;
 mod storage;
 mod switched;
@@ -59,7 +59,10 @@ use crate::support::keys::MemoryKeys;
 use crate::support::model::Say;
 use crate::support::searchers::Stage;
 
-fn means(agents: Arc<dyn Agents>) -> Means {
+/// For [`Stage::local`](stage::Stage::local).
+pub const WITH_PLAYED_SHELL: usize = 3;
+
+pub fn means(agents: Arc<dyn Agents>) -> Means {
   means_with(agents, Arc::new(MemoryKeys::default()))
 }
 
@@ -100,7 +103,7 @@ fn used_by_nobody() -> computer::Means {
   }
 }
 
-fn project(folder: &Path) -> PathBuf {
+pub fn project(folder: &Path) -> PathBuf {
   let project = folder.join("ferry-times");
   std::fs::create_dir_all(&project).unwrap();
   project
@@ -126,7 +129,8 @@ fn runner_helper_that_serves() {
     return;
   };
   stage::hold_on_to_the_test(port);
-  let means = breaks::means(version, &folder).unwrap_or_else(|| means(Arc::new(OfSettings)));
+  let mut means = breaks::means(version, &folder).unwrap_or_else(|| means(Arc::new(OfSettings)));
+  means.shell = (version == WITH_PLAYED_SHELL).then(|| crate::terminal::played::shell(port));
   let code = program::run(&folder, means, Ok(()));
   exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
 }

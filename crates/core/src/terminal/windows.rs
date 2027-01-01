@@ -15,7 +15,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::Foundation::{
   CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, UNICODE_STRING, WAIT_TIMEOUT,
 };
-use windows_sys::Win32::System::Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole};
+use windows_sys::Win32::System::Console::{
+  COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole, SetConsoleCtrlHandler,
+};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
   CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
@@ -99,6 +101,9 @@ pub fn start(
   let shell = shell.unwrap_or_else(shell_of_the_person);
   let (its_input, input) = pipe()?;
   let (output, its_output) = pipe()?;
+  // Whoever starts us in a group of its own has us ignore Ctrl+C, and the shell with all in it would inherit that.
+  // SAFETY: no function is given.
+  unsafe { SetConsoleCtrlHandler(None, 0) };
   // What ends with us would take along the programs with a window, and without its host nobody would end the others.
   let (pseudo, process, number) = outside_our_job(|| {
     let mut pseudo = HPCON::default();
@@ -223,6 +228,12 @@ impl Console {
       return Ok(*number);
     }
     let number = self.shell.host()?.ok_or(io::ErrorKind::NotFound)?;
+    // All that is in it will be ended, so it must be the one that was made here and never that of somebody else.
+    let is_ours = Process::open(std::process::id())?.host()? == Some(number);
+    let starter = list()?.get(&number).map(|host| host.starter);
+    if is_ours || starter != Some(std::process::id()) {
+      return Err(io::ErrorKind::NotFound.into());
+    }
     let host = Process::open(number)?;
     Ok(self.host.get_or_init(|| (number, host)).0)
   }
@@ -362,10 +373,11 @@ impl Process {
     (done != 0).then(|| u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime))
   }
 
-  /// The number of the console in which it works, and `None` if it is in none. One with a window has the number of another
-  /// program there.
+  /// The number of the console in which it works, and `None` if it is in none. In its first moment, and if it has a window for
+  /// good, a program has the number of its starter there, without the mark.
   fn host(&self) -> io::Result<Option<u32>> {
     const PROCESS_CONSOLE_HOST_PROCESS: i32 = 49;
+    const IS_CONSOLE: usize = 0b01;
     const MARKS: usize = 0b11;
     let mut host = 0_usize;
     // SAFETY: the handle is open, and `host` has the size that is given.
@@ -379,6 +391,7 @@ impl Process {
       )
     };
     match status {
+      0.. if host & IS_CONSOLE == 0 => Ok(None),
       0.. => Ok(u32::try_from(host & !MARKS).ok().filter(|host| *host != 0)),
       status => Err(io::Error::other(format!("status {status:#x}"))),
     }
