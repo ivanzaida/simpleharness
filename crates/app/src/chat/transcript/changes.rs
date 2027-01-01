@@ -15,7 +15,6 @@ pub struct LeavingPlan {
   pub plan: Plan,
   pub is_open: bool,
   pub above: f32,
-  pub below: f32,
   pub from: Shown,
   pub on_gone: Arc<dyn Fn() + Send + Sync>,
   behind: Option<String>,
@@ -26,7 +25,6 @@ struct PlanAtWork {
   key: Key,
   plan: Plan,
   above: f32,
-  below: f32,
   behind: Option<String>,
 }
 
@@ -56,7 +54,6 @@ impl Default for Changes {
 }
 
 impl Changes {
-  /// Comes after all rows know the room that they lend each other, for what comes and goes here has its own with it.
   pub fn follow(&mut self, chat: &OpenChat, reading: &Reading, theme: &Theme, items: &mut Vec<Item>) {
     let gone = self.gone.get();
     let mut now = Before {
@@ -111,7 +108,6 @@ impl Changes {
       plan: plan.plan.clone(),
       is_open: crate::chat::plan::stood_open(chat, plan.key),
       above: plan.above,
-      below: plan.below,
       from: Shown {
         high,
         seen: reading.plan_seen().get().seen,
@@ -131,12 +127,11 @@ fn is_later(text: Key, before: Option<Key>) -> bool {
 
 fn plan_at_work(items: &[Item]) -> Option<PlanAtWork> {
   items.iter().enumerate().rev().find_map(|(at, item)| match item {
-    Item::Line { line, above, below, .. } => match &line.says {
+    Item::Line { line, above, .. } => match &line.says {
       Says::Plan(plan) if plan.works => Some(PlanAtWork {
         key: line.row(),
         plan: plan.clone(),
         above: *above,
-        below: *below,
         behind: at.checked_sub(1).map(|before| items[before].name()),
       }),
       _ => None,
