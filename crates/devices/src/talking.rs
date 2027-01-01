@@ -6,17 +6,19 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use simpleharness_link::devices::{Ask, Line as LineIs, Offered, Reply};
+use simpleharness_link::devices::{Ask, Line as LineIs, Offered, Reply, Updating};
 use simpleharness_link::messages::Messages;
 use simpleharness_link::phone::Phone;
 use simpleharness_link::runner::Way;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use simpleharness_link::wire::is_newer;
 use simpleharness_sealed::code;
 use simpleharness_sealed::keys::Keys;
 use simpleharness_sealed::session::{Opening, Session};
 use simpleharness_sealed::wire::lets_in::{LetsIn, Then};
 use simpleharness_sealed::wire::{GUEST_SAYS, Id, LET_IN, LISTED, OF_A_PHONE, OFFER, PASS, REMOVE, THERE, split};
+use tokio::sync::watch;
 
 use crate::hello::Hello;
 use crate::joins::Welcome;
@@ -24,7 +26,7 @@ use crate::keeper::Keeper;
 use crate::kept::{Device, hex, id_of};
 use crate::line::{Line, LineError};
 use crate::streams::Streams;
-use crate::{Asked, Gives, refuse_here, refusing};
+use crate::{Asked, Gives, Wanted, refuse_here, refusing};
 
 /// Before what the one says who has begun a session, and before the answers of the other. Each of two computers begins one: in
 /// it, it is given the runner of the other.
@@ -38,6 +40,7 @@ const LOST: u8 = 4;
 /// The first byte of what is sealed.
 const HELLO: u8 = 1;
 const STREAM: u8 = 2;
+const UPDATE: u8 = 3;
 
 /// Each allows one guess of six digits. Nobody else counts them, and the relay itself could be the one that guesses.
 const TRIES: u32 = 5;
@@ -73,6 +76,10 @@ pub struct Talking<'a> {
   unknown: HashMap<Id, Instant>,
   streams: Streams,
   offer: Option<Offer>,
+  /// This computer, for others.
+  updating: Option<watch::Receiver<Updating>>,
+  /// The others, as each has said it last.
+  updating_there: HashMap<Id, Updating>,
 }
 
 enum Ours {
@@ -127,7 +134,13 @@ impl Offer {
 
 impl<'a> Talking<'a> {
   pub fn new(keeper: &'a mut Keeper, keys: Keys, line: Line) -> Self {
+    let updating = match &keeper.gives {
+      Gives::Computer { updates, .. } => Some(updates.stands()),
+      Gives::Nothing => None,
+    };
     Self {
+      updating,
+      updating_there: HashMap::new(),
       keeper,
       own: keys.public().id(),
       keys,
@@ -179,6 +192,7 @@ impl<'a> Talking<'a> {
       let offer_ends = self.offer.as_ref().map(|offer| offer.until);
       tokio::select! {
         heard = self.line.hear() => self.hears(&heard?).await?,
+        () = changes(&mut self.updating) => self.greets_all().await?,
         () = ends(offer_ends) => self.offer = None,
         () = ends(next_unknown) => {}
         Some(asked) = self.keeper.asked.recv() => if self.asked(asked).await? {
@@ -211,7 +225,8 @@ impl<'a> Talking<'a> {
     let unknown = self.unknown.iter().filter(|(_, since)| since.elapsed() >= UNKNOWN_FOR);
     let mut unknown: Vec<Id> = unknown.map(|(id, _)| *id).collect();
     unknown.sort_unstable();
-    self.keeper.shows(LineIs::Connected, &self.here, &unknown);
+    let line = LineIs::Connected;
+    self.keeper.shows(line, &self.here, &unknown, &self.updating_there);
   }
 
   /// `true` once this computer is connected no more.
@@ -253,6 +268,18 @@ impl<'a> Talking<'a> {
         self.line.say(REMOVE, &[&self.own]).await?;
         done
       }
+      Ask::Update {
+        device,
+        stops_everything,
+        by_itself,
+      } => {
+        let wanted = Wanted {
+          version: self.keeper.version.clone(),
+          stops_everything,
+          by_itself,
+        };
+        self.has_updated(&device, &wanted).await?
+      }
       Ask::TryAgain | Ask::Follow => Ok(Reply::Done),
       Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
@@ -260,6 +287,33 @@ impl<'a> Talking<'a> {
     self.shows();
     let _ = answer.send(reply);
     Ok(is_over)
+  }
+
+  async fn has_updated(&mut self, device: &str, wanted: &Wanted) -> Result<Result<Reply, Told>, LineError> {
+    let id = id_of(device).filter(|id| matches!(self.ours.get(id), Some(Ours::Talks(_))));
+    let Some(id) = id else {
+      return Ok(Err(told!("device.offline")));
+    };
+    let wanted = serde_json::to_vec(wanted).map_err(|_| LineError::Unknown)?;
+    self.seals(id, true, UPDATE, &wanted).await?;
+    Ok(Ok(Reply::Done))
+  }
+
+  /// Only from another computer that may work with the runner here, which could run any command anyway.
+  fn is_to_update(&self, id: Id, wanted: &[u8]) {
+    let said = self.keeper.kept.said().filter(|said| said.lets_use);
+    let is_computer = said
+      .and_then(|said| said.device(&id))
+      .is_some_and(|device| !device.is_phone);
+    let Ok(wanted) = serde_json::from_slice::<Wanted>(wanted) else {
+      return;
+    };
+    if let Gives::Computer { updates, .. } = &self.keeper.gives
+      && is_computer
+      && is_newer(&wanted.version, &self.keeper.version)
+    {
+      updates.to(wanted);
+    }
   }
 
   async fn offers(&mut self) -> Result<Result<Reply, Told>, LineError> {
@@ -398,6 +452,9 @@ impl<'a> Talking<'a> {
     }
     if is_there && self.here.len() >= MOST_HERE {
       return Ok(());
+    }
+    if !is_there {
+      self.updating_there.remove(&id);
     }
     let was_here = match is_there {
       true => !self.here.insert(id),
@@ -565,6 +622,10 @@ impl<'a> Talking<'a> {
             let hello = serde_json::from_slice(hello).map_err(|_| LineError::Unknown)?;
             self.is_greeted(id, hello).await
           }
+          Some((&UPDATE, wanted)) => {
+            self.is_to_update(id, wanted);
+            Ok(())
+          }
           Some((&STREAM, frame)) => {
             let said = self.keeper.kept.said();
             let is_given = said.is_some_and(|said| said.lets_use);
@@ -625,7 +686,10 @@ impl<'a> Talking<'a> {
     };
     let hello = match self.keeper.is_phone() {
       true => Hello::of_a_phone(said),
-      false => Hello::of(said),
+      false => {
+        let updating = self.updating.as_ref().map(|updating| updating.borrow().clone());
+        Hello::of(said, updating.unwrap_or_default())
+      }
     };
     let hello = serde_json::to_vec(&hello).map_err(|_| LineError::Unknown)?;
     self.seals(id, true, HELLO, &hello).await
@@ -640,6 +704,9 @@ impl<'a> Talking<'a> {
     let is_phone = said.device(&from).is_none_or(|device| device.is_phone);
     if !is_phone && hello.has_removed(&self.own) {
       return Err(LineError::Removed);
+    }
+    if !is_phone {
+      self.updating_there.insert(from, hello.updating.clone());
     }
     let mut now = said.clone();
     let gone = hello.goes_into(from, self.own, &mut now);
@@ -672,6 +739,16 @@ impl<'a> Talking<'a> {
       self.line.say(PASS, &[&id, &[kind], &piece]).await?;
     }
     Ok(())
+  }
+}
+
+async fn changes(updating: &mut Option<watch::Receiver<Updating>>) {
+  let has_changed = match updating {
+    Some(updating) => updating.changed().await.is_ok(),
+    None => false,
+  };
+  if !has_changed {
+    std::future::pending().await
   }
 }
 

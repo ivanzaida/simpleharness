@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::mem;
 use std::sync::Arc;
 
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Signal};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
@@ -16,6 +16,7 @@ use simpleharness_ui::signals::{Truth, set};
 
 use crate::known::Attached;
 use crate::story::Turn;
+use crate::way::{Computer, Way};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Place {
@@ -55,9 +56,11 @@ pub enum NamedAt {
 pub struct Places(Arc<PlacesInner>);
 
 struct PlacesInner {
+  /// That of this computer, if it is another one.
+  here: Option<Places>,
+  of: Computer,
+  way: Way,
   now: Signal<Place>,
-  leads: Signal<Leads>,
-  trail: Truth<Trail, (Place, Leads)>,
   asks: Signal<u64>,
   message_box: Signal<u64>,
   entry: ElementRef,
@@ -65,6 +68,8 @@ struct PlacesInner {
   to_entry: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
+  seen: Signal<bool>,
+  _follows: [Option<Effect>; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -73,41 +78,58 @@ pub struct Leads {
   pub forward: bool,
 }
 
-struct Trail {
-  now: Place,
-  back: Vec<Place>,
-  forward: Vec<Place>,
-}
-
-const TRAIL: usize = 100;
-
 impl Places {
   pub fn new(at: Place) -> Self {
-    let (now, leads) = (Signal::new(at.clone()), Signal::new(Leads::default()));
-    let trail = Trail {
-      now: at,
-      back: Vec::new(),
-      forward: Vec::new(),
+    Self::on(&Way::new(at), Computer::THIS, None)
+  }
+
+  pub fn beside(&self, of: Computer) -> Self {
+    Self::on(self.way(), of, Some(self.clone()))
+  }
+
+  fn on(way: &Way, of: Computer, here: Option<Self>) -> Self {
+    let in_front = Signal::new(false);
+    let follows = {
+      let (way, in_front) = (way.clone(), in_front.clone());
+      Effect::new(move || {
+        let (front, is_window_in_front) = (way.front().get(), way.is_window_in_front().get());
+        set(&in_front, is_window_in_front && front == of);
+      })
     };
-    let show = {
-      let (now, leads) = (now.clone(), leads.clone());
-      move |(place, leading)| {
-        set(&now, place);
-        set(&leads, leading);
+    let (seen, sees) = match here {
+      None => (in_front.clone(), None),
+      Some(_) => {
+        let (way, seen) = (way.clone(), Signal::new(false));
+        let shown = seen.clone();
+        let sees = Effect::new(move || {
+          let (stop, is_window_in_front) = (way.stop().get(), way.is_window_in_front().get());
+          let has_its_part = matches!(&stop.place, Place::Settings(page) if !matches!(page, Page::Project(_)));
+          set(&shown, is_window_in_front && (stop.at == of || has_its_part));
+        });
+        (seen, Some(sees))
       }
     };
     Self(Arc::new(PlacesInner {
-      now,
-      leads,
-      trail: Truth::new(trail, |trail| (trail.now.clone(), trail.leads()), show),
+      of,
+      way: way.clone(),
+      now: way.place_of(of),
       asks: Signal::new(0),
       message_box: Signal::new(1),
-      entry: ElementRef::new(),
+      entry: here
+        .as_ref()
+        .map_or_else(ElementRef::new, |here| here.entry_of_settings().clone()),
       beginning: ElementRef::new(),
       to_entry: Signal::new(0),
       renaming: Signal::new(None),
-      in_front: Signal::new(true),
+      in_front,
+      seen,
+      _follows: [Some(follows), sees],
+      here,
     }))
+  }
+
+  pub fn way(&self) -> &Way {
+    &self.0.way
   }
 
   pub fn now(&self) -> &Signal<Place> {
@@ -115,7 +137,7 @@ impl Places {
   }
 
   pub fn leads(&self) -> &Signal<Leads> {
-    &self.0.leads
+    self.0.way.leads()
   }
 
   /// Another number after every `go`, also after one to where one is already, of which `now` says nothing.
@@ -156,9 +178,25 @@ impl Places {
     &self.0.in_front
   }
 
+  /// Whether the window shows a page of this computer, also while the window itself is behind others.
+  pub fn are_shown(&self) -> bool {
+    self.0.way.front().get_untracked() == self.0.of
+  }
+
+  /// Also while the settings are in front, which have a part for each computer.
+  pub fn is_seen(&self) -> &Signal<bool> {
+    &self.0.seen
+  }
+
   pub fn go(&self, to: Place) {
+    // But for a project there is one page for all computers.
+    if let (Some(here), Place::Settings(page)) = (&self.0.here, &to)
+      && !matches!(page, Page::Project(_))
+    {
+      return here.go(to);
+    }
     let writes = !matches!(to, Place::Settings(_));
-    self.0.trail.change(|trail| trail.go(to));
+    self.0.way.go(self.0.of, to);
     self.0.asks.update(|asks| *asks += 1);
     if writes {
       self.to_message_box();
@@ -166,17 +204,15 @@ impl Places {
   }
 
   pub fn back(&self) {
-    let step = |Trail { now, back, forward }: &mut Trail| step(now, back, forward);
-    self.0.trail.change(step);
+    self.0.way.back();
   }
 
   pub fn forward(&self) {
-    let step = |Trail { now, back, forward }: &mut Trail| step(now, forward, back);
-    self.0.trail.change(step);
+    self.0.way.forward();
   }
 
   pub fn forget(&self, gone: impl Fn(&Place) -> bool) {
-    let is_elsewhere = self.0.trail.change(|trail| trail.forget(&gone));
+    let is_elsewhere = self.0.way.forget(self.0.of, &gone);
     let renaming = self.0.renaming.get_untracked();
     if renaming.is_some_and(|renaming| gone(&Place::Chat(renaming.chat))) {
       self.0.renaming.set(None);
@@ -189,67 +225,7 @@ impl Places {
 
   /// Of new chats only the last one is meant, for each was one of its own.
   pub fn becomes(&self, from: &Place, to: &Place) {
-    self.0.trail.change(|trail| trail.becomes(from, to));
-  }
-}
-
-impl Trail {
-  fn leads(&self) -> Leads {
-    Leads {
-      back: !self.back.is_empty(),
-      forward: !self.forward.is_empty(),
-    }
-  }
-
-  fn go(&mut self, to: Place) {
-    if self.now == to {
-      return;
-    }
-    self.forward.clear();
-    self.back.push(mem::replace(&mut self.now, to));
-    let many = self.back.len();
-    self.back.drain(..many.saturating_sub(TRAIL));
-  }
-
-  fn forget(&mut self, gone: impl Fn(&Place) -> bool) -> bool {
-    let Self { now, back, forward } = self;
-    for side in [&mut *back, &mut *forward] {
-      side.retain(|place| !gone(place));
-      side.dedup();
-    }
-    let is_gone = gone(now);
-    if is_gone {
-      *now = back.pop().unwrap_or(Place::NewChat { project: None });
-    }
-    // What stood on both sides of a place that is gone is one page now.
-    for side in [back, forward] {
-      while side.last() == Some(now) {
-        side.pop();
-      }
-    }
-    is_gone
-  }
-
-  fn becomes(&mut self, from: &Place, to: &Place) {
-    let Self { now, back, forward } = self;
-    let is_shown = now == from;
-    let same = back.iter_mut().rev().chain(forward.iter_mut().rev());
-    let many = match from {
-      Place::Chat(_) => usize::MAX,
-      _ => usize::from(!is_shown),
-    };
-    for place in same.filter(|place| *place == from).take(many) {
-      *place = to.clone();
-    }
-    if is_shown {
-      *now = to.clone();
-    }
-  }
-}
-
-fn step(now: &mut Place, from: &mut Vec<Place>, to: &mut Vec<Place>) {
-  if let Some(next) = from.pop() {
-    to.push(mem::replace(now, next));
+    self.0.way.becomes(self.0.of, from, to);
   }
 }
 
@@ -529,6 +505,23 @@ struct OnScreen {
 
 impl Default for Side {
   fn default() -> Self {
+    Self::with(Signal::new(true), Signal::new(true), Signal::new(Width::default()))
+  }
+}
+
+impl Side {
+  /// Of another computer in the same window: what the person wants of the window holds for all.
+  pub fn beside(&self) -> Self {
+    let SideInner {
+      sidebar,
+      details,
+      width,
+      ..
+    } = &*self.0;
+    Self::with(sidebar.clone(), details.clone(), width.clone())
+  }
+
+  fn with(sidebar: Signal<bool>, details: Signal<bool>, width: Signal<Width>) -> Self {
     let (opened, kept, large) = (
       Signal::new(OpenTabs::default()),
       Signal::new(Arc::<KeptTabs>::default()),
@@ -561,12 +554,12 @@ impl Default for Side {
       move |now| set(&shown, now)
     };
     Self(Arc::new(SideInner {
-      sidebar: Signal::new(true),
-      details: Signal::new(true),
+      sidebar,
+      details,
       opened,
       asks: Signal::new(0),
       kept,
-      width: Signal::new(Width::default()),
+      width,
       large,
       opened_by_itself,
       stand: Truth::new(Stand::default(), Stand::says, show),
@@ -580,9 +573,7 @@ impl Default for Side {
       turned_from_pages: Signal::new(None),
     }))
   }
-}
 
-impl Side {
   fn change<R>(&self, change: impl FnOnce(&mut Stand) -> R) -> R {
     self.0.stand.change(|stand| {
       let before = (stand.identity(), stand.own.is_open);
@@ -1297,6 +1288,11 @@ pub enum Dialog {
   Folder {
     folder: Folder,
     /// Without one the folder becomes a project itself.
+    trusted_by: Option<String>,
+    takes_draft: bool,
+  },
+  /// On another computer, where this one's own dialog cannot look.
+  ChooseFolder {
     trusted_by: Option<String>,
     takes_draft: bool,
   },

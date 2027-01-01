@@ -181,6 +181,7 @@ impl Component for ChatLine {
       .mount(ctx);
     let (places, opens) = (self.desk.places.clone(), self.menu.clone());
     let row = ChatRow {
+      elsewhere: None,
       id: format!("chat-{chat}").into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark: self.desk.known.mark(&shown),

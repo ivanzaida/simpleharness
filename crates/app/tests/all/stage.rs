@@ -755,6 +755,8 @@ fn short(note: &Note) -> String {
     News::Held(_) => "held".to_owned(),
     News::NotRead(_) => "not read".to_owned(),
     News::WorktreesChanged => "worktrees".to_owned(),
+    News::Origins(_) => "origins".to_owned(),
+    News::Notice { chat, .. } => format!("notice of {chat}"),
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),
@@ -777,7 +779,8 @@ fn short(note: &Note) -> String {
     News::Tasks { look, .. } => format!("{look}: tasks"),
     News::Changes { look, .. } => format!("{look}: changes"),
     News::Lost { look, .. } => format!("{look}: lost"),
-    News::Show(url) => format!("shows {url}"),
+    News::SignInAt { page, .. } => format!("shows {page}"),
+    News::BrowserCameBack { path, .. } => format!("came back to {path}"),
     News::InPage { call, .. } => format!("{call}: in a page"),
     News::LeavePage(call) => format!("{call}: leaves the page"),
     News::FromScript { chat, .. } => format!("{chat}: from a command"),
@@ -891,7 +894,7 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "not read", "limits", "usage", "update", "crash", "chats"
+      "answer", "settings", "servers", "held", "not read", "origins", "limits", "usage", "update", "crash", "chats"
     ]
   );
   assert_eq!(

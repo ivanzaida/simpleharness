@@ -27,6 +27,8 @@ pub struct PlanStep {
 pub enum PlanState {
   Done,
   AtWork,
+  /// At work when its computer was last reached.
+  LastSeen,
   ToCome,
   StoppedHere,
 }
@@ -92,6 +94,7 @@ pub fn step(words: &Words, step: &PlanStep) -> Element {
   let (symbol, shade, of, says) = match step.state {
     PlanState::Done => ("check", Shade::Soft, Type::Label, "plan.done"),
     PlanState::AtWork => ("loader-circle", Shade::Text, Type::Name, "plan.at_work"),
+    PlanState::LastSeen => ("loader-circle", Shade::Text, Type::Label, "plan.at_work"),
     PlanState::ToCome => ("circle-dashed", Shade::Soft, Type::Label, "plan.to_come"),
     PlanState::StoppedHere => ("circle-pause", Shade::Text, Type::Label, "plan.stopped_here"),
   };

@@ -233,6 +233,7 @@ fn chat(id: &str, is_selected: bool, renaming: Option<Element>) -> ChatRow {
     mark: None,
     agent: None,
     next_message: None,
+    elsewhere: None,
     age: String::new(),
     is_selected,
     menu: None,

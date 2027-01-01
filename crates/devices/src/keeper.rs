@@ -1,11 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness_link::devices::{self, Ask, Line as LineIs, Reply, Source, Stands};
+use simpleharness_link::devices::{self, Ask, Line as LineIs, Reply, Source, Stands, Updating};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_sealed::code;
@@ -32,6 +32,7 @@ pub struct Means {
   pub is_there: Box<dyn Fn(bool) + Send>,
   /// As long as the person has not chosen another one.
   pub name: String,
+  pub version: String,
 }
 
 pub struct Keeper {
@@ -42,6 +43,7 @@ pub struct Keeper {
   pub(super) doors: Box<dyn Doors>,
   is_there: Box<dyn Fn(bool) + Send>,
   name: String,
+  pub(super) version: String,
   removed_from: Option<String>,
   /// While this computer is not at the relay.
   line_is: LineIs,
@@ -64,6 +66,7 @@ impl Keeper {
       doors,
       is_there,
       name,
+      version,
     } = means;
     let (asks, asked) = mpsc::channel(8);
     let shown = Arc::new(Shown::default());
@@ -75,6 +78,7 @@ impl Keeper {
       doors,
       is_there,
       name,
+      version,
       removed_from: None,
       line_is: LineIs::Connecting,
     };
@@ -131,7 +135,7 @@ impl Keeper {
   }
 
   fn shows_nobody_here(&self) {
-    self.shows(self.line_is, &HashSet::new(), &[]);
+    self.shows(self.line_is, &HashSet::new(), &[], &HashMap::new());
   }
 
   pub(super) fn is_phone(&self) -> bool {
@@ -145,7 +149,7 @@ impl Keeper {
     }
   }
 
-  pub(super) fn shows(&self, line: LineIs, here: &HashSet<Id>, unknown: &[Id]) {
+  pub(super) fn shows(&self, line: LineIs, here: &HashSet<Id>, unknown: &[Id], updating: &HashMap<Id, Updating>) {
     let stands = match self.kept.said() {
       Some(said) => Stands {
         relay: Some(devices::Relay {
@@ -154,7 +158,7 @@ impl Keeper {
         }),
         name: said.name.clone(),
         lets_use: said.lets_use,
-        devices: listed(said, here, unknown),
+        devices: listed(said, here, unknown, updating),
         removed_from: None,
       },
       None => Stands {
@@ -250,7 +254,7 @@ impl Keeper {
       Ask::LetsUse(lets_use) => self.lets_use(lets_use),
       Ask::Disconnect => self.disconnects(),
       Ask::TakeBack | Ask::TryAgain | Ask::Follow => Ok(Reply::Done),
-      Ask::Offer => Err(self.why_away()),
+      Ask::Offer | Ask::Update { .. } => Err(self.why_away()),
       Ask::Connect { .. } => Err(told!("device.connected_already")),
     };
     self.shows_nobody_here();
@@ -304,7 +308,7 @@ impl Keeper {
   }
 }
 
-fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Device> {
+fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id], updating: &HashMap<Id, Updating>) -> Vec<devices::Device> {
   let known = said.devices.iter().filter_map(|device| {
     let id = device.id()?;
     Some(devices::Device {
@@ -315,6 +319,7 @@ fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Devic
       is_phone: device.is_phone,
       by: said.name_of_who_brought(device),
       since: device.since,
+      updating: updating.get(&id).cloned().unwrap_or_default(),
     })
   });
   let unknown = unknown.iter().map(|id| devices::Device {
@@ -325,6 +330,7 @@ fn listed(said: &Said, here: &HashSet<Id>, unknown: &[Id]) -> Vec<devices::Devic
     is_phone: false,
     by: String::new(),
     since: 0,
+    updating: Updating::AtRest,
   });
   known.chain(unknown).collect()
 }

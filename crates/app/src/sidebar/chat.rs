@@ -7,31 +7,31 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_link::chat::ChatId;
-use simpleharness_link::messages::Shown;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
-use simpleharness_ui::rows::{ChatRow, Mark, button};
+use simpleharness_ui::rows::{ChatRow, Elsewhere, button};
 use simpleharness_ui::words::Ago;
 
-use super::filed::Files;
+use super::filed::{FiledChat, Files};
 use super::here::Here;
 use super::onward::Onward;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
-use crate::desk::Desk;
+use crate::computers::{ChatAt, Computers};
+use crate::other_version::reached;
 use crate::place::{NamedAt, Place, Renaming};
+use crate::way::Computer;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MINUTE: u64 = 60_000;
 
-type Stands = (Arc<Shown>, Option<Mark>, Ago);
+type Stands = (FiledChat, Ago, Option<Elsewhere>);
 
 #[derive(Clone)]
-pub struct WithFocusOrName(pub Signal<BTreeSet<ChatId>>);
+pub struct WithFocusOrName(pub Signal<BTreeSet<ChatAt>>);
 
 impl WithFocusOrName {
-  fn has(&self, chat: ChatId, has: bool) {
+  fn has(&self, chat: ChatAt, has: bool) {
     if self.0.with_untracked(|chats| chats.contains(&chat)) != has {
       self.0.update(|chats| match has {
         true => chats.extend([chat]),
@@ -42,7 +42,7 @@ impl WithFocusOrName {
 }
 
 pub struct ListedChat {
-  chat: ChatId,
+  chat: ChatAt,
   stands: Memo<Option<Stands>>,
   is_open: Memo<bool>,
   is_renamed: Memo<bool>,
@@ -60,11 +60,15 @@ pub struct ListedChat {
 }
 
 impl Component for ListedChat {
-  type Props = ChatId;
+  type Props = ChatAt;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let desk = Desk::of(ctx);
-    let chat = *ctx.props::<ChatId>();
+    let chat = *ctx.props::<ChatAt>();
+    let computers = Computers::of_window(ctx);
+    let desk = computers.of_untracked(chat.on);
+    // It is gone in a moment, and the row with it.
+    let desk = desk.unwrap_or_else(|| computers.here().clone());
+    ctx.provide(desk.clone());
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let stands = {
       let (known, clock) = (desk.known.clone(), desk.clock.clone());
@@ -73,14 +77,20 @@ impl Component for ListedChat {
         let now = clock.by_the_minute();
         // A row that changes within a minute would else be older than the others, which say what was so when it began.
         let now = now - now % MINUTE;
-        let shown = files.with(|files| files.chat(chat).cloned())?;
-        let (mark, ago) = (known.mark(&shown), Ago::of(shown.chat.changed, now));
-        Some((shown, mark, ago))
+        let reached = reached(&known);
+        let own = files.with(|files| files.chat(chat).cloned())?;
+        let ago = Ago::of(own.shown.chat.changed, now);
+        let computer = known.elsewhere().filter(|_| chat.on != Computer::THIS);
+        let elsewhere = computer.map(|computer| Elsewhere {
+          computer: computer.into(),
+          reached,
+        });
+        Some((own, ago, elsewhere))
       })
     };
-    let (now, renaming) = (desk.places.now().clone(), desk.places.renaming().clone());
+    let (stop, renaming) = (computers.way().stop().clone(), desk.places.renaming().clone());
     let renamed_here = Renaming {
-      chat,
+      chat: chat.chat,
       at: NamedAt::Sidebar,
     };
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
@@ -97,7 +107,7 @@ impl Component for ListedChat {
     Self {
       chat,
       stands,
-      is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
+      is_open: ctx.memo(move || stop.with(|stop| *stop == chat.place())),
       is_renamed,
       asked: here.asked().last_for(ctx, chat),
       scrolls_for: ctx.create_ref(0),
@@ -108,7 +118,7 @@ impl Component for ListedChat {
       row,
       menu,
       was_menu_open: ctx.create_ref(false),
-      on_click: Arc::new(move || desk.places.go(Place::Chat(chat))),
+      on_click: Arc::new(move || desk.places.go(Place::Chat(chat.chat))),
       on_menu: Arc::new(move |point| at_point.open_at(point)),
     }
   }
@@ -116,7 +126,7 @@ impl Component for ListedChat {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = self.chat;
     let whole = Column::new().width(ALL).ref_element(self.row.clone());
-    let Some((shown, mark, ago)) = self.stands.get() else {
+    let Some((FiledChat { shown, mark }, ago, elsewhere)) = self.stands.get() else {
       return whole;
     };
     let asked = self.asked.get();
@@ -129,13 +139,14 @@ impl Component for ListedChat {
       ctx.focus(&self.row);
       self.leads_for.set(leads);
     }
-    let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
+    let (id, is_menu_open) = (format!("chat-{}", chat.id()), self.menu.is_open());
     let words = Words::of(ctx);
     let more = button(ctx, "ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     let at = NamedAt::Sidebar;
     let row = ChatRow {
       id: id.into(),
       name: words.chat_name(&shown.chat).to_string(),
+      elsewhere,
       mark,
       agent: shown.chat.agent_at_work.as_deref().map(Arc::from),
       next_message: shown.chat.next_planned,
@@ -145,13 +156,14 @@ impl Component for ListedChat {
       renaming: self
         .is_renamed
         .get()
-        .then(|| ctx.mount_keyed::<NameField>("name", NameFieldProps { chat, at })),
+        .then(|| ctx.mount_keyed::<NameField>("name", NameFieldProps { chat: chat.chat, at })),
       on_click: self.on_click.clone(),
       on_menu: self.on_menu.clone(),
     };
     self.was_menu_open.update(|was_open| *was_open |= is_menu_open);
     let menu = self.was_menu_open.get().then(|| {
       let handle = self.menu.clone();
+      let chat = chat.chat;
       ctx.mount_keyed::<ChatMenu>("menu", ChatMenuProps { chat, handle, at })
     });
     whole.child(row.with_open_menu(is_menu_open)).with_children(menu)

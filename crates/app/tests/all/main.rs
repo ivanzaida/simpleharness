@@ -14,6 +14,7 @@ mod browser;
 mod busy;
 mod closing;
 mod command_line;
+mod computers;
 mod crashed;
 mod details;
 mod devices;

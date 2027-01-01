@@ -348,7 +348,10 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       };
       let (chat, lost_at) = (known.0.shown.get(), connection::lost_at(&known));
       if let Some(at) = lost_at {
-        stand(&chat).change(|stand| stand.breaks_off(at));
+        stand(&chat).change(|stand| match known.elsewhere() {
+          Some(_) => stand.is_out_of_reach(at),
+          None => stand.breaks_off(at),
+        });
       }
     })
   };

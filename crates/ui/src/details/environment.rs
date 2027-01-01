@@ -25,6 +25,8 @@ pub struct OwnWorktree {
 
 #[derive(Clone)]
 pub struct Environment {
+  /// `None` on this one.
+  pub computer: Option<Arc<str>>,
   pub folder: Arc<str>,
   pub trusted: usize,
   pub branch: Option<Arc<str>>,
@@ -39,6 +41,7 @@ impl PartialEq for Environment {
   fn eq(&self, other: &Self) -> bool {
     (&self.folder, self.trusted, &self.branch) == (&other.folder, other.trusted, &other.branch)
       && (&self.worktree, &self.instructions) == (&other.worktree, &other.instructions)
+      && self.computer == other.computer
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -131,6 +134,8 @@ impl Component for EnvironmentCard {
       None if parent.is_empty() => folder,
       None => folder.detail(in_one_line(parent)),
     };
+    let computer = environment.computer.as_deref();
+    let computer = computer.map(|name| row(&in_one_line(name)).id("computer").symbol("monitor"));
     let trusted = (environment.trusted > 0).then(|| {
       let says = words.t_count("details.trusted_folders", environment.trusted);
       row(&says)
@@ -189,6 +194,7 @@ impl Component for EnvironmentCard {
       .on_click(once("open-browser", Press::Browser, &self.browser));
     card()
       .child(card_heading(&words.t("details.environment")))
+      .with_children(computer)
       .child(folder)
       .with_children(trusted)
       .with_children(branch)

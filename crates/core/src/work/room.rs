@@ -11,6 +11,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, MOST_PICTURES, Message, Reply};
 use simpleharness_link::commands::Command;
+use simpleharness_link::install::{Install, Installed};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
@@ -46,6 +47,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::worktree::{AddWorktree, DeleteWorktree, OwnWorktrees};
 use crate::tools::{Door, ToolDefinition, Toolbox};
+use crate::work::installing;
 use crate::work::limits::Limits;
 use crate::work::pages::Pages;
 use crate::work::project::Lists;
@@ -78,6 +80,10 @@ pub trait Agents: Send + Sync + 'static {
     Box::pin(async { Vec::new() })
   }
 
+  fn installs(&self, _install: Install, _data: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    Box::pin(async { Err(refused(told!("install.not_here"))) })
+  }
+
   fn agent<'a>(
     &'a self,
     settings: &'a SettingsStore,
@@ -91,6 +97,10 @@ pub struct OfSettings;
 impl Agents for OfSettings {
   fn claude_logins<'a>(&self, data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
     Box::pin(async move { agent::ClaudeCode::new(None, data).methods().await })
+  }
+
+  fn installs(&self, install: Install, data: PathBuf) -> BoxFuture<'static, Result<Installed, Refusal>> {
+    Box::pin(async move { installing::on_this_computer(install, &data).await })
   }
 
   fn agent<'a>(

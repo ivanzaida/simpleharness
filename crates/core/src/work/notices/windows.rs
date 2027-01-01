@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use simpleharness_link::address::{APP_USER_MODEL_ID, of_chat};
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::address::{APP_USER_MODEL_ID, Address};
 use simpleharness_link::told;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -13,15 +12,15 @@ use windows::core::{Error, HSTRING, Ref};
 
 use super::{Notice, Notifier};
 
-const GROUP: &str = "chat";
+const HERE: &str = "chat";
 
 #[derive(Default)]
 pub struct WindowsNotices {
-  staying: Mutex<HashMap<ChatId, ToastNotification>>,
+  staying: Mutex<HashMap<Address, ToastNotification>>,
 }
 
 impl WindowsNotices {
-  fn staying(&self) -> MutexGuard<'_, HashMap<ChatId, ToastNotification>> {
+  fn staying(&self) -> MutexGuard<'_, HashMap<Address, ToastNotification>> {
     self.staying.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
@@ -43,15 +42,15 @@ impl Notifier for WindowsNotices {
     }
     notifier.Show(&toast).map_err(says)?;
     match notice.stays {
-      true => self.staying().insert(notice.chat, toast),
-      false => self.staying().remove(&notice.chat),
+      true => self.staying().insert(notice.at.clone(), toast),
+      false => self.staying().remove(&notice.at),
     };
     Ok(())
   }
 
-  fn take_away(&self, chat: ChatId) -> Result<(), String> {
+  fn take_away(&self, at: &Address) -> Result<(), String> {
     // Windows promises of the history only that it forgets a notice, not that it leaves the screen as well.
-    let staying = self.staying().remove(&chat);
+    let staying = self.staying().remove(at);
     if let Some(toast) = staying
       && let Ok(notifier) = notifier()
     {
@@ -60,7 +59,7 @@ impl Notifier for WindowsNotices {
     }
     let take_away = || {
       let history = ToastNotificationManager::History()?;
-      history.RemoveGroupedTagWithId(&tag(chat), &HSTRING::from(GROUP), &HSTRING::from(APP_USER_MODEL_ID))
+      history.RemoveGroupedTagWithId(&tag(at), &group(at), &HSTRING::from(APP_USER_MODEL_ID))
     };
     take_away().map_err(|error| error.to_string())
   }
@@ -70,8 +69,8 @@ fn toast(notice: &Notice) -> windows::core::Result<ToastNotification> {
   let document = XmlDocument::new()?;
   document.LoadXml(&HSTRING::from(xml(notice)))?;
   let toast = ToastNotification::CreateToastNotification(&document)?;
-  toast.SetTag(&tag(notice.chat))?;
-  toast.SetGroup(&HSTRING::from(GROUP))?;
+  toast.SetTag(&tag(&notice.at))?;
+  toast.SetGroup(&group(&notice.at))?;
   // `Show` comes back before Windows has looked at it.
   toast.Failed(&TypedEventHandler::new(|_, why: Ref<ToastFailedEventArgs>| {
     let error = Error::from_hresult(why.ok()?.ErrorCode()?);
@@ -81,8 +80,12 @@ fn toast(notice: &Notice) -> windows::core::Result<ToastNotification> {
   Ok(toast)
 }
 
-fn tag(chat: ChatId) -> HSTRING {
-  HSTRING::from(chat.to_string())
+fn tag(at: &Address) -> HSTRING {
+  HSTRING::from(at.chat().to_string())
+}
+
+fn group(at: &Address) -> HSTRING {
+  HSTRING::from(at.computer().unwrap_or(HERE))
 }
 
 fn why_off(setting: NotificationSetting) -> &'static str {
@@ -98,7 +101,7 @@ fn xml(notice: &Notice) -> String {
   let texts = [Some(&notice.what), Some(&notice.of), notice.words.as_ref()];
   let texts = texts.into_iter().flatten();
   let texts: String = texts.map(|text| format!("<text>{}</text>", escaped(text))).collect();
-  let launch = of_chat(notice.chat);
+  let launch = notice.at.to_string();
   let (scenario, actions) = match notice.stays {
     true => (r#" scenario="reminder""#, actions(&launch)),
     false => ("", String::new()),
@@ -146,7 +149,7 @@ mod tests {
       "a\u{1}b\u{ffff}c",
     ];
     let mut notice = Notice {
-      chat: u64::MAX,
+      at: u64::MAX.into(),
       what: texts[0].into(),
       of: texts[1].into(),
       words: Some(texts[2].into()),
@@ -172,7 +175,7 @@ mod tests {
   #[test]
   fn notice_that_needs_the_person_stays_and_has_a_button_for_its_chat() {
     let mut notice = Notice {
-      chat: 12,
+      at: Address::on("0123abcd", 12).unwrap(),
       what: "Codex needs your yes".into(),
       of: "A chat".into(),
       words: None,
@@ -199,7 +202,7 @@ mod tests {
     assert_eq!(
       actions,
       [
-        ["protocol", "simpleharness://chat/12", "Open chat"],
+        ["protocol", "simpleharness://chat/12/on/0123abcd", "Open chat"],
         ["system", "dismiss", ""]
       ]
     );
@@ -210,7 +213,7 @@ mod tests {
   #[test]
   fn notice_is_one_that_windows_takes() {
     let notice = Notice {
-      chat: u64::MAX,
+      at: u64::MAX.into(),
       what: "Codex is done".into(),
       of: "A chat".into(),
       words: None,
@@ -218,6 +221,6 @@ mod tests {
     };
     let toast = toast(&notice).unwrap();
     assert_eq!(toast.Tag().unwrap(), "18446744073709551615");
-    assert_eq!(toast.Group().unwrap(), GROUP);
+    assert_eq!(toast.Group().unwrap(), HERE);
   }
 }

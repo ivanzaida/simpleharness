@@ -432,8 +432,20 @@ pub fn card<Line: Into<Element>>(
   lined(lines)
 }
 
-pub fn built_in_tools(words: &Words, tools: &[BuiltIn]) -> Column {
-  let many = words.t_count("servers.built_in_tools", tools.len());
+/// On which computers they are, if the window works with several.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum On {
+  TheOnlyOne,
+  Every,
+  One(Arc<str>),
+}
+
+pub fn built_in_tools(words: &Words, on: &On, tools: &[BuiltIn]) -> Column {
+  let many = match on {
+    On::TheOnlyOne => words.t_count("servers.built_in_tools", tools.len()),
+    On::Every => words.t_count("servers.built_in_tools_on_every", tools.len()),
+    On::One(computer) => words.t_count_args("servers.built_in_tools_on_one", tools.len(), [("computer", computer)]),
+  };
   let heading = Row::new()
     .width(ALL)
     .spacing(Space::Sm)

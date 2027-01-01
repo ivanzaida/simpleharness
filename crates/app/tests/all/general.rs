@@ -1284,7 +1284,7 @@ fn general_page_has_the_focus_in_the_sidebar_when_it_changes_while_the_window_is
         does,
       };
       Stack::new()
-        .child(Element::component::<Frame>(desk))
+        .child(Element::component::<Frame>(desk.into()))
         .child(Element::component::<ActsWhileDrawn>(act))
         .into()
     }

@@ -4,6 +4,7 @@ mod at_sign_in;
 mod doors;
 mod phones;
 pub mod program;
+mod updates;
 
 use std::io;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use crate::secret::Secret;
 pub use at_sign_in::AtSignIn;
 pub use doors::Pipes;
 pub use phones::Phones;
+pub use updates::{GivesWay, UpdatesHere};
 
 pub struct OfSystem(pub Arc<dyn Keys>);
 

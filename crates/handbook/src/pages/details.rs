@@ -56,6 +56,7 @@ fn nothing() -> OnPress {
 
 fn environments() -> Shown {
   let plain = Environment {
+    computer: None,
     folder: r"E:\code\ferry-times".into(),
     trusted: 0,
     branch: Some("main".into()),
@@ -82,6 +83,14 @@ fn environments() -> Shown {
         trusted: 1,
         branch: Some("arrival-times".into()),
         instructions: files(&["CLAUDE.md", r"E:\code\AGENTS.md", r"E:\code\docs\how-we-write-tests.md"]),
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
+      "On another computer",
+      Environment {
+        computer: Some("Mini PC".into()),
         ..plain.clone()
       },
     )

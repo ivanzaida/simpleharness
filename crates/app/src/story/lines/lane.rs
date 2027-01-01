@@ -26,7 +26,7 @@ use crate::story::steps::programs::Programs;
 use crate::story::steps::words::said;
 use crate::story::steps::{Call, Handed, Shown, edited_alone, is_a_change, sum};
 use crate::story::{
-  Asked, Compacts, CompactsEnd, Does, End, Key, Line, Made, Run, Says, Showed, Step, Thinking, Word, plan,
+  Asked, Compacts, CompactsEnd, Does, End, Key, Line, Lost, Made, Run, Says, Showed, Step, Thinking, Word, plan,
 };
 
 #[derive(Default)]
@@ -45,7 +45,7 @@ pub struct Lane {
   not_read_yet: BTreeSet<usize>,
   asks_to_go_on: HashMap<u64, usize>,
   works_for: Option<Arc<str>>,
-  has_broken_off: bool,
+  lost: Option<Lost>,
   line_at_work: LineAtWork,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
@@ -389,8 +389,8 @@ impl Lane {
     self.touched.append(&mut self.unsettled);
   }
 
-  pub fn breaks_off(&mut self, has_broken_off: bool) {
-    if mem::replace(&mut self.has_broken_off, has_broken_off) != has_broken_off {
+  pub fn is_lost(&mut self, lost: Option<Lost>) {
+    if mem::replace(&mut self.lost, lost) != lost {
       let plan = self.turns.last().and_then(|turn| turn.plan);
       self.touched.extend(&self.unsettled);
       self.touched.extend(self.waiting);
@@ -1007,7 +1007,8 @@ impl Lane {
   }
 
   fn over_or_broken_off(&self, place: usize) -> Option<&Ended> {
-    let broken_off = self.has_broken_off.then_some(&Ended::Interrupted);
+    let has_broken_off = matches!(self.lost, Some(Lost::BrokeOff { .. }));
+    let broken_off = has_broken_off.then_some(&Ended::Interrupted);
     self.over(place).or(broken_off)
   }
 
@@ -1040,7 +1041,7 @@ impl Lane {
     if has_changed {
       self.look_at_what_changed();
     }
-    let goes_on = !self.has_broken_off && self.turns.last().is_some_and(|turn| turn.over.is_none());
+    let goes_on = self.lost.is_none() && self.turns.last().is_some_and(|turn| turn.over.is_none());
     let line_at_work = match at_work(self).filter(|_| goes_on) {
       None => LineAtWork::Empty,
       Some(Does::Unanswered(_) | Does::SumsUp) => LineAtWork::StepsAndSilence,
@@ -1141,10 +1142,16 @@ impl Lane {
   }
 
   fn plan_line(&self, plan: Planned) -> Option<Line> {
-    let arguments = &self.call(plan.last)?.arguments;
+    let over = self.over_or_broken_off(plan.last);
+    let is_out_of_reach = matches!(self.lost, Some(Lost::OutOfReach { .. }));
+    let (first, arguments) = (plan.first, &self.call(plan.last)?.arguments);
+    let mut plan = plan::shown(arguments, over);
+    if is_out_of_reach {
+      plan = plan.last_seen();
+    }
     Some(Line {
-      key: Key::Entry(self.items[plan.first].number),
-      says: Says::Plan(plan::shown(arguments, self.over_or_broken_off(plan.last))),
+      key: Key::Entry(self.items[first].number),
+      says: Says::Plan(plan),
     })
   }
 
@@ -1162,8 +1169,11 @@ impl Lane {
             *ended = turn.and_then(|turn| Some(turn.over.as_ref()?.at));
             *sum = ended.and_then(|_| self.sum(item.turn - 1));
           }
-          Says::Compacts(compacts) if compacts.end.is_none() && self.has_broken_off => {
-            compacts.end = Some(CompactsEnd::Interrupted);
+          Says::Compacts(compacts) if compacts.end.is_none() => {
+            compacts.end = self.lost.map(|lost| match lost {
+              Lost::BrokeOff { .. } => CompactsEnd::Interrupted,
+              Lost::OutOfReach { at } => CompactsEnd::LastSeen { at },
+            });
           }
           _ => {}
         }
@@ -1175,7 +1185,7 @@ impl Lane {
       }
       What::Text(text) if !has_reply_text(text) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
-      What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
+      What::Waits(says) if self.lost.is_none() => (Kind::Alone, line(says.clone())),
       What::Waits(_) | What::Gone => (Kind::Hidden, None),
       What::Thinks => (Kind::Steps, None),
       What::Programs(programs) => match self.over_or_broken_off(place) {
@@ -1201,11 +1211,14 @@ impl Lane {
           true => self.over(place),
           false => self.over_or_broken_off(place),
         };
-        match call.shown(over) {
-          Shown::Nothing => (Kind::KeepsTextsApart, None),
-          Shown::Runs(step) => (Kind::KeepsTextsApart, line(Says::Step(step))),
-          Shown::Together(step) => (Kind::Steps, line(Says::Step(step))),
-          Shown::Alone(says) => (Kind::Alone, line(says)),
+        match (call.shown(over), self.lost) {
+          (Shown::Nothing, _) => (Kind::KeepsTextsApart, None),
+          // No line at work is there to hold it.
+          (Shown::Runs(step), Some(lost)) => (Kind::Alone, line(last_seen(Says::Step(step), lost))),
+          (Shown::Runs(step), None) => (Kind::KeepsTextsApart, line(Says::Step(step))),
+          (Shown::Together(step), _) => (Kind::Steps, line(Says::Step(step))),
+          (Shown::Alone(says), Some(lost)) => (Kind::Alone, line(last_seen(says, lost))),
+          (Shown::Alone(says), None) => (Kind::Alone, line(says)),
         }
       }
     }
@@ -1216,6 +1229,19 @@ impl Lane {
     let plan = turn.plan.filter(|plan| plan.last == place)?;
     self.plan_line(plan)
   }
+}
+
+fn last_seen(mut says: Says, lost: Lost) -> Says {
+  match &mut says {
+    Says::Step(step) => step.state = lost.last_seen(step.state),
+    Says::Wrote(wrote) => {
+      if let Some(waits) = &mut wrote.waits {
+        waits.state = lost.last_seen(waits.state);
+      }
+    }
+    _ => {}
+  }
+  says
 }
 
 fn keep(before: &HashMap<Key, Arc<Line>>, old: Option<&Arc<Line>>, line: Line) -> Arc<Line> {

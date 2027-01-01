@@ -31,6 +31,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const HEADING_BUTTON: f32 = 22.0;
 /// The words of the filter's menu stand below its symbol, which is 12 from the edge of the menu and 4 from that of the button.
 const BEFORE_FILTER: f32 = 8.0;
+const BEFORE_ADD: f32 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pressed {
@@ -58,6 +59,8 @@ pub struct Sidebar {
   pub new_chat: ElementRef,
   /// Its menu is not in here: whoever makes the sidebar puts it beside it.
   pub filter: Handle,
+  /// As with that one. Without it a press says [`Pressed::AddProject`].
+  pub adds: Option<Handle>,
   pub is_adding: bool,
   pub refused: Option<Arc<str>>,
   pub update: Option<update::Line>,
@@ -75,6 +78,7 @@ impl From<Sidebar> for Element {
       is_new_chat: sidebar.is_new_chat,
       new_chat: sidebar.new_chat,
       filter: sidebar.filter,
+      adds: sidebar.adds,
       is_adding: sidebar.is_adding,
       refused: sidebar.refused,
       update: sidebar.update,
@@ -91,6 +95,7 @@ struct Shown {
   is_new_chat: bool,
   new_chat: ElementRef,
   filter: Handle,
+  adds: Option<Handle>,
   is_adding: bool,
   refused: Option<Arc<str>>,
   update: Option<update::Line>,
@@ -104,6 +109,7 @@ impl PartialEq for Shown {
       && self.refused == other.refused
       && self.update == other.update
       && self.filter == other.filter
+      && self.adds == other.adds
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -111,6 +117,7 @@ impl PartialEq for Shown {
 struct Drawn {
   beside: Beside,
   filter: ElementRef,
+  add: ElementRef,
   view: ElementRef,
   around: View,
   chats: ScrollState,
@@ -127,6 +134,7 @@ impl Component for Drawn {
     Self {
       beside: Beside::provide(ctx),
       filter: ElementRef::new(),
+      add: ElementRef::new(),
       view,
       around,
       chats: ScrollState::new(),
@@ -216,11 +224,21 @@ impl Drawn {
       let button = place.bounds();
       (button.x - BEFORE_FILTER, button.y + button.height)
     });
-    let (keys, on_press) = (Keys::of(ctx), shown.on_press.clone());
-    let adds = move || on_press(Pressed::AddProject);
-    let add = button("plus", "common.add_project", "add")
-      .loading(shown.is_adding)
-      .on_click(keys.presses().once(&format!("{}-add", shown.id), adds));
+    let add = button("plus", "common.add_project", "add").loading(shown.is_adding);
+    let add: Button = match &shown.adds {
+      Some(menu) => {
+        let place = self.add.clone();
+        opens_at(menu, add, move || {
+          let button = place.bounds();
+          (button.x - BEFORE_ADD, button.y + button.height)
+        })
+      }
+      None => {
+        let (keys, on_press) = (Keys::of(ctx), shown.on_press.clone());
+        let adds = move || on_press(Pressed::AddProject);
+        add.on_click(keys.presses().once(&format!("{}-add", shown.id), adds))
+      }
+    };
     let says = if is_archive {
       "sidebar.archived_chats"
     } else {
@@ -228,7 +246,7 @@ impl Drawn {
     };
     heading(&words.t(says))
       .child(Row::new().ref_element(self.filter.clone()).child(filter.mount(ctx)))
-      .child(add.mount(ctx))
+      .child(Row::new().ref_element(self.add.clone()).child(add.mount(ctx)))
   }
 }
 

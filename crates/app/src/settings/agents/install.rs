@@ -2,7 +2,6 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_link::settings::AgentKind;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, says};
@@ -57,7 +56,7 @@ impl Component for Install {
     let copy = main(&words.t("agents.copy_command"))
       .id("agent-copy-command")
       .on_click(move |_| {
-        desk.window.copy_to_clipboard(command.to_owned());
+        desk.window.copy_to_clipboard(command.clone());
       });
     dialog(ctx, &opened, &title)
       .id("agent-install")
@@ -73,19 +72,14 @@ impl Component for Install {
   }
 }
 
-fn instructions(opened: &Opened) -> (&'static str, &'static str) {
+fn instructions(opened: &Opened) -> (&'static str, String) {
   let Dialog::Install { agent, update } = opened.dialog() else {
     unreachable!()
   };
-  match (agent, update) {
-    (AgentKind::ClaudeCode { .. }, false) if IS_A_MAC => {
-      ("Anthropic", "curl -fsSL https://claude.ai/install.sh | bash")
-    }
-    (AgentKind::Codex { .. }, false) if IS_A_MAC => ("OpenAI", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
-    (AgentKind::ClaudeCode { .. }, false) => ("Anthropic", "irm https://claude.ai/install.ps1 | iex"),
-    (AgentKind::ClaudeCode { .. }, true) => ("Anthropic", "claude update"),
-    (AgentKind::Codex { .. }, false) => ("OpenAI", "irm https://chatgpt.com/codex/install.ps1 | iex"),
-    (AgentKind::Codex { .. }, true) => ("OpenAI", "codex update"),
-    (AgentKind::Api { .. }, _) => unreachable!(),
-  }
+  let program = agent.program().expect("an API has nothing to install");
+  let install = simpleharness_link::install::Install {
+    program,
+    is_update: *update,
+  };
+  (program.maker(), install.command().command)
 }

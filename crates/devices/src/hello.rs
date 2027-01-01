@@ -1,4 +1,6 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use simpleharness_link::devices::Updating;
 use simpleharness_sealed::wire::Id;
 
 use super::keeper::short;
@@ -20,16 +22,25 @@ pub struct Hello {
   phones: Vec<Device>,
   #[serde(default)]
   gone: Vec<String>,
+  #[serde(default, deserialize_with = "or_at_rest")]
+  pub updating: Updating,
+}
+
+/// Of a version that says more than this one knows. The rest of its greeting still counts.
+fn or_at_rest<'de, D: Deserializer<'de>>(from: D) -> Result<Updating, D::Error> {
+  let value = Value::deserialize(from)?;
+  Ok(Updating::deserialize(value).unwrap_or_default())
 }
 
 impl Hello {
-  pub fn of(said: &Said) -> Self {
+  pub fn of(said: &Said, updating: Updating) -> Self {
     let (phones, devices) = said.devices.iter().cloned().partition(|device| device.is_phone);
     Self {
       name: said.name.clone(),
       devices,
       phones,
       gone: said.gone.clone(),
+      updating,
     }
   }
 
@@ -40,6 +51,7 @@ impl Hello {
       devices: Vec::new(),
       phones: Vec::new(),
       gone: Vec::new(),
+      updating: Updating::AtRest,
     }
   }
 
@@ -50,6 +62,7 @@ impl Hello {
       devices: Vec::new(),
       phones: Vec::new(),
       gone: vec![hex(id)],
+      updating: Updating::AtRest,
     }
   }
 
@@ -133,6 +146,7 @@ mod tests {
       devices: devices.iter().copied().cloned().collect(),
       phones: Vec::new(),
       gone,
+      updating: Updating::AtRest,
     }
   }
 

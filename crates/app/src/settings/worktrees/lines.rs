@@ -13,6 +13,7 @@ use simpleharness_ui::worktree::{Listed, ListedPicks, PickOfListed, Stands};
 
 use super::{Beats, looks_anew, stir, stirs_in};
 use crate::chat::mail::title_or_new;
+use crate::computers::key_on;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Again, Known};
@@ -57,7 +58,7 @@ impl Component for KeptLine {
       ..
     } = ctx.props::<KeptLineProps>().kept.clone();
     let (id, menu) = (worktree.id, Handle::new(ctx));
-    Lines::of(ctx).are_led_to(&id.to_string(), [menu.button().clone()]);
+    Lines::of(ctx).are_led_to(&key_on(&desk, &id.to_string()), [menu.button().clone()]);
     let look = desk.known.worktree(id);
     let is_project_there = {
       let told = desk.known.worktrees_in(&project);
@@ -167,7 +168,7 @@ impl Component for KeptLine {
     let has_folder = !kept.worktree.folder.is_empty();
     let is_here = has_folder && !is_lost && !is_project_gone;
     Listed {
-      id: format!("worktree-{}", kept.worktree.id).into(),
+      id: key_on(&self.desk, &format!("worktree-{}", kept.worktree.id)).into(),
       name: if branch.is_empty() {
         words.t("worktrees.new")
       } else {
@@ -266,7 +267,7 @@ impl Component for MadeLine {
       None => (Stands::NotKnown, None),
     };
     Listed {
-      id: format!("made-with-git-{}", made.folder).into(),
+      id: key_on(&self.desk, &format!("made-with-git-{}", made.folder)).into(),
       name: made.branch.as_deref().unwrap_or_else(|| short(&made.commit)).into(),
       whose: words.t("worktrees.page.made_with_git"),
       files_not_committed: files_not_committed(stand.as_deref()),

@@ -3,5 +3,6 @@
   "needs_you": "Needs you",
   "new": "New",
   "next_message": "Next message {{when}}",
+  "offline": "{{computer}} offline",
   "works": "Works"
 }

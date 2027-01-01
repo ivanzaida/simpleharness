@@ -102,7 +102,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     }
   };
   Notice {
-    chat: chat.id,
+    at: chat.id.into(),
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
@@ -301,10 +301,9 @@ mod tests {
   }
 
   fn of(title: &str, about: &Subject) -> [String; 3] {
-    let Notice {
-      chat, what, of, words, ..
-    } = notice(&listed(title), about, &settings(), &at(13));
-    assert_eq!(chat, 12);
+    let notice = notice(&listed(title), about, &settings(), &at(13));
+    assert_eq!(notice.at, 12.into());
+    let Notice { what, of, words, .. } = notice;
     [what, of, words.unwrap_or_default()]
   }
 

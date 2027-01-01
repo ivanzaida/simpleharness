@@ -142,7 +142,7 @@ impl Shown {
 }
 
 impl About {
-  fn is_wanted(self, notify: Notify) -> bool {
+  pub fn is_wanted(self, notify: Notify) -> bool {
     match notify {
       Notify::DoneOrNeeds => true,
       Notify::OnlyNeeds => self == Self::Needs,

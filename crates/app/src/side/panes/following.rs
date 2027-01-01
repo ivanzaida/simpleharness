@@ -117,7 +117,7 @@ fn over(lines: &[Arc<Line>], work: Option<&AtWork>) -> usize {
   let is_over = |line: &Arc<Line>| match &line.says {
     Says::Step(step) => match &step.opens {
       Opens::Steps(steps) => over(steps, None),
-      _ => usize::from(!matches!(step.state, State::Running { .. })),
+      _ => usize::from(!matches!(step.state, State::Running { .. } | State::LastSeen { .. })),
     },
     _ => 0,
   };

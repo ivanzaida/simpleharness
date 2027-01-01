@@ -2,7 +2,10 @@ mod accounts;
 mod busy;
 mod changing;
 mod chats;
+mod coming_back;
 pub(crate) mod connection;
+mod for_all;
+mod installs;
 mod looks;
 mod remembered;
 mod suggesting;
@@ -12,6 +15,9 @@ mod worktrees;
 pub use accounts::{Last, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
+pub use for_all::ForAll;
+pub use installs::{Ended, Installing};
+pub use simpleharness_link::sign_in::SignInTo;
 pub use usage::{Room, allowances};
 pub use worktrees::{Again, Choice, makes_worktree};
 
@@ -32,10 +38,12 @@ use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, 
 use simpleharness_link::commands::Command;
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{Goal, OfGoal};
+use simpleharness_link::install::{Install, Program};
 use simpleharness_link::later::{Planned, When};
 use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
-use simpleharness_link::project::Surroundings;
+use simpleharness_link::notice::Notice;
+use simpleharness_link::project::{Origin, Surroundings};
 use simpleharness_link::runner::Runner;
 use simpleharness_link::server::{ServerStatus, Switches};
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
@@ -64,6 +72,7 @@ use crate::web::agent::Wanted;
 pub struct Known(Arc<Inner>);
 
 struct Inner {
+  name_here: Mutex<Option<Arc<str>>>,
   clock: Clock,
   outside: Arc<dyn Outside>,
   places: Places,
@@ -85,9 +94,15 @@ struct Inner {
   crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   there: Signal<Option<Arc<BTreeSet<ChatId>>>>,
+  origins: Signal<Arc<BTreeMap<String, Option<Origin>>>>,
+  named: Signal<Arc<[ProjectThere]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
+  installs: Signal<Arc<[Installing]>>,
+  receptions: coming_back::Receptions,
   remembered: Remembered,
+  owed: for_all::Owed,
+  kept_with: KeptWith,
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
@@ -96,6 +111,26 @@ struct Inner {
   suggesting: Mutex<Option<AbortOnDropHandle<()>>>,
   in_pages: OnceLock<HearsOfPages>,
   rules: Mutex<Vec<Effect>>,
+}
+
+/// Who keeps how the window was left, with its drafts and with what was seen.
+#[derive(Clone)]
+pub(crate) enum KeptWith {
+  ItsRunner,
+  /// The runner of this computer, for a window that works with another one as well.
+  RunnerHere {
+    here: Known,
+    computer: Arc<str>,
+  },
+  Nobody,
+}
+
+/// Also of a computer that has not been reached since the window began.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectThere {
+  pub folder: String,
+  #[serde(default)]
+  pub origin: Option<Origin>,
 }
 
 type HearsOfPages = Box<dyn Fn(Wanted) + Send + Sync>;
@@ -143,6 +178,7 @@ impl Known {
     places: Places,
     side: Side,
     runtime: Handle,
+    kept_with: KeptWith,
   ) -> Self {
     let settings = Signal::new(Arc::new(Settings::default()));
     let usage = Signal::new(Arc::default());
@@ -170,9 +206,16 @@ impl Known {
         usage,
         chats: Signal::new(Arc::default()),
         there: Signal::new(None),
+        origins: Signal::new(Arc::default()),
+        named: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
+        installs: Signal::new(Arc::default()),
+        receptions: coming_back::Receptions::default(),
         remembered: Remembered::default(),
+        owed: for_all::Owed::default(),
+        kept_with,
+        name_here: Mutex::default(),
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
@@ -260,6 +303,41 @@ impl Known {
     self.0.doing.spawn_on(what, &self.0.runtime);
   }
 
+  /// What the other computers call this one. `None` if this is the runner here, or if nobody has told it yet.
+  pub(crate) fn name_here(&self) -> Option<Arc<str>> {
+    lock(&self.0.name_here).clone()
+  }
+
+  pub(crate) fn is_used_from(&self, name: &str) {
+    *lock(&self.0.name_here) = (!name.is_empty()).then(|| name.into());
+  }
+
+  /// By the person, just now.
+  pub(crate) fn is_used(&self) {
+    let is_elsewhere = matches!(self.0.kept_with, KeptWith::RunnerHere { .. });
+    self.tells(Ask::IsUsed { is_elsewhere });
+  }
+
+  pub(crate) fn clock(&self) -> &Clock {
+    &self.0.clock
+  }
+
+  pub(crate) fn is_one_of_several(&self) {
+    connection::is_one_of_several(self);
+  }
+
+  /// Of a chat on another computer, by the runner here.
+  fn shows_notice(&self, chat: ChatId, notice: Option<Notice>) {
+    if let (KeptWith::RunnerHere { here, computer }, Some(name)) = (&self.0.kept_with, self.elsewhere()) {
+      here.tells(Ask::ShowNotice {
+        computer: computer.to_string(),
+        name: name.to_owned(),
+        chat,
+        notice,
+      });
+    }
+  }
+
   /// On its way when this returns, and nobody waits for what comes of it.
   pub(crate) fn tells(&self, ask: Ask) {
     let asked = connection::asking(self, ask);
@@ -304,6 +382,36 @@ impl Known {
   /// Without the accounts that are only being tried.
   pub fn settings(&self) -> &Signal<Arc<Settings>> {
     &self.0.settings
+  }
+
+  pub fn projects(&self) -> Vec<ProjectThere> {
+    let (has_begun, settings) = (self.0.has_begun.get(), self.0.settings.get());
+    let (origins, named) = (self.0.origins.get(), self.0.named.get());
+    if !has_begun {
+      return named.to_vec();
+    }
+    // The runner reads them one after the other, and a project would stand alone in the list until it is its turn.
+    let before = |folder: &str| named.iter().find(|own| own.folder == folder)?.origin.clone();
+    let projects = settings.projects.iter().map(|own| ProjectThere {
+      folder: own.folder.clone(),
+      origin: origins.get(&own.folder).cloned().unwrap_or_else(|| before(&own.folder)),
+    });
+    projects.collect()
+  }
+
+  /// As soon as its runner is there, and also if that is long after this window.
+  pub(crate) fn takes_over(&self, setting: ForAll) {
+    for_all::takes_over(self, setting);
+  }
+
+  /// Nothing of it is kept here any more.
+  pub(crate) fn is_forgotten(&self) {
+    remembered::forget(self);
+  }
+
+  /// What was kept here of other computers that this one has no more to do with.
+  pub(crate) fn forgets_others(&self) {
+    connection::surely(self, Ask::ForgetOthers, |_| {});
   }
 
   pub fn has_no_account(&self) -> bool {
@@ -651,13 +759,6 @@ impl Known {
   }
 }
 
-/// An account by its id, a server by its name.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum SignInTo {
-  Account(String),
-  Server(String),
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct SigningIn {
   pub to: SignInTo,
@@ -673,6 +774,14 @@ impl Known {
   pub fn sign_in_of(&self, to: &SignInTo) -> Option<SigningIn> {
     let all = self.0.signing_in.get();
     all.iter().find(|signing_in| signing_in.to == *to).cloned()
+  }
+
+  pub fn installing(&self, program: Program) -> Option<Installing> {
+    installs::of(self, program)
+  }
+
+  pub fn installs(&self, install: Install) {
+    installs::begin(self, install);
   }
 
   /// What is no longer in `signing_in` can also have been cancelled.

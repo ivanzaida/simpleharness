@@ -106,6 +106,10 @@ pub enum Stands {
   Works {
     since: u64,
   },
+  /// It still worked when its computer was last reached.
+  LastSeen {
+    after: u64,
+  },
   MakesWorktree,
   WaitsFor(Arc<str>),
   WaitsForPlace,
@@ -123,7 +127,12 @@ impl Stands {
   pub fn is_over(&self) -> bool {
     !matches!(
       self,
-      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsFor(_) | Self::WaitsForPlace
+      Self::WaitsForYou
+        | Self::Works { .. }
+        | Self::LastSeen { .. }
+        | Self::MakesWorktree
+        | Self::WaitsFor(_)
+        | Self::WaitsForPlace
     )
   }
 
@@ -138,6 +147,7 @@ impl Stands {
       (Self::AtLimit { .. }, _) => trouble("pane.helper.at_limit"),
       (Self::WasAtLimit, _) => quiet("pane.helper.was_at_limit"),
       (Self::Works { since }, _) => Note::Since(*since),
+      (Self::LastSeen { after }, _) => Note::Quiet(words.took(*after)),
       (Self::MakesWorktree, _) => quiet("pane.helper.makes_worktree"),
       (Self::WaitsFor(agent), _) => Note::Quiet(words.t_args("pane.helper.waits_for", [("agent", written_out(agent))])),
       (Self::WaitsForPlace, Room::Pane) => quiet("pane.helper.waits_for_place"),
@@ -157,6 +167,7 @@ impl Stands {
 
   fn read_out(&self, words: &Words) -> Arc<str> {
     match self.says(Room::Pane, words) {
+      _ if matches!(self, Self::LastSeen { .. }) => words.t("pane.helper.works"),
       Note::Quiet(says) | Note::Trouble(says) => says,
       Note::Since(_) | Note::Nothing => words.t("pane.helper.works"),
     }
@@ -370,6 +381,7 @@ impl Item for Task {
     let note = match self.state {
       State::Running { .. } if self.has_left_programs => quiet("pane.programs_still_run"),
       State::Running { since } => Note::Since(since),
+      State::LastSeen { since, at } => Note::Quiet(words.took(at.saturating_sub(since))),
       State::Failed { .. } => Note::Trouble(words.t("pane.failed")),
       State::Stopped { .. } => quiet("pane.stopped"),
       State::Done { after: Some(after) } => Note::Quiet(words.took(after)),

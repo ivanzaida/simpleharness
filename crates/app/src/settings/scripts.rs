@@ -58,26 +58,29 @@ impl Component for Scripts {
     });
     let disabled = !here || self.action.is_busy();
     let (desk, action, of) = (self.desk.clone(), self.action.clone(), project.clone());
-    let open = plain(&words.t("scripts.folder"))
-      .size(ButtonSize::Sm)
-      .disabled(disabled)
-      .id("commands-folder")
-      .on_click(self.desk.keys.presses().once("commands-folder", move || {
-        let outside = desk.outside.clone();
-        action.ask(&desk, Ask::PrepareScriptFolder(of.clone()), move |reply| {
-          if let Reply::Changed(Some(folder)) = reply {
-            outside.open_folder(&folder);
-          }
-        });
-      }));
+    let open = plain(&words.t(if is_elsewhere {
+      "scripts.copy_path"
+    } else {
+      "scripts.folder"
+    }))
+    .size(ButtonSize::Sm)
+    .disabled(disabled)
+    .id("commands-folder")
+    .on_click(self.desk.keys.presses().once("commands-folder", move || {
+      let (outside, window) = (desk.outside.clone(), desk.window.clone());
+      action.ask(&desk, Ask::PrepareScriptFolder(of.clone()), move |reply| match reply {
+        Reply::Changed(Some(folder)) if is_elsewhere => window.copy_to_clipboard(&folder),
+        Reply::Changed(Some(folder)) => outside.open_folder(&folder),
+        _ => {}
+      });
+    }));
     let adding = self.adding.clone();
     let new = quiet(&words.t("scripts.new"))
       .size(ButtonSize::Sm)
       .disabled(disabled || adding.get())
       .id("new-command")
       .on_click(self.desk.keys.presses().once("new-command", move || adding.set(true)));
-    let open = (!is_elsewhere).then_some(open);
-    let buttons = Row::new().spacing(Space::Sm).with_children(open).child(new);
+    let buttons = Row::new().spacing(Space::Sm).child(open).child(new);
     let is_adding = self.adding.get();
     let mut content = come_and_go("commands")
       .gap(Space::Sm)

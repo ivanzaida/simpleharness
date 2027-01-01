@@ -184,7 +184,7 @@ impl Buttons {
 
 fn around_the_one_at_work(steps: &[PlanStep]) -> Range<usize> {
   let first = |state: PlanState| steps.iter().position(|step| step.state == state);
-  let at_work = first(PlanState::AtWork);
+  let at_work = first(PlanState::AtWork).or_else(|| first(PlanState::LastSeen));
   // Between two steps an agent can have none at work, and in the end none is left.
   let at = at_work.or_else(|| first(PlanState::ToCome)).unwrap_or(steps.len());
   let next = at + usize::from(at_work.is_some());
