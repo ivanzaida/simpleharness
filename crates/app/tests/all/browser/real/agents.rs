@@ -196,11 +196,19 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
     text: "Ada".into(),
     within: None,
   });
-  real.is_done(Does::Choose {
-    on: number("\"Port\""),
-    choice: "Skerry".into(),
-    within: None,
-  });
+  for (on, choice) in [
+    (number("\"Port\""), "Skerry"),
+    (text("Port"), "Harbour"),
+    (text("Port"), "Skerry"),
+  ] {
+    real.is_done(Does::Choose {
+      on,
+      choice: choice.into(),
+      within: None,
+    });
+    let looked = real.look();
+    assert!(looked.contains(&format!(r#"select "Port" = "{choice}""#)), "{looked}");
+  }
   real.is_done(Does::Fill {
     on: number("\"Day\""),
     text: "2026-12-26".into(),
@@ -286,6 +294,21 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
     matches!(&failed, Err(WhyNot::Failed(why)) if why.contains("no field to write into")),
     "{failed:?}"
   );
+  for (on, why_not) in [
+    ("The timetable", "That is no list to choose from."),
+    ("Skerry", "It is an option of a list"),
+    ("Pier", "The list is disabled."),
+  ] {
+    let failed = real.does(Does::Choose {
+      on: text(on),
+      choice: "Skerry".into(),
+      within: None,
+    });
+    assert!(
+      matches!(&failed, Err(WhyNot::Failed(why)) if why.contains(why_not)),
+      "{on}: {failed:?}"
+    );
+  }
 
   let now = real.is_done(click("Fares"));
   assert_eq!((now.address.as_str(), &*now.title), (&*site.page("/fares"), "Fares"));
@@ -301,6 +324,35 @@ fn browser_real_agent_works_in_a_page_that_you_see() {
   );
   drop(real);
   has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_agent_chooses_from_a_list_that_comes_after_its_label_and_from_none_that_was_disabled_meanwhile() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/lists"));
+  let choose = |on: &str, choice: &str, within| Does::Choose {
+    on: text(on),
+    choice: choice.into(),
+    within,
+  };
+  let early = runtime().block_on(real.page().finds(Aim::List(text("Port"))));
+  assert!(
+    matches!(&early, Err(NotDone::NotYet(why)) if why.starts_with("No list belongs to this label yet.")),
+    "{early:?}"
+  );
+  real.is_done(click("Fetch"));
+  real.is_done(choose("Port", "Skerry", Some(Within::new(20_000))));
+  let looked = real.look();
+  assert!(looked.contains(r#"select "Port" = "Skerry""#), "{looked}");
+
+  let failed = real.does(choose("Berth", "South", None));
+  assert!(
+    matches!(&failed, Err(WhyNot::Failed(why)) if why.contains("The list is disabled.")),
+    "{failed:?}"
+  );
+  let looked = real.look();
+  assert!(looked.contains(r#"select "Berth" = "North""#), "{looked}");
 }
 
 #[test]
