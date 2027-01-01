@@ -134,7 +134,7 @@ mod system {
   use windows_sys::Win32::System::Console::{
     CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
   };
-  use windows_sys::Win32::System::Threading::{DETACHED_PROCESS, GetCurrentProcess};
+  use windows_sys::Win32::System::Threading::{DETACHED_PROCESS, ExitThread, GetCurrentProcess};
 
   pub fn size() -> (i16, i16) {
     let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
@@ -160,12 +160,11 @@ mod system {
     program.creation_flags(DETACHED_PROCESS);
   }
 
-  /// Not by the console that closes either, for it waits until this has answered.
+  /// Windows would end it with its console if it answered, and after some seconds if it did not. So the answering thread ends.
   pub fn cannot_be_ended() {
     unsafe extern "system" fn answers_never(_: u32) -> i32 {
-      loop {
-        std::thread::park();
-      }
+      // SAFETY: nothing of this thread is left to do, and no other waits for it.
+      unsafe { ExitThread(0) }
     }
     // To look at it and to wait for it, and nothing else.
     let rights: Vec<u16> = "D:(A;;0x101000;;;WD)\0".encode_utf16().collect();

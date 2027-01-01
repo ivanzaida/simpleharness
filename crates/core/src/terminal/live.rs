@@ -246,7 +246,6 @@ impl Live {
         let mut is_closed = self.shared.is_closed.subscribe();
         let _ = timeout(LAST_WORDS, is_closed.wait_for(|closed| *closed)).await;
         self.runs.send_replace(Runs::Nothing);
-        self.not_ended.send_replace(None);
       }
       Err(left) => {
         let names = names(left);

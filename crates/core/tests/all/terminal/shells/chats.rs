@@ -6,7 +6,8 @@ use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Command, Compacted, Message, What};
+use simpleharness_link::chat::{ChatId, Compacted, Message, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::settings::Change;
 use simpleharness_link::task::{Task, TaskState};
@@ -567,10 +568,12 @@ fn terminal_task_that_does_not_end_is_named_and_keeps_its_chat() {
       let why = set.screen.refused(ask).await.told.sentence;
       assert!(why.contains(&format!("({stays})")), "{why}");
     }
-    set.until_tasks(|tasks| tasks[0].state == TaskState::Running).await;
+    set
+      .until_tasks(|tasks| matches!(tasks, [one] if one.state == TaskState::Running))
+      .await;
     stage.kill(stays);
     set
-      .until_tasks(|tasks| matches!(tasks[0].state, TaskState::Stopped { .. }))
+      .until_tasks(|tasks| matches!(tasks, [one] if one.state.is_over()))
       .await;
     set.screen.done(Ask::Delete(chat)).await;
   });

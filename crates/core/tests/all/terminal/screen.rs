@@ -380,7 +380,11 @@ fn terminal_keeps_ten_thousand_lines_and_their_numbers() {
   screen.print(b"one more\r\n");
   let told = screen.told(transcript, false);
   let kept = (view.first_kept..50_000).map(|number| number.to_string());
-  assert!(told.lines().eq(kept.chain(["one more".into()]).collect::<Vec<_>>().iter()));
+  assert!(
+    told
+      .lines()
+      .eq(kept.chain(["one more".into()]).collect::<Vec<_>>().iter())
+  );
 }
 
 #[test]
