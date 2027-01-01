@@ -586,27 +586,39 @@ fn browser_real_crash_after_a_link_in_a_form_result_never_repeats_the_post() {
 
 #[test]
 fn browser_real_loads_again_without_sending_the_form_again() {
-  loads_a_forms_result_again(&[("", false, "")]);
+  loads_a_forms_result_again(&[("", Then::Stays, ""), ("", Then::ComesBack, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.91 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.92 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
-  loads_a_forms_result_again(&[("?in", false, "#in"), ("", true, "#there")]);
+  loads_a_forms_result_again(&[("?in", Then::Stays, "#in"), ("", Then::FollowsALink, "#there")]);
 }
 
-fn loads_a_forms_result_again(cases: &[(&str, bool, &str)]) {
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+  Stays,
+  FollowsALink,
+  ComesBack,
+}
+
+fn loads_a_forms_result_again(cases: &[(&str, Then, &str)]) {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  for &(query, follows_a_link, place) in cases {
+  for &(query, then, place) in cases {
     for way in WAYS {
       window.goes_to(&format!("{}/stays{query}", site.address()), "Not yet");
       window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
         title(screen) == "Welcome, Kim"
       });
-      if follows_a_link {
+      if then == Then::ComesBack {
+        window.goes_to(&format!("{}/fares", site.address()), "Fares");
+        window.screen.click("browser-back");
+        window.is_called("Welcome, Kim");
+      }
+      if then == Then::FollowsALink {
         window.taps_in_this_tab((50.0, 145.0), "the link is followed", |screen| {
           screen.value("browser-address").ends_with(place)
         });

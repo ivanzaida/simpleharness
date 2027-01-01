@@ -1173,6 +1173,33 @@ fn browser_real_agent_goes_back_to_what_came_of_a_form_without_sending_it_again(
 }
 
 #[test]
+fn browser_real_agent_loads_a_forms_result_again_from_a_place_in_it_or_come_back_to_without_its_form() {
+  let _one = one_at_a_time();
+  let f5 = || Does::Press {
+    on: None,
+    keys: "F5".into(),
+    within: None,
+  };
+  for (query, comes_back, again) in [("?in", false, f5()), ("?in", false, goes_to("#in")), ("", true, f5())] {
+    let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/stays{query}")));
+    let mut now = real.is_done(click("Sign in"));
+    if comes_back {
+      real.is_done(goes_to("/fares"));
+      now = real.is_done(BACK);
+    }
+    assert_eq!(&*now.title, "Welcome, Kim");
+    assert_eq!(now.address.fragment(), query.strip_prefix('?'));
+    let before = site.asked().len();
+    let now = real.is_done(again);
+    let asked = site.asked();
+    assert_eq!((&*now.title, site.posts()), ("Still Kim", 1), "{asked:?}");
+    assert_eq!(asked[before..], ["GET /stays"], "{asked:?}");
+    drop(real);
+  }
+}
+
+#[test]
 fn browser_real_agent_stays_at_the_site_of_a_page_that_is_yours() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
