@@ -75,14 +75,20 @@ impl Component for KeptLine {
       })
     };
     let (is_there, beats) = (is_project_there.clone(), Beats::of(ctx));
-    looks_anew(ctx, &desk, beats, move || (is_there.get() == Some(true), stirs.get()), {
-      let is_there = is_project_there.clone();
-      move |known, again| {
-        if is_there.get() == Some(true) {
-          known.looks_at_worktree(id, again);
+    looks_anew(
+      ctx,
+      &desk,
+      beats,
+      move || (is_there.get() == Some(true), stirs.get()),
+      {
+        let is_there = is_project_there.clone();
+        move |known, again| {
+          if is_there.get() == Some(true) {
+            known.looks_at_worktree(id, again);
+          }
         }
-      }
-    });
+      },
+    );
     let (restoring, removing) = (Errand::default(), Errand::default());
     let on_pick = {
       let (desk, look) = (desk.clone(), look.clone());

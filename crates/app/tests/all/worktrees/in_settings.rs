@@ -157,7 +157,7 @@ fn worktrees_in_the_settings_show_what_nobody_tells_of_while_one_looks() {
   let mut screen = opened(&stage);
   screen.awaits("3 files not committed");
   let does = |world: &mut World, commits| {
-    world.has_made_with_git(FERRY_TIMES, &format!("by-hand-{commits}"), 0);
+    world.has_made_with_git(PHOTO_SORTER, &format!("by-hand-{commits}"), 0);
     world.holds(HEIC_DATES, contents("heic-dates", commits, commits, &[]));
   };
   stage.change(|world| does(world, 7));
@@ -173,8 +173,10 @@ fn worktrees_in_the_settings_show_what_nobody_tells_of_while_one_looks() {
   screen.wait(SECOND * 11);
   screen.settle();
   assert!(!screen.shows("8 commits"), "less often behind another window");
-  screen.wait(SECOND * 60);
-  screen.awaits("8 commits");
+  screen.until("it has looked once more", |screen| {
+    screen.wait(SECOND * 11);
+    screen.shows("8 commits")
+  });
   screen.awaits("by-hand-8");
 }
 

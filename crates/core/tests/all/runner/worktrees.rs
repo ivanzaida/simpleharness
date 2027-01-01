@@ -685,10 +685,7 @@ fn runner_tells_of_the_worktrees_of_all_projects() {
     let before = set.one.worktrees_changed;
     assert!(before > 0);
     let forget = Ask::ForgetWorktree(id);
-    assert_eq!(
-      set.one.refused(forget.clone()).await.told.key,
-      "worktree.changed_since"
-    );
+    assert_eq!(set.one.refused(forget.clone()).await.told.key, "worktree.changed_since");
     fs::remove_dir_all(set.look(id).await.worktree.folder).unwrap();
     set.one.done(forget).await;
     set.one.until(|one| one.worktrees_changed > before).await;

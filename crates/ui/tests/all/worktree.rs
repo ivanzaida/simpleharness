@@ -517,7 +517,10 @@ fn worktree_in_the_list_shows_enough_of_a_long_branch_and_of_a_long_title() {
     letters(&mut screen, "listed")
   };
   let branch = "skip-duplicate-imports-from-two-cameras-and-a-phone";
-  let both = row(branch, "Skip duplicate imports from two harbours that send the same file");
+  let both = row(
+    branch,
+    "Skip duplicate imports from two harbours that send the same file",
+  );
   let alone = row(branch, "x");
   let same = both
     .iter()

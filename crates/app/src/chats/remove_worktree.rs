@@ -157,13 +157,7 @@ impl Component for RemoveWorktree {
 }
 
 impl RemoveWorktree {
-  fn removes(
-    &self,
-    chat: ChatId,
-    worktree: WorktreeId,
-    ask: Ask,
-    opened: Opened,
-  ) -> impl Fn() + Send + Sync + use<> {
+  fn removes(&self, chat: ChatId, worktree: WorktreeId, ask: Ask, opened: Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, errand) = (self.desk.clone(), self.errand.clone());
     move || {
       let (dialogs, known, asks) = (desk.dialogs.clone(), desk.known.clone(), opened.clone());

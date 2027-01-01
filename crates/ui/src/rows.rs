@@ -17,9 +17,9 @@ use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup,
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
-use self::cut::{LEAST_OF_A_TITLE, Whole};
 pub use self::cut::{Cut, cut};
 pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP, Tip};
+use self::cut::{LEAST_OF_A_TITLE, Whole};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
