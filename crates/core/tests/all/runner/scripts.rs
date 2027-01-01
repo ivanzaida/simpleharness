@@ -1,4 +1,5 @@
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -7,7 +8,7 @@ use simpleharness_core::work::Means;
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::later::{First, When};
-use simpleharness_link::messages::{Ask, Reply, Until};
+use simpleharness_link::messages::{Ask, BehindCommand, Reply, Until};
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{
   Allows, FaultKind, ForWindow, InFolder, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptFolder, ScriptNews, Want,
@@ -806,8 +807,7 @@ fn runner_remembers_no_secret_in_a_draft_for_a_command() {
   let keys = Arc::new(MemoryKeys::default());
   let means = means_with(Arc::new(Seats(Desk::new())), keys.clone());
   near_in(folder.path(), means, async |near| {
-    let Set { one, chat, project, .. } = set(near).await;
-    write(&super::project(&near.folder), "deploy", "export default () => {};");
+    let Set { one, project, .. } = set(near).await;
     let secret = NewSecret {
       name: "HERE".into(),
       value: Typed::new(VALUE),
@@ -815,34 +815,42 @@ fn runner_remembers_no_secret_in_a_draft_for_a_command() {
       project: Some(project.clone()),
     };
     one.change(Change::AddSecret(secret)).await;
-    let all = |text: &str| {
-      json!({
-        "unsent": {chat.to_string(): text},
-        "unsent_new": text,
-        "unsent_new_in": project,
-        "changing": {chat.to_string(): [{"planned": 1, "text": text}]},
-        "folded": [project],
-      })
+    let remembers = async |text: &str, words: &[&str], is: &str| {
+      let value = |text: &str| json!({"unsent": {"5": text}, "folded": [project]});
+      let behind = |text_at: &str, words: Range<usize>| BehindCommand {
+        text: text_at.into(),
+        project: project.clone(),
+        words,
+      };
+      let mut behind_commands: Vec<_> = words
+        .iter()
+        .map(|words| {
+          let at = text.find(words).unwrap();
+          behind("/unsent/5", at..at + words.len())
+        })
+        .collect();
+      // Of a draft that was left out, or wrong.
+      behind_commands.extend([behind("/unsent_new", 0..4), behind("/unsent/5", 1..9000)]);
+      let remember = Ask::Remember {
+        value: value(text),
+        behind_commands,
+      };
+      one.done(remember).await;
+      let expected = Reply::Remembered(Some(value(is)));
+      assert_eq!(one.ask(Ask::Remembered).await, Ok(expected), "{text}");
     };
-    let remembers = async |text: &str, is: &str| {
-      one.done(Ask::Remember(all(text))).await;
-      assert_eq!(
-        one.ask(Ask::Remembered).await,
-        Ok(Reply::Remembered(Some(all(is)))),
-        "{text}"
-      );
-    };
-    let to_an_agent = format!("Take {VALUE}");
-    let of_no_command = format!("/unknown {VALUE}");
+    let to_an_agent = format!("/plan Take {VALUE}");
     keys.lock(true);
-    remembers("/deploy it now", "/deploy [hidden]").await;
-    remembers("/deploy", "/deploy").await;
-    remembers(&to_an_agent, &to_an_agent).await;
+    remembers("/deploy it now", &[" it now"], "/deploy [hidden]").await;
+    remembers(&to_an_agent, &[], &to_an_agent).await;
     keys.lock(false);
-    remembers("/deploy it now", "/deploy it now").await;
-    remembers(&format!(" /Deploy {VALUE} now"), " /Deploy [hidden] now").await;
-    remembers(&format!("/deploy {}", &VALUE[..14]), "/deploy [hidden]").await;
-    remembers(&to_an_agent, &to_an_agent).await;
-    remembers(&of_no_command, &of_no_command).await;
+    remembers("/deploy it now", &[" it now"], "/deploy it now").await;
+    remembers(&to_an_agent, &[], &to_an_agent).await;
+    let begun = format!(" {}", &VALUE[..14]);
+    remembers(&format!("/deploy{begun}"), &[&begun], "/deploy [hidden]").await;
+    let (first, last) = (format!(" {VALUE} now"), format!(" to {VALUE}"));
+    let both = format!("/deploy{first}\n\nKeep {VALUE}\n\n/send{last}");
+    let is = format!("/deploy [hidden] now\n\nKeep {VALUE}\n\n/send to [hidden]");
+    remembers(&both, &[&first, &last], &is).await;
   });
 }

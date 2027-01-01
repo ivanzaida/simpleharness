@@ -102,14 +102,7 @@ impl Found {
 
 /// It blocks, like all in here.
 pub fn offered(project: &Path, data: Option<&OwnData>, home: Option<&Path>) -> Vec<Offered> {
-  offered_in([Folder::of_project(project, data), home.and_then(Folder::of_person)])
-}
-
-pub fn offered_by_the_person(home: Option<&Path>) -> Vec<Offered> {
-  offered_in([home.and_then(Folder::of_person)])
-}
-
-fn offered_in(folders: impl IntoIterator<Item = Option<Folder>>) -> Vec<Offered> {
+  let folders = [Folder::of_project(project, data), home.and_then(Folder::of_person)];
   let mut files = HashSet::new();
   let mut all = Vec::new();
   for folder in folders.into_iter().flatten() {

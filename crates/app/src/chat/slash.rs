@@ -4,6 +4,7 @@ mod ours;
 mod picked;
 mod skills;
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,13 +19,14 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::message_box::{Commands, Counts, Edit};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
+use tokio::runtime::Handle;
 
 use self::ours::{Ours, Stands};
 use self::skills::{Skill, Skills};
 use crate::chat::attached::queue::is_on_its_way;
 use crate::chat::message_box::just_put::is_put;
 use crate::desk::Desk;
-use crate::known::{Draft, OpenChat};
+use crate::known::{Draft, Known, OpenChat};
 
 /// A chat is in the list from the moment its first message is on its way.
 pub fn has_begun(listed: &Shown) -> bool {
@@ -101,6 +103,42 @@ pub fn as_sent(chat: &OpenChat, draft: &Draft) -> (String, Option<Command>) {
     }
     None => (text, None),
   }
+}
+
+pub enum Starts {
+  /// The words behind its name.
+  Script(Range<usize>),
+  /// Also if it will turn out that it starts none.
+  MaybeScript(Range<usize>),
+  NoScript,
+}
+
+/// As [`as_sent`] will have it.
+pub fn starts(chat: &OpenChat, draft: &Draft) -> Starts {
+  let (text, picked) = (draft.text.get_untracked(), draft.picked.get_untracked());
+  let folder = chat.works_in_untracked();
+  let words = |from: usize| (!text[from..].trim().is_empty()).then_some(from..text.len());
+  Skills::with(chat).with_untracked(|skills| {
+    let here = skills.in_folder(folder.as_ref());
+    let meant = meant(&text, picked.as_ref(), here.map_or(&[], |all| &**all));
+    let words = match &meant {
+      Some(Meant {
+        until_byte,
+        what: What::Skill(Command::Script { .. }),
+      }) => return words(*until_byte).map_or(Starts::NoScript, Starts::Script),
+      Some(_) => None,
+      None if here.is_some() && !skills.is_asked() => None,
+      None => slash::begins_at(&text).and_then(|at| {
+        let name = text[at..].find(char::is_whitespace)?;
+        (name > slash::SIGN.len_utf8()).then(|| words(at + name))?
+      }),
+    };
+    words.map_or(Starts::NoScript, Starts::MaybeScript)
+  })
+}
+
+pub fn asks_what_is_offered(known: &Known, runtime: &Handle, chat: &OpenChat) {
+  skills::ask_on(known, runtime, chat, true);
 }
 
 pub fn asks_for_the_goal(chat: &OpenChat) -> bool {

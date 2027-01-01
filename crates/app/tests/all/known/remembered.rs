@@ -8,23 +8,43 @@ use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::chat::{ChatId, What};
-use simpleharness_link::drafts::{Of, drafts};
+use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::rows::Mark;
 
 use super::{closes, follow, hidden_window, listed, new_chat, open, page};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex};
+use crate::support::scene::{
+  self, CLAUDE, CSV, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex, skill,
+};
 use crate::support::stage::{Reach, Stage};
 
+const WORKTREE: &str = r"C:\Projects\a-worktree";
 const SECOND: Duration = Duration::from_secs(1);
 
 fn saved(ask: &Ask) -> Option<Value> {
   match ask {
-    Ask::Remember(value) => Some(value.clone()),
+    Ask::Remember { value, .. } => Some(value.clone()),
     _ => None,
   }
+}
+
+/// The pointer, the project and the words.
+pub fn behind_commands(ask: &Ask) -> Option<Vec<(String, String, String)>> {
+  let Ask::Remember { value, behind_commands } = ask else {
+    return None;
+  };
+  let all = behind_commands.iter().map(|one| {
+    let text = value.pointer(&one.text).and_then(Value::as_str).unwrap();
+    (
+      one.text.clone(),
+      one.project.clone(),
+      text[one.words.clone()].to_owned(),
+    )
+  });
+  Some(all.collect())
 }
 
 fn remembering(value: Value) -> Stage {
@@ -102,33 +122,55 @@ fn known_window_finds_again_how_it_was_left() {
   }
 }
 
-/// In these the runner hides what is secret, and it knows them only by where they are.
 #[test]
-fn known_drafts_are_where_the_runner_looks_for_them() {
+fn known_drafts_say_what_stands_behind_a_command_once_it_is_known_what_is_offered() {
   let stage = Stage::drawn();
+  let script = |name: &str| Offered {
+    is_script: true,
+    ..skill(name, "", Whose::Project)
+  };
+  let broken = Offered {
+    why_not: Some(Told::said("it is broken")),
+    ..script("broken")
+  };
+  stage.change(|world| {
+    let notes = skill("notes", "", Whose::Project);
+    world.offered = vec![script("deploy"), script("plan"), broken, notes];
+  });
   let desk = stage.desk();
-  let new = new_chat(&desk);
-  new.draft.text.set("In a new one".to_owned());
-  let project = new.project.get_untracked();
-  open(&stage, &desk, HEIC)
-    .draft
-    .text
-    .set("In one that has begun".to_owned());
-  closes(&stage, desk);
-  let mut last = stage.asked(saved).pop().unwrap();
-  let found: Vec<_> = drafts(&mut last)
-    .into_iter()
-    .map(|(of, text)| (of, text.clone()))
-    .collect();
-  assert_eq!(found.len(), 2, "{found:?}");
-  assert!(
-    found.contains(&(Of::New { project }, "In a new one".to_owned())),
-    "{found:?}"
-  );
-  assert!(
-    found.contains(&(Of::Chat(HEIC), "In one that has begun".to_owned())),
-    "{found:?}"
-  );
+  let chat = open(&stage, &desk, HEIC);
+  let project = chat.project.get_untracked().unwrap();
+  chat.folder_of_worktree.set(Some(WORKTREE.to_owned()));
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Commands(_)));
+  let remembered = |words: &str| {
+    let words = words.to_owned();
+    (format!("/unsent/{HEIC}"), project.clone(), words)
+  };
+  let saves = |text: &str| {
+    chat.draft.text.set(text.to_owned());
+    stage.block_on(desk.known.leave());
+    stage.asked(behind_commands).pop().unwrap()
+  };
+  assert_eq!(saves("/notes it"), [remembered(" it")]);
+  assert_eq!(saves("/plan it"), []);
+  held.go();
+  stage.until("it is saved again", || {
+    stage.asked(behind_commands).pop().unwrap().is_empty()
+  });
+  let folders = stage.asked(|ask| match ask {
+    Ask::Commands(folder) => Some(folder.clone()),
+    _ => None,
+  });
+  assert!(folders.contains(&WORKTREE.to_owned()), "{folders:?}");
+  for text in ["/notes it", "/plan it", "/broken it", "/deploy ", "deploy it"] {
+    assert_eq!(saves(text), [], "{text}");
+  }
+  assert_eq!(saves(" /Deploy it"), [remembered(" it")]);
+  chat.draft.picked.set(Some(Command::Script {
+    name: "plan".into(),
+    file: "plan.js".into(),
+  }));
+  assert_eq!(saves("/plan it"), [remembered(" it")]);
 }
 
 #[test]
@@ -391,13 +433,6 @@ fn known_keeps_what_was_being_changed_in_a_chat_that_nobody_opens() {
   let texts = |id: &str| last["changing"][id][0]["text"].as_str().map(str::len);
   assert_eq!([texts("4"), texts("5"), texts("99")], [None, Some(20_000), None]);
   assert_eq!(last["changing"]["5"][0]["left_out"], json!([0]));
-  let mut for_the_runner = last.clone();
-  let found = drafts(&mut for_the_runner);
-  assert!(
-    found
-      .iter()
-      .any(|(of, text)| *of == Of::Chat(5) && Some(text.len()) == texts("5"))
-  );
   assert_eq!(last["unsent_new"].as_str().map(str::len), Some(30_000));
 }
 

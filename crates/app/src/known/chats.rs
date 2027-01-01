@@ -27,9 +27,10 @@ use simpleharness_link::settings::Settings;
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
+use crate::chat::slash::asks_what_is_offered;
 use crate::known::changing::Changing;
 use crate::known::connection::{self, asking};
-use crate::known::{Choosing, Known, OpenChat, accounts, lock, remembered};
+use crate::known::{Choosing, Known, OpenChat, Written, accounts, lock, remembered};
 use crate::place::Place;
 use list::{List, Listing};
 use stand::{BrokeOff, Stand, View};
@@ -443,10 +444,10 @@ fn delete(known: &Known, chats: impl IntoIterator<Item = ChatId>) {
 pub struct Marked(BTreeMap<String, bool>);
 
 pub struct Unsent {
-  pub in_new: String,
+  pub in_new: Written,
   pub project_of_new: Option<String>,
   pub servers_of_new: Marked,
-  pub in_begun: BTreeMap<ChatId, String>,
+  pub in_begun: BTreeMap<ChatId, Written>,
   pub changing: BTreeMap<ChatId, Vec<Changing>>,
 }
 
@@ -458,6 +459,15 @@ pub fn unsent(known: &Known) -> Unsent {
   }
 }
 
+/// Until it is known what is offered, more is hidden than has to be.
+pub fn ask_what_may_be_started(known: &Known) {
+  let open = list(known).change(|list| list.all_open());
+  let all = open.into_iter().chain([new_chat(known)]);
+  all
+    .filter(OpenChat::may_start_a_script)
+    .for_each(|chat| asks_what_is_offered(known, &known.0.runtime, &chat));
+}
+
 pub fn write_unsent(known: &Known, unsent: Unsent) {
   let chat = list(known).change(|list| list.put_unsent(unsent.in_begun, unsent.changing));
   let settings = known.0.settings.get_untracked();
@@ -465,7 +475,7 @@ pub fn write_unsent(known: &Known, unsent: Unsent) {
     set(&chat.chosen_servers, still_count(&settings, &unsent.servers_of_new));
   }
   if chat.draft.text.with_untracked(String::is_empty) {
-    set(&chat.draft.text, unsent.in_new);
+    set(&chat.draft.text, unsent.in_new.text);
     let project = unsent.project_of_new;
     if let Some(project) = project.filter(|project| settings.project(project).is_some()) {
       goes_into(&chat, project);

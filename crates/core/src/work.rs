@@ -906,8 +906,11 @@ impl Work {
       }
       Ask::TakeBackScript { project, name } => project::take_back(&self.parts, project, &name).await?,
 
-      Ask::Remember(mut value) => {
-        self.hide_in_drafts(&mut value).await;
+      Ask::Remember {
+        mut value,
+        behind_commands,
+      } => {
+        self.hide_behind_commands(&mut value, behind_commands).await;
         let json = value.to_string();
         if json.len() > MOST_OF_THE_WINDOW {
           return Err(refused(told!("window.too_much_to_remember")));

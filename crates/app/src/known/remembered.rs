@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use simpleharness_link::chat::{ChatId, Listed, Now};
-use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::messages::{Ask, BehindCommand, With};
 use simpleharness_ui::signals::set;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
@@ -18,7 +18,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::known::changing::Changing;
 use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
-use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
+use crate::known::{Inner, Known, OfProject, Seen, WindowPlace, accounts, chats, lock};
 use crate::place::{KeptTabs, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
@@ -77,9 +77,12 @@ pub struct Kept {
   tried: BTreeSet<String>,
   #[serde(deserialize_with = "or_none")]
   taken_back: BTreeSet<ChatId>,
+  /// Here, for what a draft starts can become known later than its text.
+  #[serde(skip)]
+  behind_commands: Vec<BehindCommand>,
 }
 
-enum Written {
+enum Longest {
   InChat(ChatId),
   Changed(ChatId),
   New,
@@ -123,7 +126,29 @@ impl Kept {
       }
     }
     tabs.of_chats.retain(|id, _| there.contains(id));
+    let behind = |text: String| {
+      move |OfProject { project, words }: &OfProject| BehindCommand {
+        text: text.clone(),
+        project: project.clone(),
+        words: words.clone(),
+      }
+    };
+    let mut behind_commands = Vec::new();
+    let in_new = unsent.in_new.behind_commands.iter();
+    behind_commands.extend(in_new.map(behind("/unsent_new".into())));
+    for (id, written) in &unsent.in_begun {
+      let own = written.behind_commands.iter();
+      behind_commands.extend(own.map(behind(format!("/unsent/{id}"))));
+    }
+    for (id, all) in &unsent.changing {
+      for (at, changing) in all.iter().enumerate() {
+        let own = changing.behind_command().into_iter();
+        behind_commands.extend(own.map(behind(format!("/changing/{id}/{at}/text"))));
+      }
+    }
+    let in_begun = unsent.in_begun.into_iter().map(|(id, written)| (id, written.text));
     Self {
+      behind_commands,
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
       details: Some(inner.side.details().get_untracked()),
@@ -135,8 +160,8 @@ impl Kept {
       used: remembered.used.get_untracked().to_vec(),
       skills_used: remembered.files_of_skills_used.get_untracked().to_vec(),
       typed: BTreeMap::clone(&remembered.typed.get_untracked()),
-      unsent: unsent.in_begun,
-      unsent_new: unsent.in_new,
+      unsent: in_begun.collect(),
+      unsent_new: unsent.in_new.text,
       unsent_new_in: unsent.project_of_new,
       unsent_new_servers: unsent.servers_of_new,
       changing: unsent.changing,
@@ -170,18 +195,18 @@ impl Kept {
     if self.tabs.len() > CHATS_WITH_TABS || self.length_of_tabs() >= too_much {
       return self.leave_out_a_tab();
     }
-    let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Written::InChat(*id)));
+    let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Longest::InChat(*id)));
     let changing = self.changing.iter().map(|(id, all)| {
       let length = all.iter().map(Changing::length).sum();
-      (length, Written::Changed(*id))
+      (length, Longest::Changed(*id))
     });
-    let new = once((self.unsent_new.len(), Written::New));
+    let new = once((self.unsent_new.len(), Longest::New));
     let longest = unsent.chain(changing).chain(new).max_by_key(|(length, _)| *length);
     if let Some((_, longest)) = longest.filter(|(length, _)| *length > 0) {
       match longest {
-        Written::InChat(id) => drop(self.unsent.remove(&id)),
-        Written::Changed(id) => drop(self.changing.remove(&id)),
-        Written::New => self.unsent_new.clear(),
+        Longest::InChat(id) => drop(self.unsent.remove(&id)),
+        Longest::Changed(id) => drop(self.changing.remove(&id)),
+        Longest::New => self.unsent_new.clear(),
       }
       return true;
     }
@@ -227,10 +252,10 @@ pub fn begin(known: &Known, kept: Kept) {
   set(&remembered.files_of_skills_used, kept.skills_used.into());
   set(&remembered.typed, Arc::new(kept.typed));
   let unsent = Unsent {
-    in_new: kept.unsent_new,
+    in_new: kept.unsent_new.into(),
     project_of_new: kept.unsent_new_in,
     servers_of_new: kept.unsent_new_servers,
-    in_begun: kept.unsent,
+    in_begun: kept.unsent.into_iter().map(|(id, text)| (id, text.into())).collect(),
     changing: kept.changing,
   };
   chats::write_unsent(known, unsent);
@@ -340,11 +365,16 @@ async fn save_now(known: Weak<Inner>) {
   if !known.0.remembered.is_read.get_untracked() || known.elsewhere().is_some() {
     return;
   }
+  chats::ask_what_may_be_started(&known);
   let kept = Kept::of(&known);
   if *saved == kept {
     return;
   }
-  let asked = asking(&known, Ask::Remember(kept.clone().within(ROOM)));
+  let remember = Ask::Remember {
+    value: kept.clone().within(ROOM),
+    behind_commands: kept.behind_commands.clone(),
+  };
+  let asked = asking(&known, remember);
   drop(known);
   match asked.await {
     Ok(_) => *saved = kept,

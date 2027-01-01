@@ -912,6 +912,13 @@ fn runner_sweeps_up_the_logs_of_chats_that_are_gone() {
   assert_eq!(left, [false, true, true, true]);
 }
 
+fn remember(value: Value) -> Ask {
+  Ask::Remember {
+    value,
+    behind_commands: Vec::new(),
+  }
+}
+
 #[test]
 fn runner_remembers_something_for_the_window() {
   let folder = tempfile::tempdir().unwrap();
@@ -924,10 +931,10 @@ fn runner_remembers_something_for_the_window() {
   };
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
     let screen = remembers(near, None).await;
-    screen.done(Ask::Remember(json!("first"))).await;
-    screen.done(Ask::Remember(value.clone())).await;
+    screen.done(remember(json!("first"))).await;
+    screen.done(remember(value.clone())).await;
     let too_much = json!("x".repeat(64 * 1024));
-    is_a_sentence(&screen.refused(Ask::Remember(too_much)).await);
+    is_a_sentence(&screen.refused(remember(too_much)).await);
     remembers(near, Some(&value)).await;
   });
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
