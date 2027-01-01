@@ -220,20 +220,17 @@ impl Form {
 
   fn fits(&self, bytes: &[u8], from: usize) -> Fits {
     let (rest, whole) = (&bytes[from..], self.text.as_bytes());
-    if rest.starts_with(whole) {
-      return Fits::to(from + whole.len());
-    }
-    let mut fits = match whole.starts_with(rest) {
-      true => Fits::so_far(rest.len().min(self.bare.len() - 1)),
-      false => Fits::default(),
+    let mut fits = if rest.starts_with(whole) {
+      Fits::to(from + whole.len())
+    } else if whole.starts_with(rest) {
+      Fits::so_far(rest.len().min(self.bare.len() - 1))
+    } else {
+      Fits::default()
     };
+    // A value that ends with `\` is over in one way of writing it and goes on in another.
     let writings = [Writing::Plain, Writing::Json, Writing::Address].into_iter();
     for writing in writings.filter(|writing| *writing == Writing::Plain || self.is_value) {
-      let loosely = self.fits_loosely(bytes, from, 0, writing);
-      if loosely.end.is_some() {
-        return loosely;
-      }
-      fits = fits.or(loosely);
+      fits = fits.or(self.fits_loosely(bytes, from, 0, writing));
     }
     fits
   }
@@ -1134,6 +1131,11 @@ mod tests {
         r#""\"\\u003c\\ud83d\\udd11\\u003e\\u0026rich\"""#,
         r#""\"[hidden]\"""#,
       ),
+      ("Z\u{fc}rich9\\", r"b'Z\\xfcrich9\\\\'", "b'[hidden]'"),
+      ("Z\u{fc}rich9\\", r#""b'Z\\xc3\\xbcrich9\\\\'""#, "\"b'[hidden]'\""),
+      ("Z\u{fc}rich9\\", r"Z\\xfcrich9\\\\", "[hidden]"),
+      ("made-up9\\", r"b'made-up9\\\\'", "b'[hidden]'"),
+      ("made-up9\\", r"'made-up9\' made-up9\ 1", "'[hidden]' [hidden] 1"),
     ];
     for (value, said, shown) in cases {
       let hidden = hidden(&[value]);
