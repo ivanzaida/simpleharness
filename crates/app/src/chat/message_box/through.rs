@@ -554,6 +554,7 @@ fn changed(chat: &OpenChat, editing: &Editing) -> Changed {
       text,
       images: pictures.iter().map(|picture| picture.image.clone()).collect(),
       command,
+      device: None,
     },
     with: chat.sends_with().unwrap_or_else(|| taken.with.clone()),
     times: None,

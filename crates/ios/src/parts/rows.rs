@@ -1,11 +1,14 @@
+use lurq::app::ctx::Ctx;
 use lurq::components::{Button, Column, Row};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
+use lurq::layout::text_style::TextAlign;
 use lurq::node::Element;
+use simpleharness_link::phone::Agent;
 use simpleharness_ui::theme::{Radius, Shade};
 
-use super::ALL;
-use crate::look::{GROUP, MARGIN, PRESSED, ROW, Size, WHITE, line, symbol, wrapped};
+use super::{ALL, agent_mark, divider};
+use crate::look::{GROUP, MARGIN, PRESSED, ROW, Size, WHITE, line, short_line, symbol, wrapped};
 
 pub const INSET: f32 = 48.0;
 const SWITCH: (f32, f32) = (64.0, 28.0);
@@ -18,6 +21,35 @@ pub fn group(ground: Shade, rows: impl IntoIterator<Item = Element>) -> Element 
     .background(ground)
     .clip()
     .with_children(rows)
+    .into()
+}
+
+pub fn divided(ground: Shade, left: f32, rows: impl IntoIterator<Item = Element>) -> Element {
+  let line = || {
+    divider(
+      if ground == Shade::Raised2 {
+        Shade::Edge
+      } else {
+        Shade::Line
+      },
+      left,
+      MARGIN,
+    )
+  };
+  let rows = rows
+    .into_iter()
+    .enumerate()
+    .flat_map(|(number, row)| (number > 0).then(line).into_iter().chain([row]));
+  group(ground, rows.collect::<Vec<_>>())
+}
+
+/// Over a group in a sheet.
+pub fn small_head(says: &str) -> Element {
+  Row::new()
+    .width(ALL)
+    .padding_horizontal(MARGIN)
+    .padding_top(4.0)
+    .child(line(says, Size::Footnote, Shade::Soft))
     .into()
 }
 
@@ -35,14 +67,13 @@ pub fn foot(says: &str) -> Element {
   Row::new()
     .width(ALL)
     .padding_horizontal(MARGIN)
-    .padding_bottom(14.0)
     .child(wrapped(says, Size::Footnote, Shade::Soft).flex(1.0))
     .into()
 }
 
 pub struct ListRow<'a> {
   pub id: &'a str,
-  pub symbol: &'static str,
+  pub symbol: Option<&'static str>,
   pub says: &'a str,
   pub value: Option<&'a str>,
   pub ends_with: Option<&'static str>,
@@ -51,6 +82,16 @@ pub struct ListRow<'a> {
 
 impl ListRow<'_> {
   fn begins(&self) -> Button {
+    let of = self.symbol.map(|of| {
+      symbol(of).size(20.0).color(match self.shade {
+        Shade::Text => Shade::Soft,
+        shade => shade,
+      })
+    });
+    self.begins_with(of.map(Into::into))
+  }
+
+  fn begins_with(&self, mark: Option<Element>) -> Button {
     Button::empty()
       .id(self.id)
       .width(ALL)
@@ -59,24 +100,38 @@ impl ListRow<'_> {
       .spacing(12.0)
       .align_items(Alignment::Center)
       .active(|style| style.opacity(PRESSED))
-      .child(symbol(self.symbol).size(20.0).color(self.shade))
-      .child(line(self.says, Size::Body, self.shade).max_lines(1))
-      .child(Row::new().flex(1.0))
+      .with_children(mark)
+      .child(short_line(self.says, Size::Body, self.shade))
+  }
+
+  fn ends(&self, begins: Button, shade: Shade) -> Button {
+    // The label is never cut, and what has no room beside it is.
+    let value = short_line(self.value.unwrap_or_default(), Size::Body, shade)
+      .flex(1.0)
+      .text_align(TextAlign::Right);
+    let mark = self.ends_with.map(|mark| {
+      let shade = if mark == "check" { Shade::Text } else { Shade::Soft };
+      symbol(mark).size(16.0).color(shade)
+    });
+    begins.child(value).with_children(mark)
+  }
+
+  pub fn button(self, value: Shade) -> Button {
+    self.ends(self.begins(), value)
   }
 
   pub fn row(self, on_click: impl Fn() + Send + Sync + 'static) -> Element {
-    let value = self
-      .value
-      .map(|value| line(value, Size::Body, Shade::Soft).max_lines(1));
-    let mark = self
-      .ends_with
-      .map(|mark| Element::from(symbol(mark).size(16.0).color(Shade::Soft)));
-    self
-      .begins()
-      .with_children(value)
-      .with_children(mark)
-      .on_click(move |_| on_click())
-      .into()
+    self.button(Shade::Soft).on_click(move |_| on_click()).into()
+  }
+
+  pub fn of_an_agent(
+    self,
+    ctx: &Ctx,
+    (agent, name): (Agent, &str),
+    on_click: impl Fn() + Send + Sync + 'static,
+  ) -> Element {
+    let begins = self.begins_with(Some(agent_mark(ctx, agent, name, 20.0)));
+    self.ends(begins, Shade::Soft).on_click(move |_| on_click()).into()
   }
 
   pub fn switch(self, is_on: bool, on_click: impl Fn() + Send + Sync + 'static) -> Element {
@@ -92,6 +147,11 @@ impl ListRow<'_> {
       .justify(if is_on { Justify::End } else { Justify::Start })
       .background(if is_on { Shade::Added } else { Shade::Edge })
       .child(thumb);
-    self.begins().child(switch).on_click(move |_| on_click()).into()
+    self
+      .begins()
+      .child(Row::new().flex(1.0))
+      .child(switch)
+      .on_click(move |_| on_click())
+      .into()
   }
 }

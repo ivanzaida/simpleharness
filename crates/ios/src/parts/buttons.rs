@@ -8,7 +8,7 @@ use lurq::node::Element;
 use simpleharness_ui::theme::{Radius, Shade};
 
 use super::{ALL, on_glass};
-use crate::look::{PRESSED, Size, TOUCH, line, symbol};
+use crate::look::{NOT_NOW, PRESSED, Size, TOUCH, line, symbol};
 
 const HEIGHT: f32 = 50.0;
 const STOP: f32 = 14.0;
@@ -32,20 +32,35 @@ pub fn prominent(id: &str, says: &str, on_click: impl Fn() + Send + Sync + 'stat
     .into()
 }
 
+pub fn prominent_if(may: bool, id: &str, says: &str, on_click: impl Fn() + Send + Sync + 'static) -> Element {
+  let button = prominent(id, says, move || {
+    if may {
+      on_click();
+    }
+  });
+  Row::new()
+    .width(ALL)
+    .opacity(if may { 1.0 } else { NOT_NOW })
+    .child(button)
+    .into()
+}
+
+/// The one of a card.
+pub fn small(id: &str, says: &str, ground: Shade, on_click: impl Fn() + Send + Sync + 'static) -> Element {
+  pressed(id, on_click)
+    .height(TOUCH)
+    .padding_horizontal(16.0)
+    .background(ground)
+    .child(line(says, Size::SubheadMedium, Shade::Text))
+    .into()
+}
+
 pub fn quiet(id: &str, says: &str, shade: Shade, on_click: impl Fn() + Send + Sync + 'static) -> Element {
   pressed(id, on_click)
     .width(ALL)
     .height(HEIGHT)
     .background(Shade::Raised2)
     .child(line(says, Size::BodyMedium, shade))
-    .into()
-}
-
-pub fn only_words(id: &str, says: &str, on_click: impl Fn() + Send + Sync + 'static) -> Element {
-  pressed(id, on_click)
-    .width(ALL)
-    .height(TOUCH)
-    .child(line(says, Size::Body, Shade::Text))
     .into()
 }
 
@@ -68,13 +83,13 @@ pub fn round_plain(
   name: Arc<str>,
   of: &'static str,
   size: f32,
+  shade: Shade,
   on_click: impl Fn() + Send + Sync + 'static,
-) -> Element {
+) -> Button {
   pressed(id, on_click)
     .size(TOUCH, TOUCH)
     .name(name)
-    .child(symbol(of).size(size).color(Shade::Text))
-    .into()
+    .child(symbol(of).size(size).color(shade))
 }
 
 pub fn round_strong(
@@ -92,11 +107,16 @@ pub fn round_strong(
     .into()
 }
 
-pub fn stop(id: &str, name: Arc<str>, on_click: impl Fn() + Send + Sync + 'static) -> Element {
-  pressed(id, on_click)
+/// A dark one stands beside a "Send" that is the white button then.
+pub fn stop(name: Arc<str>, is_strong: bool, on_click: impl Fn() + Send + Sync + 'static) -> Element {
+  let (ground, square) = match is_strong {
+    true => (Shade::Strong, Shade::OnStrong),
+    false => (Shade::Raised, Shade::Text),
+  };
+  pressed("stop", on_click)
     .size(TOUCH, TOUCH)
     .name(name)
-    .background(Shade::Strong)
-    .child(Row::new().size(STOP, STOP).rounded(3.0).background(Shade::OnStrong))
+    .background(ground)
+    .child(Row::new().size(STOP, STOP).rounded(3.0).background(square))
     .into()
 }

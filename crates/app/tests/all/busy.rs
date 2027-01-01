@@ -28,6 +28,7 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       now,
       ended,
       agent_at_work: None,
+      last_agent: None,
       over_before: 0,
       still_open: Vec::new(),
       next_planned: None,

@@ -77,6 +77,9 @@ pub(super) struct Letter {
   /// work is done.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
+  /// As [`Message::device`].
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub device: Option<String>,
   /// The run that has sent it and waits for the answer. So this begins a turn of its own as well.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub script: Option<Script>,
@@ -605,6 +608,7 @@ impl Queue {
       by,
       planned,
       command: message.command,
+      device: message.device,
       script,
       size,
       sent_at,
@@ -1199,6 +1203,7 @@ impl Shared {
         text: letter.text.clone(),
         images,
         command: letter.command.clone(),
+        device: None,
       };
       let into = into_box_of.map(|window| InBox {
         window,
@@ -1305,11 +1310,18 @@ impl Shared {
   pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     let state = self.state();
     let next = state.queue.in_line().next().filter(|_| state.follows)?;
-    let Letter { text, by, command, .. } = &*next.letter;
+    let Letter {
+      text,
+      by,
+      command,
+      device,
+      ..
+    } = &*next.letter;
     let message = Message {
       text: text.clone(),
       images: Vec::new(),
       command: command.clone(),
+      device: device.clone(),
     };
     Some((next.number, by.clone(), message))
   }

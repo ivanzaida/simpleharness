@@ -366,6 +366,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     acts,
     sum: None,
     shows: Shows::Always,
+    from: None,
   };
   let copies = |label: &str| Act::Copies {
     label_read_out: label.into(),
@@ -474,6 +475,15 @@ fn under_message(ctx: &mut Ctx) -> Shown {
         MINUTE,
         message(Some("Stop the agent first")),
       )),
+    )
+    .within(
+      COLUMN,
+      "Written on a phone, which is always said",
+      at_the_right(UnderMessage {
+        from: Some("Kim’s iPhone".into()),
+        shows: Shows::WithThePointer,
+        ..under("under-from", Under::YourMessage, MINUTE, message(None))
+      }),
     )
     .within(
       COLUMN,

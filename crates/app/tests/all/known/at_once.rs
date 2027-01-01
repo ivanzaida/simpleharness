@@ -124,6 +124,7 @@ fn entry(chat: ChatId, look: u64, number: u64) -> News {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   };
   let next = Next::Entries(vec![entry]);
   News::Next { chat, look, next }

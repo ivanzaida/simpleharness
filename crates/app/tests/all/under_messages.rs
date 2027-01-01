@@ -4,7 +4,7 @@ use lurq::app::theme::MotionDuration;
 use lurq::core::ElementRect;
 use serde_json::json;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
-use simpleharness_link::chat::What;
+use simpleharness_link::chat::{Message, What};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::screen::time;
@@ -35,6 +35,34 @@ fn asked() -> Conversation {
   chat.said("Check it.");
   chat.begins(&scene::codex());
   chat
+}
+
+#[test]
+fn under_messages_say_always_on_which_phone_one_was_written() {
+  let mut chat = asked();
+  chat.text("All is well.");
+  chat.ends(Ended::Done);
+  chat.said_as(&Message {
+    text: "From the sofa.".into(),
+    device: Some("Kim’s iPhone".into()),
+    ..Message::default()
+  });
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let froms = |screen: &Screen<'_>| {
+    let mut ids = screen.ids("under-");
+    ids.retain(|id| id.ends_with("-from"));
+    ids
+  };
+  let from = froms(&screen);
+  assert_eq!(from.len(), 1, "nothing is said of what was written here: {from:?}");
+  assert_eq!(screen.text(&from[0]), "From Kim’s iPhone");
+  assert!(screen.is_seen(&from[0]), "without the pointer on it");
+
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  screen.picture("message-from-a-phone");
 }
 
 pub fn rows(screen: &Screen<'_>) -> Vec<String> {

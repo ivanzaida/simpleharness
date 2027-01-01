@@ -148,6 +148,7 @@ pub(super) mod tests {
       text: "Go.".into(),
       images: Vec::new(),
       command: None,
+      device: None,
     };
     for _ in 0..2 {
       chat.say(message(), by()).await.unwrap();

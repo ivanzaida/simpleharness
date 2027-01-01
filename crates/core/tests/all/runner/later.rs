@@ -51,6 +51,7 @@ fn message(words: &str) -> Message {
     text: words.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   }
 }
 

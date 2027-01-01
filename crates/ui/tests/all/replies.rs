@@ -18,7 +18,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::{quiet, scroll, tip};
 use simpleharness_ui::message_box::agent_picker;
-use simpleharness_ui::reply::{Pressed, Reply, ReplyPictures};
+use simpleharness_ui::reply::{NoPagesBeside, Pressed, Reply, ReplyPictures};
 use simpleharness_ui::rows::cut;
 use simpleharness_ui::sent::{Sent, command, sent};
 use simpleharness_ui::step::{State, Word, step};
@@ -43,6 +43,10 @@ fn reply(text: &str) -> Shown {
 }
 
 fn growing(text: &str, grows: bool) -> Shown {
+  among(text, grows, |_| {})
+}
+
+fn among(text: &str, grows: bool, provides: fn(&mut Ctx)) -> Shown {
   let text = Signal::new((text.to_owned(), grows));
   let pressed: Arc<Mutex<Vec<String>>> = Arc::default();
   let on_press: Arc<dyn Fn(Pressed) + Send + Sync> = {
@@ -57,7 +61,8 @@ fn growing(text: &str, grows: bool) -> Shown {
   };
   let screen = Screen::of(SIZE, {
     let text = text.clone();
-    move |_| {
+    move |ctx| {
+      provides(ctx);
       let (text, grows) = text.get();
       Reply {
         id: "reply".into(),
@@ -781,6 +786,18 @@ fn replies_put_no_language_into_what_is_copied() {
     let texts = shown.screen.text("reply");
     assert_eq!(texts.matches("sh, powershell").count(), 2, "{texts}");
   }
+}
+
+#[test]
+fn replies_offer_no_page_beside_where_there_is_no_room_for_it() {
+  let mut shown = among("[a](https://a.example/) [b](https://b.example/)", false, |ctx| {
+    ctx.provide(NoPagesBeside);
+  });
+  for _ in 0..2 {
+    shown.screen.key("Tab");
+    shown.screen.key("Enter");
+  }
+  assert_eq!(shown.pressed(), ["https://a.example/", "https://b.example/"]);
 }
 
 #[test]

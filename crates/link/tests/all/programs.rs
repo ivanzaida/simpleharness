@@ -75,6 +75,7 @@ fn programs_what_became_of_one_survives_the_way_there_and_back() {
         was_planned: false,
         command: None,
         thinking_since: None,
+        device: None,
       });
     }
   }

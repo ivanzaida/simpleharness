@@ -18,7 +18,7 @@ type ToDelete = BTreeSet<ChatId>;
 
 pub enum OfList {
   All(Vec<Shown>),
-  One(Shown),
+  One(Box<Shown>),
   Gone(ChatId),
 }
 
@@ -221,7 +221,7 @@ impl List {
           self.there.get_or_insert_default();
           all.into_iter().for_each(|shown| self.put(shown));
         }
-        OfList::One(shown) => self.put(shown),
+        OfList::One(shown) => self.put(*shown),
         OfList::Gone(id) => self.forget(id),
       }
     }

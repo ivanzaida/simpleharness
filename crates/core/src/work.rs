@@ -592,6 +592,7 @@ impl Work {
             text: message.text.clone(),
             images: Vec::new(),
             command: message.command.clone(),
+            device: None,
           });
           let say = async |room: &Room, given_up: &CancellationToken| {
             room
@@ -1432,6 +1433,7 @@ mod tests {
         text: "a secret".into(),
         images: Vec::new(),
         command: None,
+        device: None,
       },
       with: With {
         account: "a".into(),

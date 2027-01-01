@@ -296,6 +296,7 @@ pub(super) struct New {
   planned_by: Option<PlannedBy>,
   was_planned: bool,
   command: Option<Command>,
+  device: Option<String>,
 }
 
 pub(super) fn named(images: Vec<Image>) -> Vec<(Picture, Image)> {
@@ -321,6 +322,7 @@ impl New {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     }
   }
 
@@ -332,6 +334,7 @@ impl New {
     Self {
       thinking_since,
       command: message.command,
+      device: message.device,
       ..Self::with(What::Said(message.text), message.images)
     }
   }
@@ -365,6 +368,7 @@ impl New {
       planned_by: letter.planned_by(),
       was_planned: letter.planned.is_some(),
       command: letter.command.clone(),
+      device: letter.device.clone(),
     }
   }
 }
@@ -381,10 +385,11 @@ impl Instead {
       pictures,
       images,
       command,
+      device,
       thinking_since,
       ..
     } = self.said;
-    let entry = |number, what, pictures, command| Entry {
+    let entry = |number, what, pictures, command, device| Entry {
       thinking_since: None,
       number,
       at,
@@ -393,11 +398,12 @@ impl Instead {
       planned_by: None,
       was_planned: false,
       command,
+      device,
     };
-    let mut begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None);
+    let mut begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None, None);
     begins.thinking_since = thinking_since;
     let pictures_with_images = pictures.iter().cloned().zip(images).collect();
-    let said = entry(said, what, pictures, command);
+    let said = entry(said, what, pictures, command, device);
     Batch {
       chat,
       written: is_written_by_the_person(&said).then_some(at),
@@ -1200,6 +1206,7 @@ impl State {
       planned_by,
       was_planned,
       command,
+      device,
       thinking_since,
     } = new;
     let length = pieces::length(&what);
@@ -1263,6 +1270,7 @@ impl State {
       planned_by,
       was_planned,
       command,
+      device,
     });
     self.unsaved.push(Unsaved {
       entry,
