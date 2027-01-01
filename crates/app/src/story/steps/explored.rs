@@ -40,7 +40,8 @@ pub struct Summary {
   helpers: usize,
   helped_by: Vec<Word>,
   edits: HashSet<String>,
-  worktrees: usize,
+  made: usize,
+  deleted: usize,
   commands: usize,
   files: HashSet<String>,
   folders: HashSet<String>,
@@ -115,7 +116,8 @@ impl Summary {
   fn only_looks(&self) -> bool {
     self.helpers == 0
       && self.edits.is_empty()
-      && self.worktrees == 0
+      && self.made == 0
+      && self.deleted == 0
       && self.commands == 0
       && self.other == 0
       && self.servers.is_empty()
@@ -127,7 +129,7 @@ impl Summary {
 
   /// Its words say how many steps there were, so nothing has to say "3 times" as well.
   pub fn counts_each_step(&self) -> bool {
-    self.only_reads() || self.worktrees == self.steps
+    self.only_reads() || [self.made, self.deleted].contains(&self.steps)
   }
 
   pub fn only_reads_outputs(&self) -> bool {
@@ -181,7 +183,8 @@ impl Summary {
           self.helped_by.push(agent);
         }
       }
-      None if call.is("worktree_add") && matches!(step.state, State::Done { .. }) => self.worktrees += 1,
+      None if call.is("worktree_add") && matches!(step.state, State::Done { .. }) => self.made += 1,
+      None if call.is("worktree_delete") && matches!(step.state, State::Done { .. }) => self.deleted += 1,
       None if call.is("run_command") => self.commands += 1,
       None if call.is("task_output") => self.outputs += 1,
       None => match call.server() {
@@ -211,12 +214,18 @@ impl Summary {
         counts.push(("steps.counts.edited", self.edits.len()));
       }
     }
-    if self.worktrees > 0 {
+    for (many, alone, phrase) in [
+      (self.made, "steps.group.made", "steps.counts.made"),
+      (self.deleted, "steps.group.deleted", "steps.counts.deleted"),
+    ] {
+      if many == 0 {
+        continue;
+      }
       if counts.is_empty() {
-        key = "steps.group.made";
-        counts.push(("steps.counts.worktrees", self.worktrees));
+        key = alone;
+        counts.push(("steps.counts.worktrees", many));
       } else {
-        counts.push(("steps.counts.made", self.worktrees));
+        counts.push((phrase, many));
       }
     }
     if self.commands > 0 {

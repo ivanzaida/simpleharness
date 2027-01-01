@@ -95,6 +95,7 @@
     "delegated_to_and": "Delegated {{tasks}} to {{agent}}, {{what}}{{servers}}",
     "edited": "Edited {{what}}{{servers}}",
     "made": "Made {{what}}{{servers}}",
+    "deleted": "Deleted {{what}}{{servers}}",
     "ran": "Ran {{what}}{{servers}}",
     "explored": "Explored {{what}}{{servers}}",
     "read": "Read {{what}}{{servers}}",
@@ -108,6 +109,7 @@
     "tasks": { "one": "{{count}} task", "other": "{{count}} tasks" },
     "edited": { "one": "edited {{count}} file", "other": "edited {{count}} files" },
     "made": { "one": "made {{count}} worktree", "other": "made {{count}} worktrees" },
+    "deleted": { "one": "deleted {{count}} worktree", "other": "deleted {{count}} worktrees" },
     "ran": { "one": "ran {{count}} command", "other": "ran {{count}} commands" },
     "explored_files": { "one": "explored {{count}} file", "other": "explored {{count}} files" },
     "explored_folders": { "one": "explored {{count}} folder", "other": "explored {{count}} folders" },
@@ -155,6 +157,12 @@
     "does": "Deleting {{files}}",
     "did": "Deleted {{files}}",
     "helper": "{{helper}} is deleting {{files}}"
+  },
+  "delete_worktree": {
+    "wants": "Delete worktree {{branch}}",
+    "does": "Deleting worktree {{branch}}",
+    "did": "Deleted worktree {{branch}}",
+    "helper": "{{helper}} is deleting worktree {{branch}}"
   },
   "edit_file": {
     "wants": "Edit {{file}}",

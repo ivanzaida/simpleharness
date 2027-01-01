@@ -817,6 +817,12 @@ fn tools() -> Vec<ToolSays> {
     (
       "worktree_delete",
       json!({"branch_name": "winter-feed"}),
+      "Deleting worktree winter-feed",
+      "Deleted worktree winter-feed",
+    ),
+    (
+      "worktree_delete",
+      json!({}),
       "Using `worktree_delete`",
       "Used `worktree_delete`",
     ),
@@ -3358,6 +3364,7 @@ fn story_what_was_denied_says_what_was_wanted() {
     ("list_mcp_resources", "List the resources of GitHub"),
     ("read_mcp_resource", "Read `repo://a` from GitHub"),
     ("My_Server__notes_add", "Use `My_Server notes_add`"),
+    ("worktree_delete", "Delete worktree winter-feed"),
   ];
   for (tool, wants) in wanted {
     let (.., arguments) = tools()
@@ -5122,12 +5129,17 @@ fn makes(chat: &mut Conversation, branch: &str) {
   chat.uses(branch, "worktree_add", json!({"branch_name": branch}), "Made.");
 }
 
+fn deletes(chat: &mut Conversation, branch: &str) {
+  let id = format!("delete-{branch}");
+  chat.uses(&id, "worktree_delete", json!({"branch_name": branch}), "It is deleted.");
+}
+
 #[test]
 fn story_worktrees_are_counted_and_each_has_its_line() {
-  let one_by_one = ["Made worktree csv-crate", "Made worktree own-reader"];
+  let one_by_one = ["Made worktree csv-crate (1 s)", "Made worktree own-reader (1 s)"];
   let mut chat = begun();
   makes(&mut chat, "csv-crate");
-  assert_eq!(after_the_byline(&chat), ["Made worktree csv-crate"]);
+  assert_eq!(after_the_byline(&chat), ["Made worktree csv-crate (1 s)"]);
   makes(&mut chat, "own-reader");
   let made = last_step(&chat);
   assert_eq!(step_says(&made), "Made 2 worktrees");
@@ -5154,6 +5166,27 @@ fn story_worktrees_are_counted_and_each_has_its_line() {
 }
 
 #[test]
+fn story_deleted_worktrees_are_counted_after_those_that_were_made() {
+  let mut chat = begun();
+  for branch in ["csv-crate", "own-reader"] {
+    deletes(&mut chat, branch);
+  }
+  let deleted = last_step(&chat);
+  assert_eq!(step_says(&deleted), "Deleted 2 worktrees");
+  let one_by_one = ["Deleted worktree csv-crate (1 s)", "Deleted worktree own-reader (1 s)"];
+  assert_eq!(read(&inside(&deleted)), one_by_one);
+
+  makes(&mut chat, "winter");
+  chat.uses("a", "run_command", json!({"command": "a"}), "Exit code 0 after 0.0 s.");
+  let mixed = last_step(&chat);
+  assert_eq!(step_says(&mixed), "Made 1 worktree, deleted 2 worktrees, ran 1 command");
+  assert_eq!(
+    read(&inside(&mixed))[..2],
+    ["Deleted 2 worktrees", "Made worktree winter (1 s)"]
+  );
+}
+
+#[test]
 fn story_a_worktree_that_was_not_made_is_not_counted_as_one() {
   let mut chat = begun();
   makes(&mut chat, "csv-crate");
@@ -5161,8 +5194,18 @@ fn story_a_worktree_that_was_not_made_is_not_counted_as_one() {
   chat.fails("x", "There is a branch with that name.");
   let step = last_step(&chat);
   assert_eq!(step_says(&step), "failed: Made 1 worktree, used 1 tool (1 failed)");
-  let each = ["Made worktree csv-crate", "failed: Made worktree own-reader (failed)"];
+  let each = [
+    "Made worktree csv-crate (1 s)",
+    "failed: Made worktree own-reader (failed, 1 s)",
+  ];
   assert_eq!(read(&inside(&step)), each);
+
+  chat.text("Then away with it.");
+  deletes(&mut chat, "csv-crate");
+  chat.calls("y", "worktree_delete", json!({"branch_name": "own-reader"}));
+  chat.fails("y", "There is none with that name.");
+  let said = step_says(&last_step(&chat));
+  assert_eq!(said, "failed: Deleted 1 worktree, used 1 tool (1 failed)");
 }
 
 #[test]
@@ -5179,7 +5222,7 @@ fn story_a_helper_that_wants_a_worktree_says_which() {
     chat.fails("x", "`worktree_add` is not for helpers.");
   });
   let lines = read(&of_helper(&told(&chat)));
-  assert_eq!(lines.last().unwrap(), "failed: Made worktree winter (failed)");
+  assert_eq!(lines.last().unwrap(), "failed: Made worktree winter (failed, 1 s)");
 }
 
 #[test]

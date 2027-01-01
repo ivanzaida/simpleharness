@@ -44,7 +44,7 @@ pub const WORDS: [(&str, &str); 64] = [
   ),
   (
     "worktrees",
-    "makes two worktrees beside the chat, each with a name of its own, and deletes one of them again",
+    "makes two worktrees beside the chat, and deletes one of them; the next time it deletes both",
   ),
   ("tally", "finds and uses the /tally command to count lines of code"),
   ("command", "runs a command whose tests pass"),
