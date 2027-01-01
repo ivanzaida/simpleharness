@@ -31,6 +31,7 @@ use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
+use crate::secrets::Covers;
 use crate::worktrees;
 
 const LONGEST_PATH: usize = 4096;
@@ -73,6 +74,7 @@ pub struct Desk {
   pub(crate) changes: Changes,
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
+  covers: Arc<OnceLock<Arc<Covers>>>,
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
   steered: OnceLock<Steered>,
@@ -103,6 +105,7 @@ impl Desk {
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
       hidden: Hidden::default(),
+      covers: Arc::default(),
       writer: Writer::default(),
       held_by_others: Arc::default(),
       steered: OnceLock::new(),
@@ -124,6 +127,7 @@ impl Desk {
       log: self.log.clone(),
       changes: self.changes.clone(),
       hidden: self.hidden.clone(),
+      covers: self.covers.clone(),
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
       steered: OnceLock::new(),
@@ -189,6 +193,18 @@ impl Desk {
 
   pub fn hidden(&self) -> &Hidden {
     &self.hidden
+  }
+
+  pub(crate) fn hides_with(&self, covers: Arc<Covers>) {
+    let _ = self.covers.set(covers);
+  }
+
+  pub(crate) fn covers(&self) -> Option<Arc<Covers>> {
+    self.covers.get().cloned()
+  }
+
+  fn whole_mask(&self) -> &Hidden {
+    self.covers.get().map_or(&self.hidden, |covers| covers.whole())
   }
 
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
@@ -295,7 +311,7 @@ impl Desk {
   fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
     let has_secret = |change: &FileChange| {
       let mut texts = change.before.iter().chain(&change.after);
-      texts.any(|text| self.hidden.finds_something(&text.whole))
+      texts.any(|text| self.whole_mask().finds_something(&text.whole))
     };
     if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
@@ -319,7 +335,7 @@ impl Desk {
   }
 
   fn write_down(&self, record: Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
-    let record = record.covered(&self.hidden);
+    let record = record.covered(self.whole_mask());
     let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
     log.append(&record, act)
   }
@@ -577,6 +593,10 @@ impl Visit {
     };
     let mut said = None;
     let answer = loop {
+      // A question before this can have waited for hours.
+      if let Some(covers) = desk.covers() {
+        covers.renew().await;
+      }
       let next;
       (next, changing) = self.clone().begin(call.clone(), tool.clone(), said, changing).await;
       match next {
@@ -843,7 +863,7 @@ impl Visit {
       return false;
     };
     let marks = |text: &str| text.matches(MARK).count();
-    marks(&after.whole) > marks(&before.whole) && self.door.desk.hidden.finds_something(&before.whole)
+    marks(&after.whole) > marks(&before.whole) && self.door.desk.whole_mask().finds_something(&before.whole)
   }
 
   fn of_commands(&self, changes: &[FileChange]) -> String {

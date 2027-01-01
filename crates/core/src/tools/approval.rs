@@ -490,6 +490,10 @@ impl Request {
     self
   }
 
+  pub fn hides(&mut self, hidden: Hidden) {
+    self.hidden = hidden;
+  }
+
   pub fn with_keys(mut self, keys: BTreeSet<String>) -> Self {
     self.keys = keys;
     self

@@ -1,5 +1,6 @@
 {
   "close": "Close side pane",
+  "edge": "Width of the side pane",
   "failed": "Failed",
   "file": {
     "also": "{{before}}, {{after}}",
@@ -22,6 +23,7 @@
     "failed": "failed",
     "makes_worktree": "making its worktree",
     "read_as": "{{helper}}, {{agent}}, {{state}}",
+    "read_as_in_worktree": "{{helper}}, {{agent}}, {{worktree}}, {{state}}",
     "starts_later": "starts later",
     "stopped": "stopped",
     "stopped_by": "stopped by {{agent}}",
