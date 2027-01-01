@@ -364,7 +364,7 @@ impl Worktrees {
     let Err(error) = self.steps(&git, repository, &mut row, wanted, on_making).await else {
       return Ok(row);
     };
-    if let Err(error) = self.undo(Some(repository), &row).await {
+    if let Err(error) = self.undo(Some(repository), &row, CutOff::JustNow).await {
       tracing::warn!(%error, worktree = row.id, "a worktree that was not made has left something");
       self.leave(&row).await?;
     }
@@ -536,8 +536,10 @@ impl Worktrees {
   }
 
   async fn take_back(&self, repository: Option<&Repository>, row: Row) -> Result<Row, WorktreeError> {
-    self.undo(repository, &row).await?;
+    self.undo(repository, &row, CutOff::Before).await?;
     let mut before = Row {
+      // What has stayed is no longer ours, and a later try must not take it for that.
+      mark: String::new(),
       stage: if row.last.is_empty() {
         Stage::Wanted
       } else {
@@ -546,24 +548,30 @@ impl Worktrees {
       ..row
     };
     if before.stage == Stage::Wanted {
-      (before.top, before.branch, before.branch_mark, before.mark) = Default::default();
+      (before.top, before.branch, before.branch_mark) = Default::default();
     }
     self.save(&before).await?;
     Ok(before)
   }
 
-  /// Nobody has worked in it yet, so all that is in it came from the branch. Without a repository nobody can tell whether it still
-  /// is ours, and what is in it stays.
-  async fn undo(&self, repository: Option<&Repository>, row: &Row) -> Result<(), WorktreeError> {
+  /// Without a repository nobody can tell whether it still is ours, and what is in it stays.
+  async fn undo(&self, repository: Option<&Repository>, row: &Row, cut_off: CutOff) -> Result<(), WorktreeError> {
     if row.stage != Stage::Making {
       return Ok(());
     }
     let _door = self.door_if(repository).await;
+    let made_at = if row.last.is_empty() { &row.began } else { &row.last };
+    let own = match repository {
+      Some(repository) => self.still_half_made(repository, row, made_at).await?,
+      None => None,
+    };
     let (top, common) = (PathBuf::from(&row.top), repository.map(|its| its.common.clone()));
-    blocking(move || {
-      let own = common.as_ref().and_then(|common| own_that_names(common, &top));
-      let is_empty = || fs::read_dir(&top).is_ok_and(|mut inside| inside.next().is_none());
-      if own.is_some() || is_empty() {
+    let was_taken_back = blocking(move || {
+      let is_empty = is_gone_or_empty(&top);
+      if cut_off == CutOff::Before && !is_empty {
+        return Ok(false);
+      }
+      if own.is_some() || is_empty {
         folder::clear(&top)?;
       }
       // Git had only begun with it if it does not say yet to which folder it belongs.
@@ -574,11 +582,13 @@ impl Worktrees {
       for own in own.into_iter().chain(begun) {
         folder::clear(&own)?;
       }
-      Ok(())
-    })
-    .await?;
+      Ok(true)
+    });
+    if !was_taken_back.await? {
+      tracing::warn!(worktree = row.id, "a worktree that a crash has left half made stays");
+      return Ok(());
+    }
     let Some(repository) = repository else { return Ok(()) };
-    let made_at = if row.last.is_empty() { &row.began } else { &row.last };
     if self.tip(repository, &row.branch).await?.as_ref() == Some(made_at)
       && self.maker(repository, &row.branch, &row.mark).await? == Maker::Us
       && !self.is_in_use(repository, &row.branch).await?
@@ -590,6 +600,28 @@ impl Worktrees {
         .await?;
     }
     Ok(())
+  }
+
+  /// Its part of `.git`. `None` also if somebody has made another one in its place since, or has committed in it.
+  async fn still_half_made(
+    &self,
+    repository: &Repository,
+    row: &Row,
+    made_at: &str,
+  ) -> Result<Option<PathBuf>, WorktreeError> {
+    let (common, top, mark) = (repository.common.clone(), PathBuf::from(&row.top), row.mark.clone());
+    let Some(own) = blocking(move || half_made(&common, &top, &mark)).await? else {
+      return Ok(None);
+    };
+    let head = own.file_name().unwrap_or_default().to_string_lossy();
+    let head = format!("worktrees/{head}/HEAD");
+    if let Some(commit) = self.git.commit(repository, &head).await? {
+      let at = self.git.found(repository, &["symbolic-ref", "--quiet", &head]).await?;
+      if commit != made_at || at != Some(format!("refs/heads/{}", row.branch)) {
+        return Ok(None);
+      }
+    }
+    Ok(Some(own))
   }
 
   /// A folder that cannot go now is no reason to keep the chat from going on.
@@ -1108,7 +1140,7 @@ impl Worktrees {
       Stage::Left if row.top == row.aside => {
         let repository = Repository::around(&self.git, row.project.as_ref()).await?;
         row.stage = Stage::Making;
-        self.undo(Some(&repository), &row).await?;
+        self.undo(Some(&repository), &row, CutOff::Before).await?;
         Ok(self.store.write(move |change| table::forget(change, id)).await?)
       }
       Stage::Left => {
@@ -1231,6 +1263,13 @@ enum Commits {
   OnlyThere,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CutOff {
+  JustNow,
+  /// By a crash, and since then anybody can have worked in it.
+  Before,
+}
+
 struct Part {
   own: PathBuf,
   /// It need not be there.
@@ -1281,6 +1320,47 @@ fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
   };
   let is_ours = mark_in(&own)?.is_some_and(|there| there == mark);
   Ok((!is_ours).then_some(Found::Replaced))
+}
+
+/// It gets its mark only once git has made its part, so without one it is ours only as long as nothing is in it.
+fn half_made(common: &Path, top: &Path, mark: &str) -> Result<Option<PathBuf>, GitError> {
+  if folder::is_through_a_link(top) {
+    return Ok(None);
+  }
+  let Some(own) = own_that_names(common, top) else {
+    return Ok(None);
+  };
+  let has_git = top.join(".git").symlink_metadata().is_ok();
+  if has_git && !own_of(top)?.is_some_and(|there| is_same(&there, &own)) {
+    return Ok(None);
+  }
+  let there = mark_in(&own)?.filter(|there| !there.is_empty());
+  let is_ours = match &there {
+    Some(there) => there == mark,
+    None => !own.join("index").exists() && holds_only_git(top)?,
+  };
+  Ok(is_ours.then_some(own))
+}
+
+fn is_gone_or_empty(top: &Path) -> bool {
+  !folder::is_through_a_link(top)
+    && match fs::read_dir(top) {
+      Ok(mut inside) => inside.next().is_none(),
+      Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+fn holds_only_git(top: &Path) -> io::Result<bool> {
+  let inside = match fs::read_dir(top) {
+    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+    inside => inside?,
+  };
+  for found in inside {
+    if found?.file_name() != ".git" {
+      return Ok(false);
+    }
+  }
+  Ok(true)
 }
 
 /// The mark can have become a link as well.
