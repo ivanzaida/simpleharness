@@ -65,6 +65,7 @@ CORE_TESTS = "crates/core/tests/all/main.rs"
 CORE_ITSELF = "crates/core/src/lib.rs"
 PROVE = "crates/core/src/bin/prove/main.rs"
 UI_TESTS = "crates/ui/tests/all/main.rs"
+RELAY_TESTS = "crates/relay/tests/all/main.rs"
 APP_TESTS = "crates/app/tests/all/main.rs"
 WAITING_TESTS = {CORE_TESTS: "", APP_TESTS: "whole::"}
 # Copying a database and sending 63 MiB through the runner compete with the other tests for disk and CPU.
@@ -79,14 +80,23 @@ ALONE = {
         "hands_look::",
         FIRST_ON_GITHUB[CORE_TESTS],
         "claude_code::meanwhile::claude_code_begins_no_turn_with_what_it_has_not_taken",
+        "claude_code::search::claude_code_search_has_nothing_but_the_search_and_ends_with_it",
+        "claude_code::claude_code_does_not_wait_for_its_version",
         "codex::calls::codex_calls_without_lines_wait_only_once",
+        "codex::codex_is_stopped_when_it_uses_a_tool_that_is_not_ours",
+        "codex::empty_pc_codex_ends_the_network_wait_and_can_answer_again",
+        "codex::going_on::codex_does_not_begin_anew_where_it_should_go_on",
+        "codex::search::codex_search_has_nothing_but_the_search_and_ends_with_it",
+        "codex::search::empty_pc_codex_search_can_retry_after_a_network_wait",
         "commands::commands_and_whoever_waits_for_one_are_let_go_together_when_the_person_steers",
+        "computer::shown::computer_ends_the_call_after_the_third_failure",
         "computer::tool::computer_does_not_hold_the_log_for_a_program_that_does_not_end",
         "conversation::conversation_loses_at_most_a_second_when_the_runner_is_killed",
         "room::looking_back::chat_history_searches_twenty_thousand_entries_within_half_a_second",
         "room::room_can_be_made_anew_after_a_program_was_killed",
         "runner::crashes::crash_that_is_being_sent_keeps_no_runner_and_is_still_there_afterwards",
         "runner::helpers::runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left",
+        "runner::helpers::runner_stops_at_once_while_git_looks_at_what_a_helper_has_left",
         "runner::on_screen::runner_gives_the_mouse_to_nobody_before_the_hands_that_had_it_have_ended",
         "runner::programs::runner_ends_with_its_last_window_after_everything_was_stopped_whatever_is_planned",
         "runner::updates::update_look_keeps_no_runner_from_ending",
@@ -116,6 +126,7 @@ ALONE = {
         "computer::apps::tests::prove_computer_closes_what_it_has_opened_although_explorer_does_not_answer",
         "computer::apps::tests::prove_computer_knows_which_app_is_in_use_and_closes_what_it_has_opened",
     ),
+    RELAY_TESTS: ("a_removed_device_that_goes_on_talking_does_not_keep_its_place",),
     UI_TESTS: ("command_menu::command_menu_is_not_opened_by_what_is_pasted",),
 }
 # Those of them that fail beside each other.

@@ -34,7 +34,7 @@ async fn empty_pc_codex_search_can_retry_after_a_network_wait() {
   let fake = Fake::new().hangs_after(&OFFLINE.repeat(2));
   let agent = fake.agent();
   let query = query(WORDS, &[]);
-  let result = timeout(Duration::from_secs(30), agent.search(&query)).await.unwrap();
+  let result = timeout(Duration::from_secs(15), agent.search(&query)).await.unwrap();
   assert_eq!(result.unwrap_err().to_string(), "No connection to the internet.");
   fake.put("said-0", RECORDED);
   assert_eq!(agent.search(&query).await.unwrap().hits.len(), 17);

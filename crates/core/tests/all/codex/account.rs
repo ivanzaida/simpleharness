@@ -376,7 +376,7 @@ while (-not (Test-Path "$PSScriptRoot\browser.txt")) {
   Start-Sleep -Milliseconds 20
 }
 Get-Content "$PSScriptRoot\ends.txt" | % { [Console]::Out.WriteLine($_) }
-[void]$more.Wait(60000)
+[void]$more.Wait(600000)
 "#;
 
 const IN_SH: &str = r#"
@@ -741,7 +741,7 @@ async fn live_codex_waits_for_the_browser_and_can_be_given_up() {
     done = agent.sign_in() => panic!("it did not wait: {done:?}"),
     port = timeout(Duration::from_secs(60), ports.recv()) => port.unwrap().unwrap(),
   };
-  let deadline = Instant::now() + Duration::from_secs(60);
+  let deadline = Instant::now() + Duration::from_secs(10);
   while tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
     assert!(Instant::now() < deadline, "it still waits for the browser");
     sleep(Duration::from_millis(50)).await;

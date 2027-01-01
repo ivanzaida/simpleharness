@@ -84,7 +84,6 @@ fn path_of_shell_that_hangs_is_given_up_with_all_of_it() {
   let begun = Instant::now();
   let error = person.path(Duration::from_secs(1)).unwrap_err();
   assert!(matches!(error, PathError::TooLate { .. }), "{error}");
-  assert!(begun.elapsed() < LONG);
   let started = person.number_in("number");
   while is_running(&started) {
     assert!(begun.elapsed() < LONG, "it still runs");

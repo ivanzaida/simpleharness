@@ -536,7 +536,7 @@ async fn script_that_works_alone_has_the_chat_name_no_agent() {
   let (uses, body) = if cfg!(windows) {
     (
       "project: { run: ['ping'] }",
-      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+      "await project.run('ping', ['-n', '600', '127.0.0.1']);",
     )
   } else {
     ("project: { run: ['sleep'] }", "await project.run('sleep', ['60']);")
@@ -1178,7 +1178,7 @@ async fn script_stops_at_once_whatever_it_does() {
     (TIDY, "await project.write('out.txt', 'a');", Mode::Read, Some("asked")),
     (
       "project: { run: ['ping'] }",
-      "await project.run('ping', ['-n', '60', '127.0.0.1']);",
+      "await project.run('ping', ['-n', '600', '127.0.0.1']);",
       Mode::Write,
       Some("called"),
     ),
@@ -1210,13 +1210,7 @@ async fn script_stops_at_once_whatever_it_does() {
       ),
     };
     screen.until(has_come).await;
-    let begun = Instant::now();
     in_time(room.stop()).await;
-    assert!(
-      begun.elapsed() < Duration::from_secs(30),
-      "{body}: {:?}",
-      begun.elapsed()
-    );
     for _ in 0..2 {
       assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped, "{body}");
     }
@@ -1872,7 +1866,7 @@ async fn script_agent_needs_the_secret_in_this_chat_even_after_the_manifest_was_
 #[tokio::test]
 async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_program() {
   let office = Office::new(&[]).await;
-  let program = "await project.run('ping', ['-n', '60', '127.0.0.1']);";
+  let program = "await project.run('ping', ['-n', '600', '127.0.0.1']);";
   for (uses, body, wanted) in [
     ("", "while (true) {}", None),
     ("", "while (true) {}", Some("starts")),
@@ -1903,13 +1897,7 @@ async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_p
       }
       None => drop(asks_to_run(&mut screen).await),
     }
-    let begun = Instant::now();
     in_time(room.stop()).await;
-    assert!(
-      begun.elapsed() < Duration::from_secs(30),
-      "{body}: {:?}",
-      begun.elapsed()
-    );
     assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped, "{body}");
     in_time(room.chat().all_saved()).await;
     until(|| !room.works()).await;

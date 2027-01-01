@@ -39,6 +39,8 @@ async fn place() -> Place {
   Place { relay, address, folder }
 }
 
+const SOON: Duration = Duration::from_secs(60);
+
 struct Line(WebSocketStream<MaybeTlsStream<TcpStream>>);
 
 impl Line {
@@ -50,12 +52,9 @@ impl Line {
     let _ = self.0.send(Message::Binary(message(kind, parts).into())).await;
   }
 
-  async fn any(&mut self) -> Option<Vec<u8>> {
+  async fn next(&mut self) -> Option<Vec<u8>> {
     loop {
-      match timeout(Duration::from_secs(60), self.0.next())
-        .await
-        .expect("nothing came")?
-      {
+      match self.0.next().await? {
         Ok(Message::Binary(bytes)) => return Some(bytes.into()),
         Ok(Message::Close(_)) | Err(_) => return None,
         Ok(_) => {}
@@ -63,14 +62,21 @@ impl Line {
     }
   }
 
+  async fn any(&mut self) -> Option<Vec<u8>> {
+    timeout(SOON, self.next()).await.expect("nothing came")
+  }
+
   async fn hear(&mut self, kind: u8) -> Vec<u8> {
-    loop {
-      let heard = self.any().await.expect("the connection ended");
-      if heard[0] == kind {
-        return heard[1..].to_vec();
+    let hears = async {
+      loop {
+        let heard = self.next().await.expect("the connection ended");
+        if heard[0] == kind {
+          return heard[1..].to_vec();
+        }
+        assert_ne!(heard[0], NO, "{}", String::from_utf8_lossy(&heard[1..]));
       }
-      assert_ne!(heard[0], NO, "{}", String::from_utf8_lossy(&heard[1..]));
-    }
+    };
+    timeout(SOON, hears).await.expect("it did not come")
   }
 
   /// It never reads what it is answered.
@@ -264,7 +270,7 @@ async fn a_removed_device_that_goes_on_talking_does_not_keep_its_place() {
   let mut stays = known(&place, &removed, &relay).await;
   line.say(REMOVE, &[&removed.public().id()]).await;
   line.hear(REMOVE).await;
-  stays.pings_until_it_is_cut_off(Duration::from_secs(60)).await;
+  stays.pings_until_it_is_cut_off(Duration::from_secs(20)).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

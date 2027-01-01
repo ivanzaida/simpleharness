@@ -51,11 +51,11 @@ async fn ends(process: &str) -> bool {
 }
 
 async fn with_grandchild(then: &str, sh_then: &str) -> (Running, String) {
-  let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru \
+  let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 600' -PassThru \
                -NoNewWindow; [Console]::Out.WriteLine('pid ' + $p.Id);";
   let mut running = shell(
     &format!("{start} {then}"),
-    &format!("sleep 60 & echo pid $!; {sh_then}"),
+    &format!("sleep 600 & echo pid $!; {sh_then}"),
   )
   .start()
   .unwrap();
@@ -293,7 +293,7 @@ async fn process_sees_the_environment_it_is_given() {
 
 #[tokio::test]
 async fn process_ends_with_everything_it_started_when_dropped() {
-  let (running, grandchild) = with_grandchild("Start-Sleep 60", "sleep 60").await;
+  let (running, grandchild) = with_grandchild("Start-Sleep 600", "sleep 600").await;
   assert!(is_running(&grandchild));
   drop(running);
   assert!(ends(&grandchild).await, "{grandchild} is still running");
@@ -338,7 +338,7 @@ async fn process_keeps_what_was_written_for_a_slow_reader() {
 
 #[tokio::test]
 async fn process_that_does_not_end_is_ended() {
-  let mut running = shell("Start-Sleep 60", "sleep 60").start().unwrap();
+  let mut running = shell("Start-Sleep 600", "sleep 600").start().unwrap();
   let exit = timeout(Duration::from_secs(20), running.finish())
     .await
     .expect("it is ended");
@@ -387,9 +387,9 @@ async fn process_that_is_watched_prints_everything_in_order() {
 
 #[tokio::test]
 async fn process_that_is_watched_ends_with_everything_it_started() {
-  let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru \
+  let start = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 600' -PassThru \
                -WindowStyle Hidden; [Console]::Out.WriteLine($p.Id)";
-  let (mut program, output) = shell(start, "sleep 60 >/dev/null 2>&1 & echo $!")
+  let (mut program, output) = shell(start, "sleep 600 >/dev/null 2>&1 & echo $!")
     .start_watched(false)
     .unwrap();
   let grandchild = std::io::BufReader::new(output).lines().next().unwrap().unwrap();
@@ -413,7 +413,7 @@ async fn process_helper_that_crashes() {
   if std::env::var_os("CRASH_ON_PURPOSE").is_none() {
     return;
   }
-  let (_running, grandchild) = with_grandchild("Start-Sleep 60", "sleep 60").await;
+  let (_running, grandchild) = with_grandchild("Start-Sleep 600", "sleep 600").await;
   println!("\ngrandchild {grandchild}");
   leave_no_crash_report();
   std::process::abort();
