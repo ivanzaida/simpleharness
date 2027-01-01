@@ -1,0 +1,14 @@
+{
+  "title": "Chats",
+  "needs_you": "Needs You",
+  "search": "Search",
+  "settings": "Settings",
+  "new": "New Chat",
+  "nothing": "No chat has this name.",
+  "wants_command": "Wants to run a command",
+  "wants_change": "Wants to change a file",
+  "has_question": "Has a question",
+  "has_plan": "Has a plan",
+  "new_answer": "New answer",
+  "stopped": "Stopped"
+}

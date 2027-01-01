@@ -72,3 +72,7 @@ impl Drop for Aside {
     unsafe { DestroyWindow(self.0) };
   }
 }
+
+pub fn draws(work: impl FnOnce() -> bool) -> bool {
+  work()
+}

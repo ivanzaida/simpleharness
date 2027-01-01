@@ -5,12 +5,15 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use rusqlite::{Transaction, params};
+use serde_json::Value;
 
 use super::both_ways;
 use super::message::{Message, UNANSWERED};
 use super::stream::{Call, Reply};
 use crate::agent::CHAT_BEGINS;
 use crate::halves;
+use crate::hidden::Hidden;
+use crate::secrets::Covers;
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
 
@@ -57,6 +60,7 @@ struct Kept {
   store: Arc<Store>,
   id: i64,
   saved: Instant,
+  covers: Option<Arc<Covers>>,
 }
 
 impl Session {
@@ -66,6 +70,7 @@ impl Session {
     id: Option<&str>,
     said: Vec<Message>,
     leaves_no_trace: bool,
+    covers: Option<Arc<Covers>>,
   ) -> Result<Self, SessionError> {
     let Some(store) = store else {
       return match id {
@@ -112,6 +117,7 @@ impl Session {
       store: store.clone(),
       id,
       saved: Instant::now(),
+      covers,
     };
     Ok(Self::with(messages, said, (!leaves_no_trace).then_some(kept)))
   }
@@ -182,7 +188,10 @@ impl Session {
     // Other changes to it wait for the API as well.
     self.is_rewritten |= !at_once;
     match &self.kept {
-      Some(kept) if !self.is_rewritten => kept.replace(self.taken()).await,
+      Some(kept) if !self.is_rewritten => {
+        kept.knows_secrets().await;
+        kept.replace(self.taken()).await
+      }
       _ => Ok(()),
     }
   }
@@ -266,6 +275,13 @@ impl Session {
   }
 
   async fn save(&mut self) -> Result<(), StoreError> {
+    if let Some(kept) = &self.kept {
+      kept.knows_secrets().await;
+    }
+    self.save_at_once().await
+  }
+
+  async fn save_at_once(&mut self) -> Result<(), StoreError> {
     if let Some(kept) = &mut self.kept {
       let from = if self.is_rewritten { 0 } else { self.unsaved };
       let new = self.messages[from..].iter().cloned();
@@ -287,20 +303,37 @@ impl Drop for Session {
     // With a message of which nobody was told it would be given a second time.
     if !self.coming.text.is_empty() && self.untaken_mail.is_empty() {
       // The first step hands it to the thread that writes, and that does it whether anybody waits or not.
-      let _ = self.save().now_or_never();
+      let _ = self.save_at_once().now_or_never();
     }
   }
 }
 
 impl Kept {
+  async fn knows_secrets(&self) {
+    if let Some(covers) = &self.covers {
+      covers.renew().await;
+    }
+  }
+
+  fn json(&self, messages: &[Message]) -> Result<Vec<String>, StoreError> {
+    let messages = messages.iter().cloned().map(|message| match &self.covers {
+      Some(covers) => covered(message, covers.whole()),
+      None => message,
+    });
+    let json = messages
+      .map(|message| serde_json::to_string(&message))
+      .collect::<Result<_, _>>();
+    json.map_err(|error| StoreError::Failed(rusqlite::Error::ToSqlConversionFailure(error.into())))
+  }
+
   async fn save(&self, place: usize, messages: &[Message]) -> Result<(), StoreError> {
-    let (id, messages) = (self.id, json(messages)?);
+    let (id, messages) = (self.id, self.json(messages)?);
     let save = self.store.write(move |change| put(change, id, place, &messages));
     save.await
   }
 
   async fn replace(&self, messages: &[Message]) -> Result<(), StoreError> {
-    let (id, messages) = (self.id, json(messages)?);
+    let (id, messages) = (self.id, self.json(messages)?);
     let replace = self.store.write(move |change| {
       change.execute("DELETE FROM api_message WHERE session = ?", [id])?;
       put(change, id, 0, &messages)
@@ -336,7 +369,34 @@ fn tokens_so_far(coming: &Reply) -> Option<u64> {
   usage.map(both_ways)
 }
 
-fn json(messages: &[Message]) -> Result<Vec<String>, StoreError> {
-  let json = messages.iter().map(serde_json::to_string).collect::<Result<_, _>>();
-  json.map_err(|error| StoreError::Failed(rusqlite::Error::ToSqlConversionFailure(error.into())))
+/// What the person has said and what the app has told stays as it was sent.
+fn covered(mut message: Message, hidden: &Hidden) -> Message {
+  match &mut message {
+    Message::Model {
+      text, reasoning, calls, ..
+    } => {
+      *text = hidden.text_to_its_end(text);
+      if let Some(reasoning) = reasoning {
+        *reasoning = hidden.text_to_its_end(reasoning);
+      }
+      calls
+        .iter_mut()
+        .for_each(|call| cover_arguments(&mut call.arguments, hidden));
+    }
+    Message::Tool { text, .. } | Message::Summary { text, .. } => *text = hidden.text(mem::take(text)),
+    Message::Person { .. } | Message::Told { .. } | Message::App { .. } => {}
+  }
+  message
+}
+
+fn cover_arguments(arguments: &mut String, hidden: &Hidden) {
+  let Ok(given) = serde_json::from_str::<Value>(arguments) else {
+    *arguments = hidden.text(mem::take(arguments));
+    return;
+  };
+  let mut covered = given.clone();
+  hidden.json(&mut covered);
+  if covered != given {
+    *arguments = covered.to_string();
+  }
 }

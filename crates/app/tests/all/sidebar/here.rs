@@ -255,7 +255,7 @@ fn sidebar_scrolls_to_the_chat_once_there_is_room_for_it_again() {
     assert!(screen.in_view(&chat(id)), "{way}");
   }
 
-  screen.resize(1180, 760);
+  screen.resize(1000, 760);
   screen.open(OLDEST);
   side.open(Pane::Changes { file: None });
   screen.open(CSV);

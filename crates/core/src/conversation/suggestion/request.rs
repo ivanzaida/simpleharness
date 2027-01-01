@@ -135,6 +135,7 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolD
     effort: by.effort,
     session,
     leaves_no_trace: true,
+    covers: None,
     in_words: None,
     parts: Vec::new(),
   };

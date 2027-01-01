@@ -16,6 +16,7 @@ pub(crate) mod door;
 pub mod edit_file;
 pub mod find_tools;
 pub mod helpers;
+pub(crate) mod in_worktrees;
 pub mod list_files;
 pub mod log;
 pub mod path;
@@ -34,6 +35,7 @@ pub mod tool;
 pub mod update_plan;
 pub mod web_fetch;
 pub mod web_search;
+pub mod worktree;
 pub mod write_file;
 pub mod written;
 

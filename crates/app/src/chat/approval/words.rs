@@ -6,13 +6,18 @@ use simpleharness_link::approval::{Approval, FarReaching, FileChange, Need, Offe
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::visible::name_read_back;
+use simpleharness_link::worktree::{Look, Names, Stand};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
+use simpleharness_ui::worktree::{LostFile, LostFiles, Why};
 
+use crate::chat::mail::title_or_new;
+use crate::chats::losses::commits_stay;
 use crate::place::Proposal;
+use crate::side::worktree::{name, whole};
 
 /// What is too large to be compared stands in the row with all that is known of it.
 pub fn can_be_compared(approval: &Approval) -> bool {
@@ -53,11 +58,18 @@ impl<'a> Said<'a> {
   }
 }
 
+pub struct Reader {
+  /// `None` if nobody knows it any more.
+  pub title: Option<String>,
+  pub leads: bool,
+}
+
 pub fn wants(
   words: &Words,
   approval: &Approval,
   said: &Said<'_>,
   shown: Option<&Proposal>,
+  reader: Option<Reader>,
   clock: &Clock,
 ) -> Vec<Want> {
   let files = Files::of(approval);
@@ -118,11 +130,10 @@ pub fn wants(
         may_do_more,
         ..
       } => {
+        let now = reader.as_ref().and_then(|reader| reader.title.as_ref());
         let about = About::MessageTo {
-          to: match title.trim() {
-            "" => words.t("words.new_chat").to_string(),
-            title => title.to_owned(),
-          },
+          to: format!("@{}", title_or_new(words, now.unwrap_or(title))),
+          leads: reader.as_ref().is_some_and(|reader| reader.leads),
           words: text.clone(),
           warns: may_do_more.map(|mode| {
             words
@@ -245,9 +256,51 @@ pub fn wants(
         };
         wants.push(want(words, key, about, &values));
       }
+      Need::DeleteWorktree(look) => {
+        wants.push(want(
+          words,
+          "approvals.delete_worktree.wants",
+          lost_with(words, look),
+          &[],
+        ));
+      }
     }
   }
   wants
+}
+
+fn lost_with(words: &Words, look: &Look) -> About {
+  let branch = name(&look.worktree, Some(look)).to_string();
+  let Stand::There(contents) = &look.stand else {
+    return About::Worktree {
+      branch,
+      unseen: Some(words.t("approvals.delete_worktree.unseen").to_string()),
+      lost: Vec::new(),
+      stays: None,
+    };
+  };
+  let files = |id: &str, why, names: &Names| {
+    let files = names.first.iter().map(|path| LostFile {
+      branch: None,
+      path: path.as_str().into(),
+    });
+    (names.count > 0).then(|| LostFiles {
+      id: id.into(),
+      why,
+      files: files.collect(),
+      count: whole(names.count),
+    })
+  };
+  let lost = [
+    files("approval-lost-file", Why::NotCommitted, &contents.uncommitted),
+    files("approval-ignored-file", Why::Ignored, &contents.ignored),
+  ];
+  About::Worktree {
+    branch,
+    unseen: None,
+    lost: lost.into_iter().flatten().collect(),
+    stays: commits_stay(words, contents.unmerged, contents.branch.is_some()).map(|stays| stays.to_string()),
+  }
 }
 
 pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {

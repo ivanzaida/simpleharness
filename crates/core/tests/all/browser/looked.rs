@@ -78,6 +78,15 @@ async fn live_browser_looks_at_a_page_as_a_person_sees_it() {
 
 #[tokio::test]
 #[ignore = "needs a browser"]
+async fn live_browser_sees_what_stands_in_elements_without_a_box() {
+  let site = Site::of(&[("/", include_str!("boxless.html"))]).await;
+  let chat = Chat::new(Mode::Write);
+  let answer = chat.shows(&(goto(&site, "/") + "show(await page.look());")).await;
+  assert_eq!(shown(&answer), include_str!("boxless.txt").trim_end());
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
 async fn live_browser_never_shows_a_password_even_when_the_page_makes_it_readable() {
   let page = "<input id=word aria-label=Word type=password><button onclick=\"word.type = 'text'\">Show</button>";
   let site = Site::of(&[("/", page)]).await;

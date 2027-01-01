@@ -8,7 +8,7 @@ use super::places::{Kind, Place};
 use crate::conversation::database::one;
 use crate::conversation::goal::words as goal;
 use crate::conversation::history::{answered, how_it_ended};
-use crate::conversation::memory::{self, Cover};
+use crate::conversation::memory::{self, Cover, cover_what_the_app_tells};
 use crate::conversation::woken::words;
 use crate::tools::chat_history::NAME;
 
@@ -57,10 +57,14 @@ pub(super) fn said(
   number: usize,
   place: &Place,
   to_helper: bool,
+  cover: &Cover,
 ) -> rusqlite::Result<Said> {
   let mut entries = Vec::new();
   for row in &place.rows {
     entries.extend(one(look, chat, *row)?);
+  }
+  for entry in &mut entries {
+    cover_what_the_app_tells(&mut entry.what, cover);
   }
   let mut said = Said {
     number,

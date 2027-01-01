@@ -14,14 +14,15 @@ use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
 use crate::later::{Times, When};
-use crate::mail::HeldFile;
+use crate::mail::{HeldFile, NotRead};
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
-use crate::server::ServerStatus;
+use crate::server::{ServerStatus, Switches};
 use crate::settings::{Change, Settings};
+use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
@@ -116,6 +117,15 @@ pub enum Ask {
   SignInToServer(String),
   CancelSignInToServer(String),
   SignOutOfServer(String),
+  /// For this chat alone. [`Change::SwitchServer`] is for all of them, and takes this back.
+  SwitchServer {
+    chat: ChatId,
+    server: String,
+    on: bool,
+  },
+  /// Those that are on in the chat that the window has not begun yet, so that they are connected. It takes the place of the last
+  /// one, and ends with the window.
+  ServersOfNewChat(Vec<String>),
 
   Folder(String),
   Surroundings(String),
@@ -169,11 +179,15 @@ pub enum Ask {
     project: String,
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// A script opening a draft has made no choice for future chats.
   BeginDraft {
     project: String,
     in_worktree: bool,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// If nothing is left of the title on one line, the chat keeps the one it has.
   Rename {
@@ -202,9 +216,11 @@ pub enum Ask {
     mode: Option<Mode>,
     /// A commit, a branch or a tag. Without it, it is where the project is at when the first message makes the worktree.
     from: Option<String>,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   LookAtWorktree(WorktreeId),
-  /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.
+  /// That of the chat, those of its helpers and those that it has made. Deleting the chat takes all of them that no other chat has.
   WorktreesOfChat(ChatId),
   /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
   RemoveWorktree {
@@ -265,20 +281,25 @@ pub enum Ask {
     waiting: u64,
   },
   /// Gives back what was taken out, to its place and as it was. Not sent is what was not sent before, or was stopped
-  /// meanwhile with all that waits.
+  /// meanwhile with all that waits. A window that has lost the answer asks again with the same `once`, and whatever has become of
+  /// the message since then stays: [`Reply::WentBackBefore`]. One from before there was `once` leaves it out.
   PutBack {
     chat: ChatId,
     waiting: u64,
     message: Message,
     with: With,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    once: Option<u64>,
   },
   /// As [`Ask::PutBack`], of one that the person has changed: then `with` counts as well. It is no more sent by this than it was
-  /// before.
+  /// before. Asked again, it is refused again if it was.
   PutBackChanged {
     chat: ChatId,
     waiting: u64,
     message: Message,
     with: With,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    once: Option<u64>,
   },
   /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
   /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
@@ -462,6 +483,22 @@ pub enum Ask {
   DoNotUpdate,
   SawWhatChanged,
 
+  /// Answered at once. What comes of it comes to all windows, as [`News::Storage`].
+  CountData,
+  /// Where the data would lie if a person chose this folder. Refused with the reason if they cannot lie there. Nothing is made.
+  LookAtFolder(String),
+  /// Answered at once. `to` is a [`Target::folder`]. They move as soon as nothing works any more, and asked again it can still stop
+  /// everything.
+  MoveData {
+    to: String,
+    stops_everything: bool,
+  },
+  /// Without effect once the app is about to open on the new folder.
+  DoNotMove,
+  /// Said while they move, by a window that opens no browser until they lie there.
+  LeavesData,
+  SawNotMoved,
+
   /// Reads the files of other programs anew. `at_start` nothing is found once [`Ask::SawImport`] was said, or if there is
   /// nothing that can be imported, and what cannot be read is not told.
   Importable {
@@ -543,6 +580,8 @@ pub enum Reply {
   TookOut(Option<TakenOut>),
   /// Instead of [`Reply::TookOut`].
   AgentHasIt,
+  /// Only to a question with `once`. The message need not wait any more: another window can have taken it since then.
+  WentBackBefore,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.
@@ -576,6 +615,7 @@ pub enum Reply {
   WorktreesOfChat(Vec<WorktreeOfChat>),
   /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
   WorktreeRemoved(Vec<String>),
+  Target(Target),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -605,7 +645,11 @@ pub enum News {
   Usage(Vec<AccountUsage>),
   /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
   Held(Vec<HeldFile>),
+  /// Between all chats. All of them whenever one has changed.
+  NotRead(Vec<NotRead>),
   Update(Update),
+  /// Never comes where the data cannot be moved.
+  Storage(Storage),
   Crash(Option<Box<Crash>>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),

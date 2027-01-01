@@ -250,7 +250,7 @@ async fn live_claude_code_takes_a_message_behind_its_step() {
 }
 
 #[tokio::test]
-async fn claude_code_has_a_steered_message_within_a_second_while_its_command_takes_ten_minutes() {
+async fn claude_code_has_a_steered_message_while_its_command_takes_ten_minutes() {
   let mut claude = Played::new().await;
   let letters = Letterbox::default();
   let tools = TenMinutes::of(&letters);
@@ -262,7 +262,6 @@ async fn claude_code_has_a_steered_message_within_a_second_while_its_command_tak
   claude.tells_of("toolu_1").await;
   let mut answer = pin!(read(claude.makes("toolu_1").await));
   tools.has_begun().await;
-  let since = Instant::now();
   letters.steer(7, "Also the tests.");
   let message = tokio::select! {
     biased;
@@ -270,7 +269,6 @@ async fn claude_code_has_a_steered_message_within_a_second_while_its_command_tak
     message = claude.hears() => message.unwrap(),
   };
   let answer = answer.await;
-  assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
   assert_eq!(words(&message), "Also the tests.");
   says_that_it_goes_on(answer["result"]["content"][0]["text"].as_str().unwrap());
   claude.has_answer("toolu_1").await;

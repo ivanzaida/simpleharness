@@ -12,9 +12,10 @@ use super::Entry;
 use crate::controls::{Beside, Outside, Room, edge, tip_beside};
 use crate::explained;
 use crate::signals::{Watching, set};
-use crate::theme::{Radius, Shade, Space, Type};
+use crate::theme::{Radius, Shade, Space, Type, even_digits};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
+const LEAST_BEFORE_A_NAME: f32 = 32.0;
 /// A tooltip with more letters than this is higher than most windows.
 pub(crate) const MOST_IN_A_TIP: usize = 600;
 /// A path of 250 letters then takes three lines.
@@ -30,6 +31,7 @@ pub fn cut(text: &str, of: Type) -> Cut {
     cuts: TextOverflow::Elipsis,
     gives: Gives::Alone,
     tip: Tip::WhenCut,
+    counts: false,
   }
 }
 
@@ -42,6 +44,7 @@ pub struct Cut {
   cuts: TextOverflow,
   gives: Gives,
   tip: Tip,
+  counts: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,6 +56,7 @@ pub(crate) enum Tip {
 #[derive(Clone, Copy, PartialEq)]
 enum Gives {
   Alone,
+  BeforeAName,
   First,
   Second,
   Last,
@@ -80,6 +84,12 @@ impl Cut {
     self
   }
 
+  /// Of this only its beginning is left before the name behind it loses a letter.
+  pub(crate) fn before_a_name(mut self) -> Self {
+    self.gives = Gives::BeforeAName;
+    self
+  }
+
   pub(crate) fn detail(mut self) -> Self {
     self.gives = Gives::Second;
     self.color(Shade::Soft)
@@ -95,6 +105,11 @@ impl Cut {
     self
   }
 
+  pub(crate) fn counts(mut self) -> Self {
+    self.counts = true;
+    self
+  }
+
   pub(crate) fn drawn(&self, element: &ElementRef) -> Text {
     let mut text = Text::new(&self.text)
       .variant(self.of)
@@ -103,11 +118,17 @@ impl Cut {
       .min_width(0.0)
       .flex_shrink(1.0)
       .ref_element(element.clone());
+    if self.counts {
+      text = even_digits(text);
+    }
     if let Some(shade) = self.shade {
       text = text.color(shade);
     }
     match self.gives {
       Gives::Alone => text,
+      Gives::BeforeAName => text
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_BEFORE_A_NAME))
+        .shrink_then(3, ShrinkLimit::MinSize),
       Gives::First => text
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
         .shrink_then(2, ShrinkLimit::MinSize),
