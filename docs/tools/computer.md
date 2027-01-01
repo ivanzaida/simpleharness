@@ -32,6 +32,9 @@ does goes through the same check as a call of any other tool.
 | act | press a control, set its value, click, type, press keys, scroll, drag, by the number of a control or by a point in the picture |
 | wait | until a text or a control is there or gone |
 
+- **Related actions.** Get the window again in each script. A script can set several fields, check the result and continue
+  in one call. After rows move, read the row again with `win.look()` before using a cell number. For a unique button in
+  a known window, `win.waitFor({control: "Next"}, 2)` gives the current number of the first visible match.
 - **What comes back.** A script can read what changed and use it to decide the next step in the same call. Repeated looks at the
   same window with identical controls and no action between them show the text once, keeping the requested pictures.
   After the first look at a window, the answer can show just the changes and the controls near them. The script still gets

@@ -1,3 +1,3 @@
 - A number is good while what stood near its control when you got it is still there. If it is refused, the answer has the new number and what stands there now: if you still mean that, use it directly, without a look before it.
-- Look first. In the next call, set several fields and press a button together. Read what a press changed before the next press. Prefer `press` for buttons and `set` for fields.
+- Look first. Then set related fields together. Read what a press changed before pressing again. Prefer `press` for buttons and `set` for fields, cells and dropdowns. If the answer already confirms the result, skip a separate check.
 - Where something near it counts, look in the same call and find the number by the name.
