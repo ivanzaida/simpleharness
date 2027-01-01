@@ -639,7 +639,7 @@ mod tests {
     assert_eq!(local(&workspace, "missing.png"), ResultOf::Missing);
     std::fs::write(root.path().join("broken.png"), b"<svg/>").unwrap();
     assert_eq!(local(&workspace, "broken.png"), ResultOf::Broken);
-    let one = trusted.path().join("a b.png");
+    let one = real(&trusted).join("a b.png");
     std::fs::write(&one, include_bytes!("../../../../designs/icon/16.png")).unwrap();
     assert!(matches!(
       local(&workspace, one.to_str().unwrap()),
@@ -648,6 +648,12 @@ mod tests {
     std::fs::File::create(&one).unwrap().set_len(MAX + 1).unwrap();
     assert_eq!(local(&workspace, one.to_str().unwrap()), ResultOf::Large);
   }
+
+  /// On a Mac the folder for what is temporary leads through a link, and a picture there is not looked at unasked.
+  fn real(folder: &tempfile::TempDir) -> std::path::PathBuf {
+    path::plain(&folder.path().canonicalize().unwrap()).into()
+  }
+
   #[test]
   fn reply_picture_follows_a_link_only_within_the_workspace() {
     let runtime = Builder::new_current_thread().build().unwrap();
@@ -665,7 +671,7 @@ mod tests {
       }
     };
     let picture = include_bytes!("../../../../designs/icon/16.png");
-    let (inside, keys) = (root.path().join("inside"), root.path().join(".ssh"));
+    let (inside, keys) = (real(&root).join("inside"), real(&root).join(".ssh"));
     for folder in [&*inside, &*keys, outside.path()] {
       std::fs::create_dir_all(folder).unwrap();
       std::fs::write(folder.join("a.png"), picture).unwrap();
