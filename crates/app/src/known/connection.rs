@@ -25,7 +25,9 @@ use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
-use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered};
+use crate::known::{
+  Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered,
+};
 use crate::other_version;
 use crate::web::agent::{InPage, Wanted};
 

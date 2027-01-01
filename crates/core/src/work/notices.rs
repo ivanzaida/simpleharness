@@ -294,8 +294,8 @@ impl Teller {
     for act in self.board.takes_all_away() {
       self.act(act).await;
     }
-    let of_others: Vec<_> = self.of_others.iter().filter(|(_, shown)| shown.stays).collect();
-    let of_others: Vec<_> = of_others.into_iter().map(|(at, _)| at.clone()).collect();
+    let of_others = self.of_others.iter().filter(|(_, shown)| shown.stays);
+    let of_others: Vec<_> = of_others.map(|(at, _)| at.clone()).collect();
     for at in of_others {
       self.take_away(at.clone()).await;
       self.of_others.remove(&at);
@@ -339,9 +339,7 @@ impl Teller {
   }
 
   fn is_elsewhere(&mut self, window: &Window<Messages>) {
-    self
-      .elsewhere
-      .retain(|other| !other.is(window) && !is_gone(other));
+    self.elsewhere.retain(|other| !other.is(window) && !is_gone(other));
     self.elsewhere.push(window.clone());
   }
 

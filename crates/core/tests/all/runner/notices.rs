@@ -221,7 +221,9 @@ fn notice_at_another_computer_is_over_there_as_well_after_the_connection_was_bro
     drop((mini, second_window));
     let mut laptop = Screen::following(near).await;
     laptop.done(Ask::IsUsed { is_elsewhere: true }).await;
-    one.until(|one| one.open[&chat].asked().iter().any(|asked| *asked != question)).await;
+    one
+      .until(|one| one.open[&chat].asked().iter().any(|asked| *asked != question))
+      .await;
     let question = one.until_asked(chat).await;
     one.allow(chat, question).await;
     let third = comes_to(&mut laptop, "c.txt").await;

@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::address::Address;
 use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{Begun, ChatId, Message, Now, Outcome};
+use simpleharness_link::chat::{Begun, ChatId, Message, Now};
 use simpleharness_link::commands::Command;
 use simpleharness_link::data_folder::Home;
 use simpleharness_link::goal::{self, Check, OfGoal, Run};

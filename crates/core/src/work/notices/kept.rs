@@ -55,7 +55,8 @@ impl Own {
 impl Kept {
   pub async fn read(store: &Store) -> Self {
     let kept = remembered::find(store, NAME).await;
-    let kept = kept.inspect_err(|error| tracing::warn!(%error, "nobody knows which notices an earlier runner has left"));
+    let kept =
+      kept.inspect_err(|error| tracing::warn!(%error, "nobody knows which notices an earlier runner has left"));
     kept.ok().flatten().unwrap_or_default()
   }
 
