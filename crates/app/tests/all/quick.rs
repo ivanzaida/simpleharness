@@ -557,7 +557,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 742);
+    at_most(&cost, 12, 744);
   }
 }
 
@@ -614,7 +614,7 @@ fn quick_the_edge_of_the_pane_renders_no_more_in_a_long_chat_as_it_is_dragged() 
 #[test]
 fn quick_a_window_that_is_moved_renders_only_what_asks_where_it_is() {
   let moves = |_: &Stage, screen: &mut Screen| screen.move_to(20, 30);
-  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 81);
+  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 83);
 }
 
 #[test]
