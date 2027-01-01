@@ -3,7 +3,7 @@ use simpleharness_link::agent::{Amount, ExtraUsage, Quota, UsedLimit};
 use simpleharness_link::told;
 use tokio::time::timeout;
 
-use super::{ClaudeCode, NO_MODEL, OF_FABLE, unwritten};
+use super::{ClaudeCode, NO_MODEL, OF_FABLE, limited, unwritten};
 use crate::agent::AgentError;
 use crate::agent::usage::{amount, currency, in_order, milliseconds, no_answer, not_known, percent};
 use crate::halves;
@@ -89,7 +89,7 @@ fn limit(said: &Value) -> Option<UsedLimit> {
   let resets = said["resets_at"].as_str().and_then(|time| time.parse().ok());
   Some(UsedLimit {
     length_in_minutes: lengths.next(),
-    model: model.map(Into::into),
+    model: model.map(|name| limited(&name.to_ascii_lowercase()).unwrap_or(name).into()),
     percent: percent(&said["percent"], 100)?,
     resets: resets.and_then(|time: jiff::Timestamp| u64::try_from(time.as_millisecond()).ok()),
   })
@@ -232,6 +232,10 @@ mod tests {
         [46, 71],
         "{scope}: it is not a second one of the account"
       );
+    }
+    for name in ["Opus", "Claude Opus", "Claude Opus 5.6"] {
+      let changed = with(&|said| said["limits"][0]["scope"]["model"]["display_name"] = json!(name));
+      assert_eq!(changed.limits[2].model.as_deref(), Some("Opus"), "{name}");
     }
     let changed = with(&|said| said["limits"][1]["scope"] = json!({"model": null, "surface": null}));
     assert_eq!(shares(&changed), [46, 71, 12]);

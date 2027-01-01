@@ -1396,7 +1396,7 @@ fn approvals_lead_on_from_a_change_that_is_closed_before_another_tab() {
     (1440, "close-proposed", "Enter", "tab-changes"),
     (900, "close-proposed", "Enter", "tab-changes"),
     (900, "tab-proposed", "Delete", "tab-changes"),
-    (900, "enlarge-panes", "Esc", "message-text"),
+    (760, "enlarge-panes", "Esc", "message-text"),
   ] {
     let stage = stage();
     let mut screen = opened(&stage);

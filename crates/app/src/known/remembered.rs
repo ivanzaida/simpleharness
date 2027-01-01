@@ -19,7 +19,7 @@ use crate::known::changing::Changing;
 use crate::known::chats::{Marked, Unsent};
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
-use crate::place::{KeptTabs, Page, Place, Tabs};
+use crate::place::{KeptTabs, PANES, Page, Place, Tabs};
 
 const PAUSE: Duration = Duration::from_secs(1);
 /// The runner takes no more than this.
@@ -46,6 +46,10 @@ pub struct Kept {
   sidebar: Option<bool>,
   #[serde(deserialize_with = "or_none")]
   details: Option<bool>,
+  #[serde(deserialize_with = "or_none")]
+  width_of_panes: Option<f32>,
+  #[serde(deserialize_with = "or_none")]
+  details_give_way: bool,
   #[serde(deserialize_with = "or_none")]
   tabs: BTreeMap<ChatId, Tabs>,
   #[serde(deserialize_with = "or_none")]
@@ -127,6 +131,8 @@ impl Kept {
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
       details: Some(inner.side.details().get_untracked()),
+      width_of_panes: Some(inner.side.width().get_untracked().wanted),
+      details_give_way: inner.side.width().get_untracked().details_give_way,
       tabs: tabs.of_chats,
       tabs_new: tabs.of_new_chats.remove(&new.identity).unwrap_or_default(),
       window: remembered.window.get_untracked(),
@@ -243,6 +249,8 @@ pub fn begin(known: &Known, kept: Kept) {
   chats::show_again(known);
   set(inner.side.sidebar(), kept.sidebar.unwrap_or(true));
   set(inner.side.details(), kept.details.unwrap_or(true));
+  let width = kept.width_of_panes.unwrap_or(PANES);
+  inner.side.widen(width, kept.details_give_way);
   let tabs = KeptTabs {
     of_chats: kept.tabs,
     of_new_chats: [(chats::new_chat(known).identity, kept.tabs_new)].into(),
@@ -293,6 +301,7 @@ fn watch(known: &Known) -> Effect {
     inner.places.now().with(|_| ());
     inner.side.sidebar().get();
     inner.side.details().get();
+    inner.side.width().get();
     inner.side.kept().with(|_| ());
     let remembered = &inner.remembered;
     remembered.window.get();

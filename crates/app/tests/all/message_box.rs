@@ -672,12 +672,11 @@ fn message_box_says_what_it_left_out_before_the_message_can_be_sent() {
 fn message_box_closes_what_lies_over_the_chat_with_esc_and_keeps_the_focus() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
-  screen.resize(900, 760);
-  screen.desk.side.open(Pane::Changes { file: None });
-  screen.settle();
-  assert!(screen.is_there("place-of-panes"));
+  screen.resize(760, 760);
   screen.click(TEXT);
   screen.write("Look at ");
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
   assert!(screen.is_there("place-of-panes"));
   for _ in 0..2 {
     screen.key("Esc");
@@ -1284,7 +1283,7 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   screen.resize(900, SIZE.1);
   screen.settle();
   assert!(screen.is_there(CHANGES), "there is no room for the details");
-  screen.resize(SIZE.0, SIZE.1);
+  screen.resize(1340, SIZE.1);
   let file = Pane::File {
     path: "src/import/csv.rs".to_owned(),
   };

@@ -60,6 +60,44 @@ HoverCard::new().placement(Placement::TopStart).collision(CollisionStrategy::Cla
 Mend: ask the overlay for the side, which `Overlay::tells_placement` knows, and give `HoverCard` the `.over(frame)` of a `Tooltip`.
 The card of a command in an approval does not meet it: it is an `Overlay` that is `clear_of` the approval.
 
+### A drag does not begin beside a text that can be selected
+
+A press on an element with `start_drag_buttons` begins to select a text instead, if one that can be selected stands at the same height
+anywhere in the window, and then no `on_drag_start` and no `on_drag_move` comes. So an edge beside a chat, and the divider of a
+`Splitter` there as well, can be dragged only at the heights between two texts. 0.91.0 and 0.92.0 have the same code.
+
+Where: `selectable_text_drag_start_endpoint` in `src/app/runtime.rs:15040` takes the nearest text of the window, and `pending_drag` in
+line 6889 is there only without a selection that begins.
+
+```rust
+let edge = Row::new().size(8.0, 200.0).start_drag_buttons(MouseButtonMask::LEFT).on_drag_move(|event: DragEvent| moves(event));
+Row::new().child(Text::new("Ferry").selectable(true)).child(edge) // at the height of "Ferry" nothing moves
+```
+
+Mend: let an element that is pressed and can be dragged go before a text that only stands nearby. Until then the edge of the side pane
+keeps the press to itself and follows the pointer in a layer over the window. Once it is mended, `crates/ui/src/held.rs` goes with its
+layer in `window.rs`, and `is_pressed` in `pane/edge.rs` becomes an `on_drag_move`.
+
+### What moves away from a place that fades loses the components in it
+
+A component is mounted elsewhere, its old place leaves with an `exit_animation`, and it gets other props in the same render. The
+components that it holds and that have not changed are then missing in the new place, until they render again for another reason.
+Found with the details of a chat. The example is what they came down to and was not tried by itself; the cause is read from the code,
+which is the same in 0.91.0 and 0.92.0.
+
+Where: `replace_live_component_root` in `src/app/runtime.rs` lets the unchanged ones stand for themselves, and looks for their nodes
+in the old tree only after `preserve_ids_from` has moved what leaves out of it, so `take_held_components_from` finds nothing.
+
+```rust
+let cards = ctx.mount_keyed::<Cards>("cards", is_over); // `Cards` holds a component that does not change with `is_over`
+let (beside, over) = if is_over { (None, Some(cards)) } else { (Some(cards), None) };
+let leaves = |cards| Column::new().key("beside").exit_animation(animation).child(cards);
+Row::new().child(Row::new().presence().with_children(beside.map(leaves))).with_children(over) // as `is_over` turns true, it is empty
+```
+
+Mend: take them from the old tree before what leaves goes over, or make them from their slots if they are not found. Until then the
+details beside the chat and over it are two mounts. Once it is mended, `mount_details` in `crates/app/src/frame.rs` mounts one again.
+
 ## What is missing in `lurq_browser`
 
 ### A touch does not say what was done

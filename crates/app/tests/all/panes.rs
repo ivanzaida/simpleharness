@@ -425,7 +425,7 @@ fn panes_leave_room_for_the_chat_in_the_window() {
   screen.desk.side.open(file(CSV_RS));
   screen.settle();
   let (chat, pane) = (screen.bounds("page"), screen.bounds("file-text"));
-  assert!(chat.width > 400.0 && pane.width > 400.0, "{chat:?} {pane:?}");
+  assert!(chat.width > 440.0 && pane.width == 400.0, "{chat:?} {pane:?}");
   assert!(
     pane.height > 700.0 && screen.bounds("close-panes").y < 100.0,
     "{pane:?}"
