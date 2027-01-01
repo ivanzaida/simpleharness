@@ -134463,7 +134463,7 @@
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "The button stands above the terminal once something has run for two seconds, and “You and agents” is then only its symbol. What runs becomes one background task, named by its command, with “You” in place of an agent and all that was printed before. You can read it there and stop it, but no longer type into it, which the tip of the button says. Agents can only read it. From the button the terminal stays in front and begins anew in the same folder, and the background tasks get a tab behind it with a blue dot. From the question the terminal closes, and the tab of the background tasks comes to the front with the new one chosen.",
+                  "content": "The button stands above the terminal once something has run for two seconds, and “You and agents” is then only its symbol. What runs becomes one background task, named by its command, with “You” in place of an agent and all that was printed before. You can read it there and stop it, but not type into it, which the tip of the button says. Agents can only read it. From the button the terminal stays in front and begins anew in the same folder, and the background tasks get a tab behind it with a blue dot. From the question the terminal closes, and the tab of the background tasks comes to the front with the new one chosen. While such a task runs, Open in terminal above its output brings it back, with its screen and the keyboard, and the tab Terminal comes to the front, opened again if it was closed. If something runs in the terminal by then, the two change places; a terminal in which nothing runs is closed for it.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -145780,6 +145780,31 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "id": "aZr7l",
+                          "type": "ref",
+                          "ref": "KjIzy",
+                          "name": "Can Not Type Here",
+                          "variant": {
+                            "says": "waits"
+                          },
+                          "width": "fill_container",
+                          "descendants": {
+                            "DTemg": {
+                              "icon": "terminal"
+                            },
+                            "jmqNc": {
+                              "content": "You"
+                            },
+                            "A9Xap": {
+                              "enabled": true,
+                              "content": "can’t type here"
+                            },
+                            "OFxnz/Lfd5y": {
+                              "content": "Open in terminal"
+                            }
+                          }
                         },
                         {
                           "id": "ztVcg",
