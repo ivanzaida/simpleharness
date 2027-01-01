@@ -656,7 +656,8 @@ async fn live_computer_writes_and_saves_in_text_edit() {
   let lines: String = (1..=80).map(|line| format!("line {line}\n")).collect();
   std::fs::write(&file, lines).unwrap();
   let opened = std::process::Command::new("/usr/bin/open")
-    .args(["-a", "TextEdit"])
+    // It stays behind, so that the first drag by a point has to bring it to the front.
+    .args(["-g", "-a", "TextEdit"])
     .arg(&file)
     .status();
   assert!(opened.unwrap().success());

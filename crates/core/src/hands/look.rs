@@ -584,6 +584,7 @@ impl Eyes {
     self.last_aim = None;
     self.once_settled = None;
     let began = Instant::now();
+    let mut at_rest_since = began;
     let mut first = targets[0];
     let mut tried_again = false;
     loop {
@@ -597,13 +598,14 @@ impl Eyes {
       };
       let attached = popups(window)?;
       let front = is_front(window.handle, &attached);
-      let mut needs_controls = false;
+      let (mut needs_controls, mut came_to_the_front) = (false, false);
       for target in targets {
-        needs_controls |= match target {
-          Target::Point { seen, .. } => self.then(window, seen)?.is_front != front,
-          _ => true,
-        };
+        match target {
+          Target::Point { seen, .. } => came_to_the_front |= self.then(window, seen)?.is_front != front,
+          _ => needs_controls = true,
+        }
       }
+      needs_controls |= came_to_the_front;
       // A number or a foreground colour exception needs the controls checked after capture.
       let before = if needs_controls {
         let scene = self
@@ -640,6 +642,11 @@ impl Eyes {
         Some(Err(_)) if has_point => return Err(missing_picture()),
         Some(Ok(before)) => {
           if moment.tiles.as_ref().is_some_and(|after| *after != before) {
+            if came_to_the_front && began.elapsed() < window::fades_to_the_front_within() {
+              self.asker.stop.wait(BLINK_STEP)?;
+              at_rest_since = Instant::now();
+              continue;
+            }
             return Err(Trouble::Changed);
           }
           moment.tiles = Some(before);
@@ -649,7 +656,7 @@ impl Eyes {
       }
       if check.may_blink {
         let blink = window::blinks_every() + BLINK_STEP;
-        if began.elapsed() < blink {
+        if at_rest_since.elapsed() < blink {
           self.asker.stop.wait(BLINK_STEP)?;
           continue;
         }

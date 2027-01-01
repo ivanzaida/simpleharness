@@ -225,3 +225,7 @@ pub fn blinks_every() -> Duration {
   // SAFETY: it only asks for a setting.
   Duration::from_millis(unsafe { GetCaretBlinkTime() }.into()).min(LONGEST_BLINK)
 }
+
+pub fn fades_to_the_front_within() -> Duration {
+  Duration::ZERO
+}
