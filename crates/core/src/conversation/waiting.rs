@@ -1108,11 +1108,8 @@ impl Shared {
       if message.command != Some(Command::Compact) && script.is_none() {
         state.hears_the_person();
       }
-      let works = state
-        .turn
-        .as_ref()
-        .filter(|turn| turn.takes_messages)
-        .map(|turn| turn.by.clone());
+      let steer = steer && state.turn.as_ref().is_some_and(|turn| turn.takes_messages);
+      let works = state.turn.as_ref().map(|turn| turn.by.clone());
       Ok(Some(state.change_queue(|queue| {
         queue.add(message, by, place, script, steer, works.as_ref())
       })))

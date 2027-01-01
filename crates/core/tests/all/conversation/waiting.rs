@@ -578,9 +578,9 @@ async fn conversation_message_sent_now_stays_before_later_presses_while_it_is_ch
     shown
       .until_waiting(&[
         (first, after("Codex")),
-        ("B", after("Claude Code")),
-        ("C", after("Claude Code")),
-        ("Waits", after("Claude Code")),
+        ("B", after("Codex")),
+        ("C", after("Codex")),
+        ("Waits", after("Codex")),
       ])
       .await;
     in_time(chat.stop()).await;
