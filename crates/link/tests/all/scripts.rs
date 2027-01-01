@@ -334,6 +334,7 @@ fn script_that_asks_or_says_something_is_named_with_it() {
     ForWindow::OpenChat {
       project: r"C:\code\ferry-times".into(),
       text: String::new(),
+      servers: [("GitHub".to_owned(), false)].into(),
     },
   ] {
     arrives(&News::FromScript {

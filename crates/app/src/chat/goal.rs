@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::commands::Command;
@@ -14,6 +13,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
+use crate::chat::comes::{WasOpen, comes};
 use crate::chat::message_box::just_put::is_put;
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -33,6 +33,7 @@ pub struct GoalOfChat {
   commands: Signal<Arc<[Run]>>,
   can_change: Memo<bool>,
   on_press: OnPress,
+  was_open: WasOpen,
 }
 
 impl Component for GoalOfChat {
@@ -76,20 +77,22 @@ impl Component for GoalOfChat {
       commands,
       can_change,
       on_press,
+      was_open: WasOpen::default(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<GoalOfChatProps>().chat.clone();
+    let moves = self.was_open.moves(&chat);
     let Some(goal) = chat.goal.get() else {
-      return Column::new();
+      return comes("line", None, moves);
     };
     let asks = goal.state.is_at_work() && chat.asked.with(|asked| asked.iter().any(|asked| asked.in_chat()));
     let stands = match asks {
       true => Stands::WaitsForYou,
       false => self.stands(&Words::of(ctx), &goal),
     };
-    Column::new().child(GoalLine {
+    let line = GoalLine {
       id: ID.into(),
       condition: goal.condition.clone(),
       stands,
@@ -97,7 +100,8 @@ impl Component for GoalOfChat {
       commands: self.commands.get(),
       can_change: self.can_change.get(),
       on_press: self.on_press.clone(),
-    })
+    };
+    comes("line", Some(line.into()), moves)
   }
 }
 

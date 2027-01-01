@@ -66,6 +66,10 @@ fn draw(ctx: &mut Ctx) -> Element {
       "No projects yet",
       stands("settings-none", general.clone(), Vec::new(), false),
     )
+    .state(
+      "In a window that works with another computer",
+      stands("settings-elsewhere", general.clone(), named(SOME), false),
+    )
     .state("Nothing answers", stands("settings-away", general, named(SOME), true));
   all([sidebars])
 }
@@ -111,6 +115,7 @@ impl Component for Stands {
       id: id.into(),
       open: self.open.get(),
       projects,
+      has_devices: id != "settings-elsewhere",
       are_pages_disabled,
       open_entry: self.entry.clone(),
       on_open: self.on_open.clone(),

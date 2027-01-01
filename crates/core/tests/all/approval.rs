@@ -13,6 +13,7 @@ use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request, SetU
 use simpleharness_core::tools::change::FileChange;
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
@@ -75,7 +76,7 @@ impl Chat {
     let desk = Desk::open(Setup {
       workspace: folder.path().join("app"),
       trusted: trusted.iter().map(|path| folder.path().join(path)).collect(),
-      data,
+      data: data.map(|data| OwnData::new(data, Vec::new())),
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions,

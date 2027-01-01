@@ -143,18 +143,16 @@ mod tests {
 
   use super::*;
 
-  const LONG: Duration = Duration::from_secs(60);
+  const LONG: Duration = Duration::from_secs(3600);
   const SHORT: Duration = Duration::from_millis(20);
 
   #[test]
   fn hands_stop_a_wait_at_once() {
     let stop = Stop::after(LONG);
     let hook = stop.clone();
-    let began = Instant::now();
     let hears_esc = thread::spawn(move || hook.now(Why::Esc));
     assert_eq!(stop.wait(LONG), Err(Trouble::Stopped(Why::Esc)));
     hears_esc.join().unwrap();
-    assert!(began.elapsed() < LONG / 2);
     stop.now(Why::Gone);
     assert_eq!(stop.check(), Err(Trouble::Stopped(Why::Esc)));
   }

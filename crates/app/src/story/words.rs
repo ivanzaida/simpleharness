@@ -4,11 +4,12 @@ use std::sync::Arc;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part, Words};
 use simpleharness_ui::step::Word as Drawn;
 
 use crate::place::Pane;
-use crate::story::{Did, Outcome, Step, Word};
+use crate::story::{Did, Fate, Outcome, Step, Unread, Word};
 
 impl Did {
   /// The first word stands out from the others.
@@ -51,6 +52,13 @@ impl Did {
     })
   }
 
+  pub fn explained(&self) -> Option<&Explained> {
+    self.places.iter().find_map(|(_, word)| match word {
+      Word::Said(explained) => Some(explained),
+      _ => None,
+    })
+  }
+
   /// Between two words of a step is more room than between those of a sentence, so what looks the same is one word.
   fn drawn(&self, (words, clock): (&Words, &Clock), parts: Vec<Part>, helper: Option<&str>) -> Vec<Drawn> {
     let mut drawn = Vec::new();
@@ -73,10 +81,6 @@ impl Did {
         Some(Word::Code(code)) => {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Code(code.clone()));
-        }
-        Some(Word::Command(explained)) => {
-          drawn.extend(whole(&mut plain));
-          drawn.push(Drawn::Command(explained.clone()));
         }
         Some(Word::Said(explained)) => {
           drawn.extend(whole(&mut plain));
@@ -164,12 +168,7 @@ impl Outcome {
       Self::OnlyReads => words.t("steps.result.only_reads"),
       Self::WaitsForPlace => words.t("steps.result.waits_for_place"),
       Self::HasQuestion => words.t("steps.result.has_question"),
-      Self::NotReadYet => words.t("steps.result.not_read_yet"),
-      Self::StoppedUnread => words.t("steps.result.stopped_unread"),
-      Self::FailedUnread => words.t("steps.result.failed_unread"),
-      Self::NotDelivered => words.t("steps.result.not_delivered"),
       Self::HeldByAnother => words.t("steps.result.held_by_another"),
-      Self::WentOnAlone => words.t("steps.result.went_on_alone"),
       Self::NotNow => words.t("steps.result.not_now"),
       Self::Times(many) => words.t_count("steps.counts.times", *many),
       Self::StepsFailed(many) => words.t_count("steps.result.failed_steps", *many),
@@ -188,6 +187,36 @@ impl Outcome {
         )
       }
       Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
+    }
+  }
+}
+
+impl Fate {
+  pub fn says(&self, words: &Words) -> Arc<str> {
+    match self {
+      Self::NotReadYet => words.t("transcript.message.not_read_yet"),
+      Self::Denied => words.t("transcript.message.denied"),
+      Self::Stopped => words.t("transcript.message.stopped"),
+      Self::BrokeOff => words.t("transcript.message.broke_off"),
+      Self::StoppedUnread => words.t("transcript.message.stopped_unread"),
+      Self::FailedUnread => words.t("transcript.message.failed_unread"),
+      Self::StoppedUnanswered => words.t("transcript.message.stopped_unanswered"),
+      Self::WentOnAlone => words.t("transcript.message.went_on_alone"),
+      Self::NotDelivered { why, .. } => {
+        let why = match why {
+          Unread::Said(why) => why.clone(),
+          Unread::Told(why) => words.told(why),
+        };
+        words.t_args("transcript.message.not_delivered", [("why", &*why)])
+      }
+    }
+  }
+
+  pub fn is_a_fault(&self) -> bool {
+    match self {
+      Self::Denied | Self::BrokeOff | Self::FailedUnread => true,
+      Self::NotDelivered { after_stop, .. } => !after_stop,
+      Self::NotReadYet | Self::Stopped | Self::StoppedUnread | Self::StoppedUnanswered | Self::WentOnAlone => false,
     }
   }
 }

@@ -22,7 +22,7 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetV
 use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::System::Threading::{
   GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-  PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
+  PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{PWSTR, w};
 
@@ -37,6 +37,8 @@ pub const PACKAGE_ENDS: &str = "-x64.msi";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const WINDOW: &str = "simpleharness.exe";
 const COURIER: &str = "simpleharness-courier.exe";
+/// Nobody has a window of it that could be closed. The next window starts it again.
+const REMOTE: &str = "simpleharness-remote.exe";
 const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(100);
 /// It is done, and Windows wants to be restarted or restarts itself.
@@ -74,6 +76,7 @@ impl Installer for Msi {
 
   fn lets_go(&self) -> Result<(), Told> {
     let begun = Instant::now();
+    end_in(&self.folder, REMOTE);
     loop {
       let there = programs_in(&self.folder);
       if there.is_empty() {
@@ -162,13 +165,13 @@ fn ends(process: &OwnedHandle, patience: Duration) -> Option<u32> {
   }
 }
 
-struct Process {
-  number: u32,
+pub(crate) struct Process {
+  pub number: u32,
   parent: u32,
-  name: String,
+  pub name: String,
 }
 
-fn processes() -> io::Result<Vec<Process>> {
+pub(crate) fn processes() -> io::Result<Vec<Process>> {
   let mut entry = PROCESSENTRY32W {
     dwSize: size_of::<PROCESSENTRY32W>() as u32,
     ..Default::default()
@@ -193,13 +196,33 @@ fn processes() -> io::Result<Vec<Process>> {
 
 /// Without this one. What belongs to somebody else cannot be asked, and does not run from the folder of this person.
 fn programs_in(folder: &Path) -> Vec<String> {
+  running_in(folder).into_iter().map(|process| process.name).collect()
+}
+
+fn running_in(folder: &Path) -> Vec<Process> {
   let is_there = |process: &Process| {
     let file = open(process.number).ok().and_then(|process| file_of(&process));
     let its = file.and_then(|file| file.parent()?.canonicalize().ok());
     process.number != std::process::id() && its.is_some_and(|its| its == folder)
   };
   let all = processes().unwrap_or_default();
-  all.into_iter().filter(is_there).map(|process| process.name).collect()
+  all.into_iter().filter(is_there).collect()
+}
+
+fn end_in(folder: &Path, program: &str) {
+  let running = running_in(folder).into_iter();
+  for process in running.filter(|process| process.name.eq_ignore_ascii_case(program)) {
+    // SAFETY: the handle is ours to close, and is open until then.
+    let ended = unsafe {
+      OpenProcess(PROCESS_TERMINATE, false, process.number).and_then(|handle| {
+        let _handle = OwnedHandle::from_raw_handle(handle.0);
+        TerminateProcess(handle, 0)
+      })
+    };
+    if let Err(error) = ended {
+      tracing::warn!(%error, program, "it does not end");
+    }
+  }
 }
 
 fn file_of(process: &OwnedHandle) -> Option<PathBuf> {
@@ -278,6 +301,29 @@ mod tests {
     drop(running.stdin.take());
     assert!(running.wait().unwrap().success());
     assert!(programs_in(&tempfile::tempdir().unwrap().path().canonicalize().unwrap()).is_empty());
+  }
+
+  #[test]
+  fn update_ends_the_connection_to_the_relay_only_in_its_own_folder() {
+    let [own, other] = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let started = |folder: &Path| {
+      let program = folder.join(REMOTE);
+      fs::copy(env::current_exe().unwrap(), &program).unwrap();
+      let mut waits = Command::new(program);
+      waits.args([
+        "--exact",
+        "update::system::tests::update_helper_that_waits",
+        "--ignored",
+      ]);
+      waits.stdin(Stdio::piped()).stdout(Stdio::null());
+      waits.creation_flags(CREATE_NO_WINDOW).spawn().unwrap()
+    };
+    let (mut ends, mut stays) = (started(own.path()), started(other.path()));
+    end_in(&own.path().canonicalize().unwrap(), REMOTE);
+    ends.wait().unwrap();
+    assert!(stays.try_wait().unwrap().is_none());
+    drop(stays.stdin.take());
+    stays.wait().unwrap();
   }
 
   #[test]

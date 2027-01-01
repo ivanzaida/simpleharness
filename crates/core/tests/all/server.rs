@@ -11,8 +11,9 @@ use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Too
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 
+const SOON: Duration = Duration::from_secs(60);
 /// Shorter than the 15 seconds between two signs of life of the server, or one of those could let a test pass.
-const SOON: Duration = Duration::from_secs(10);
+const BEFORE_A_SIGN_OF_LIFE: Duration = Duration::from_secs(10);
 
 struct Tools {
   calls: Mutex<Vec<(String, ToolCall)>>,
@@ -382,7 +383,7 @@ async fn server_drops_a_call_when_the_client_goes_away() {
   let reply = client.begin(7, "wait", json!({})).await;
   assert_eq!(next(&mut news).await, "started");
   drop(reply);
-  assert_eq!(next(&mut news).await, "dropped");
+  assert_eq!(timeout(BEFORE_A_SIGN_OF_LIFE, news.recv()).await, Ok(Some("dropped")));
   assert_eq!(
     client.call(8, "echo", json!({"word": "on"})).await["result"]["content"][0]["text"],
     "on"

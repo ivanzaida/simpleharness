@@ -10,6 +10,7 @@
   "run": "Run",
   "denied": "denied",
   "stopped": "stopped",
+  "not_started": "not started",
   "interrupted": "interrupted",
   "failed": "failed",
   "place": "{{file}}, line {{line}}",

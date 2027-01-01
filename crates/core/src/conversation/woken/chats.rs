@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use rusqlite::Connection;
 use simpleharness_link::chat::{Begun, ChatId, Entry, What};
-use simpleharness_link::mail::Mail;
+use simpleharness_link::mail::{Mail, NotRead};
 use simpleharness_link::woken::Became;
 
 use super::super::database::sql;
 use super::super::kind::Kind;
+use super::super::memory::Cover;
 use super::super::{Chat, ChatError, Chats};
-use super::Slot;
+use super::{News, Note, Slot};
 
 /// An entry can stand far behind the other ones of its kind, in a chat of thousands.
 const MOST_LOOKED_AT: usize = 2000;
@@ -39,6 +40,23 @@ fn is_it<'a>(mail: &'a Mail) -> impl Fn(&Slot) -> bool + 'a {
   }
 }
 
+fn is_not_read(of: &Became, to: ChatId) -> Option<NotRead> {
+  let mail = of.mail().filter(|mail| mail.unread.is_none() && !mail.is_task)?;
+  Some(NotRead {
+    from: mail.from.chat()?,
+    to,
+    written_by: mail.written_by.clone(),
+    at: mail.at,
+  })
+}
+
+impl News {
+  pub fn not_read(&self, by: ChatId) -> Vec<NotRead> {
+    let slots = self.slots.iter();
+    slots.filter_map(|slot| is_not_read(&slot.note.of, by)).collect()
+  }
+}
+
 impl Chat {
   pub(crate) async fn last_agent(&self) -> Result<Option<Begun>, ChatError> {
     if let Some(by) = self.at_work() {
@@ -52,6 +70,7 @@ impl Chat {
   }
 
   pub(crate) async fn hears_of(&self, by: Begun, of: Became) {
+    self.shared.knows_secrets().await;
     self.shared.change(|state| {
       let by = state.turn.as_ref().map(|turn| turn.by.clone()).unwrap_or(by);
       state.hears_of(by, of);
@@ -89,10 +108,14 @@ impl Chat {
 }
 
 impl Chats {
-  pub(crate) async fn last_of(&self, chats: Vec<ChatId>) -> Result<HashMap<ChatId, LastOf>, ChatError> {
+  pub(crate) async fn last_of(&self, chats: Vec<ChatId>, cover: Cover) -> Result<HashMap<ChatId, LastOf>, ChatError> {
     let find = move |look: &Connection| {
       let last = chats.iter().map(|chat| Ok((*chat, last_of(look, *chat)?)));
-      last.collect::<rusqlite::Result<HashMap<_, _>>>()
+      let mut last = last.collect::<rusqlite::Result<HashMap<_, _>>>()?;
+      for of in last.values_mut() {
+        of.asked = of.asked.take().map(|asked| cover(asked));
+      }
+      Ok(last)
     };
     Ok(self.store.read(find).await?)
   }
@@ -120,6 +143,22 @@ fn last_of(look: &Connection, chat: ChatId) -> rusqlite::Result<LastOf> {
     }
   }
   Ok(last)
+}
+
+pub(crate) fn not_read(look: &Connection) -> rusqlite::Result<Vec<NotRead>> {
+  let mut find = look.prepare(
+    "SELECT chat, news FROM chat_untold WHERE json_extract(news, '$.of.from.chat.chat') IS NOT NULL ORDER BY chat, number",
+  )?;
+  let mut rows = find.query([])?;
+  let mut all = Vec::new();
+  while let Some(row) = rows.next()? {
+    let to = row.get::<_, i64>(0)?.unsigned_abs();
+    match serde_json::from_str::<Note>(row.get_ref(1)?.as_str()?) {
+      Ok(note) => all.extend(is_not_read(&note.of, to)),
+      Err(error) => tracing::error!(%error, to, "a message of another chat cannot be read"),
+    }
+  }
+  Ok(all)
 }
 
 /// A crash can come between the two chats when an unread message goes back.

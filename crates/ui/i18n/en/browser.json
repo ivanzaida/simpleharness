@@ -55,7 +55,6 @@
   "in_use": {
     "close": "Close anyway",
     "keep": "Keep open",
-    "several": "Agents are using these pages.",
     "uses": "{{agent}} is using this page."
   },
   "instead": {
@@ -96,7 +95,6 @@
     "title": "This page still belongs to {{project}}."
   },
   "menu": {
-    "close": "Close page",
     "copy": "Copy address",
     "open": "Open in your browser",
     "sign_out": "Sign out of this site",
@@ -119,14 +117,6 @@
     "done": "Done",
     "time": "Time",
     "today": "Today"
-  },
-  "tabs": {
-    "close": "Close {{page}}",
-    "more": {
-      "one": "{{count}} more page",
-      "other": "{{count}} more pages"
-    },
-    "pages": "Pages"
   },
   "title": "Browser",
   "web": {
