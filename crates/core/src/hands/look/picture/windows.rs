@@ -395,8 +395,8 @@ fn inner(window: Handle) -> Area {
   from(common(inner, outer).filter(|_| is_known).unwrap_or(outer), corner)
 }
 
-/// `PrintWindow` has the app draw all of its window twice and waits for the first time only. Besides, what was shown or made
-/// larger a moment ago has no pixels yet and comes as black. So one alone can show a window that is not drawn to its end.
+/// `PrintWindow` has the app draw its window anew, and now and then gives what is there before that is done. What was shown or
+/// made larger a moment ago comes as black. It tells neither, so one picture alone can show a window that is not drawn to its end.
 fn print_whole(window: Handle, stop: &Stop) -> Option<Shot> {
   let ends = Instant::now() + PRINT;
   let first = print(window, stop)?;
