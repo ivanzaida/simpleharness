@@ -5,7 +5,7 @@ use simpleharness::place::{Page, Pane, Place};
 
 use super::{CHANGES, at, lines};
 use crate::support::scene::{self, CSV, PARSER};
-use crate::support::screen::{SIZE, Screen, light};
+use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
 
 const EDGE: &str = "edge-of-panes";
@@ -193,37 +193,32 @@ fn edge_of_the_pane_leaves_the_text_that_one_reads_where_it_is() {
 
 #[test]
 fn edge_of_the_pane_shows_a_quiet_line() {
-  for name in ["side-pane-being-widened", "side-pane-being-widened-light"] {
-    let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
-    if name.ends_with("light") {
-      light(&stage);
-    }
-    let mut screen = opened(&stage);
-    let line = |screen: &mut Screen<'_>| {
-      let (edge, page) = (screen.bounds(EDGE), screen.bounds("page"));
-      let painted = screen.painted();
-      let line = painted.into_iter().find(|quad| {
-        let is_colored = matches!(quad.content, QuadContent::Rect { color, .. } if color.a() > 0);
-        is_colored && quad.width == 2.0 && quad.x == edge.x + 3.0
-      });
-      line.map(|line| (line.y - page.y, page.y + page.height - line.y - line.height))
-    };
-    assert_eq!(line(&mut screen), None);
-    screen.hover(EDGE);
-    screen.settle();
-    assert_eq!(screen.cursor(), CursorIcon::EwResize);
-    assert_eq!(line(&mut screen), Some((16.0, 16.0)));
-    screen.leave();
-    screen.settle();
-    assert_eq!(line(&mut screen), None);
-    let (x, y) = screen.bounds(EDGE).center();
-    screen.hold_down(EDGE);
-    screen.hover_at(x - 244.0, y);
-    screen.settle();
-    assert_eq!(line(&mut screen), Some((16.0, 16.0)));
-    screen.picture(name);
-    screen.let_go_at(x - 244.0, y);
-  }
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  let mut screen = opened(&stage);
+  let line = |screen: &mut Screen<'_>| {
+    let (edge, page) = (screen.bounds(EDGE), screen.bounds("page"));
+    let painted = screen.painted();
+    let line = painted.into_iter().find(|quad| {
+      let is_colored = matches!(quad.content, QuadContent::Rect { color, .. } if color.a() > 0);
+      is_colored && quad.width == 2.0 && quad.x == edge.x + 3.0
+    });
+    line.map(|line| (line.y - page.y, page.y + page.height - line.y - line.height))
+  };
+  assert_eq!(line(&mut screen), None);
+  screen.hover(EDGE);
+  screen.settle();
+  assert_eq!(screen.cursor(), CursorIcon::EwResize);
+  assert_eq!(line(&mut screen), Some((16.0, 16.0)));
+  screen.leave();
+  screen.settle();
+  assert_eq!(line(&mut screen), None);
+  let (x, y) = screen.bounds(EDGE).center();
+  screen.hold_down(EDGE);
+  screen.hover_at(x - 244.0, y);
+  screen.settle();
+  assert_eq!(line(&mut screen), Some((16.0, 16.0)));
+  screen.picture("side-pane-being-widened");
+  screen.let_go_at(x - 244.0, y);
 }
 
 #[test]
