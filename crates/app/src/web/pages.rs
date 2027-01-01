@@ -106,7 +106,6 @@ struct Open {
   tabs: Vec<Tab>,
   front: u64,
   closing: Option<u64>,
-  /// An agent has opened it, and it comes to the front once nobody has to decide any more.
   waits: Option<u64>,
 }
 
@@ -140,7 +139,6 @@ pub struct Tab {
   pub page_number: u64,
   pub is_refused: bool,
   pub not_started: Option<Url>,
-  /// An agent has opened it, and it was not in front yet.
   pub is_new: bool,
   whose: Whose,
   is_an_agents: bool,

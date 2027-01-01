@@ -144,7 +144,6 @@ impl<D: Dialog> TitleBar<D> {
     self
   }
 
-  /// At the button of the side pane, for what has come there while it is put away.
   pub fn dot(mut self, dot: Option<Dot>) -> Self {
     self.shown.dot = dot;
     self

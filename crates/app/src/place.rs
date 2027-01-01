@@ -347,7 +347,6 @@ pub struct OpenTabs {
   front: usize,
   /// It can be open without any tab.
   pub is_open: bool,
-  /// It waits for a yes and was not in front yet.
   pub has_an_unseen_change: bool,
 }
 
@@ -401,7 +400,6 @@ pub struct Proposes {
   pub decided: Option<u64>,
   pub turn: Option<Turn>,
   pub outlives_turn: bool,
-  /// Somebody writes in the pane, in what is in front there.
   pub is_written_in: bool,
 }
 

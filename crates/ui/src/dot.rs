@@ -20,7 +20,6 @@ impl Dot {
     }
   }
 
-  /// Over the upper right corner of a symbol that begins at this place of the same parent.
   pub(crate) fn over_symbol(self, (x, y): (f32, f32), size: f32) -> Row {
     let shade = match self {
       Self::Needs => Shade::Attention,
