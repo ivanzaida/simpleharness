@@ -125,18 +125,17 @@ impl Component for TerminalStrip {
 fn drawn(ctx: &mut Ctx, id: &'static str, says: Says, does: impl Fn() + Send + Sync + 'static) -> Row {
   let button_id = format!("{id}-button");
   let presses = Keys::of(ctx).presses().once(&button_id, does);
-  let button = quiet(&says.button)
-    .size(ButtonSize::Sm)
-    .id(button_id)
-    .on_click(presses);
-  let detail = says.detail.map(|detail| cut(&written_out(&detail), Type::Label).detail());
+  let button = quiet(&says.button).size(ButtonSize::Sm).id(button_id).on_click(presses);
+  let detail = says
+    .detail
+    .map(|detail| cut(&written_out(&detail), Type::Label).detail());
   let text = Row::new()
     .flex(1.0)
     .min_width(0.0)
     .spacing(Space::Xs)
     .align_items(Alignment::Center)
     .child(cut(&written_out(&says.name), Type::Name).name())
-    .children(detail);
+    .with_children(detail);
   strip()
     .id(id)
     .padding_left(Space::Lg)

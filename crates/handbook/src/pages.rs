@@ -34,6 +34,7 @@ pub mod settings_sidebar;
 pub mod sidebar;
 pub mod spacing;
 pub mod symbols;
+pub mod terminal;
 mod time_list;
 pub mod title_bar;
 pub mod typography;
@@ -100,6 +101,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       pane::PAGE,
       worktree::PAGE,
       browser::PAGE,
+      terminal::PAGE,
       helper_task::PAGE,
       marks::PAGE,
     ],

@@ -35,7 +35,14 @@ pub(crate) fn colours(theme: Theme) -> [Color; COLOURS] {
     Shade::CodeType,
   ]
   .map(|shade| shade.value(theme));
-  let [bright_red, bright_green, bright_yellow, bright_blue, bright_magenta, bright_cyan] = bright.map(Color::from_hex);
+  let [
+    bright_red,
+    bright_green,
+    bright_yellow,
+    bright_blue,
+    bright_magenta,
+    bright_cyan,
+  ] = bright.map(Color::from_hex);
   let [black, white, grey, brightest] = [black, white, Shade::Soft, brightest].map(|shade| shade.value(theme));
   [
     black,

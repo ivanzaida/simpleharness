@@ -40,10 +40,7 @@ pub(crate) struct Choice<A> {
 
 pub(crate) enum Answers<A> {
   Beside([Choice<A>; 2]),
-  Below {
-    width: f32,
-    choices: [Choice<A>; 3],
-  },
+  Below { width: f32, choices: [Choice<A>; 3] },
 }
 
 impl CloseQuestion {

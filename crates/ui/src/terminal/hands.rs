@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::ctx::{Ctx, FocusHandle};
-use lurq::app::events::{DragEvent, EditCommand, ImeEvent, KeyboardEvent, MouseButton, MouseEvent, PasteEvent, ScrollEvent};
+use lurq::app::events::{
+  DragEvent, EditCommand, ImeEvent, KeyboardEvent, MouseButton, MouseEvent, PasteEvent, ScrollEvent,
+};
 use lurq::app::window::WindowHandle;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_link::terminal::{Input, Mouse};
@@ -60,7 +62,7 @@ impl Hands {
       screen,
       element,
       grid,
-      composed: Signal::default(),
+      composed: Signal::new(String::new()),
       works: AtomicBool::new(false),
       is_a_mac,
       does,

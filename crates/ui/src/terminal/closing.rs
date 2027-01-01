@@ -9,7 +9,7 @@ use simpleharness_link::visible::written_out;
 use super::{Closes, Closing};
 use crate::close_question::{Answers, Asked, Choice, CloseQuestion};
 use crate::i18n::Words;
-use crate::words::short_path;
+use crate::words::{short_path, whole};
 
 const WIDE: f32 = 260.0;
 const LONGEST_NAME: usize = 40;
@@ -44,7 +44,7 @@ impl Component for TerminalQuestion {
     };
     let says = match &closing.runs {
       Runs::Programs(running) if running.programs > 1 => {
-        words.t_count("terminal.close.several", u64::from(running.programs))
+        words.t_count("terminal.close.several", whole(running.programs.into()))
       }
       Runs::Programs(running) if !program(&running.command).is_empty() => {
         let program = written_out(program(&running.command)).into_owned();
@@ -63,7 +63,12 @@ impl Component for TerminalQuestion {
       _ => "terminal.close.end_several",
     };
     let choices = [
-      choice("terminal-close-to-background", "terminal.close.background", Closes::InBackground, true),
+      choice(
+        "terminal-close-to-background",
+        "terminal.close.background",
+        Closes::InBackground,
+        true,
+      ),
       choice("terminal-keep-open", "terminal.close.keep", Closes::Keep, false),
       choice("terminal-close-and-end", end, Closes::AndEnds, false),
     ];

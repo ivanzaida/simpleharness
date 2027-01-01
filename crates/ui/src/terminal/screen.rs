@@ -11,10 +11,19 @@ use crate::signals::set;
 
 /// What the window has of the screen that the runner keeps. Whoever has it asks with [`Screen::look`], gives the answer to
 /// [`Screen::take`] and asks again, and also at once when [`Does::Looks`](super::Does::Looks) is said.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Screen(Arc<Inner>);
 
-#[derive(Default)]
+impl Default for Screen {
+  fn default() -> Self {
+    Self(Arc::new(Inner {
+      lines: Signal::new(Arc::default()),
+      cursor: Signal::new(None),
+      kept: Mutex::default(),
+    }))
+  }
+}
+
 struct Inner {
   lines: Signal<Arc<[Signal<Line>]>>,
   cursor: Signal<Option<Cursor>>,
@@ -177,7 +186,11 @@ impl Screen {
   }
 
   pub(super) fn modes(&self) -> Modes {
-    self.kept().shown.as_ref().map_or_else(Modes::default, |shown| shown.modes)
+    self
+      .kept()
+      .shown
+      .as_ref()
+      .map_or_else(Modes::default, |shown| shown.modes)
   }
 
   /// To whom the pointer belongs: who reads what was printed before wants to select there.
@@ -264,7 +277,11 @@ impl Screen {
   }
 
   pub(super) fn is_selecting(&self) -> bool {
-    self.kept().selection.as_ref().is_some_and(|selection| selection.is_going_on)
+    self
+      .kept()
+      .selection
+      .as_ref()
+      .is_some_and(|selection| selection.is_going_on)
   }
 
   pub(super) fn forget_selection(&self) {
@@ -282,7 +299,7 @@ impl Screen {
   fn show(&self, kept: &Kept, cursor: Option<Cursor>) {
     let lines = self.0.lines.get_untracked();
     if lines.len() != kept.rows.len() {
-      let more = (lines.len()..kept.rows.len()).map(|_| Signal::default());
+      let more = (lines.len()..kept.rows.len()).map(|_| Signal::new(Line::default()));
       let lines = lines.iter().take(kept.rows.len()).cloned().chain(more);
       self.0.lines.set(lines.collect());
     }
@@ -294,7 +311,8 @@ impl Screen {
     let lines = self.0.lines.get_untracked();
     for (place, (line, row)) in lines.iter().zip(&kept.rows).enumerate() {
       let selected = kept.selected_in(place);
-      let is_same = |before: &Line| before.selected == selected && (Arc::ptr_eq(&before.row, row) || before.row == *row);
+      let is_same =
+        |before: &Line| before.selected == selected && (Arc::ptr_eq(&before.row, row) || before.row == *row);
       if !line.with_untracked(is_same) {
         line.set(Line {
           row: row.clone(),
@@ -348,7 +366,9 @@ impl Kept {
 
   fn line(&self, line: u64) -> Option<&Arc<Row>> {
     let top = self.shown.as_ref()?.top;
-    let in_view = line.checked_sub(top).and_then(|place| self.rows.get(usize::try_from(place).ok()?));
+    let in_view = line
+      .checked_sub(top)
+      .and_then(|place| self.rows.get(usize::try_from(place).ok()?));
     in_view.or_else(|| self.seen.get(&line))
   }
 
@@ -374,7 +394,9 @@ impl Kept {
         // A long path goes on in the next row.
         while is_word && start.1 == 0 {
           let Some(above) = start.0.checked_sub(1) else { break };
-          let Some(row) = self.line(above).filter(|row| row.wraps) else { break };
+          let Some(row) = self.line(above).filter(|row| row.wraps) else {
+            break;
+          };
           let word = word_around(row, width(row).saturating_sub(1), columns);
           if !self.goes_on(above) {
             break;
@@ -389,7 +411,10 @@ impl Kept {
       }
       By::Lines => {
         let (mut first, mut last) = (line, line);
-        while let Some(above) = first.checked_sub(1).filter(|above| self.line(*above).is_some_and(|row| row.wraps)) {
+        while let Some(above) = first
+          .checked_sub(1)
+          .filter(|above| self.line(*above).is_some_and(|row| row.wraps))
+        {
           first = above;
         }
         while self.line(last).is_some_and(|row| row.wraps) && self.line(last + 1).is_some() {
@@ -405,8 +430,10 @@ impl Kept {
     let (Some(row), Some(next)) = (self.line(line), self.line(line + 1)) else {
       return false;
     };
-    let (Some(last), Some(first)) = (width(row).checked_sub(1).and_then(|last| cell_at(row, last)), cell_at(next, 0))
-    else {
+    let (Some(last), Some(first)) = (
+      width(row).checked_sub(1).and_then(|last| cell_at(row, last)),
+      cell_at(next, 0),
+    ) else {
       return false;
     };
     super::cells::are_of_one_word(last.text, first.text)
@@ -439,7 +466,11 @@ impl Kept {
           text.extend(std::iter::repeat_n(' ', self.left_out(line, row, columns).into()));
         }
         false => {
-          text.push_str(if reaches_the_end { part.trim_end_matches(' ') } else { &part });
+          text.push_str(if reaches_the_end {
+            part.trim_end_matches(' ')
+          } else {
+            &part
+          });
           if !is_last {
             text.push('\n');
           }
@@ -453,8 +484,194 @@ impl Kept {
   /// before a letter of two is no blank.
   fn left_out(&self, line: u64, row: &Row, columns: u16) -> u16 {
     let free = columns.saturating_sub(width(row));
-    let is_before_a_wide_one =
-      || self.line(line + 1).and_then(|next| cell_at(next, 0).map(|cell| cell.wide)) == Some(2);
+    let is_before_a_wide_one = || {
+      self
+        .line(line + 1)
+        .and_then(|next| cell_at(next, 0).map(|cell| cell.wide))
+        == Some(2)
+    };
     if free == 1 && is_before_a_wide_one() { 0 } else { free }
+  }
+}
+
+#[cfg(all(test, feature = "driven"))]
+mod tests {
+  use lurq::core::Effect;
+  use std::sync::atomic::{AtomicUsize, Ordering};
+
+  use super::super::Recorded;
+  use super::*;
+
+  const SIZE: Size = Size { columns: 10, rows: 4 };
+
+  fn plays(screen: &Screen, printed: &str) {
+    Recorded::new(printed, None, Modes::default()).play(screen, 1, SIZE);
+  }
+
+  fn lines(many: usize) -> String {
+    let lines: Vec<String> = (0..many).map(|line| format!("line {line}")).collect();
+    lines.join("\n")
+  }
+
+  fn shown(screen: &Screen) -> Vec<String> {
+    let lines = screen.lines().get_untracked();
+    let text = |line: &Signal<Line>| line.with_untracked(|line| text_in(&line.row, 0..SIZE.columns));
+    lines.iter().map(text).collect()
+  }
+
+  fn at(column: u16, row: u16) -> At {
+    At {
+      column,
+      row,
+      across: 0.0,
+    }
+  }
+
+  #[test]
+  fn who_has_scrolled_up_stays_there_until_a_key_comes() {
+    let screen = Screen::default();
+    plays(&screen, &lines(10));
+    assert!(!screen.scroll(3));
+    assert!(screen.scroll(-3));
+    plays(&screen, &lines(10));
+    assert_eq!(shown(&screen)[0], "line 3");
+    plays(&screen, &lines(20));
+    assert_eq!(shown(&screen)[0], "line 3");
+    assert!(screen.follow());
+    plays(&screen, &lines(20));
+    assert_eq!(shown(&screen)[3], "line 19");
+    assert!(!screen.follow());
+  }
+
+  #[test]
+  fn scrolled_to_the_end_it_follows_again() {
+    let screen = Screen::default();
+    plays(&screen, &lines(10));
+    screen.scroll(-2);
+    plays(&screen, &lines(10));
+    assert!(screen.scroll(5));
+    plays(&screen, &lines(10));
+    plays(&screen, &lines(12));
+    assert_eq!(shown(&screen)[3], "line 11");
+    screen.scroll(-100);
+    plays(&screen, &lines(12));
+    assert_eq!(shown(&screen)[0], "line 0");
+  }
+
+  #[test]
+  fn an_answer_to_an_earlier_question_is_left_out() {
+    let screen = Screen::default();
+    plays(&screen, &lines(10));
+    let asked = screen.look(1);
+    screen.scroll(-1);
+    let now = screen.look(1);
+    assert_eq!((now.seen, now.top), (None, Some(5)));
+    let late = View {
+      number: u64::MAX,
+      size: SIZE,
+      first_kept: 0,
+      screen: 6,
+      top: 6,
+      rows: vec![(0, Row::default())],
+      cursor: None,
+      title: String::new(),
+      modes: Modes::default(),
+    };
+    screen.take(&asked, late);
+    assert_eq!(shown(&screen)[0], "line 6");
+  }
+
+  #[test]
+  fn another_terminal_begins_empty() {
+    let screen = Screen::default();
+    plays(&screen, &lines(10));
+    screen.scroll(-3);
+    let look = screen.look(2);
+    assert_eq!((look.seen, look.top), (None, None));
+    assert!(shown(&screen).is_empty());
+  }
+
+  #[test]
+  fn only_rows_that_have_changed_are_told() {
+    let screen = Screen::default();
+    plays(&screen, "one\ntwo\nthree");
+    let told = Arc::new(AtomicUsize::new(0));
+    let watching: Vec<Effect> = screen
+      .lines()
+      .get_untracked()
+      .iter()
+      .map(|line| {
+        let (line, told) = (line.clone(), told.clone());
+        Effect::new(move || {
+          line.get();
+          told.fetch_add(1, Ordering::Relaxed);
+        })
+      })
+      .collect();
+    let before = told.load(Ordering::Relaxed);
+    plays(&screen, "one\n2\nthree");
+    assert_eq!(told.load(Ordering::Relaxed) - before, 1);
+    drop(watching);
+  }
+
+  #[test]
+  fn a_line_that_only_wraps_is_copied_as_one() {
+    let screen = Screen::default();
+    plays(&screen, "abcdefghijklmno  \nnext");
+    screen.begin(at(2, 0), By::Letters);
+    screen.select_to(at(2, 2));
+    screen.end();
+    assert_eq!(screen.selected().as_deref(), Some("cdefghijklmno\nne"));
+  }
+
+  #[test]
+  fn a_double_press_takes_a_word_and_a_third_one_the_line() {
+    let screen = Screen::default();
+    plays(&screen, "(src/import/csv.rs) b");
+    screen.begin(at(1, 1), By::clicks(2));
+    assert!(!screen.end());
+    assert_eq!(screen.selected().as_deref(), Some("src/import/csv.rs"));
+    screen.begin(at(1, 1), By::clicks(3));
+    assert_eq!(screen.selected().as_deref(), Some("(src/import/csv.rs) b"));
+    screen.begin(at(1, 1), By::clicks(1));
+    screen.end();
+    assert_eq!(screen.selected(), None);
+  }
+
+  #[test]
+  fn what_was_scrolled_by_while_one_selects_is_copied_too() {
+    let screen = Screen::default();
+    plays(&screen, &lines(12));
+    screen.begin(at(6, 3), By::Letters);
+    assert!(screen.select_to(at(0, 0)));
+    plays(&screen, &lines(12));
+    for _ in 0..3 {
+      assert!(screen.scroll(-2));
+      assert!(screen.is_waiting());
+      plays(&screen, &lines(14));
+      screen.select_to(at(0, 0));
+    }
+    assert!(!screen.end());
+    let expected: Vec<String> = (2..11).map(|line| format!("line {line}")).collect();
+    assert_eq!(screen.selected(), Some(format!("{}\nline 1", expected.join("\n"))));
+  }
+
+  #[test]
+  fn a_letter_of_two_cells_is_selected_as_a_whole() {
+    let screen = Screen::default();
+    plays(&screen, "a港の時");
+    screen.begin(
+      At {
+        across: 0.9,
+        ..at(1, 0)
+      },
+      By::Letters,
+    );
+    screen.select_to(At {
+      across: 0.9,
+      ..at(4, 0)
+    });
+    screen.end();
+    assert_eq!(screen.selected().as_deref(), Some("港の"));
   }
 }

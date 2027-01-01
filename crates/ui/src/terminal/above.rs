@@ -8,6 +8,7 @@ use lurq::components::{Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
 use simpleharness_link::terminal::Runs;
 use simpleharness_link::visible::written_out;
@@ -46,7 +47,11 @@ impl PartialEq for Above {
 impl From<Above> for Element {
   fn from(above: Above) -> Self {
     let runs = matches!(above.runs, Some(Runs::Programs(_) | Runs::Unknown));
-    let key = if runs { "terminal-above-running" } else { "terminal-above" };
+    let key = if runs {
+      "terminal-above-running"
+    } else {
+      "terminal-above"
+    };
     Element::component_keyed::<LineAbove>(key, above)
   }
 }
@@ -86,7 +91,7 @@ impl Component for LineAbove {
     let agents = words.t("terminal.above.agents");
     let users = symbol("users").size(IconSize::Sm);
     let who = match has_button {
-      true => tip(&agents).mount(ctx, users.describe("a11y_name", agents.clone())),
+      true => tip(&agents).mount(ctx, Row::new().describe("a11y_name", agents.clone()).child(users)),
       false => Row::new()
         .flex_shrink(0.0)
         .spacing(Space::Xs)
@@ -109,7 +114,7 @@ impl Component for LineAbove {
     });
     Row::new()
       .id("terminal-above")
-      .width(lurq::node::dimension::Dimension::Pct(100.0))
+      .width(Dimension::Pct(100.0))
       .height(HIGH)
       .flex_shrink(0.0)
       .padding_left(Space::Lg)
@@ -118,13 +123,13 @@ impl Component for LineAbove {
       .align_items(Alignment::Center)
       .border_bottom(line())
       .child(
-        Row::new()
-          .id("terminal-folder")
-          .flex(1.0)
-          .min_width(0.0)
-          .child(cut(&written_out(&folder), Type::Label).color(Shade::Soft).keeps_its_end()),
+        Row::new().id("terminal-folder").flex(1.0).min_width(0.0).child(
+          cut(&written_out(&folder), Type::Label)
+            .color(Shade::Soft)
+            .keeps_its_end(),
+        ),
       )
       .child(who)
-      .children(button)
+      .with_children(button)
   }
 }

@@ -81,7 +81,13 @@ impl Component for TerminalArea {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Area { works, is_asked, .. } = *ctx.props::<Area>();
     self.hands.works.store(works, Ordering::Relaxed);
-    let Hands { screen, element, grid, composed, .. } = &*self.hands;
+    let Hands {
+      screen,
+      element,
+      grid,
+      composed,
+      ..
+    } = &*self.hands;
     let lines = screen.lines().get();
     let rows = lines.iter().enumerate().map(|(place, line)| {
       let row = RowView {

@@ -9,7 +9,9 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
 use lurq::layout::quad::RichTextSpan;
-use lurq::layout::text_style::{FontStyle, FontWeight, TextAlign, TextStrikethrough, TextStyle, TextUnderline, VerticalAlign};
+use lurq::layout::text_style::{
+  FontStyle, FontWeight, TextAlign, TextStrikethrough, TextStyle, TextUnderline, VerticalAlign,
+};
 use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
@@ -103,7 +105,9 @@ impl Component for TerminalRow {
     grounds.push((selected_blank, blank));
     let grounds = grounds.into_iter().filter_map(|(cells, behind)| {
       let wide = grid.at(cells.end.saturating_sub(cells.start));
-      let ground = Column::new().absolute(grid.at(cells.start), 0.0, wide, HIGH).background(behind?);
+      let ground = Column::new()
+        .absolute(grid.at(cells.start), 0.0, wide, HIGH)
+        .background(behind?);
       (wide > 0.0).then(|| Element::from(ground))
     });
     let mut row = Column::new()
@@ -121,22 +125,26 @@ impl Component for TerminalRow {
         let style = styled(cell.ink, paint.letters);
         let text = if cell.ink.hidden { " " } else { cell.text };
         match spans.last_mut() {
-          Some((before, of)) if *of == style || (text == " " && is_bare(of) && is_bare(&style)) => before.push_str(text),
+          Some((before, of)) if *of == style || (text == " " && is_bare(of) && is_bare(&style)) => {
+            before.push_str(text)
+          }
           _ => spans.push((text.to_owned(), style)),
         }
         continue;
       }
-      row = row.children(stretch(&grid, begins, mem::take(&mut spans)));
+      row = row.with_children(stretch(&grid, begins, mem::take(&mut spans)));
       if !cell.ink.hidden {
         row = row.child(alone(&grid, cell, paint.letters));
       }
     }
-    row.children(stretch(&grid, begins, spans))
+    row.with_children(stretch(&grid, begins, spans))
   }
 }
 
 fn stretch(grid: &Grid, begins: u16, spans: Vec<(String, TextStyle)>) -> Option<Element> {
-  let is_empty = spans.iter().all(|(text, style)| text.trim().is_empty() && is_bare(style));
+  let is_empty = spans
+    .iter()
+    .all(|(text, style)| text.trim().is_empty() && is_bare(style));
   (!is_empty).then(|| {
     let spans = spans.into_iter().map(|(text, style)| RichTextSpan::new(text, style));
     Text::rich(spans)
@@ -165,7 +173,11 @@ pub(super) fn styled(ink: &Ink, letters: Color) -> TextStyle {
     vertical_align: VerticalAlign::LineBox,
     color: letters,
     weight: if ink.bold { FontWeight::Bold } else { style.weight },
-    style: if ink.italic { FontStyle::Italic } else { FontStyle::Normal },
+    style: if ink.italic {
+      FontStyle::Italic
+    } else {
+      FontStyle::Normal
+    },
     underline: ink.underlined.then(TextUnderline::new),
     strikethrough: ink.struck.then(TextStrikethrough::new),
     ..style

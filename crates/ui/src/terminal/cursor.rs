@@ -84,7 +84,9 @@ impl Component for TerminalCursor {
     } = ctx.props::<CursorView>().clone();
     let (cursor, composed) = (screen.cursor().get(), composed.get());
     let has_focus = element.focus_signal().get() && self.keys.has_the_window_in_front();
-    let all = Column::new().absolute(Space::Lg.px(), Space::Md.px(), 0.0, 0.0).overflow_visible();
+    let all = Column::new()
+      .absolute(Space::Lg.px(), Space::Md.px(), 0.0, 0.0)
+      .overflow_visible();
     let Some(cursor) = cursor else {
       self.blinks.stop();
       return all;
@@ -102,12 +104,7 @@ impl Component for TerminalCursor {
       self.blinks.stop();
     }
     self.was.set(may_blink.then_some(cursor));
-    let all = all.absolute(
-      Space::Lg.px(),
-      Space::Md.px() + f32::from(cursor.row) * HIGH,
-      0.0,
-      HIGH,
-    );
+    let all = all.absolute(Space::Lg.px(), Space::Md.px() + f32::from(cursor.row) * HIGH, 0.0, HIGH);
     let paints = Paints::of(ctx);
     if !composed.is_empty() {
       let style = styled(&Ink::default(), paints.ink(&Ink::default(), false).letters);
@@ -145,6 +142,6 @@ impl Component for TerminalCursor {
     let covers = (has_focus || is_asked) && cursor.shape == Shape::Block;
     let letter = cell.filter(|cell| covers && !cell.ink.hidden && !cell.text.trim().is_empty());
     let letter = letter.map(|cell: Cell<'_>| alone(&grid, &cell, paints.under_the_cursor()));
-    all.child(drawn.id("terminal-cursor")).children(letter)
+    all.child(drawn.id("terminal-cursor")).with_children(letter)
   }
 }

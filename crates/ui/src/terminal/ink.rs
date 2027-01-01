@@ -151,7 +151,10 @@ mod tests {
   fn all_colours_of_the_theme_can_be_read() {
     for theme in [Theme::Dark, Theme::Light] {
       let paints = paints(theme);
-      let all: Vec<_> = (0..16).map(|number| Some(Colour::Number(number))).chain([None]).collect();
+      let all: Vec<_> = (0..16)
+        .map(|number| Some(Colour::Number(number)))
+        .chain([None])
+        .collect();
       for letters in &all {
         for behind in &all {
           for (is_selected, dim, reversed) in [

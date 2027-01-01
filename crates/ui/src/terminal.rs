@@ -5,6 +5,8 @@ mod closing;
 mod cursor;
 mod hands;
 mod ink;
+#[cfg(feature = "driven")]
+mod recorded;
 mod rows;
 mod screen;
 mod strips;
@@ -24,6 +26,8 @@ use simpleharness_link::terminal::{Input, Runs, Shell, Size, Types};
 use self::above::Above;
 use self::area::{Area, TerminalArea};
 use self::closing::{Question, TerminalQuestion};
+#[cfg(feature = "driven")]
+pub use self::recorded::Recorded;
 pub use self::screen::Screen;
 pub use self::strips::AboveTask;
 use self::strips::{Strip, TerminalStrip};
@@ -78,7 +82,8 @@ pub enum Closes {
 
 impl PartialEq for Terminal {
   fn eq(&self, other: &Self) -> bool {
-    (&self.folder, &self.shell, &self.types, &self.closing) == (&other.folder, &other.shell, &other.types, &other.closing)
+    (&self.folder, &self.shell, &self.types, &self.closing)
+      == (&other.folder, &other.shell, &other.types, &other.closing)
       && (self.asks_for_focus, self.is_a_mac) == (other.asks_for_focus, other.is_a_mac)
       && self.screen.is(&other.screen)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
@@ -186,14 +191,14 @@ impl Component for Whole {
       .size(ALL, ALL)
       .on_key_down(keeps)
       .child(above)
-      .children(strip)
+      .with_children(strip)
       .child(
         Column::new()
           .width(ALL)
           .flex(1.0)
           .min_height(0.0)
           .child(Element::component_keyed::<TerminalArea>("area", area))
-          .children(question),
+          .with_children(question),
       )
   }
 }

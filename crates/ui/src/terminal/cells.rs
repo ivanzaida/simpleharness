@@ -23,9 +23,11 @@ pub(super) fn cells(row: &Row) -> impl Iterator<Item = Cell<'_>> {
       Letters::Each(text) => (Some(text), None),
       Letters::One { text, cells } => (None, Some((&**text, u16::from(*cells)))),
     };
-    let each = each
-      .into_iter()
-      .flat_map(|text| text.char_indices().map(|(at, letter)| (&text[at..at + letter.len_utf8()], 1)));
+    let each = each.into_iter().flat_map(|text| {
+      text
+        .char_indices()
+        .map(|(at, letter)| (&text[at..at + letter.len_utf8()], 1))
+    });
     each.chain(one).map(|(text, wide)| (text, wide, &piece.ink))
   });
   letters.scan(0_u16, |at, (text, wide, ink)| {
