@@ -842,9 +842,26 @@ impl Stand {
 
   fn looks_what_is_in_front(&mut self) {
     self.own.has_pages_put_away &= !self.own.is_open;
+    if self.own.is_open {
+      self.ranks_what_is_in_front();
+    }
     let is_seen = self.own.is_open && self.has_the_change_in_front();
     if let Some(shown) = &mut self.change.shown {
       shown.was_in_front |= is_seen;
+    }
+  }
+
+  /// A pane can open with tabs that all came behind. Without a rank of its own the one in front would give way to the next of them.
+  fn ranks_what_is_in_front(&mut self) {
+    if self.next() > BEHIND + 1 {
+      return;
+    }
+    let came = match &mut self.change.shown {
+      Some(shown) => Some(&mut shown.came),
+      None => self.own.all.last_mut().map(|tab| &mut tab.came),
+    };
+    if let Some(came) = came {
+      *came = BEHIND + 1;
     }
   }
 
@@ -877,11 +894,11 @@ impl Stand {
     if !matches!(pane, Pane::Proposed { .. }) {
       self.goes_from_the_change();
     }
+    let was_in_front = self.own.is_open && self.has_the_change_in_front();
     // It may have been said while there was none.
     self.is_large &= self.own.is_open;
     self.own.is_open = true;
     if let Pane::Proposed { question } = pane {
-      let was_in_front = self.has_the_change_in_front();
       self.change.is_asked_for(question, next, was_in_front);
       return;
     }

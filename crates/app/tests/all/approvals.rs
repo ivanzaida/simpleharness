@@ -1160,6 +1160,27 @@ fn approvals_let_a_change_wait_with_a_dot_where_the_pane_would_lie_over_the_chat
 }
 
 #[test]
+fn approvals_keep_a_change_that_was_opened_from_a_closed_narrow_pane_after_the_turn() {
+  for was_put_away in [false, true] {
+    let stage = in_a_turn();
+    let mut screen = opened(&stage);
+    screen.resize(if was_put_away { 1440 } else { 760 }, 900);
+    let question = wants_to_edit(&mut screen, "e1", "src/1.rs");
+    assert_eq!(proposes_something(&screen), was_put_away);
+    if was_put_away {
+      screen.click("close-panes");
+      screen.settle();
+    }
+    screen.click("approval-link-0");
+    screen.settle();
+    assert!(shows_change(&screen, question));
+    answered(&mut screen, question, ONCE);
+    turn_ends(&mut screen);
+    assert!(shows_change(&screen, question), "the person has opened it themself");
+  }
+}
+
+#[test]
 fn approvals_give_the_pane_of_the_person_back_after_the_turn() {
   let stage = in_a_turn();
   let mut screen = opened(&stage);

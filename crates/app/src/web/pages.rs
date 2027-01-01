@@ -241,6 +241,10 @@ impl Open {
     self.closing.is_some() && self.closing == front.map(|tab| tab.page_number)
   }
 
+  fn has_what_is_asked_about(&self) -> bool {
+    self.tabs.iter().any(|tab| self.closing == Some(tab.page_number))
+  }
+
   /// What nobody has pressed for goes behind a page about which they are asked, and else to the front.
   fn comes_forward_by_itself(&mut self, number: u64) -> bool {
     let comes = self.closing.is_none() || self.front == number;
@@ -314,6 +318,9 @@ impl OfChat {
     self.open.change(|open| {
       let answer = change(open);
       if !open.has_in_front_what_is_asked_about() {
+        if open.has_what_is_asked_about() {
+          open.waits = None;
+        }
         open.closing = None;
       }
       answer
@@ -858,7 +865,9 @@ impl Pages {
   }
 
   pub fn keeps_open(&self, chat: &OpenChat) {
-    self.of(chat).asks_no_more();
+    let own = self.of(chat);
+    own.asks_no_more();
+    self.brings_what_waits_if_nobody_decides(&own);
   }
 
   /// If the turn has ended at that moment nothing is asked any more, and nothing is closed.
@@ -882,10 +891,10 @@ impl Pages {
   /// Not while something of a page is locked.
   fn looks_who_is_there(&self) {
     self.0.uses.change(|()| ());
-    self
-      .all()
-      .iter()
-      .for_each(|own| own.asks_no_more_about_what_nobody_uses());
+    for own in self.all() {
+      own.asks_no_more_about_what_nobody_uses();
+      self.brings_what_waits_if_nobody_decides(&own);
+    }
   }
 
   fn hears_who_is_there(&self, page: &dyn Page) {
@@ -1148,16 +1157,24 @@ impl Pages {
     // A turn that has ended while it had no tab has let go of the others only.
     hands.are_over(&own.listed.with_untracked(what_is_over));
     self.looks_who_is_there();
-    if self.0.known.shown().with_untracked(|shown| *shown == chat) && !may_have_to_decide(&chat) {
-      self.brings_what_waits(&own);
-    }
     self.0.side.has_a_page(own.here());
     page_number
   }
 
+  fn brings_what_waits_if_nobody_decides(&self, own: &OfChat) {
+    let chat = self.0.known.shown().get_untracked();
+    if chat.identity == own.identity && !may_have_to_decide(&chat) {
+      self.brings_what_waits(own);
+    }
+  }
+
   /// One that may not come stays behind, and its tab has a dot until somebody turns to it.
   fn brings_what_waits(&self, own: &OfChat) {
-    if own.open.look(|open| open.waits.is_none()) {
+    // The answer to the question about closing looks at it again.
+    if own
+      .open
+      .look(|open| open.waits.is_none() || (open.closing.is_some() && open.waits != Some(open.front)))
+    {
       return;
     }
     let number = own.change(|open| open.waits.take());

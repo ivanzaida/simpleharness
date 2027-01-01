@@ -1573,6 +1573,25 @@ fn browser_agent_lets_a_change_wait_behind_the_page_in_which_one_writes() {
 }
 
 #[test]
+fn browser_agent_page_that_was_brought_back_stays_in_front_of_a_change() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(740, 900);
+  window.screen.settle();
+  window.shows(IMPORT, &who("Codex"));
+  assert!(!window.screen.is_there("browser-page"));
+  window.screen.click("title-bar-panes");
+  window.screen.settle();
+  window.screen.click("played-page");
+  window.screen.key("a");
+  let focus = window.screen.focus();
+  wants_to_edit(&mut window, "e1");
+  assert!(window.screen.is_there("browser-page"));
+  assert_eq!(window.screen.focus(), focus);
+  assert_eq!(dot(&mut window, "tab-proposed").as_deref(), Some("Needs you"));
+}
+
+#[test]
 fn browser_agent_page_of_another_chat_is_in_front_as_one_comes_there_if_it_has_room() {
   for (width, has_room) in [(1536, true), (740, false)] {
     let stage = codex_works_with(IMPORT);
@@ -1791,6 +1810,39 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
   });
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
   assert!(!window.screen.is_there("browser-in-use"));
+}
+
+#[test]
+fn browser_agent_page_comes_to_the_front_after_the_question_about_closing() {
+  const FARES: &str = "http://localhost:3000/";
+  for presses in ["browser-keep-open", "browser-close-anyway", "the other tab"] {
+    let stage = codex_works_with(IMPORT);
+    let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    adds_a_page(&mut window.screen);
+    let empty = window.screen.ids("tab-page-").pop().unwrap();
+    let empty = empty.trim_start_matches("tab-page-").parse().unwrap();
+    let asked = window.screen.ids("tab-page-").remove(0);
+    window.screen.click(&asked);
+    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
+    window.shows(FARES, &who("Codex"));
+    assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+    window.screen.wait(REST * 2);
+    let turns_away = presses == "the other tab";
+    match turns_away {
+      // Its tab is among those that do not fit.
+      true => {
+        let desk = &window.screen.desk;
+        desk.pages.bring_to_front(&desk.known.shown().get_untracked(), empty);
+      }
+      false => window.screen.click(presses),
+    }
+    window.screen.settle();
+    window.screen.wait(Duration::from_millis(200));
+    window.screen.settle();
+    let address = window.screen.value("browser-address");
+    assert_eq!(address == "localhost:3000", !turns_away, "{presses}: {address}");
+  }
 }
 
 #[test]
