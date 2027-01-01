@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::iter;
 
 use base64::Engine;
@@ -9,7 +8,7 @@ use serde_json::{Value, json};
 use super::shortening::{Weight, cut};
 use super::stream::Call;
 use crate::agent::{Meanwhile, Part};
-use crate::tools::{Image, computer};
+use crate::tools::Image;
 
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
                               all. Look before you do it again.";
@@ -43,9 +42,6 @@ pub enum Message {
     text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<Image>,
-    // A rewrite after a refusal or a summary can remove the rounds that determined this number.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    omitted: usize,
   },
   /// Has what programs have printed in it, so it must never be taken for something that the person has said.
   App { text: String },
@@ -75,8 +71,6 @@ enum ToolTexts {
 }
 
 const BYTES_OF_ITS_ROLE_AND_MARKS: u64 = 20;
-const RECENT_SCREENSHOTS: usize = 4;
-const MOST_SCREENSHOTS: usize = 6;
 const SUMMED_UP: &str = prompt!("shortening/summed-up");
 const SAID_LAST: &str = prompt!("shortening/said-last");
 const GO_ON: &str = prompt!("shortening/go-on");
@@ -84,70 +78,6 @@ const LEFT_OUT: &str = "[The call was made, but the model's API refused what it 
                         be too long. Ask for less at once, such as a part of a file, or go on without it.]";
 const CUT: &str = ", because all of it was too long for you. Ask for less at once, such as a part of a file";
 const CUT_OF_THE_CHAT: &str = ", because all of it was too long for you";
-
-fn is_zero(count: &usize) -> bool {
-  *count == 0
-}
-
-pub fn shown(images: &[Image], omitted: usize) -> (Cow<'static, str>, &[Image]) {
-  let marker = match omitted {
-    0 => Cow::Borrowed(""),
-    1 => Cow::Borrowed("\n\n[Picture 1 omitted from this older computer call.]"),
-    n => Cow::Owned(format!(
-      "\n\n[First {n} pictures omitted from this older computer call.]"
-    )),
-  };
-  (marker, &images[omitted.min(images.len())..])
-}
-
-pub fn limit_screenshots(messages: &mut [Message], resumed: bool) {
-  let mut screenshots = Vec::new();
-  let mut shown = 0;
-  let mut total = 0;
-  // Replay whole rounds on resume. Between batches the prefix stays the same for the server's prompt cache.
-  for round in messages.chunk_by_mut(|_, next| !matches!(next, Message::Model { .. })) {
-    let [Message::Model { calls, .. }, answers @ ..] = round else {
-      continue;
-    };
-    let mut current = 0;
-    for (called, answer) in calls.iter().zip(answers) {
-      if let Message::Tool {
-        call, images, omitted, ..
-      } = answer
-        && called.tool == computer::NAME
-        && called.id == *call
-        && !images.is_empty()
-      {
-        let count = images.len().saturating_sub(*omitted);
-        current += count;
-        screenshots.push((omitted, count));
-      }
-    }
-    total += current;
-    shown += current;
-    if shown > MOST_SCREENSHOTS {
-      shown = RECENT_SCREENSHOTS.max(current);
-    }
-  }
-  let mut left = total - shown;
-  for (omitted, count) in screenshots {
-    let skip = left.min(count);
-    *omitted += skip;
-    left -= skip;
-  }
-  // A different model may have received only text. Its count, like one before an eviction, no longer applies.
-  if total > shown || (resumed && total > 0) {
-    forget_counts(messages);
-  }
-}
-
-pub fn forget_counts(messages: &mut [Message]) {
-  for message in messages {
-    if let Message::Model { tokens_so_far, .. } = message {
-      *tokens_so_far = None;
-    }
-  }
-}
 
 impl LeaveOut {
   /// What costs the model least comes first.
@@ -218,7 +148,6 @@ impl LeaveOut {
 
 impl Message {
   pub fn weight(&self, sees: bool) -> Weight {
-    let marker;
     let (texts, images) = match self {
       Self::Person { text, images } | Self::Told { text, images } => (vec![text.as_str()], &images[..]),
       Self::App { text } => (vec![text.as_str()], &[][..]),
@@ -229,16 +158,7 @@ impl Message {
         let texts = iter::once(text).chain(reasoning).chain(calls);
         (texts.map(String::as_str).collect(), &[][..])
       }
-      Self::Tool {
-        call,
-        text,
-        images,
-        omitted,
-      } => {
-        let pictures;
-        (marker, pictures) = shown(images, *omitted);
-        (vec![call.as_str(), text, &marker], pictures)
-      }
+      Self::Tool { call, text, images } => (vec![call.as_str(), text], &images[..]),
       Self::Summary { text, last_said } => {
         let said = last_said.as_deref().unwrap_or_default();
         (vec![SUMMED_UP, text, said, GO_ON], &[][..])
@@ -254,21 +174,18 @@ impl Message {
   }
 
   fn leave_out_pictures(&mut self) {
-    let (text, images, from, instead) = match self {
+    let (text, images, instead) = match self {
       Self::Person { text, images } | Self::Told { text, images } => {
-        (text, images, 0, "Ask for a smaller one if you need it.")
+        (text, images, "Ask for a smaller one if you need it.")
       }
-      Self::Tool {
-        text, images, omitted, ..
-      } => (
+      Self::Tool { text, images, .. } => (
         text,
         images,
-        *omitted,
         "Make a smaller copy and look at that, or go on without it.",
       ),
       Self::Model { .. } | Self::App { .. } | Self::Summary { .. } => return,
     };
-    for image in images.drain(from.min(images.len())..) {
+    for image in images.drain(..) {
       if !text.is_empty() {
         *text += "\n\n";
       }
@@ -362,15 +279,8 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool, takes_parts
         }
         written.push(message);
       }
-      Message::Tool {
-        call,
-        text,
-        images,
-        omitted,
-      } => {
+      Message::Tool { call, text, images } => {
         let mut text = text.clone();
-        let (marker, images) = shown(images, *omitted);
-        text += &marker;
         if sees && !images.is_empty() {
           parts.push(text_part(&format!("What the call `{call}` gave to look at:")));
           parts.extend(images.iter().map(image_part));

@@ -74,9 +74,9 @@ does goes through the same check as a call of any other tool.
   starting at (20, 10), 120 pixels wide and 80 high in the last picture shown for this window. The detail keeps the original
   resolution up to the model's limits. Count points from the top left of the last picture shown, including a detail.
   Ask for another overview to see the whole window again.
-- **Older pictures.** When simpleharness talks to a chat API directly, it keeps up to six recent pictures from `computer` in
-  the request. Above that it keeps the newest four and always includes the whole current round. The earlier text stays with a
-  note about the pictures left out. The saved chat keeps the pictures. Other clients manage their own history.
+- **Older pictures.** When simpleharness talks directly to a chat API that accepts pictures, it keeps all screenshots in
+  the conversation, even after you resume it. When the chat needs room, a summary replaces the older messages and their
+  pictures. Other clients manage their own history.
 
 ## What you see of it
 
