@@ -179,7 +179,6 @@ test result: FAILED. 1 passed; 2 failed"""
 
 
 def is_there(file, path):
-    """Follows the modules from the file of a crate to a module or a test."""
     text, folder = file.read_text(encoding="utf-8"), file.parent
     for at, name in enumerate(path):
         if at == len(path) - 1 and re.search(rf"^ *(async )?fn {name}\(", text, re.M):
