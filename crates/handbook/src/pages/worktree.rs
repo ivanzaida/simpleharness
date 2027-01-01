@@ -10,7 +10,9 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::pane::Room;
 use simpleharness_ui::theme::{Shade, Space};
-use simpleharness_ui::worktree::{Branch, LostFiles, Pick, Picks, Stands, branch_menu};
+use simpleharness_ui::worktree::{
+  Branch, Deleted, DeletedToo, LostFile, LostFiles, Pick, Picks, Stands, Why, branch_menu,
+};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, note};
@@ -25,7 +27,7 @@ const LONG: &str = "skip-duplicate-imports-from-two-cameras";
 const NOT_READABLE: &str = "Git knows a file “aux.c” in this repository, and no file on Windows can be called so.";
 
 fn draw(_: &mut Ctx) -> Element {
-  all([in_the_card(), menus(), lost()])
+  all([in_the_card(), menus(), deleted_too(), lost()])
 }
 
 fn branch(id: &'static str, name: &str, stands: Stands) -> Begins {
@@ -37,6 +39,7 @@ fn branch(id: &'static str, name: &str, stands: Stands) -> Begins {
     files_not_committed: 0,
     lines: None,
     room: Room::Card,
+    is_beside: false,
     picks: Picks::default(),
   }
 }
@@ -45,6 +48,13 @@ fn with_files(files_not_committed: usize, begins: Begins) -> Begins {
   Begins {
     files_not_committed,
     ..begins
+  }
+}
+
+fn beside(files_not_committed: usize, begins: Begins) -> Begins {
+  Begins {
+    is_beside: true,
+    ..with_files(files_not_committed, begins)
   }
 }
 
@@ -101,6 +111,25 @@ fn in_the_card() -> Shown {
         },
         ..branch("removed", "last-csv-row", Stands::Removed)
       },
+    ),
+    (
+      "Beside the chat, and merged",
+      beside(0, branch("beside", "csv-crate", Stands::Merged)),
+    ),
+    (
+      "Beside the chat, with files that are not committed",
+      beside(2, branch("beside-files", "own-reader", Stands::Commits(1))),
+    ),
+    (
+      "Beside the chat, with a long name",
+      beside(2, branch("beside-long", LONG, Stands::Commits(1))),
+    ),
+    (
+      "Beside the chat, and its folder is gone",
+      beside(
+        0,
+        branch("beside-gone", "old-parser", lost_folder("folder is gone", true)),
+      ),
     ),
     (
       "Its folder is gone, and a long name",
@@ -175,11 +204,60 @@ fn menus() -> Shown {
     .within(PANE, "Only commands have changed something", tried(none))
 }
 
-fn lost() -> Shown {
-  let files = |id: &str, names: &[&str], count| LostFiles {
+fn deleted_too() -> Shown {
+  let deleted = |branch: &str, detail: Option<&str>, note: &str| Deleted {
+    branch: branch.into(),
+    detail: detail.map(Arc::from),
+    note: (!note.is_empty()).then(|| note.into()),
+  };
+  let too = |id: &str, worktrees: Vec<Deleted>| DeletedToo {
     id: id.into(),
-    files: names.iter().map(|name| (*name).to_owned()).collect(),
+    worktrees: worktrees.into(),
+  };
+  let many = vec![
+    deleted(LONG, None, "12 commits"),
+    deleted("tide-tables", None, "4 commits"),
+    deleted("csv-crate", None, "merged"),
+    deleted("old-parser", Some("folder is gone"), ""),
+    deleted("own-reader", None, "1 commit"),
+  ];
+  component("worktree::DeletedToo")
+    .within(
+      QUESTION,
+      "That of the chat",
+      too("too-one", vec![deleted("last-csv-row", None, "2 commits")]),
+    )
+    .within(
+      QUESTION,
+      "Those of helpers",
+      too(
+        "too-helpers",
+        vec![
+          deleted("winter", Some("still working"), "2 commits"),
+          deleted("csv-crate", None, "merged"),
+          deleted("quoted-commas", Some("helper “tests”"), "2 commits"),
+        ],
+      ),
+    )
+    .within(QUESTION, "Many", too("too-many", many))
+}
+
+fn lost() -> Shown {
+  let of = |id: &str, why, files: Vec<(Option<&str>, &str)>, count| LostFiles {
+    id: id.into(),
+    why,
+    files: files
+      .into_iter()
+      .map(|(branch, path)| LostFile {
+        branch: branch.map(Arc::from),
+        path: path.into(),
+      })
+      .collect(),
     count,
+  };
+  let files = |id: &str, names: &[&str], count| {
+    let files = names.iter().map(|name| (None, *name)).collect();
+    of(id, Why::NotCommitted, files, count)
   };
   let seven = [
     "src/import/csv.rs",
@@ -192,7 +270,29 @@ fn lost() -> Shown {
   ];
   let deep = format!("{}ferries.csv", "timetables/checked-by-hand/".repeat(6));
   component("worktree::LostFiles")
-    .within(QUESTION, "One of a helper", files("one", &["winter: src/time.rs"], 1))
+    .within(
+      QUESTION,
+      "One of several worktrees",
+      of("one", Why::NotCommitted, vec![(Some("winter"), "src/time.rs")], 1),
+    )
+    .within(
+      QUESTION,
+      "A long branch",
+      of(
+        "branches",
+        Why::NotCommitted,
+        vec![
+          (Some(LONG), "src/import/dedupe.rs"),
+          (Some(LONG), "tests/fixtures/timetables/two_harbours.rs"),
+        ],
+        2,
+      ),
+    )
+    .within(
+      QUESTION,
+      "Ignored by git",
+      of("ignored", Why::Ignored, vec![(None, ".env"), (None, "target/")], 2),
+    )
     .within(QUESTION, "Seven", files("seven", &seven, 7))
     .within(QUESTION, "More than are named", files("many", &seven, 1204))
     .within(
@@ -215,6 +315,7 @@ struct Begins {
   files_not_committed: usize,
   lines: Option<Lines>,
   room: Room,
+  is_beside: bool,
   picks: Picks,
 }
 
@@ -256,6 +357,7 @@ impl Component for Tried {
       files_not_committed: begins.files_not_committed,
       lines: begins.lines,
       room: begins.room,
+      is_beside: begins.is_beside,
       menu: Some(self.menu.clone()),
       is_restoring: self.is_restoring.get(),
       on_restore: self.on_restore.clone(),

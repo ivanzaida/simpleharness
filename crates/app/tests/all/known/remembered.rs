@@ -4,15 +4,17 @@ use std::time::Duration;
 
 use lurq::core::Effect;
 use serde_json::{Value, json};
+use simpleharness::desk::Desk;
 use simpleharness::known::{Seen, WindowPlace};
-use simpleharness::place::{OpenPane, Page, Pane, Place};
+use simpleharness::place::{Page, Pane, Place, Width};
+use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::rows::Mark;
 
 use super::{closes, follow, hidden_window, listed, new_chat, open, page};
 use crate::support::conversation::Conversation;
-use crate::support::scene::{CLAUDE, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex};
+use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, HEIC, NOTES_SITE, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::{Reach, Stage};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -61,13 +63,15 @@ fn known_window_finds_again_how_it_was_left() {
   }]
   .into();
   remembered.used.set(used.clone());
+  let error = Pane::File {
+    path: "src/error.rs".to_owned(),
+  };
   side.sidebar().set(false);
   side.details().set(false);
+  side.widen(512.0, true);
   side.open(Pane::Changes { file: None });
-  side.pin(&Pane::Changes { file: None }, true);
-  side.open(Pane::File {
-    path: "src/error.rs".to_owned(),
-  });
+  side.open(error.clone());
+  side.open(Pane::Proposed { question: 7 });
   let seen = remembered.seen.get_untracked();
   assert!(seen.chats.contains_key(&ROUTES), "{seen:?}");
   closes(&stage, desk);
@@ -85,11 +89,16 @@ fn known_window_finds_again_how_it_was_left() {
     assert!(remembered.seen.get_untracked().knows(&shown.chat), "{chat}");
   }
   assert!(!side.sidebar().get_untracked() && !side.details().get_untracked());
-  let pinned = OpenPane {
-    pane: Pane::Changes { file: None },
-    pinned: true,
-  };
-  assert_eq!(*side.panes().get_untracked(), [pinned]);
+  assert_eq!(
+    side.width().get_untracked(),
+    Width {
+      wanted: 512.0,
+      details_give_way: true
+    }
+  );
+  let opened = side.opened().get_untracked();
+  assert_eq!(*opened.tabs, [Pane::Changes { file: None }, error.clone()]);
+  assert_eq!(opened.shown(), Some(&error));
   for (chat, text) in [
     (desk.known.shown().get_untracked(), "Another half"),
     (open(&stage, &desk, HEIC), "Half a sent"),
@@ -98,6 +107,96 @@ fn known_window_finds_again_how_it_was_left() {
     assert_eq!(chat.draft.text.get_untracked(), text);
     assert!(chat.draft.pictures.get_untracked().is_empty());
   }
+}
+
+#[test]
+fn known_window_finds_the_tabs_of_every_chat_again() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  open(&stage, &desk, HEIC);
+  desk.side.open(Pane::Browser);
+  desk.side.open(Pane::Changes { file: None });
+  desk.side.open(Pane::Browser);
+  desk.side.put_away();
+  new_chat(&desk);
+  desk.side.open(Pane::Browser);
+  open(&stage, &desk, ROUTES);
+  closes(&stage, desk);
+
+  let desk = stage.desk();
+  let opened = |desk: &Desk| desk.side.opened().get_untracked();
+  assert!(opened(&desk).tabs.is_empty());
+  open(&stage, &desk, HEIC);
+  assert_eq!(*opened(&desk).tabs, [Pane::Browser, Pane::Changes { file: None }]);
+  assert_eq!(
+    (opened(&desk).front(), opened(&desk).is_open),
+    (Some(&Pane::Browser), false)
+  );
+  new_chat(&desk);
+  assert_eq!(opened(&desk).shown(), Some(&Pane::Browser));
+}
+
+#[test]
+fn known_finds_no_empty_pane_again_where_a_proposed_change_had_opened_it() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let desk = stage.desk();
+  let opened = |desk: &Desk| desk.side.opened().get_untracked();
+  open(&stage, &desk, CSV);
+  stage.until("the change is proposed", || opened(&desk).shown().is_some());
+  let Some(Pane::Proposed { question }) = opened(&desk).shown().cloned() else {
+    unreachable!("nothing else is open")
+  };
+  open(&stage, &desk, ROUTES);
+  stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
+  stage.settle();
+  closes(&stage, desk);
+
+  let desk = stage.desk();
+  open(&stage, &desk, CSV);
+  stage.settle();
+  assert!(!opened(&desk).is_open && opened(&desk).tabs.is_empty());
+}
+
+#[test]
+fn known_leaves_out_tabs_before_a_text_that_has_room_without_them() {
+  let saves = |length: usize| {
+    let stage = Stage::drawn();
+    let desk = stage.desk();
+    for chat in [HEIC, ROUTES] {
+      open(&stage, &desk, chat);
+      for file in 0..20 {
+        let path = format!("{}/{file}.rs", "deep".repeat(50));
+        desk.side.open(Pane::File { path });
+      }
+    }
+    new_chat(&desk).draft.text.set("a".repeat(length));
+    stage.block_on(desk.known.leave());
+    let last = stage.asked(saved).pop().unwrap();
+    assert!(last.to_string().len() < 64 * 1024);
+    let tabs = |chat: ChatId| last["tabs"].get(chat.to_string()).is_some();
+    (last["unsent_new"].as_str().map(str::len), tabs(HEIC), tabs(ROUTES))
+  };
+  assert_eq!(saves(50_000), (Some(50_000), true, true));
+  assert_eq!(saves(58_000), (Some(58_000), false, true));
+  assert_eq!(saves(63_000), (Some(63_000), false, false));
+  assert_eq!(
+    saves(70_000),
+    (Some(0), true, true),
+    "nothing else would make room for it"
+  );
+}
+
+#[test]
+fn known_leaves_out_the_panes_that_were_pinned_in_an_older_version() {
+  let pinned = json!([{"pane": {"Changes": {"file": null}}, "pinned": true}]);
+  let stage = remembering(json!({"page": {"Chat": ROUTES}, "sidebar": false, "pinned": pinned}));
+  let desk = stage.desk();
+  assert_eq!(page(&desk), Place::Chat(ROUTES));
+  assert!(!desk.side.sidebar().get_untracked());
+  let opened = desk.side.opened().get_untracked();
+  assert!(opened.tabs.is_empty() && !opened.is_open);
+  stage.block_on(desk.known.leave());
+  assert!(stage.asked(saved).iter().all(|value| value.get("pinned").is_none()));
 }
 
 #[test]
@@ -152,11 +251,12 @@ fn known_counts_what_it_cannot_read_as_not_there() {
   for value in [
     json!("nonsense"),
     json!([1, 2]),
-    json!({"page": {"Planet": 5}, "seen": 7}),
+    json!({"page": {"Planet": 5}, "seen": 7, "width_of_panes": "wide"}),
   ] {
     let stage = remembering(value.clone());
     let desk = stage.desk();
     assert_eq!(page(&desk), Place::NewChat { project: None }, "{value}");
+    assert_eq!(desk.side.width().get_untracked(), Width::default(), "{value}");
     assert!(desk.side.sidebar().get_untracked());
   }
   let stage = remembering(
@@ -229,6 +329,24 @@ fn known_leaves_out_the_longest_texts_if_there_is_no_room() {
     ),
     (None, Some(20_000), Some(30_000))
   );
+}
+
+#[test]
+fn known_keeps_the_shorter_texts_with_an_empty_pane_open_in_a_new_chat() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  open(&stage, &desk, HEIC).draft.text.set("a".repeat(70_000));
+  open(&stage, &desk, ROUTES).draft.text.set("Half a sent".to_owned());
+  new_chat(&desk).draft.text.set("For later".to_owned());
+  desk.side.bring_back();
+  let opened = desk.side.opened().get_untracked();
+  assert!(opened.is_open && opened.tabs.is_empty());
+  stage.block_on(desk.known.leave());
+  let last = stage.asked(saved).pop().unwrap();
+  assert!(last.to_string().len() < 64 * 1024);
+  assert_eq!(last["unsent"], json!({"5": "Half a sent"}));
+  assert_eq!(last["unsent_new"], json!("For later"));
+  assert_eq!(last["tabs_new"]["is_open"], json!(true));
 }
 
 #[test]

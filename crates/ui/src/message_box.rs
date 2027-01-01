@@ -37,6 +37,7 @@ use crate::file_menu::Names;
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, IS_A_MAC, Keys};
 use crate::menu::Handle;
+use crate::motion::{Lowers, Stood};
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
 use crate::send_later::SendLater;
@@ -212,6 +213,16 @@ fn says_something(text: &str) -> bool {
   !text.trim().is_empty()
 }
 
+#[derive(Clone)]
+pub struct SameBox(Stood);
+
+impl SameBox {
+  /// Another number in `taken` says that a message was taken.
+  pub fn new(taken: Signal<u64>) -> Self {
+    Self(Stood::new(taken))
+  }
+}
+
 type Goes = Arc<dyn Fn() + Send + Sync>;
 
 struct Whole {
@@ -229,6 +240,8 @@ struct Whole {
   drops: Drops,
   has_drops_around: bool,
   caret_goes_to: Mutex<Option<usize>>,
+  came_with_a_key: Arc<AtomicBool>,
+  lowers: Lowers,
 }
 
 impl Component for Whole {
@@ -237,8 +250,14 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
+    let same = ctx.use_context::<SameBox>();
+    let SameBox(stood) = same.unwrap_or_else(|| SameBox::new(Signal::new(0)));
+    let line = ctx.theme().typography_style(Type::Body.wrapped());
+    let lowers = Lowers::of(ctx, stood, line.font_size * line.line_height);
     let on_press = ctx.props::<MessageBox>().on_press.clone();
     Self {
+      came_with_a_key: Arc::default(),
+      lowers,
       on_later: Arc::new(move |when| on_press(Press::SendLater(when))),
       has_drops_around: around.is_some(),
       drops: around.unwrap_or_default(),
@@ -291,6 +310,12 @@ impl Component for Whole {
       true => Shade::Focus,
       false => Shade::Line,
     };
+    let content = Column::new()
+      .width(ALL)
+      .flex_shrink(1.0)
+      .with_children(self.editing(ctx, &message))
+      .with_children(self.pictures(ctx, &message))
+      .child(self.words(ctx, &message, &name, goes));
     let whole = Column::new()
       .id(&*message.id)
       .width(ALL)
@@ -308,10 +333,16 @@ impl Component for Whole {
         let naming = self.naming.clone();
         move |event: KeyboardEvent| naming.hears_key(&event)
       })
+      .on_key_down({
+        let (keys, came_with_it) = (self.keys.clone(), self.came_with_a_key.clone());
+        move |_: KeyboardEvent| {
+          if !keys.is_held() {
+            came_with_it.store(false, Ordering::Relaxed);
+          }
+        }
+      })
       .on_key_down(self.stops_editing(&message))
-      .with_children(self.editing(ctx, &message))
-      .with_children(self.pictures(ctx, &message))
-      .child(self.words(ctx, &message, &name, goes))
+      .with_children(self.lowers.holds(content))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks))
       .with_children(message.can_name_files().then(|| self.naming.menu(&message.text)));
@@ -475,6 +506,8 @@ impl Whole {
       ..look.typography_style(Type::Body.wrapped())
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let (keys, comes_with_a_key) = (self.keys.clone(), self.came_with_a_key.clone());
+    let came_with_a_key = self.came_with_a_key.clone();
     let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
     let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
@@ -493,12 +526,17 @@ impl Whole {
       .describe("a11y_multiline", "true")
       .describe("a11y_readonly", if is_locked { "true" } else { "false" })
       .on_input(move |event: TextInputEvent| {
-        if is_locked || is_other_enter(&event.keyboard) {
+        // One that is still held has pressed a button elsewhere, and that has led here.
+        let is_of_a_button = came_with_a_key.load(Ordering::Relaxed) && keys.is_held();
+        if is_locked || is_of_a_button || is_other_enter(&event.keyboard) {
           event.prevent_default();
-        } else if can_name_files {
+          return;
+        }
+        if can_name_files {
           edited.hears_edit(&event);
         }
       })
+      .on_focus(move || comes_with_a_key.store(true, Ordering::Relaxed))
       .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
       .on_blur(move || {
         left.ends();
@@ -660,16 +698,21 @@ impl Whole {
 
   fn takes_the_suggestion(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (keys, naming, text) = (self.keys.clone(), self.naming.clone(), message.text.clone());
+    let stands_at = |naming: &Naming, byte: usize| {
+      let selection = naming.field.selection();
+      selection.is_ok_and(|selection| selection.range().is_empty() && selection.caret == byte)
+    };
     let suggested = message.suggested().cloned();
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-      let is_own = event.key == "Tab" && is_plain && event.focus_within;
+      let is_own = matches!(&*event.key, "Tab" | "ArrowRight") && is_plain && event.focus_within;
       let is_free = !event.composing && !event.default_prevented() && !keys.is_held();
       if let Some(words) = &suggested
         && is_own
         && is_free
         && let written = text.get_untracked()
         && let Some(rest) = rest_of(words, &written)
+        && (event.key == "Tab" || stands_at(&naming, written.len()))
         && naming.takes_suggestion(written.len(), rest)
       {
         event.stop_propagation();

@@ -1,13 +1,19 @@
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use simpleharness_link::settings::KeptSecret;
+use tokio::task::spawn_blocking;
 
+use crate::conversation::Cover;
 use crate::hidden::Hidden;
 use crate::secret::Secret;
 use crate::settings::SettingsStore;
 use crate::settings::secrets::is_same_name;
 use crate::tasks::now;
+
+/// A person may have to unlock the store of the system first, and a text comes in many pieces.
+const LOOKS_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 /// Without settings there are none.
 #[derive(Clone, Default)]
@@ -15,6 +21,22 @@ pub struct Secrets {
   /// The project of the chat, also where it works in a worktree or a helper has one of its own.
   of: Option<(Arc<SettingsStore>, String)>,
   hidden: Hidden,
+  /// The chat and what is saved go by these. What no command has had an agent still reads in a file as it is.
+  whole: Hidden,
+}
+
+/// After a start the runner knows no secret until a command has used it, and one can be older in the chat than in the
+/// settings.
+pub struct Covers {
+  secrets: Secrets,
+  /// By their keys, and a value that is replaced gets another one.
+  known: Mutex<HashMap<String, Secret>>,
+  last_read: Mutex<Option<LastRead>>,
+}
+
+struct LastRead {
+  count_of_hidden: u64,
+  failed_at: Option<Instant>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +51,7 @@ impl Secrets {
     Self {
       of: Some((settings, project.into())),
       hidden,
+      whole: Hidden::default(),
     }
   }
 
@@ -54,31 +77,32 @@ impl Secrets {
 
   /// All that a command of this project can have used, and none counts as used by it. It blocks. `known` has the keys of those
   /// that are hidden already.
-  pub fn hide_all_in(&self, hidden: &Hidden, known: &mut HashSet<String>) -> Result<(), String> {
+  fn hide_all(&self, known: &mut HashMap<String, Secret>) -> Result<(), String> {
     let Some((settings, project)) = &self.of else {
       return Ok(());
     };
+    let mut failed = None;
     for secret in &settings.now().secrets {
       let is_here = secret.project.as_ref().is_none_or(|its| its == project);
-      if !is_here || known.contains(&secret.key) {
+      if !is_here || known.contains_key(&secret.key) {
         continue;
       }
       match settings.value_of(&secret.id) {
         Ok(value) => {
-          hidden.add_any(&value);
-          known.insert(secret.key.clone());
+          self.whole.add_any(&value);
+          known.insert(secret.key.clone(), value);
         }
         // The person has just removed it.
         Err(why) if why.key == "secret.gone" => {}
         Err(why) => {
           let why = why.whole().sentence;
-          return Err(format!(
+          failed.get_or_insert(format!(
             "Nothing can be told of the chat, for a secret in it could not be hidden. {why}"
           ));
         }
       }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
   }
 
   /// Each once, in the order in which they are named.
@@ -107,11 +131,12 @@ impl Secrets {
     let Some((settings, _)) = self.of.clone() else {
       return Err("There are no secrets here.".into());
     };
-    let hidden = self.hidden.clone();
-    let taken = tokio::task::spawn_blocking(move || {
+    let (hidden, whole) = (self.hidden.clone(), self.whole.clone());
+    let taken = spawn_blocking(move || {
       let take = |Named { id, name }: &Named| {
         let value = settings.value_of(id).map_err(|why| why.whole().sentence)?;
         hidden.add_any(&value);
+        whole.add_any(&value);
         Ok((name.clone(), value))
       };
       let taken = wanted.iter().map(take).collect::<Result<Vec<_>, String>>()?;
@@ -121,6 +146,84 @@ impl Secrets {
     taken
       .await
       .unwrap_or_else(|_| Err("A fault in simpleharness kept it from reading a secret. Tell the user.".into()))
+  }
+}
+
+impl Covers {
+  pub fn of(secrets: Secrets) -> Arc<Self> {
+    Arc::new(Self {
+      secrets,
+      known: Mutex::default(),
+      last_read: Mutex::default(),
+    })
+  }
+
+  pub fn whole(&self) -> &Hidden {
+    &self.secrets.whole
+  }
+
+  pub fn count_of_hidden(&self) -> Option<u64> {
+    self.secrets.count_of_hidden()
+  }
+
+  /// If one cannot be read, the others are hidden all the same.
+  pub async fn renew(self: &Arc<Self>) {
+    let last_read = || self.last_read.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(count_of_hidden) = self.count_of_hidden() else {
+      return;
+    };
+    let is_read = last_read().as_ref().is_some_and(|last| {
+      let waits = last.failed_at.is_none_or(|at| at.elapsed() < LOOKS_AGAIN_AFTER);
+      last.count_of_hidden == count_of_hidden && waits
+    });
+    if is_read {
+      return;
+    }
+    let failed = self.read().await.err();
+    let mut last_read = last_read();
+    if let Some(why) = &failed
+      && last_read.as_ref().is_none_or(|last| last.failed_at.is_none())
+    {
+      tracing::warn!(why, "what an agent writes can show a secret");
+    }
+    *last_read = Some(LastRead {
+      count_of_hidden,
+      failed_at: failed.map(|_| Instant::now()),
+    });
+  }
+
+  async fn read(self: &Arc<Self>) -> Result<(), String> {
+    let covers = self.clone();
+    let read = spawn_blocking(move || {
+      let mut known = covers.known.lock().unwrap_or_else(PoisonError::into_inner);
+      covers.secrets.hide_all(&mut known)
+    });
+    read.await.unwrap_or_else(|_| {
+      Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
+    })
+  }
+
+  /// A command gets the text as it is, so what it shows, keeps or runs hides the secrets in there as if it had used them.
+  pub async fn are_given_in(self: &Arc<Self>, text: &str) -> Result<(), String> {
+    self.read().await?;
+    if !self.whole().finds_something(text) {
+      return Ok(());
+    }
+    let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+    for value in known.values() {
+      let alone = Hidden::default();
+      alone.add_any(value);
+      if alone.finds_something(text) {
+        self.secrets.hidden.add_any(value);
+      }
+    }
+    Ok(())
+  }
+
+  pub async fn cover(self: &Arc<Self>) -> Result<Cover, String> {
+    self.read().await?;
+    let hidden = self.whole().clone();
+    Ok(Arc::new(move |text| hidden.text(text)))
   }
 }
 

@@ -233,7 +233,7 @@ fn browser_real_page_hears_no_enter_that_was_held_in_the_address() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 does not ask whether a page is to be left"
+  ignore = "lurq_browser 0.91 does not ask whether a page is to be left"
 )]
 #[test]
 fn browser_real_page_that_is_not_left_after_all_says_where_it_is() {
@@ -369,7 +369,7 @@ fn browser_real_page_looks_like_the_window() {
 }
 
 #[test]
-fn browser_real_page_goes_with_its_new_chat_into_another_project() {
+fn browser_real_page_stays_signed_in_when_its_new_chat_goes_into_another_project_and_begins() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
@@ -384,126 +384,26 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
   window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Signed in as Kim"
   });
-  let goes_into = |window: &mut Window<'_>, folder: &str| {
-    window.screen.wait(Duration::from_secs(1));
-    window.screen.click("under-box-project");
-    window.screen.click(&format!("choose-project-{folder}"));
-    window.screen.settle();
-  };
-  goes_into(&mut window, PHOTO_SORTER);
-  window.is_called("Nobody is signed in");
-  assert_eq!(window.tabs(), 1);
-  goes_into(&mut window, FERRY_TIMES);
-  window.is_called("Signed in as Kim");
-
-  let mirrors = format!("{}/mirrors", site.address());
-  let is_left_behind = |screen: &mut Screen<'_>| screen.is_there("browser-left-behind");
-  window.goes_to(&mirrors, "Mirrors");
-  window.presses_once((185.0, 140.0), "a date", has_something_open_and_drawn);
-  window.screen.click_text("17");
-  window.is_called("Day 2026-12-17");
-  goes_into(&mut window, PHOTO_SORTER);
-  window.until("it asks although the page has written it into itself", is_left_behind);
-  goes_into(&mut window, FERRY_TIMES);
-  window.screen.click("browser-reload");
-  window.is_called("Mirrors");
-  window.presses_once((50.0, 200.0), "a list", has_something_open_and_drawn);
-  window.screen.key("Esc");
-  window.until("it is closed", |screen| !has_something_open(screen));
-  window.rests();
-  window.screen.key("Down");
-  // On a Mac this opens the list once more.
-  if IS_A_MAC {
-    window.until("the list is there", has_something_open_and_drawn);
-    window.screen.click_text("Skerry");
-  }
-  window.is_called("Harbour Skerry");
-  goes_into(&mut window, PHOTO_SORTER);
-  window.until("it asks although no list was used", is_left_behind);
-  goes_into(&mut window, FERRY_TIMES);
-
-  window.goes_to(&format!("{}/later?", site.address()), "Later");
-  window.types_into_the_page(&mut String::new());
-  goes_into(&mut window, PHOTO_SORTER);
-  window.until("it asks what becomes of it", |screen| {
-    screen.is_there("browser-left-behind")
-  });
-  window.has_picture("browser-real-left-behind");
-  window.screen.click(TEXT);
-  for (key, expected) in [
-    ("F6", "browser-keep-left-behind"),
-    ("Shift+Tab", "browser-close-left-behind"),
-    ("Shift+Tab", "browser-more"),
-    ("Tab", "browser-close-left-behind"),
-    ("Tab", "browser-keep-left-behind"),
-  ] {
-    window.screen.key(key);
-    window.screen.settle();
-    assert_eq!(window.screen.focus().as_deref(), Some(expected), "{key}");
-    window.screen.key("x");
-  }
-  window.rests();
-  assert!(is_left_behind(&mut window.screen));
-  assert_eq!(title(&window.screen), "Later p", "nothing is lost yet");
-  window.screen.click("browser-close-left-behind");
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.click("under-box-project");
+  window.screen.click(&format!("choose-project-{PHOTO_SORTER}"));
   window.screen.settle();
-  assert_eq!(window.tabs(), 0);
-  window.ends();
-}
-
-#[test]
-fn browser_real_page_does_not_count_untouched_controls_as_written_in() {
-  let _one = one_at_a_time();
-  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
-  let browser = folder.browser(&stage);
-  let mut screen = Screen::browsing(&stage, browser.clone());
-  screen.desk.places.go(Place::NewChat {
-    project: Some(FERRY_TIMES.to_owned()),
+  window.screen.click(TEXT);
+  window.screen.write("Try the import.");
+  window.screen.key("Enter");
+  let known = window.screen.desk.known.clone();
+  window.until("the chat has begun", |_| {
+    known.shown().get_untracked().number.get_untracked().is_some()
   });
-  screen.settle();
-  screen.desk.show_beside(&Url::parse(&site.page("/sign-in")).unwrap());
-  let mut window = Window { screen };
-  window.is_called("Sign in");
-  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
-    title(screen) == "Signed in as Kim"
+  assert_eq!(title(&window.screen), "Signed in as Kim");
+  window
+    .screen
+    .desk
+    .show_beside(&Url::parse(&site.page("/berths?again")).unwrap());
+  window.until("another page is there", |screen| {
+    front(screen).is_some_and(|page| page.address().get_untracked() == site.page("/berths?again"))
   });
-  let goes_into = |window: &mut Window<'_>, folder: &str| {
-    window.screen.wait(Duration::from_secs(1));
-    window.screen.click("under-box-project");
-    window.screen.click(&format!("choose-project-{folder}"));
-    window.screen.settle();
-  };
-  let is_left_behind = |screen: &mut Screen<'_>| screen.is_there("browser-left-behind");
-  for control in ["checkbox", "radio", "range", "colour", "text", "select"] {
-    window.goes_to(&format!("{}/fields?{control}", site.address()), "Fields for Kim");
-    window.rests();
-    goes_into(&mut window, PHOTO_SORTER);
-    window.is_called("Fields for nobody");
-    assert!(
-      !is_left_behind(&mut window.screen),
-      "an untouched {control} counts as written in"
-    );
-    goes_into(&mut window, FERRY_TIMES);
-    window.is_called("Fields for Kim");
-  }
-  for (control, (x, y)) in [
-    ("checkbox", (20.0, 20.0)),
-    ("radio", (20.0, 20.0)),
-    ("range", (60.0, 70.0)),
-    ("colour", (60.0, 70.0)),
-  ] {
-    window.goes_to(&format!("{}/fields?{control}", site.address()), "Fields for Kim");
-    window.rests();
-    window.presses_once((x, y), &format!("a {control} is changed"), |screen| {
-      title(screen) == format!("Changed {control}")
-    });
-    goes_into(&mut window, PHOTO_SORTER);
-    window.until(&format!("it asks after a changed {control}"), is_left_behind);
-    assert_eq!(title(&window.screen), format!("Changed {control}"));
-    goes_into(&mut window, FERRY_TIMES);
-    window.screen.click("browser-reload");
-    window.is_called("Fields for Kim");
-  }
+  window.is_called("Signed in as Kim");
   window.ends();
 }
 

@@ -2,7 +2,7 @@ use std::fmt::Display;
 use std::sync::Arc;
 
 use simpleharness_link::changes::{How, Lines};
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::{name_written_out, written_out};
 
 use crate::explained::said;
 use crate::i18n::Words;
@@ -86,6 +86,8 @@ pub struct Helper {
   pub number: u32,
   pub name: Arc<str>,
   pub agent: Arc<str>,
+  /// The branch of its own worktree, and empty until that is known.
+  pub worktree: Option<Arc<str>>,
   pub stands: Stands,
   pub lines: Option<Lines>,
   pub goes_on: GoesOn,
@@ -219,6 +221,21 @@ impl Item for OnDisk {
   }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotApplied(pub File);
+
+impl Item for NotApplied {
+  type Key = Arc<str>;
+
+  fn key(&self) -> Arc<str> {
+    self.0.key()
+  }
+
+  fn says(&self, _: Room, words: &Words) -> Says {
+    self.0.describe(words, Some(words.t("pane.file.stays_as_it_was")))
+  }
+}
+
 impl File {
   pub fn without_status(&self, words: &Words) -> Says {
     self.describe(words, None)
@@ -288,17 +305,26 @@ impl Item for Helper {
     let lines = self.lines.filter(|lines| lines.added + lines.removed > 0);
     let lines = lines.filter(|_| room == Room::Pane || works);
     let agent = in_one_line(&self.agent);
-    let read_as = [
-      ("helper", &*name),
-      ("agent", &*agent),
-      ("state", &*self.stands.read_out(words)),
-    ];
+    let worktree = self.worktree.as_deref().filter(|_| room == Room::Card);
+    let worktree = worktree.map(|branch| match branch.is_empty() || is_called_like(&self.name, branch) {
+      true => words.t("details.worktree").to_string(),
+      false => name_in_one_line(branch),
+    });
+    let state = self.stands.read_out(words);
+    let read_as = [("helper", &*name), ("agent", &*agent), ("state", &*state)];
+    let read_as = match &worktree {
+      Some(worktree) => {
+        let read_as = read_as.into_iter().chain([("worktree", &**worktree)]);
+        words.t_args("pane.helper.read_as_in_worktree", read_as)
+      }
+      None => words.t_args("pane.helper.read_as", read_as),
+    };
     Says {
       symbol: words::agent_symbol(&self.agent),
-      read_as: Some(words.t_args("pane.helper.read_as", read_as)),
+      read_as: Some(read_as),
       name,
       is_code: false,
-      detail: from_the_left(agent),
+      detail: from_the_left(worktree.unwrap_or(agent)),
       whole,
       is_whole_code: false,
       said: None,
@@ -370,6 +396,19 @@ impl Item for Task {
   }
 }
 
+/// A branch has only small letters, digits and hyphens, so that of “error texts” is `error-texts`.
+fn is_called_like(helper: &str, branch: &str) -> bool {
+  let words = |name: &str| {
+    let name = name.to_lowercase();
+    let words = name.split(|letter: char| !letter.is_alphanumeric());
+    words
+      .filter(|word| !word.is_empty())
+      .map(str::to_owned)
+      .collect::<Vec<_>>()
+  };
+  words(helper) == words(branch)
+}
+
 fn named(text: &str) -> (String, Option<String>) {
   let (line, whole) = (joined(text), words::in_lines(text));
   let is_there_whole = line.chars().count() <= MOST_IN_A_TIP && !whole.contains('\n');
@@ -390,6 +429,19 @@ pub(crate) fn begin(line: &str, letters: usize) -> String {
     Some((end, _)) => format!("{}…", written_out(&line[..end])),
     None => written_out(line).into_owned(),
   }
+}
+
+/// Two names that differ only in what one cannot see must not look the same, so nothing of it is left out.
+pub(crate) fn name_in_one_line(name: &str) -> String {
+  let end = name.char_indices().nth(MOST_IN_A_TIP).map(|(end, _)| end);
+  let name = &name[..end.unwrap_or(name.len())];
+  let without_first = name.trim_start_matches(' ');
+  let within = without_first.trim_end_matches(' ');
+  let spaces = |many: usize| r"\u{20}".repeat(many);
+  let shown = name_written_out(within).replace('\n', r"\u{A}").replace('\t', r"\u{9}");
+  let (before, behind) = (name.len() - without_first.len(), without_first.len() - within.len());
+  let cut = if end.is_some() { "…" } else { "" };
+  format!("{}{shown}{}{cut}", spaces(before), spaces(behind))
 }
 
 /// The first letter turns a line: behind a name from right to left "by Claude Code" would stand first.

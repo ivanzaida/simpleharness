@@ -92,6 +92,7 @@ impl RenderEngine for Capture {
       target: self.target.clone(),
       window_clip: None,
     };
-    self.engine.render_with_capture(list, window, display, Some(capture))
+    let engine = &mut self.engine;
+    aside::draws(|| engine.render_with_capture(list, window, display, Some(capture)))
   }
 }

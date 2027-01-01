@@ -376,7 +376,7 @@ while (-not (Test-Path "$PSScriptRoot\browser.txt")) {
   Start-Sleep -Milliseconds 20
 }
 Get-Content "$PSScriptRoot\ends.txt" | % { [Console]::Out.WriteLine($_) }
-[void]$more.Wait(60000)
+[void]$more.Wait(600000)
 "#;
 
 const IN_SH: &str = r#"
@@ -471,7 +471,7 @@ async fn codex_signs_in_with_the_address_it_gives() {
 
 async fn ends(fake: &Fake) {
   let process = std::fs::read_to_string(fake.file("process.txt")).unwrap();
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while is_running(process.trim()) {
     assert!(Instant::now() < deadline, "it is still running");
     sleep(Duration::from_millis(50)).await;

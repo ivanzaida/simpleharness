@@ -118,7 +118,6 @@
     setContent: "Write the page into a file, start a server for it and take `page.goto`.",
   };
   const LOOK_BESIDE = "`look()` says what the page shows.";
-  const SHOW_AGAIN = "Take `browser.show` with the address, and `close()` for the page that nobody needs any more.";
   const DIRECT_BESIDE = "A number from its `look()` goes straight into the function, or `text=` with words that stand there, as in `shown.click(\"text=Save\")`.";
   const INSTEAD_OF_SHOWN = {
     ...Object.fromEntries(Object.entries(INSTEAD_OF_PAGE).map(([name, better]) => {
@@ -129,8 +128,7 @@
     setInputFiles: "Only the user gives a file there: say so with `ask`. In a hidden page `page.setInputFiles` does it.",
     hover: "That is only for `page`.", setViewportSize: "It is as wide as the user has it. `page.setViewportSize` is for a hidden page.",
     waitForTimeout: "Take `shown.waitForSelector`, or `page.waitForTimeout`.",
-    waitForLoadState: "`browser.show` and `shown.click` wait for that already.",
-    goto: SHOW_AGAIN, reload: SHOW_AGAIN, goBack: SHOW_AGAIN, goForward: SHOW_AGAIN,
+    waitForLoadState: "`browser.show`, `shown.goto` and `shown.click` wait for that already.",
     url: "`show(await browser.shown())` has the addresses.",
     on: "`await shown.problems()` has the errors, and what a dialog said is told by itself.",
     once: "`await shown.problems()` has the errors, and what a dialog said is told by itself.",
@@ -176,7 +174,8 @@
   const besideOf = ({ id, address, title }) => {
     const functions = {};
     for (const name of [
-      "look", "click", "fill", "press", "selectOption", "waitForSelector", "problems", "ask", "close",
+      "goto", "goBack", "goForward", "look", "click", "fill", "press", "selectOption", "waitForSelector", "problems", "ask",
+      "close",
     ]) {
       functions[name] = (...args) => call(id, name, args);
     }

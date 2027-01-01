@@ -252,6 +252,7 @@ fn runner_brings_a_command_and_the_person_together_in_a_window() {
     let open = ForWindow::OpenChat {
       project,
       text: "And at that".into(),
+      servers: Default::default(),
     };
     let expected = [
       (chat, script.clone(), ForWindow::Fill("Look at it".into())),

@@ -136,14 +136,17 @@ fn browser_agent_leaves_the_keyboard_in_your_message() {
     Does::Fill {
       on: On::Number(4),
       text: "Ada".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Enter".into(),
+      within: None,
     },
     Does::Choose {
       on: On::Number(5),
       choice: "Skerry".into(),
+      within: None,
     },
     Does::Scroll {
       right: 0.0,
@@ -237,18 +240,22 @@ fn that_move_the_focus() -> [Does; 5] {
     Does::Fill {
       on: on.clone(),
       text: "Ada".into(),
+      within: None,
     },
     Does::Press {
       on: Some(on.clone()),
       keys: "a".into(),
+      within: None,
     },
     Does::Press {
       on: None,
       keys: "Backspace".into(),
+      within: None,
     },
     Does::Choose {
       on,
       choice: "Skerry".into(),
+      within: None,
     },
   ]
 }
@@ -700,6 +707,7 @@ fn browser_page_that_nobody_sees_any_more_has_no_keyboard() {
 fn browser_agent_is_not_let_into_a_page_by_another_project() {
   let stage = codex_works_with(IMPORT);
   let mut screen = with_a_new_chat(&stage);
+  screen.desk.side.widen(520.0, true);
   beside(&mut screen, IMPORT);
   assert!(screen.shows("You and agents"));
   screen.click("browser-who");
@@ -707,10 +715,6 @@ fn browser_agent_is_not_let_into_a_page_by_another_project() {
   screen.settle();
   assert!(screen.shows("Only you"));
   goes_into(&mut screen, PHOTO_SORTER);
-  screen.until("it is loaded anew", |_| {
-    stage.web().last().whose == Whose::OfProject(PHOTO_SORTER.to_owned())
-  });
-  screen.settle();
   assert!(screen.shows("Only you"), "{}", screen.texts());
   assert!(!stage.web().last().hands().is_shared());
 }

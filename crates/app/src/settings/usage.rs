@@ -12,6 +12,7 @@ use simpleharness_link::turn::Failure;
 use simpleharness_ui::accounts::{Help, Keyed, Said, card};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{come_and_go, grows};
 use simpleharness_ui::page::{heading, note, setting, settings};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::usage::{self, Allowance, NotAnswered, Says};
@@ -113,22 +114,22 @@ impl Component for UsagePage {
       let name: Arc<str> = agent.kind.name().into();
       let accounts = agent.accounts.into_iter().map(|account| {
         let key = account.id.clone();
-        Element::component_keyed::<UsageOfAccount>(key, AccountProps { account })
+        let line = Element::component_keyed::<UsageOfAccount>(key.clone(), AccountProps { account });
+        (key, grows("line", line))
       });
       Keyed {
         agent: Column::new()
           .width(ALL)
           .child(usage::heading(&format!("usage-of-{name}"), &name))
-          .with_children(accounts),
+          .child(come_and_go("accounts").rows(accounts)),
         key: name,
       }
     });
     let agents: Vec<_> = agents.collect();
-    let below = Column::new()
-      .width(ALL)
-      .spacing(Space::Sm)
-      .with_children((!agents.is_empty()).then(|| card(agents)))
-      .child(ctx.mount_keyed::<Below>("below", below));
+    let below = come_and_go("below")
+      .gap(Space::Sm)
+      .row_if("agents", (!agents.is_empty()).then(|| card(agents)))
+      .row("below", ctx.mount_keyed::<Below>("below", below));
     page
       .child(heading(&title, &words.t("usage.note"), Some(refresh)))
       .child(below)

@@ -25,6 +25,7 @@ pub use self::instead::{Does, Fault, Instead, Why};
 pub use self::left_behind::LeftBehind;
 pub use self::new_page::{Before, NewPage, Running};
 pub use self::opened::{Choice, Chosen, Command, Opened, Opens, Picker, Picks, PlaceInPage};
+pub(crate) use self::tabs::that_fit;
 pub use self::tabs::{OnTab, Tab, Tabs, Who};
 use crate::theme::{Shade, Space, height};
 

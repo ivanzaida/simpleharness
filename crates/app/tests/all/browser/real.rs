@@ -1,6 +1,7 @@
 mod agents;
 mod keyboard;
 mod moves;
+mod profiles;
 #[cfg(windows)]
 mod still;
 #[cfg_attr(windows, path = "real/windows.rs")]
@@ -16,7 +17,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
+use simpleharness::place::Pane;
 use simpleharness::web::pages::OfChat;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
 use simpleharness::web::{Page, Web};
 use simpleharness_ui::keys::IS_A_MAC;
@@ -24,6 +27,7 @@ use simpleharness_ui::screen::until_within;
 use tempfile::TempDir;
 use url::Url;
 
+use super::adds_a_page;
 use super::site::Site;
 use crate::support::scene::CSV;
 use crate::support::screen::Screen;
@@ -75,8 +79,10 @@ impl Drop for Folder {
 }
 
 fn browser_in(folder: &Path, stage: &Stage) -> Arc<Browser> {
+  let folder = folder.to_owned();
   Arc::new(Browser::new(
-    folder.to_owned(),
+    move || Some(folder.clone()),
+    THIS_COMPUTER,
     stage.clock.clone(),
     words().clone(),
     stage.runtime(),
@@ -91,7 +97,10 @@ impl<'s> Window<'s> {
   fn on(stage: &'s Stage, browser: &Arc<Browser>) -> Self {
     let mut screen = Screen::browsing(stage, browser.clone());
     screen.open(CSV);
-    screen.click("open-browser");
+    // After a window with the same stage its tab is still open.
+    if !screen.desk.side.is_open(&Pane::Browser) {
+      screen.click("open-browser");
+    }
     Self { screen }
   }
 
@@ -262,7 +271,10 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
-fn processes_in(folder: &Path) -> usize {
+#[cfg(windows)]
+pub use system::processes_in as lines_of_processes_in;
+
+pub fn processes_in(folder: &Path) -> usize {
   system::processes_in(folder).len()
 }
 
@@ -432,7 +444,7 @@ fn browser_real_page_without_a_history_goes_nowhere() {
   window.screen.click("browser-address");
   window.screen.write(&format!("{address}/#today"));
   window.screen.key("Enter");
-  // Of an address with a place in it `lurq_browser` 0.90 does not say on a Mac that the page goes there, so nobody knows whose
+  // Of an address with a place in it `lurq_browser` 0.91 does not say on a Mac that the page goes there, so nobody knows whose
   // failure this is.
   let says = if IS_A_MAC {
     "could not be loaded"
@@ -462,7 +474,7 @@ fn browser_real_page_goes_on_until_its_tab_is_closed() {
   let mut window = Window::on(&stage, &browser);
   window.goes_to(&format!("{}/ticks", site.address()), "Ticks");
   let ticks = || site.asked().iter().filter(|asked| asked.contains("/tick?")).count();
-  window.screen.click("add-browser");
+  adds_a_page(&mut window.screen);
   window.screen.settle();
   window.goes_to(&format!("{}/fares", site.address()), "Fares");
   window.screen.click("close-browser");
@@ -581,7 +593,7 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("", false, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.90 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.91 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("?in", false, "#in"), ("", true, "#there")]);
@@ -764,7 +776,7 @@ fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 takes the Enter that ends an address for a press on the page"
+  ignore = "lurq_browser 0.91 takes the Enter that ends an address for a press on the page"
 )]
 #[test]
 fn browser_real_page_opens_no_window_by_itself() {
@@ -780,7 +792,7 @@ fn browser_real_page_opens_no_window_by_itself() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 has one press open any number of windows"
+  ignore = "lurq_browser 0.91 has one press open any number of windows"
 )]
 #[test]
 fn browser_real_press_opens_one_window() {

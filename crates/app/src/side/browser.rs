@@ -14,9 +14,8 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
-use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Stroke;
-use simpleharness_ui::pane::{Heading, pane};
+use simpleharness_ui::pane::{Sum, pane};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
 use url::Url;
@@ -26,7 +25,7 @@ use self::over::{Beside, Downloads, Over};
 use crate::desk::Desk;
 use crate::known::{OpenChat, lock};
 use crate::place::Pane;
-use crate::side::panes::{OnePaneProps, Top};
+use crate::side::panes::OnePaneProps;
 use crate::web::agent::hands::Hands;
 use crate::web::keyboard::Part;
 use crate::web::pages::{OfChat, SignInLasts, Tab};
@@ -55,7 +54,6 @@ pub fn who_is_in(page: &dyn Page) -> Who {
 
 pub struct Browser {
   desk: Desk,
-  top: Top,
   of: Arc<OfChat>,
   shown: Ref<Option<u64>>,
   opens: Arc<dyn Fn(Arc<str>) + Send + Sync>,
@@ -73,7 +71,6 @@ impl Component for Browser {
       move |address: Arc<str>| _ = desk.pages.go(&chat, of.front().get_untracked(), &address)
     };
     Self {
-      top: Top::new(&desk, &Pane::Browser),
       desk,
       of,
       shown: ctx.create_ref(None),
@@ -84,7 +81,6 @@ impl Component for Browser {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<OnePaneProps>().clone();
-    let words = Words::of(ctx);
     let (tabs, front) = (self.of.tabs().get(), self.of.front().get());
     let tab = tabs.iter().find(|tab| tab.number == front).cloned();
     let keyboard = self.of.keyboard();
@@ -105,10 +101,6 @@ impl Component for Browser {
     }
     // Only this once, or the address would take the focus again whenever somebody comes back to its tab.
     let asks_for_focus = asks_for_focus.unwrap_or_default();
-    let heading = Heading {
-      adds: Some(words.t("browser.new_page")),
-      ..self.top.heading(&props, &words.t("browser.title"), None, None)
-    };
     let of_chat = OfChatProps {
       chat: props.chat.clone(),
       of: self.of.clone(),
@@ -121,7 +113,6 @@ impl Component for Browser {
       is_only_one: tabs.len() == 1,
       lasts: tab.as_ref().map(Tab::lasts).unwrap_or_default(),
       asks_for_focus: 0,
-      left_behind: tab.as_ref().and_then(Tab::left_behind),
       page: page.clone(),
       of_chat,
     };
@@ -192,7 +183,7 @@ impl Component for Browser {
       .size(ALL, ALL)
       .ref_element(keyboard.pane().clone())
       .on_key_down(begins)
-      .child(pane(heading).below(holds))
+      .child(pane(Sum::default()).below(holds))
       .child(ends)
   }
 }
@@ -204,14 +195,6 @@ fn key_of(event: &KeyboardEvent) -> &str {
 
 fn is_plain(event: &KeyboardEvent) -> bool {
   !(event.ctrl || event.alt || event.shift || event.meta)
-}
-
-fn writes(event: &KeyboardEvent) -> bool {
-  const COMMANDS: [&str; 4] = ["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"];
-  let is_letter = event.key.chars().count() == 1 && event.ctrl == event.alt && !event.meta;
-  is_letter
-    || matches!(event.key.as_str(), "Backspace" | "Delete")
-    || COMMANDS.iter().any(|keys| Stroke::from(*keys).is(event))
 }
 
 #[derive(Clone)]
@@ -274,13 +257,12 @@ struct OnePage {
   is_refused: bool,
   is_only_one: bool,
   asks_for_focus: u64,
-  left_behind: Option<String>,
   of_chat: OfChatProps,
 }
 
 impl OnePage {
   fn has_box(&self) -> bool {
-    self.left_behind.is_some() || self.page.as_ref().is_some_and(|page| page.asks().with(Option::is_some))
+    self.page.as_ref().is_some_and(|page| page.asks().with(Option::is_some))
   }
 }
 
@@ -293,7 +275,7 @@ impl PartialEq for OnePage {
     };
     is_same
       && (self.number, self.is_refused, self.is_only_one) == (other.number, other.is_refused, other.is_only_one)
-      && (self.asks_for_focus, self.lasts, &self.left_behind) == (other.asks_for_focus, other.lasts, &other.left_behind)
+      && (self.asks_for_focus, self.lasts) == (other.asks_for_focus, other.lasts)
       && self.of_chat == other.of_chat
   }
 }
@@ -329,9 +311,7 @@ impl Component for Address {
         }
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
         (Press::Close, _) => {
-          let is_pinned = desk.side.pinned().iter().any(|open| open.pane == Pane::Browser);
-          let is_closed = desk.pages.closes_unless_it_is_used(&of_chat.chat, number, !is_pinned);
-          if is_closed && !is_pinned {
+          if desk.pages.closes_unless_it_is_used(&of_chat.chat, number, true) {
             desk.side.close(&Pane::Browser);
             desk.places.to_message_box();
           }
@@ -459,7 +439,7 @@ impl Component for Shown {
       .on_history_back(steps(|page| page.back()))
       .on_history_forward(steps(|page| page.forward()))
       .on_key_down(self.hears(&page, of))
-      .on_key_up(self.lets_go(&page, of))
+      .on_key_up(self.lets_go(of))
       .child(ctx.mount_keyed::<Downloads>("downloads", props))
       .child(over)
       .child(ends);
@@ -501,29 +481,22 @@ impl Shown {
           }
         }
         "Escape" if is_plain && is_in_view && page.leaves_full_screen() => {}
-        _ => {
-          if is_in_view && writes(&event) {
-            page.hears_typing();
-          }
-          return;
-        }
+        _ => return,
       }
       event.stop_propagation();
       event.prevent_default();
     }
   }
 
-  fn lets_go(&self, page: &Arc<dyn Page>, of: &Arc<OfChat>) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let (page, of, down) = (page.clone(), of.clone(), self.down.clone());
+  fn lets_go(&self, of: &Arc<OfChat>) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let (of, down) = (of.clone(), self.down.clone());
     move |event: KeyboardEvent| {
       let began_here = lock(&down).remove(key_of(&event));
       if !of.keyboard().is_in(Part::View) {
         return;
       }
       // Of a word of an input method nothing else is heard here.
-      if event.composing {
-        page.hears_typing();
-      } else if !began_here {
+      if !event.composing && !began_here {
         event.stop_propagation();
       }
     }
@@ -601,11 +574,6 @@ impl Component for Sight {
       let hands = page.hands().clone();
       move || of_what(&hands)
     };
-    let (turns, touches, drops) = (
-      hears(Hands::is_touched),
-      hears(Hands::is_touched),
-      hears(Hands::is_touched),
-    );
     let (presses, begins_to_touch) = (
       hears(Hands::is_pressed_or_written_in),
       hears(Hands::is_pressed_or_written_in),
@@ -614,13 +582,10 @@ impl Component for Sight {
       hears(Hands::is_pressed_or_written_in),
       hears(Hands::is_pressed_or_written_in),
     );
-    // lurq_browser knows by itself when somebody does something in the page, but tells nobody.
+    // lurq_browser says that somebody does something in the page, and not whether it leads the focus elsewhere.
     let heard = Row::new()
       .size(ALL, ALL)
       .on_mouse_down(move |_: MouseEvent| presses())
-      .on_wheel(move |_| turns())
-      .on_touch_move(move |_| touches())
-      .on_file_drop(move |_| drops())
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within {
           types();

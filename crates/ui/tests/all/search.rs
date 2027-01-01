@@ -493,6 +493,7 @@ fn search_is_closed_by_esc_and_by_a_press_beside_it() {
   stage.screen.click_at(40.0, 600.0, MouseButton::Left, 1);
   stage.screen.settle();
   assert!(!stage.open.get_untracked() && !stage.screen.is_there("search"));
+  assert_eq!(stage.screen.focus().as_deref(), Some("opens"));
   assert_eq!(stage.heard(), ["closed"]);
 }
 

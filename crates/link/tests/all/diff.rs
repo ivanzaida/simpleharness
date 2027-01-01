@@ -1,10 +1,12 @@
 //! What is expected of the samples is what git 2.56 says of them.
 
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use simpleharness_link::changes::Lines;
 use simpleharness_link::diff::{Change, Comparison, compare};
+
+use crate::work::thread_time;
 
 #[track_caller]
 fn differ(before: &str, after: &str, expected: &[(Range<usize>, Range<usize>)]) {
@@ -115,17 +117,11 @@ fn large(line: impl Fn(usize) -> String) -> String {
 
 #[track_caller]
 fn takes_no_more_than_a_second(before: &str, after: &str) -> Comparison {
-  let mut took = Vec::new();
-  // Among many other tests it can wait for its turn for longer than it works.
-  while took.len() < 3 {
-    let begun = Instant::now();
-    let comparison = compare(before, after);
-    took.push(begun.elapsed());
-    if took.last() < Some(&Duration::from_secs(1)) {
-      return comparison;
-    }
-  }
-  panic!("{took:?}");
+  let begun = thread_time();
+  let comparison = compare(before, after);
+  let took = thread_time() - begun;
+  assert!(took < Duration::from_secs(1), "{took:?}");
+  comparison
 }
 
 #[test]

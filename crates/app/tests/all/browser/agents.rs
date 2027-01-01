@@ -3,17 +3,19 @@ mod keyboard;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::ClipboardContent;
 use serde_json::json;
 use simpleharness::closing;
 use simpleharness::known::OpenChat;
 use simpleharness::place::Place;
-use simpleharness::web::agent::hands::REST;
+use simpleharness::web::agent::hands::{REST, Shared};
 use simpleharness::web::rules::Whose;
-use simpleharness::web::{Act, Missing, NotDone, Page, Spot};
+use simpleharness::web::{Act, Leaves, Missing, NotDone, Page, Spot};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Part};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
 use simpleharness_link::pages::{
-  AllowedPage, Does, Happened, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot,
+  AllowedPage, Does, Happened, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot, Within,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::turn::{Ended, ToolCall};
@@ -22,6 +24,7 @@ use simpleharness_ui::marks;
 use simpleharness_ui::presses::DOUBLE;
 use url::Url;
 
+use super::adds_a_page;
 use crate::support::conversation::{helper, who};
 use crate::support::scene::{self, CSV, HEIC, csv_server_runs};
 use crate::support::screen::Screen;
@@ -44,6 +47,7 @@ fn click(number: u64) -> Does {
   Does::Click {
     on: On::Number(number),
     twice: false,
+    within: None,
   }
 }
 
@@ -81,6 +85,7 @@ pub struct Beside<'s> {
 impl<'s> Beside<'s> {
   fn on(stage: &'s Stage) -> Self {
     let mut screen = Screen::on(stage);
+    screen.desk.side.widen(520.0, true);
     screen.open(CSV);
     screen.settle();
     Self::of(screen)
@@ -270,7 +275,6 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   page.is_called("Ferry times");
-  assert!(matches!(page.whose, Whose::AnAgents(_)));
   window.does((number, IMPORT), click(30)).unwrap();
   assert_eq!(page.take_done(), [pressed(30)]);
   window.screen.wait(LONGER_THAN_A_GLIDE);
@@ -287,10 +291,28 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
 }
 
 #[test]
+fn browser_agent_pages_of_a_chat_share_their_sign_ins() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  assert!(matches!(page.whose, Whose::OfChat(_)));
+  let (another, _) = window.shows("http://localhost:3000/", &helper("DeepSeek", "Codex", 1));
+  assert_eq!(
+    another.whose, page.whose,
+    "a helper has the sign-ins of the chat as well"
+  );
+  super::beside(&mut window.screen, "http://localhost:5000/");
+  assert_eq!(
+    stage.web().last().whose,
+    page.whose,
+    "and so has a server that you open"
+  );
+}
+
+#[test]
 fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions_the_browser() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(740, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   let code = r#"show("browser.show(")"#;
@@ -367,6 +389,7 @@ fn browser_agent_moves_its_cursor_there_before_it_presses() {
   let fills = Does::Fill {
     on: On::Number(12),
     text: "Ada".into(),
+    within: None,
   };
   window.does((number, IMPORT), fills).unwrap();
   let writes = Act::Write {
@@ -555,6 +578,7 @@ fn browser_agent_does_nothing_more_of_a_fill_that_is_taken_over_in_the_middle() 
   let fill = Does::Fill {
     on: On::Number(12),
     text: "Ada".into(),
+    within: None,
   };
   page.pauses(true);
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), fill);
@@ -586,7 +610,8 @@ fn browser_agent_asks_the_person_in_the_page() {
     let screen = &mut window.screen;
     assert!(screen.is_there("browser-asks") && !screen.is_there("browser-agent"));
     assert!(screen.shows(
-      "harbour-office.example. Codex sees this page once you are done. The sign-in is forgotten when you close the page."
+      "harbour-office.example. Codex sees this page once you are done. The sign-in is kept for \
+       all such pages of this chat, until you delete the chat."
     ));
     assert!(screen.shows("Waiting") && screen.shows("for you in the browser"));
     assert!(screen.shows("Codex waits for you in the browser"), "{}", screen.texts());
@@ -623,6 +648,51 @@ fn browser_agent_asks_the_person_in_the_page() {
 }
 
 #[test]
+fn browser_agent_lets_what_it_asks_be_copied() {
+  let stage = codex_works_with(OFFICE);
+  let (mut window, _, number) = Beside::with_a_page_of_codex(&stage, OFFICE);
+  window.asks_the_person((number, OFFICE), WORDS);
+  let screen = &mut window.screen;
+  let copies = |screen: &mut Screen<'_>, from: (f32, f32), to: (f32, f32)| {
+    screen.paste(ClipboardContent::text("nothing yet"));
+    screen.drag(from, to);
+    screen.key("Ctrl+C");
+    screen.copied().expect("the clipboard has a text")
+  };
+  let below = screen.ids("step-").into_iter().find(|id| id.ends_with("-asks"));
+  let below = below.expect("the words stand below the step");
+  for id in [&*below, "browser-asks-words"] {
+    let all = screen.bounds(id);
+    let (from, end) = (
+      (all.x + 1.0, all.y + 8.0),
+      (all.x + all.width - 1.0, all.y + all.height - 1.0),
+    );
+    assert_eq!(copies(screen, from, end), WORDS, "{id}");
+    let part = copies(screen, from, (all.x + 120.0, from.1));
+    assert!(
+      part.len() > 3 && part.len() < WORDS.len() && WORDS.starts_with(&part),
+      "{id}: {part:?}"
+    );
+  }
+
+  let reply = screen.ids("reply-").pop().expect("there is a reply above");
+  let (above, words) = (screen.bounds(&reply), screen.bounds(&below));
+  let end = (words.x + words.width - 1.0, words.y + words.height - 1.0);
+  let copied = copies(screen, (above.x + 1.0, above.y + 10.0), end);
+  assert!(
+    copied.starts_with("The server is running") && copied.ends_with(WORDS),
+    "{copied:?}"
+  );
+
+  screen.desk.side.close(&simpleharness::place::Pane::Browser);
+  screen.settle();
+  assert!(!screen.is_there("browser-page"));
+  screen.click(below.trim_end_matches("-asks"));
+  screen.settle();
+  assert!(screen.is_there("browser-page"));
+}
+
+#[test]
 fn browser_agent_can_be_answered_with_the_keyboard_alone() {
   let stage = codex_works_with(OFFICE);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, OFFICE);
@@ -654,6 +724,7 @@ fn browser_agent_asks_at_the_site_where_the_page_is() {
   let elsewhere = WhyNot::Elsewhere {
     address: url("https://login.example/?state=1"),
     by_way_of: Vec::new(),
+    left: None,
   };
   assert_eq!(window.answers(call), Err(elsewhere));
   let (call, _) = window.asks_the_person((number, "https://login.example"), WORDS);
@@ -673,6 +744,7 @@ fn browser_agent_does_nothing_at_another_site_than_the_allowed_one() {
   let elsewhere = |by_way_of: &[&str]| WhyNot::Elsewhere {
     address: url(other),
     by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
   };
   assert_eq!(
     window.does((number, IMPORT), click(3)),
@@ -685,14 +757,28 @@ fn browser_agent_does_nothing_at_another_site_than_the_allowed_one() {
   let now = done(window.does((number, other), click(3)));
   assert_eq!((&*now.title, &*now.by_way_of), ("Admin", &[][..]));
   window.screen.click("played-page");
+  page.is_led_by_the_person_to("https://far.example/");
+  page.is_led_by_the_person_to(IMPORT);
+  let is_at_the_import = |by_way_of: &[&str]| WhyNot::Elsewhere {
+    address: url(IMPORT),
+    by_way_of: by_way_of.iter().map(|site| (*site).to_owned()).collect(),
+    left: None,
+  };
+  assert_eq!(
+    window.does((number, other), look()),
+    Err(is_at_the_import(&[])),
+    "a link that they have pressed"
+  );
+
+  page.goes_by_itself_to(other);
+  window.does((number, other), look()).unwrap();
+  window.screen.click("played-page");
   page.goes_by_itself_to("https://far.example/");
   page.goes_by_itself_to(IMPORT);
   assert_eq!(
     window.does((number, other), look()),
-    Err(WhyNot::Elsewhere {
-      address: url(IMPORT),
-      by_way_of: Vec::new()
-    })
+    Err(is_at_the_import(&["https://far.example"])),
+    "a press that leads nowhere"
   );
 
   let gone = window.asks(&who("Codex"), Some((number, IMPORT)), click(4));
@@ -717,6 +803,7 @@ fn browser_agent_is_told_of_the_way_also_if_the_person_has_touched_the_page_sinc
   let elsewhere = WhyNot::Elsewhere {
     address: url(OTHER),
     by_way_of: vec!["https://login.example".into()],
+    left: None,
   };
   assert_eq!(window.does((number, IMPORT), look()), Err(elsewhere.clone()));
 
@@ -858,6 +945,178 @@ fn browser_agent_says_why_nothing_was_done() {
 }
 
 #[test]
+fn browser_agent_tries_for_as_long_as_the_script_wants() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let all = |within: u64| {
+    let within = Some(Within::new(within));
+    let on = || On::Number(3);
+    [
+      Does::Click {
+        on: on(),
+        twice: false,
+        within,
+      },
+      Does::Fill {
+        on: on(),
+        text: "Ada".into(),
+        within,
+      },
+      Does::Press {
+        on: Some(on()),
+        keys: "Enter".into(),
+        within,
+      },
+      Does::Choose {
+        on: on(),
+        choice: "Blue".into(),
+        within,
+      },
+    ]
+  };
+  let covered = || Some(NotDone::NotYet("It is covered.".into()));
+  let is_covered = Err(WhyNot::Failed("It is covered.".into()));
+  page.finds_nothing(covered());
+  for within in [1_000, 15_000] {
+    for does in all(within) {
+      let began = stage.clock.passed();
+      assert_eq!(window.does((number, IMPORT), does.clone()), is_covered);
+      let passed = stage.clock.passed() - began;
+      let within = Duration::from_millis(within);
+      assert!(
+        (within..within + Duration::from_secs(1)).contains(&passed),
+        "{does:?}: {passed:?}"
+      );
+    }
+  }
+
+  for does in all(15_000) {
+    page.finds_nothing(covered());
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), does.clone());
+    window.screen.wait(Duration::from_secs(10));
+    window.has_no_answer(call);
+    window.screen.click("browser-take-over");
+    window.screen.wait(Duration::from_secs(1));
+    window.waits_for_the_person(call);
+    window.screen.wait(Duration::from_secs(100));
+    window.has_no_answer(call);
+    window.screen.click("browser-take-over");
+    window.screen.wait(Duration::from_secs(1));
+    window.has_no_answer(call);
+    page.finds_nothing(None);
+    done(window.answers(call));
+  }
+}
+
+#[test]
+fn browser_agent_has_only_the_time_that_is_left_after_a_change_of_the_site() {
+  const OTHER: &str = "http://localhost:9000/admin";
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let left_of = |answer: PageAnswer| match answer {
+    Err(WhyNot::Elsewhere { left, .. }) => u64::from(left.unwrap()),
+    other => panic!("{other:?}"),
+  };
+  let within = |left: u64| Does::Click {
+    on: On::Number(3),
+    twice: false,
+    within: Some(Within { left, runs: true }),
+  };
+  let covered = || Some(NotDone::NotYet("It is covered.".into()));
+  page.finds_nothing(covered());
+  let call = window.asks(&who("Codex"), Some((number, IMPORT)), click(3));
+  window.has_no_answer(call);
+  window.screen.wait(Duration::from_secs(1));
+  window.has_no_answer(call);
+  window.screen.click("browser-take-over");
+  window.screen.wait(Duration::from_secs(1));
+  window.waits_for_the_person(call);
+  window.screen.wait(Duration::from_secs(100));
+  window.screen.click("browser-take-over");
+  window.screen.wait(Duration::from_secs(1));
+  window.has_no_answer(call);
+  page.goes_by_itself_to(OTHER);
+  let left = left_of(window.answers(call));
+  assert!((1..=3_500).contains(&left), "{left}");
+
+  let began = stage.clock.passed();
+  let is_covered = Err(WhyNot::Failed("It is covered.".into()));
+  assert_eq!(window.does((number, OTHER), within(left)), is_covered);
+  let passed = stage.clock.passed() - began;
+  assert!(passed < Duration::from_millis(left + 1_000), "{passed:?}");
+
+  let call = window.asks(&who("Codex"), Some((number, OTHER)), within(2_000));
+  window.has_no_answer(call);
+  window.screen.wait(Duration::from_secs(1));
+  page.finds_nothing(None);
+  done(window.answers(call));
+  assert_eq!(page.take_done(), [pressed(3)]);
+
+  let waits = Does::WaitForText {
+    text: "Saved".into(),
+    is_there: true,
+    within: 5_000,
+  };
+  let call = window.asks(&who("Codex"), Some((number, OTHER)), waits);
+  window.has_no_answer(call);
+  window.screen.wait(Duration::from_secs(4));
+  page.goes_by_itself_to(IMPORT);
+  let left = left_of(window.answers(call));
+  assert!((1..=1_000).contains(&left), "{left}");
+}
+
+#[test]
+fn browser_agent_does_nothing_that_came_too_late_behind_another_agent() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let runs = Does::Click {
+    on: On::Number(3),
+    twice: false,
+    within: Some(Within {
+      left: 2_000,
+      runs: true,
+    }),
+  };
+  let covered = "It is covered.";
+  for (does, why) in [(click(3), WhyNot::Failed(covered.into())), (runs, WhyNot::TooLate)] {
+    let has_failed_before = why != WhyNot::TooLate;
+    let begins = |window: &mut Beside<'_>| {
+      let call = window.asks(&who("Codex"), Some((number, IMPORT)), does.clone());
+      window.has_no_answer(call);
+      call
+    };
+    let mut late = None;
+    if has_failed_before {
+      page.finds_nothing(Some(NotDone::NotYet(covered.into())));
+      late = Some(begins(&mut window));
+      page.finds_nothing(None);
+    }
+    page.pauses(true);
+    let other = window.asks(
+      &helper("Codex", "Codex", 1),
+      Some((number, IMPORT)),
+      Does::Press {
+        on: None,
+        keys: "a".into(),
+        within: None,
+      },
+    );
+    window.has_no_answer(other);
+    let late = late.unwrap_or_else(|| begins(&mut window));
+    window.screen.wait(Duration::from_secs(6));
+    window.has_no_answer(late);
+    page.pauses(false);
+    done(window.answers(other));
+    assert_eq!(window.answers(late), Err(why));
+    let key = Act::Key {
+      on: None,
+      keys: "a".into(),
+    };
+    assert_eq!(page.take_done(), [key]);
+  }
+}
+
+#[test]
 fn browser_agent_gives_up_what_nobody_waits_for() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
@@ -967,6 +1226,135 @@ fn browser_agent_is_not_told_of_a_page_that_is_only_yours() {
 }
 
 #[test]
+fn browser_agent_leaves_a_page_only_for_its_own_site_and_when_nobody_uses_it() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let goes_to = |address: &str| Does::GoTo {
+    address: address.into(),
+    within: None,
+  };
+  for (address, whole) in [
+    ("/fares?day=1", "http://localhost:8080/fares?day=1"),
+    ("#rows", "http://localhost:8080/import#rows"),
+    ("http://localhost:8080", "http://localhost:8080/"),
+  ] {
+    done(window.does((number, IMPORT), goes_to(address)));
+    assert_eq!(page.take_done(), [Act::Leave(Leaves::To(url(whole)))]);
+  }
+  for other in ["http://localhost:9000/", "https://localhost:8080/", "//far.example/"] {
+    let answer = window.does((number, IMPORT), goes_to(other));
+    assert!(
+      matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("`browser.show`")),
+      "{other}: {answer:?}"
+    );
+  }
+  assert_eq!(page.take_done(), []);
+
+  for (does, leaves) in [
+    (Does::GoBack { within: None }, Leaves::Back),
+    (Does::GoForward { within: None }, Leaves::Forward),
+  ] {
+    page.is_pressed_by_the_person();
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), does);
+    window.waits_for_the_person(call);
+    assert_eq!(page.take_done(), []);
+    window.screen.wait(REST);
+    done(window.answers(call));
+    assert_eq!(page.take_done(), [Act::Leave(leaves)]);
+  }
+
+  page.is_missing(Missing::NoAnswer);
+  done(window.does((number, IMPORT), Does::GoBack { within: None }));
+  assert_eq!(page.take_done(), [Act::Leave(Leaves::Back)]);
+  page.is_missing(Missing::NoBrowser);
+  let answer = window.does((number, IMPORT), Does::GoBack { within: None });
+  assert!(matches!(answer, Err(WhyNot::Failed(_))), "{answer:?}");
+  assert_eq!(page.take_done(), []);
+}
+
+#[test]
+fn browser_agent_waits_for_a_page_that_takes_long_to_come() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let goes = Does::GoTo {
+    address: "/fares".into(),
+    within: Some(Within::new(3_000)),
+  };
+  page.is_loading(true);
+  let began = stage.clock.passed();
+  let answer = window.does((number, IMPORT), goes.clone());
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  assert!(stage.clock.passed() - began >= Duration::from_secs(3));
+  assert_eq!(page.take_done().len(), 1, "it is not sent there a second time");
+
+  // Its time goes on also while the page has not come to rest once.
+  page.stirs(true);
+  let began = stage.clock.passed();
+  let answer = window.does((number, IMPORT), goes.clone());
+  assert!(
+    matches!(&answer, Err(WhyNot::Failed(why)) if why.contains("has not come yet")),
+    "{answer:?}"
+  );
+  let passed = stage.clock.passed() - began;
+  assert!(
+    (Duration::from_secs(3)..Duration::from_secs(5)).contains(&passed),
+    "{passed:?}"
+  );
+  page.stirs(false);
+  page.take_done();
+
+  let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
+  window.screen.until("it is sent there", |screen| {
+    screen.wait(Duration::from_millis(20));
+    page.take_done().len() == 1
+  });
+  window.has_no_answer(call);
+  page.goes_by_itself_to("http://localhost:8080/fares");
+  page.is_loading(false);
+  assert_eq!(done(window.answers(call)).address, url("http://localhost:8080/fares"));
+}
+
+#[test]
+fn browser_agent_leads_no_page_of_yours_away_by_what_comes_after_the_call() {
+  let own = "http://localhost:8080";
+  for ends in ["takes over", "keeps it", "is given up"] {
+    let stage = codex_works_with(IMPORT);
+    let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+    page.hands().shares(Shared::OnlyAt(own.into()));
+    page.is_loading(true);
+    let goes = Does::GoTo {
+      address: "/sign-in".into(),
+      within: None,
+    };
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), goes);
+    window.screen.until("it is sent there", |screen| {
+      screen.wait(Duration::from_millis(20));
+      !page.take_done().is_empty()
+    });
+    match ends {
+      "takes over" => page.hands().takes_over(true),
+      "keeps it" => page.hands().shares(Shared::Not),
+      _ => {
+        stage.tells(&News::LeavePage(call));
+        window.screen.until("it is given up", |_| !page.hands().is_acting());
+      }
+    }
+    page.goes_by_itself_to("http://localhost:8080/sign-in/2");
+    page.goes_by_itself_to(OFFICE);
+    let at = page.address().get_untracked();
+    assert_eq!(at, "http://localhost:8080/sign-in/2", "{ends}");
+    assert_eq!(page.hands().is_shared(), ends != "keeps it", "{ends}");
+    // Now it is the person who goes there.
+    page.goes_by_itself_to(OFFICE);
+    assert_eq!(page.address().get_untracked(), OFFICE, "{ends}");
+    assert!(!page.hands().is_shared(), "{ends}");
+  }
+}
+
+#[test]
 fn browser_agent_is_put_out_by_the_switch_in_the_middle_of_an_act() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
@@ -1070,7 +1458,7 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
 fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(740, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   assert!(!window.screen.is_there("browser-page"));
@@ -1094,10 +1482,39 @@ fn browser_agent_does_not_lay_a_page_over_the_chat_in_a_narrow_window() {
 }
 
 #[test]
+fn browser_agent_page_takes_the_place_of_a_change_that_nobody_has_to_decide_about() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  let text = |text: &str| Some(Part::Whole(text.to_owned()));
+  let approval = Approval {
+    call: ToolCall {
+      id: "e1".to_owned(),
+      tool: "edit_file".to_owned(),
+      arguments: json!({ "path": "src/a.rs" }),
+    },
+    needs: Vec::new(),
+    changes: vec![FileChange {
+      path: "src/a.rs".to_owned(),
+      before: text("a"),
+      after: text("b"),
+    }],
+    offers: Vec::new(),
+  };
+  let question = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::Approval(approval)));
+  window.screen.awaits_id("close-proposed");
+  let allow = Reply::Decision(Decision::Allow { offer: None });
+  stage.chat(CSV, |chat| chat.answered(question, allow));
+  window.screen.settle();
+  assert!(window.screen.is_there("close-proposed"));
+  window.shows(IMPORT, &who("Codex"));
+  assert!(window.screen.is_there("browser-page") && !window.screen.is_there("proposed-file-0"));
+}
+
+#[test]
 fn browser_agent_page_is_reached_from_its_own_row_while_a_list_of_steps_is_open() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
-  window.screen.resize(900, 900);
+  window.screen.resize(740, 900);
   window.screen.settle();
   window.shows(IMPORT, &who("Codex"));
   stage.chat(CSV, |chat| {
@@ -1302,7 +1719,7 @@ fn browser_agent_box_stays_over_its_page_when_an_agent_opens_another_one() {
 fn browser_agent_box_goes_when_the_person_turns_to_another_page() {
   type Turns = fn(&mut Beside<'_>);
   let ways: [(Turns, &str); 2] = [
-    (|window| window.screen.click("add-browser"), "browser-address"),
+    (|window| adds_a_page(&mut window.screen), "browser-address"),
     (
       |window| super::beside(&mut window.screen, "http://localhost:3000/"),
       "message-text",
