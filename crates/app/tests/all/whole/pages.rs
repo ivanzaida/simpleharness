@@ -42,14 +42,16 @@ fn whole_agent_works_in_a_page_that_the_person_takes_over_answers_in_and_closes(
     window.wait(DOUBLE);
     window.says("pane");
     window.awaits_in("browser-asks", ASKS);
-    window.press("close-browser");
+    let tabs = window.ids("tab-page-");
+    let its_own = tabs.last().expect("its page has a tab");
+    window.press(&its_own.replacen("tab-", "close-", 1));
     window.awaits_in("browser-in-use", "is using this page.");
     window.press("browser-close-anyway");
     window.awaits_the_end();
     let closed = window.last_with_text("step-", "Used the browser");
     window.press(&closed);
     window.awaits(CLOSED);
-    assert!(!window.is_there("browser-page"));
+    assert!(!window.is_there(its_own));
     assert_eq!(web.pages().len(), 1, "the one that nobody uses stays");
   });
 }

@@ -37,6 +37,7 @@ fn tab(at: usize) -> Tab {
     symbol: "file-diff",
     name: NAMES[at].into(),
     whole: None,
+    keeps_ctrl_enter: false,
   }
 }
 
@@ -242,6 +243,20 @@ fn pane_tabs_never_lose_the_focus_with_a_tab() {
   }
   screen.key("Delete");
   assert_eq!(now.get_untracked().tabs.len(), 5);
+}
+
+#[test]
+fn pane_tabs_close_only_one_for_a_key_that_is_held() {
+  let (mut screen, now) = works(900, &[0, 1, 2], 0);
+  screen.key("Tab");
+  for left in [2, 1] {
+    for _ in 0..3 {
+      screen.hold_key("Delete");
+      screen.settle();
+    }
+    screen.let_go_of("Delete");
+    assert_eq!(now.get_untracked().tabs.len(), left);
+  }
 }
 
 #[test]

@@ -14,10 +14,9 @@ use lurq::ui::{ButtonPart, ButtonSize, Recipe};
 
 use super::choices::Choice;
 use super::{ALL, in_one_line, line};
-use crate::browser::that_fit;
 use crate::controls::{Tipped, focus, icon_button, plain, symbol, tip};
 use crate::i18n::Words;
-use crate::keys::Keys;
+use crate::keys::{Keys, Stroke};
 use crate::menu::{Handle, item, menu};
 use crate::rows::{Tip, cut};
 use crate::signals::set;
@@ -38,6 +37,8 @@ pub struct Tab {
   pub symbol: &'static str,
   pub name: Arc<str>,
   pub whole: Option<Arc<str>>,
+  /// Else it goes on to the chat, and allows what waits there.
+  pub keeps_ctrl_enter: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,6 +267,26 @@ impl Component for Drawn {
   }
 }
 
+fn that_fit(widths: &[f32], front: usize, room: f32, more: f32) -> Vec<usize> {
+  let gap = Space::Xs.px();
+  let needs = |these: &[usize]| these.iter().map(|at| widths[*at] + gap).sum::<f32>() - gap;
+  let all: Vec<usize> = (0..widths.len()).collect();
+  if needs(&all) <= room {
+    return all;
+  }
+  let room = room - more - gap;
+  let mut shown = vec![front];
+  for at in all.into_iter().filter(|at| *at != front) {
+    shown.push(at);
+    if needs(&shown) > room {
+      shown.pop();
+      break;
+    }
+  }
+  shown.sort_unstable();
+  shown
+}
+
 fn tells_where_the_focus_is(row: Row, focus_is_in: &FocusIsIn, key: &Arc<str>) -> Row {
   let [comes, goes] = [(); 2].map(|()| (focus_is_in.clone(), key.clone()));
   row
@@ -313,6 +334,7 @@ impl Component for OneTab {
         key,
         symbol: sign,
         whole,
+        keeps_ctrl_enter,
         ..
       },
       name,
@@ -351,6 +373,7 @@ impl Component for OneTab {
       move || on_press(Press::CloseTab(key.clone()))
     };
     let closes_by_key = closes.clone();
+    let ctrl_enter = Stroke::from("Ctrl+Enter");
     let tab = components::Button::empty()
       .id(id.clone())
       .ref_element(place)
@@ -375,9 +398,16 @@ impl Component for OneTab {
       .on_mouse_click(MouseButton::Middle, move |_: MouseEvent| closes())
       .on_key_down(move |event: KeyboardEvent| {
         // It hears every key of the window.
-        if event.focus_within && event.key == "Delete" {
+        if !event.focus_within {
+          return;
+        }
+        let is_delete = event.key == "Delete";
+        if is_delete || (keeps_ctrl_enter && ctrl_enter.is(&event)) {
           event.stop_propagation();
           event.prevent_default();
+        }
+        // The focus goes on to the next tab, and a key that is held would close that as well.
+        if is_delete && !event.repeat {
           closes_by_key();
         }
       })
