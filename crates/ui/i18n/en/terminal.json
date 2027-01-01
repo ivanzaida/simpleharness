@@ -1,0 +1,35 @@
+{
+  "above": {
+    "agents": "You and agents",
+    "to_background": "Run in background",
+    "to_background_says": "You can read it there and stop it, but not type into it."
+  },
+  "close": {
+    "background": "Close and run in background",
+    "end": "Close and end it",
+    "end_several": "Close and end them",
+    "keep": "Keep open",
+    "maybe": "Something may still be running. Closing the terminal ends it.",
+    "one": "{{program}} is still running. Closing the terminal ends it.",
+    "several": {
+      "one": "{{count}} program is still running. Closing the terminal ends it.",
+      "other": "{{count}} programs are still running. Closing the terminal ends them."
+    }
+  },
+  "screen": "Terminal",
+  "strips": {
+    "agent_types": "{{agent}} is typing here",
+    "agents": "Agents",
+    "agents_cannot_type": "{{agents}} can’t type here",
+    "ended": "The shell has ended",
+    "ended_with_code": "{{ended}} with code {{code}}",
+    "folder_gone": "The folder is gone",
+    "give_back": "Give back",
+    "not_started": "The shell did not start",
+    "open": "Open in terminal",
+    "start_again": "Start again",
+    "take_over": "Take over",
+    "you": "You",
+    "you_cannot_type": "{{you}} can’t type here"
+  }
+}

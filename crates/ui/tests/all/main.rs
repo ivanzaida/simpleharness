@@ -49,6 +49,7 @@ mod servers;
 mod settings_sidebar;
 mod sidebar;
 mod symbols;
+mod terminal;
 mod time_list;
 mod title_bar;
 mod to_the_end;
