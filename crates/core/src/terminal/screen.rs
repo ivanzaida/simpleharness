@@ -424,21 +424,27 @@ impl Screen {
       self.fit(size);
       return self.feed(&held);
     };
-    self.feed(&held[..begins]);
+    let Beginning { at, top, scrolled } = begins;
+    self.feed(&held[..at]);
     self.fit(size);
     match self.has_second_screen() {
-      true => self.feed(&held[begins..ends]),
-      false => self.repaint(&held[begins..ends]),
+      true => self.feed(&held[at..ends]),
+      false => {
+        if held[at..].starts_with(HIDES_CURSOR) {
+          self.feed(HIDES_CURSOR);
+        }
+        self.repaint(&held[top..ends], scrolled);
+      }
     }
     self.feed(&held[ends..]);
   }
 
   /// The console wraps its screen anew as we do, but it knows no line above that, so the two do not begin at the same one. Here ours
   /// moves until they do. What it has printed again stands there already then, and only what differs is taken.
-  fn repaint(&mut self, painted: &[u8]) {
+  fn repaint(&mut self, painted: &[u8], scrolled: i32) {
     let mut theirs = Screen::new(self.size);
     theirs.parser.advance(&mut theirs.term, painted);
-    let (moved, same) = self.best_fit(&theirs);
+    let (moved, same) = self.best_fit(&theirs, scrolled);
     self.move_by(moved);
     // The console has lost the beginning of the first line and how each was wrapped, and we have not.
     let grid = self.term.grid();
@@ -451,7 +457,7 @@ impl Screen {
   }
 
   /// By how much ours has to move, and which of its rows it keeps then.
-  fn best_fit(&self, theirs: &Self) -> (i32, Vec<i32>) {
+  fn best_fit(&self, theirs: &Self, scrolled: i32) -> (i32, Vec<i32>) {
     let rows = i32::from(self.size.rows);
     let above = -(self.term.grid().history_size() as i32);
     let trimmed = |screen: &Self, row: i32| {
@@ -466,8 +472,9 @@ impl Screen {
     // Where a wide letter goes to the next row, the console leaves a blank that is no part of the line.
     let their_cut = their_rows[..cut as usize].concat().replace(' ', "");
     let by_cursor = self.term.grid().cursor.point.line.0 - theirs.term.grid().cursor.point.line.0;
+    let likely = by_cursor + scrolled.min(rows);
     let first = by_cursor.saturating_sub(rows).max(above);
-    let ours: Vec<_> = (first..by_cursor + 2 * rows).map(|row| trimmed(self, row)).collect();
+    let ours: Vec<_> = (first..likely + 2 * rows).map(|row| trimmed(self, row)).collect();
     let our = |row: i32| ours.get(usize::try_from(row - first).ok()?);
     let has_end = |moved: i32| {
       let line = moved + cut - 1;
@@ -483,12 +490,12 @@ impl Screen {
       };
       (0..rows).filter(is_same).collect()
     };
-    let places = (first..by_cursor + rows).filter(|moved| *moved >= above);
+    let places = (first..likely + rows).filter(|moved| *moved >= above);
     let fits = places.map(|moved| (moved, same(moved)));
-    // Where nothing tells them apart, such as with empty lines, the cursor does.
+    // Where nothing tells them apart, such as with empty lines, the cursor and the way the console has gone do.
     let best = fits.max_by_key(|(moved, same)| {
       let with_text = same.iter().filter(|row| !their_rows[**row as usize].is_empty());
-      (with_text.count(), same.len(), -(moved - by_cursor).abs())
+      (with_text.count(), same.len(), -(moved - likely).abs())
     });
     let (moved, mut same) = best.unwrap_or_default();
     let has_end = has_end(moved);
@@ -780,27 +787,41 @@ fn modes(mode: &TermMode) -> Modes {
   }
 }
 
-/// `ESC [ ? 25 l` and a size can come before the way to the top, and belong to it.
-fn beginning_of_repaint(held: &[u8]) -> Option<usize> {
+struct Beginning {
+  at: usize,
+  top: usize,
+  scrolled: i32,
+}
+
+/// The cursor is hidden first, a size can come, and then the lines by which the screen has moved on since the new size.
+fn beginning_of_repaint(held: &[u8]) -> Option<Beginning> {
   let top = find(held, TO_THE_TOP)?;
-  let mut begins = top;
-  if let Some(size) = rfind(&held[..begins], b"\x1b[8;")
-    && held[size + 4..begins].last() == Some(&b't')
-    && held[size + 4..begins - 1]
-      .iter()
-      .all(|byte| matches!(byte, b'0'..=b'9' | b';'))
-  {
-    begins = size;
-  }
-  if held[..begins].ends_with(HIDES_CURSOR) {
-    begins -= HIDES_CURSOR.len();
-  }
-  Some(begins)
+  let begins = |at: usize| {
+    let mut before = &held[at..top];
+    before = before.strip_prefix(HIDES_CURSOR).unwrap_or(before);
+    let mut scrolled = 0;
+    while let Some((first, rest)) = before.split_first() {
+      before = match first {
+        b'\n' => {
+          scrolled += 1;
+          rest
+        }
+        b'\r' => rest,
+        _ => {
+          let code = before.strip_prefix(b"\x1b[")?;
+          let end = code.iter().position(|byte| !matches!(byte, b'0'..=b'9' | b';'))?;
+          matches!(code[end], b't' | b'H').then_some(&code[end + 1..])?
+        }
+      };
+    }
+    Some(Beginning { at, top, scrolled })
+  };
+  (0..=top).filter(|at| held[*at] == b'\x1b').find_map(begins)
 }
 
 /// Only if it says so itself: without a cursor that is seen there is no mark at its end.
 fn end_of_repaint(held: &[u8]) -> Option<usize> {
-  let begins = beginning_of_repaint(held)?;
+  let begins = beginning_of_repaint(held)?.at;
   held[begins..].starts_with(HIDES_CURSOR).then_some(())?;
   Some(begins + find(&held[begins..], SHOWS_CURSOR)? + SHOWS_CURSOR.len())
 }
@@ -816,8 +837,4 @@ fn whole_letters(bytes: &[u8]) -> usize {
 
 fn find(bytes: &[u8], sought: &[u8]) -> Option<usize> {
   bytes.windows(sought.len()).position(|part| part == sought)
-}
-
-fn rfind(bytes: &[u8], sought: &[u8]) -> Option<usize> {
-  bytes.windows(sought.len()).rposition(|part| part == sought)
 }

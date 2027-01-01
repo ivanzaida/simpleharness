@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use serde::Deserialize;
 use simpleharness_core::terminal::screen::Screen;
 use simpleharness_link::terminal::{
@@ -142,6 +144,31 @@ fn terminal_takes_what_has_changed_while_the_console_printed_again() {
   let is_reversed = |row: usize| view.rows[row].1.pieces[0].ink.reversed;
   assert!(!is_reversed(0) && is_reversed(1));
   assert_eq!(text(&view.rows[2].1), "> x");
+}
+
+/// Something is printed between the new size and the screen that the console prints for it.
+#[test]
+fn terminal_loses_no_line_that_goes_up_while_the_console_prints_again() {
+  let printed = |lines: RangeInclusive<u32>| lines.map(|number| format!("line {number}"));
+  for more in [1, 4, 9, 12] {
+    let mut screen = Screen::new(SIZE);
+    screen.print(printed(1..=60).collect::<Vec<_>>().join("\r\n").as_bytes());
+    screen.resize(Size { columns: 20, rows: 9 }, true);
+    let last = 60 + more;
+    let rows: Vec<_> = printed(last - 8..=last).map(|line| format!("{line}\x1b[K")).collect();
+    let scrolls = "\n".repeat(more as usize);
+    let rows = rows.join("\r\n");
+    screen.print(format!("\x1b[?25l\x1b[8;9;20t\x1b[9;1H{scrolls}\x1b[H{rows}\x1b[?25h").as_bytes());
+    assert!(!screen.is_waiting());
+    // The console tells nobody what has come and gone again meanwhile.
+    let never_told = 61..=last - 9;
+    let all = (1..=last).filter(|number| !never_told.contains(number));
+    assert_eq!(
+      everything(&mut screen),
+      all.map(|number| format!("line {number}")).collect::<Vec<_>>(),
+      "{more}"
+    );
+  }
 }
 
 #[test]

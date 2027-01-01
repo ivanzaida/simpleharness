@@ -153,6 +153,9 @@ What was learned for the runner:
   the place where its rows are the same as ours, moves ours there and takes only the rows that differ. The first line can have lost its
   beginning there and has not here, and a blank can stand where a letter of two cells did not fit. Recordings of a real console hold this,
   with ten widths and with few rows and many in turn.
+- What is printed between the new size and that screen is not told by itself: the console moves on by so many lines, `ESC[9;1H` and a `\n` for
+  each, and then prints only what stands there in the end. If that is more than a whole screen, the lines between are lost, and nobody can
+  know them.
 - `NtQueryInformationProcess` with class 49 gives the console of any process. Only if the lowest bit is set is the number that of the console:
   a process in its first moment, and one with a window for good, has the number of its starter there instead, and that can be ourselves.
 - A program that is started in a group of its own ignores Ctrl+C, and so does all that it starts. The runner takes that back for itself before
