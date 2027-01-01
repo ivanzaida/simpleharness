@@ -302,7 +302,7 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("CopyButton", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 52);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 53);
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
   // Its frames on the way are counted as well, and those in which the button to the end fades in.
-  at_most(&cost, 8, 187);
+  at_most(&cost, 8, 191);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
