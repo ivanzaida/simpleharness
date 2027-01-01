@@ -19,10 +19,8 @@ impl Seat {
     if (order.helper.is_some() || names_account) && same && effort.is_none() {
       effort.clone_from(&self.effort);
     }
-    let validate = model.is_some()
-      || effort.is_some()
-      || names_account
-      || (self.model.is_some() && order.helper.is_some());
+    let validate =
+      model.is_some() || effort.is_some() || names_account || (self.model.is_some() && order.helper.is_some());
     let mut from_list = None;
     if self.model.is_none() && model.is_none() {
       match ModelDefault::of(self.listing.as_ref().map(|list| &list.kind)) {
