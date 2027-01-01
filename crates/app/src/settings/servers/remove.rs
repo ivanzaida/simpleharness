@@ -16,6 +16,7 @@ use simpleharness_ui::words::in_one_line;
 use url::{Position, Url};
 
 use crate::command_line;
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Known, SignInTo};
@@ -127,6 +128,12 @@ impl Component for RemoveServer {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let RemoveServerProps { opened, server } = ctx.props::<RemoveServerProps>().clone();
     let words = Words::of(ctx);
+    let title = names::title(
+      &words,
+      &self.desk,
+      "servers.remove.title",
+      "computers.dialogs.remove_server",
+    );
     let (is_busy, refusal) = (self.removes.is_busy(), self.removes.refused());
     let going = self.going.get();
     let shown = going.as_ref().map(|going| card().child(going.row(&server, &words)));
@@ -143,7 +150,7 @@ impl Component for RemoveServer {
         .disabled(is_busy)
         .on_click(presses.once("cancel", move || dialogs.close(&opened)))
     };
-    question(ctx, &opened, &words.t("servers.remove.title"))
+    question(ctx, &opened, &title)
       .id("remove-server")
       .child(
         come_and_go("body")

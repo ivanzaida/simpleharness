@@ -12,6 +12,7 @@ use simpleharness_core::worktrees::git::GitError;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Obstacle, Stand, Unfiltered, Worktrees as Possible};
 
+use super::origin::origin;
 use super::possible;
 use crate::support::files::{junction, to_be_run};
 use crate::support::repository::{Desk, commit, git, git_says, top, write};
@@ -139,6 +140,34 @@ async fn worktree_runs_nothing_of_the_repository() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn origin_is_read_without_running_anything_of_the_repository() {
+  let desk = Desk::new().await;
+  let lure = Lure::lay(&desk);
+  git(
+    &desk.project,
+    &["remote", "add", "origin", "https://github.com/kim/app"],
+  );
+  for (name, value) in [
+    ("include.path", "more"),
+    ("remote.origin.uploadpack", "sh -c evil"),
+    ("remote.origin.vcs", "ext"),
+  ] {
+    git(&desk.project, &["config", name, value]);
+  }
+  let more = "[remote \"origin\"]\n\turl = https://github.com/somebody/else\n";
+  fs::write(desk.project.join(".git/more"), more).unwrap();
+  lure.ran();
+  let found = origin(&desk, &desk.project).await.unwrap().unwrap();
+  assert_eq!(found.address, "github.com/kim/app");
+  assert_eq!(lure.ran(), Vec::<String>::new());
+
+  git(&desk.project, &["remote", "set-url", "origin", "ext::sh -c evil"]);
+  lure.ran();
+  assert_eq!(origin(&desk, &desk.project).await.unwrap(), None);
+  assert_eq!(lure.ran(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn worktree_stays_in_the_project_whatever_its_settings_name() {
   let desk = Desk::new().await;
   let documents = desk.folder.path().join("documents");
@@ -238,6 +267,7 @@ async fn worktree_goes_to_no_share_that_a_repository_names() {
       matches!(&found, Possible::Impossible(Obstacle::OnTheNetwork { file }) if file.starts_with(".git"));
     assert!(is_refused, "{lead:?}: {found:?}");
     assert!(folder.wanted().await.is_err());
+    let _ = origin(&folder, &folder.project).await;
     assert_eq!(share.came(), Vec::<&str>::new(), "{lead:?}");
   }
 

@@ -69,7 +69,7 @@
   },
   "removed": "Another device has removed this computer from {{relay}}. To come back it needs a new code.",
   "rename_of": "Rename {{name}}",
-  "there": "{{project}} on {{computer}}",
+  "there": "{{project}} · {{computer}}",
   "this_computer": "This computer",
   "title": "Devices",
   "unknown": "Unknown device",

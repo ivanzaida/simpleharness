@@ -7,18 +7,23 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
 use lurq::node::Element;
+use simpleharness::computers::{Computers, Reaches};
 use simpleharness::desk::Desk;
+use simpleharness::devices::Another;
 use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
 use simpleharness::start::TEXTS;
 use simpleharness::web::Web;
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::runner::Runner;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::i18n;
 use simpleharness_ui::screen::{self, Cost, PATIENCE};
 
+use super::runner::Door;
 use super::stage::Stage;
+use super::web::Played;
 
 pub const SIZE: (u32, u32) = (1536, 900);
 
@@ -26,6 +31,27 @@ pub const SIZE: (u32, u32) = (1536, 900);
 pub fn light(stage: &Stage) -> &Stage {
   stage.change(|world| world.settings.general.theme = Theme::Light);
   stage
+}
+
+/// The runners of other computers by the numbers that the relay has for these.
+struct Others(BTreeMap<&'static str, (Arc<Door>, Arc<Played>)>);
+
+impl Others {
+  fn of(others: &[(&'static str, &Stage)]) -> Self {
+    let others = others.iter();
+    Self(
+      others
+        .map(|(id, stage)| (*id, (Arc::new(stage.door()), stage.own_web())))
+        .collect(),
+    )
+  }
+}
+
+impl Reaches for Others {
+  fn reach(&self, another: &Another) -> (Arc<dyn Runner>, Arc<dyn Web>) {
+    let (door, web) = self.0[&*another.id].clone();
+    (door, web)
+  }
 }
 
 pub struct Screen<'s> {
@@ -37,16 +63,36 @@ pub struct Screen<'s> {
 impl<'s> Screen<'s> {
   pub fn on(stage: &'s Stage) -> Self {
     let mut own = Self::new(stage, SIZE);
-    own.screen.show::<Frame>(own.desk.clone());
+    own.screen.show::<Frame>(own.desk.clone().into());
     own.begin();
     own
+  }
+
+  /// A window that works with other computers as well. They are there, unless the keeper of `stage` says otherwise.
+  pub fn with_others(stage: &'s Stage, others: &[(&'static str, &Stage)]) -> (Self, Computers) {
+    let mut own = Self::new(stage, SIZE);
+    let computers = Computers::with_others(own.desk.clone(), true, Others::of(others));
+    own.screen.show::<Frame>(computers.clone());
+    own.begin();
+    let listed = stage.keeper.stands().devices;
+    let is_listed = |id: &str| listed.iter().any(|device| device.id == id);
+    let has_to_be = others
+      .iter()
+      .filter(|(id, stage)| is_listed(id) && stage.is_reached())
+      .count();
+    own.until("the other computers are there", |_| {
+      let others = computers.others().get_untracked();
+      let are_there = others.iter().filter(|desk| desk.known.has_begun().get_untracked());
+      are_there.count() == has_to_be
+    });
+    (own, computers)
   }
 
   /// For what the app asks of its window: that of a screen does not tell.
   pub fn with(stage: &'s Stage, window: WindowHandle) -> Self {
     let mut own = Self::new(stage, SIZE);
     own.desk = stage.desk_of(window);
-    own.screen.show::<Frame>(own.desk.clone());
+    own.screen.show::<Frame>(own.desk.clone().into());
     own.begin();
     own
   }
@@ -55,7 +101,7 @@ impl<'s> Screen<'s> {
   pub fn browsing(stage: &'s Stage, web: Arc<dyn Web>) -> Self {
     let mut own = Self::new(stage, SIZE);
     own.desk = stage.desk_with(own.screen.window(), web);
-    own.screen.show::<Frame>(own.desk.clone());
+    own.screen.show::<Frame>(own.desk.clone().into());
     own.begin();
     own.screen.has_a_window();
     own
@@ -64,7 +110,11 @@ impl<'s> Screen<'s> {
   pub fn of(stage: &'s Stage, size: (u32, u32), draws: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
     let mut own = Self::new(stage, size);
     let desk = own.desk.clone();
-    let provides = move |ctx: &mut Ctx| ctx.provide(desk.clone());
+    let computers = Computers::from(desk.clone());
+    let provides = move |ctx: &mut Ctx| {
+      ctx.provide(desk.clone());
+      ctx.provide(computers.clone());
+    };
     own.screen.show_part(own.desk.around(), provides, draws);
     own.begin();
     own

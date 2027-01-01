@@ -86,6 +86,8 @@ fn watching_keeps_no_row_that_is_gone() {
       id: own.clone(),
       project: "ferry-times".to_owned(),
       project_menu: None,
+      computer: None,
+      computers_menu: None,
       works: None,
       places_menu: None,
       account: None,

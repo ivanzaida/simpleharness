@@ -46,13 +46,13 @@ enum Waiting<R> {
 }
 
 impl<T: Talk> Link<T> {
-  /// Also replaces an older runner that does nothing.
+  /// Also replaces an older runner of this computer that does nothing.
   pub async fn open(runner: &dyn Runner) -> Result<(Self, Heard<T>), RunnerError> {
     let name = || runner.name().to_owned();
     let mut attempt = 1;
     loop {
       let mut way = runner.reach().await?;
-      let greeting = timeout(PATIENCE, greet(&mut way, T::VERSION)).await;
+      let greeting = timeout(PATIENCE, greet(&mut way, T::VERSION, runner.is_on_this_computer())).await;
       let failed = match greeting {
         Ok(Ok(Greeting::Same)) => return Ok(Self::over(name(), way)),
         Ok(Ok(Greeting::Newer { version })) => {
@@ -266,7 +266,7 @@ enum Greeting {
   Ends { version: String },
 }
 
-async fn greet(way: &mut Way, ours: &str) -> Result<Greeting, WireError> {
+async fn greet(way: &mut Way, ours: &str, is_here: bool) -> Result<Greeting, WireError> {
   wire::send(&mut way.outgoing, &wire::pack(&Hello::new(ours))?).await?;
   let (hello, _) = wire::receive::<Hello>(&mut way.incoming).await?;
   let version = hello.version;
@@ -282,6 +282,10 @@ async fn greet(way: &mut Way, ours: &str) -> Result<Greeting, WireError> {
   }
   if wire::is_newer(&version, ours) {
     return Ok(Greeting::Newer { version });
+  }
+  // Ended there, the same old one would only be started again.
+  if !is_here {
+    return Ok(Greeting::Works { version });
   }
   wire::send(&mut way.outgoing, &wire::pack(&Wish::EndIfIdle)?).await?;
   let (fate, _) = wire::receive(&mut way.incoming).await?;

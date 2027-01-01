@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use simpleharness_ios::reach::{Listens, Reaches};
-use simpleharness_link::devices::{self, Ask, Device, Line, Reply, Stands};
+use simpleharness_link::devices::{self, Ask, Device, Line, Reply, Stands, Updating};
 use simpleharness_link::runner::Runner;
 use simpleharness_link::told::Told;
 use simpleharness_ui::screen::now;
@@ -73,6 +73,7 @@ impl Relay {
       is_phone: false,
       by: String::new(),
       since: now(),
+      updating: Updating::AtRest,
     });
     let devices = devices.collect();
     self.changes(|stands| {

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::address::Address;
 use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Now, Outcome};
@@ -17,6 +18,7 @@ use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Shown, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
+use simpleharness_link::sign_in::SignInTo;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
@@ -50,22 +52,25 @@ use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
 use crashes::{Crashes, Reports};
 use daily::Daily;
+use installing::Installing;
 use limits::Limits;
 use mover::ToMove;
-use notices::{Notices, Notifier};
+use notices::{Notices, Notifier, on_computer};
 use on_screen::Stopped;
+use origins::Origins;
 use pages::Pages;
 use project::Lists;
+use receptions::Receptions;
 use refusal::refused;
 use room::kit;
 use room::{Agents, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message, prepare_to_wait};
 use rooms::{AtDoor, Rooms};
 use searching::Searching;
-use sign_ins::{SignIns, To, Way};
+use sign_ins::{SignIns, Way};
 use standstill::Standstill;
 use storing::{Storing, worked_in};
 use timekeeper::Timekeeper;
-use updating::{Around, Updating};
+use updating::{Around, Updating, Wanted};
 use usage::Usage;
 use windows::Windows;
 use worktrees::is_to_be_made;
@@ -74,6 +79,7 @@ pub mod limits;
 pub(crate) mod log;
 pub mod notices;
 pub mod on_screen;
+mod origins;
 pub mod pages;
 pub mod program;
 mod project;
@@ -82,7 +88,9 @@ pub use reply_picture::decode_picture;
 pub mod crashes;
 mod daily;
 mod gate;
+mod installing;
 mod mover;
+mod receptions;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -100,6 +108,7 @@ mod worktrees;
 
 const OF_THE_WINDOW: &str = "window";
 const MOST_OF_THE_WINDOW: usize = 64 * 1024;
+const WITH_ANOTHER: &str = "window with ";
 
 const IMPORT_WAS_SHOWN: &str = "import was shown";
 /// The folder of a person can lie on another computer.
@@ -161,7 +170,10 @@ pub struct Work {
   crashes: Arc<Crashes>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
+  origins: Arc<Origins>,
   sign_ins: SignIns,
+  installing: Installing,
+  receptions: Receptions,
   pictures: reply_picture::Pictures,
   others: Others,
   _finishes: AbortOnDropHandle<()>,
@@ -274,6 +286,7 @@ impl Work {
     let rooms_of_them = Arc::downgrade(&rooms);
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
     parts.computer.at_the_first_call(stops);
+    let origins = Arc::new(Origins::begin(parts.worktrees.clone(), parts.settings.follow()));
     let work = Self {
       windows: Windows::new(
         parts.clone(),
@@ -282,8 +295,10 @@ impl Work {
         updating.follow(),
         storing.follow(),
         crashes.follow(),
+        origins.clone(),
       ),
       notices,
+      origins,
       timekeeper: Timekeeper::begin(
         parts.clone(),
         rooms.clone(),
@@ -298,6 +313,8 @@ impl Work {
       parts,
       store,
       sign_ins: SignIns::default(),
+      installing: Installing::default(),
+      receptions: Receptions::default(),
       pictures: Default::default(),
       others,
       _finishes: AbortOnDropHandle::new(finishes),
@@ -314,6 +331,7 @@ impl Work {
     self.windows.leave_all();
     self.timekeeper.close().await;
     self.parts.lists.forget();
+    self.origins.close().await;
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
@@ -457,19 +475,42 @@ impl Work {
           _ => None,
         };
         let sign_in = async |way: Way| Ok(self.agent(account, way.browser()).await?.sign_in_with(method).await?);
-        self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
+        self
+          .sign_ins
+          .run(SignInTo::Account(account.clone()), window, sign_in)
+          .await?;
         self.parts.models.forget(account);
       }
-      Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
+      Ask::CancelSignIn(account) => self.sign_ins.end(&SignInTo::Account(account)).await,
+      Ask::Receive(port) => return Ok(Reply::Receives(self.receptions.open(window, port).await?)),
+      Ask::StopReceiving(reception) => self.receptions.close(reception),
+      Ask::ShowBrowser { visit, page } => self.receptions.answer(window, visit, page),
+      Ask::BrowserCameBack { port, path } => {
+        return Ok(Reply::Handed(self.sign_ins.comes_back(window, port, &path).await?));
+      }
+      Ask::HowToInstall(install) => return Ok(Reply::HowToInstall(install.command())),
+      Ask::Install(install) => {
+        let gate = self.rooms.gate();
+        let pass = gate.enters().ok_or_else(|| refused(told!("update.installs")))?;
+        let installs = self.parts.agents.installs(install, self.parts.data.folder().to_owned());
+        let installs = async move {
+          let _pass = pass;
+          installs.await
+        };
+        return Ok(Reply::Installed(self.installing.run(install.program, installs).await?));
+      }
 
       Ask::Reconnect(server) => servers.reconnect(&server),
       Ask::SignInToServer(server) => {
         let sign_in = async |way: Way| Ok(servers.sign_in(&server, &way.browser()).await?);
-        self.sign_ins.run(To::Server(server.clone()), window, sign_in).await?;
+        self
+          .sign_ins
+          .run(SignInTo::Server(server.clone()), window, sign_in)
+          .await?;
       }
-      Ask::CancelSignInToServer(server) => self.sign_ins.end(&To::Server(server)).await,
+      Ask::CancelSignInToServer(server) => self.sign_ins.end(&SignInTo::Server(server)).await,
       Ask::SignOutOfServer(server) => {
-        let _nobody = self.sign_ins.close(To::Server(server.clone())).await;
+        let _nobody = self.sign_ins.close(SignInTo::Server(server.clone())).await;
         servers.sign_out(&server).await?;
       }
 
@@ -877,6 +918,15 @@ impl Work {
         let found = while_there(window, async { Ok(folder::find(path).await?) });
         return found.await.map(Reply::Folder);
       }
+      Ask::Folders(path) => {
+        let projects = &self.parts.settings.now().projects;
+        let projects = projects.iter().map(|project| project.folder.clone()).collect();
+        let found = while_there(window, project::folders::inside(path, projects)).await?;
+        return Ok(Reply::Folders(Box::new(found)));
+      }
+      Ask::NewFolder { within, name } => {
+        return project::folders::make(within, name).await.map(Reply::Folder);
+      }
       Ask::Surroundings(project) => {
         let surroundings = while_there(window, project::surroundings(&self.parts, project));
         return surroundings.await.map(Reply::Surroundings);
@@ -917,18 +967,39 @@ impl Work {
       Ask::TakeBackScript { project, name } => project::take_back(&self.parts, project, &name).await?,
 
       Ask::Remember(value) => {
-        let json = value.to_string();
-        if json.len() > MOST_OF_THE_WINDOW {
-          return Err(refused(told!("window.too_much_to_remember")));
-        }
-        remembered::keep(&self.store, OF_THE_WINDOW, json).await?;
+        remembered::keep(&self.store, OF_THE_WINDOW, of_a_window(&value)?).await?;
       }
       Ask::Remembered => {
         let value = remembered::find(&self.store, OF_THE_WINDOW).await?;
         return Ok(Reply::Remembered(value));
       }
+      Ask::RememberWith { computer, value } => {
+        let name = format!("{WITH_ANOTHER}{computer}");
+        match value {
+          Some(value) => remembered::keep(&self.store, &name, of_a_window(&value)?).await?,
+          None => remembered::forget_all_that_begin_with(&self.store, &name).await?,
+        }
+      }
+      Ask::RememberedWith(computer) => {
+        let value = remembered::find(&self.store, &format!("{WITH_ANOTHER}{computer}")).await?;
+        return Ok(Reply::Remembered(value));
+      }
+      Ask::ForgetOthers => remembered::forget_all_that_begin_with(&self.store, WITH_ANOTHER).await?,
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
+      Ask::IsUsed { is_elsewhere } => self.windows.is_used(window, is_elsewhere),
+      Ask::FollowOrigins => self.windows.follows_origins(window),
+      Ask::ShowNotice {
+        computer,
+        name,
+        chat,
+        notice,
+      } => {
+        if let Some(at) = Address::on(&computer, chat) {
+          let notice = notice.map(|notice| on_computer(notice, &name));
+          self.notices.of_another(at, notice);
+        }
+      }
       Ask::Suggest { chat, reply } => {
         if settings.now().general.suggest_next && !self.still.lasts() {
           let rooms = self.rooms.clone();
@@ -965,6 +1036,21 @@ impl Work {
         }
         let around = self.around(window);
         self.updating.update(around, &version, stops_everything)?;
+      }
+      Ask::UpdateTo {
+        version,
+        stops_everything,
+        by_itself,
+      } => {
+        if self.storing.is_under_way() {
+          return Err(refused(told!("storage.under_way")));
+        }
+        let wanted = Wanted {
+          version,
+          stops_everything,
+          by_itself,
+        };
+        while_there(window, self.updating.update_to(self.around(window), wanted)).await?;
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
@@ -1059,8 +1145,8 @@ impl Work {
     // Somebody may be about to sign in to what goes now, or begin to while it goes. What they would get by it would
     // stay behind, and their program has files open in the folder of the account.
     let going = match &change {
-      Change::RemoveAccount(account) => Some(To::Account(account.clone())),
-      Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(To::Server(server.clone())),
+      Change::RemoveAccount(account) => Some(SignInTo::Account(account.clone())),
+      Change::RemoveServer(server) | Change::ChangeServer { server, .. } => Some(SignInTo::Server(server.clone())),
       _ => None,
     };
     let _nobody = match going {
@@ -1261,6 +1347,7 @@ impl Service for Work {
   fn works(&self) -> bool {
     // Nothing can begin then. What came in all the same is kept in its chat and goes on with the next runner.
     self.storing.is_moving()
+      || self.installing.is_at_work()
       || !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
   }
 
@@ -1367,6 +1454,14 @@ fn says_something(message: &Message) -> Result<(), Refusal> {
     (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
     _ => return Ok(()),
   }))
+}
+
+fn of_a_window(value: &serde_json::Value) -> Result<String, Refusal> {
+  let json = value.to_string();
+  match json.len() > MOST_OF_THE_WINDOW {
+    true => Err(refused(told!("window.too_much_to_remember"))),
+    false => Ok(json),
+  }
 }
 
 fn no_browser() -> agent::Browser {

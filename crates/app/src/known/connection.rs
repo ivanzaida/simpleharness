@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::pending;
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -10,10 +10,11 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::pages::WhyNot;
-use simpleharness_link::runner::{Runner, RunnerError, Talk};
+use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
+use simpleharness_link::update::{Stands, Update};
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::signals::set;
@@ -22,14 +23,16 @@ use tokio::task::unconstrained;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-use crate::desk;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
-use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
+use crate::known::{Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, remembered};
+use crate::other_version;
 use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
 const LOOKS_AGAIN: Duration = Duration::from_secs(3);
+/// Longer than the runner needs to end.
+const GIVES_WAY: Duration = Duration::from_secs(20);
 const TOO_OFTEN: usize = 3;
 const WITHIN: u64 = 10_000;
 /// A runner that never pauses must not keep the window from showing what it has said so far.
@@ -42,6 +45,8 @@ pub struct Line {
   times_not_reached: watch::Sender<u64>,
   stops: AtomicU64,
   lost_at: AtomicU64,
+  is_updated: AtomicBool,
+  is_one_of_several: AtomicBool,
   again: Arc<Notify>,
   over: CancellationToken,
   carrying: Mutex<Option<AbortOnDropHandle<()>>>,
@@ -92,7 +97,8 @@ pub async fn ask(known: &Known, ask: Ask) -> Result<Reply, Refusal> {
 
 /// It is on its way when this returns, so what is asked after it begins after it. What waits for the answer holds nothing of
 /// the window, and ends with it.
-pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>> + Send + use<> {
+pub fn asking(known: &Known, mut ask: Ask) -> impl Future<Output = Result<Reply, No>> + Send + use<> {
+  is_written_here(known, &mut ask);
   let line = &known.0.line;
   let link = lock(&line.here).as_ref().map(|here| here.link.clone());
   let over = line.over.clone();
@@ -126,6 +132,18 @@ pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>
 }
 
 /// If the runner goes meanwhile the next one is asked, so it must do no harm twice. `done` is not called if one refuses it.
+/// What is written for another computer shows there from where it came.
+fn is_written_here(known: &Known, ask: &mut Ask) {
+  if let Ask::Say { message, .. }
+  | Ask::Steer { message, .. }
+  | Ask::SayInstead { message, .. }
+  | Ask::Plan { message, .. } = ask
+    && message.device.is_none()
+  {
+    message.device = known.name_here().map(|name| name.to_string());
+  }
+}
+
 pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'static) {
   let when_lost = || {};
   until_answered(known, ask, when_lost, |known, answer| {
@@ -236,6 +254,12 @@ pub fn lost_at(known: &Known) -> Option<u64> {
   known.is_away().then(|| known.0.line.lost_at.load(Ordering::Relaxed))
 }
 
+/// Until when it is known what goes on there. This computer's own runner takes along what it did.
+pub fn last_seen(known: &Known) -> Option<u64> {
+  let at = lost_at(known).filter(|at| *at > 0);
+  at.filter(|_| known.elsewhere().is_some())
+}
+
 pub fn not_there() -> Refusal {
   refusal(told!("runner.not_there"))
 }
@@ -259,9 +283,8 @@ fn why(error: &RunnerError) -> Told {
 
 fn why_elsewhere(error: &RunnerError) -> Told {
   match error {
-    RunnerError::OtherVersion { name, version } | RunnerError::NewerVersion { name, version } => {
-      told!("device.other_version", name, version, own = Messages::VERSION)
-    }
+    RunnerError::OtherVersion { name, version } => other_version::older(name, version),
+    RunnerError::NewerVersion { name, version } => other_version::newer(name, version),
     RunnerError::NotStarted { why, .. } => why.clone(),
     other => why(other),
   }
@@ -311,10 +334,22 @@ impl From<Told> for NotReached {
 }
 
 async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
-  let (clock, again) = {
-    let Known(inner) = window(&known).await;
-    (inner.clock.clone(), inner.line.again.clone())
+  let (clock, again, beside) = {
+    let known = window(&known).await;
+    let Known(inner) = &known;
+    (
+      inner.clock.clone(),
+      inner.line.again.clone(),
+      remembered::read_beside(&known),
+    )
   };
+  if let Some(reading) = beside {
+    let mut reading = Box::pin(reading);
+    tokio::select! {
+      kept = &mut reading => remembered::is_read_beside(&window(&known).await, kept),
+      () = clock.after(remembered::PATIENCE) => remembered::is_read_late(&window(&known).await, reading),
+    }
+  }
   let mut runs = Runs::default();
   let mut by_itself = false;
   loop {
@@ -346,6 +381,11 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         lose(&known);
         set(&known.0.connection, Connection::Starting);
         by_itself = false;
+        if gives_way(&known) {
+          set(&known.0.connection, Connection::Again);
+          drop(known);
+          clock.after(GIVES_WAY).await;
+        }
       }
       Err(NotReached { why, looks_again }) => {
         // From a press that came before anybody could see that it is gone.
@@ -455,15 +495,19 @@ async fn read(known: &Weak<Inner>) -> Result<Option<Kept>, Option<No>> {
     if known.remembered().is_read.get_untracked() {
       return Ok(None);
     }
-    if known.elsewhere().is_some() {
-      return Ok(Some(Kept::default()));
+    match known.0.kept_with {
+      KeptWith::ItsRunner => Ok(asking(&known, Ask::Remembered)),
+      KeptWith::RunnerHere { .. } => Err(known.0.line.saver.beside()),
+      KeptWith::Nobody => return Ok(Some(Kept::default())),
     }
-    asking(&known, Ask::Remembered)
   };
-  let kept = match reading.await {
-    Ok(Reply::Remembered(Some(value))) => Kept::read(value),
-    Err(No::Lost(_)) => return Err(None),
-    _ => Kept::default(),
+  let kept = match reading {
+    Ok(reading) => match reading.await {
+      Ok(Reply::Remembered(Some(value))) => Kept::read(value),
+      Err(No::Lost(_)) => return Err(None),
+      _ => Kept::default(),
+    },
+    Err(kept) => kept,
   };
   let known = window(known).await;
   accounts::were_tried(&known, kept.tried());
@@ -492,18 +536,43 @@ fn is_there(known: &Known, kept: Option<Kept>) {
   if let Some(number) = number {
     inner.line.last_there.send_replace(number);
   }
+  if known.elsewhere().is_some() || inner.line.is_one_of_several.load(Ordering::Relaxed) {
+    known.tells(Ask::FollowOrigins);
+  }
   accounts::ask_what_was_lost(known);
+  for_all::tell(known);
   remembered::changed(known);
 }
 
+pub fn is_one_of_several(known: &Known) {
+  let was_one = known.0.line.is_one_of_several.swap(true, Ordering::Relaxed);
+  if !was_one && known.is_there() {
+    known.tells(Ask::FollowOrigins);
+  }
+}
+
 async fn listen(known: &Weak<Inner>, mut heard: Heard<Messages>, clock: &Clock) {
+  // The news of the update can have been among the first.
+  if gives_way(&window(known).await) {
+    return;
+  }
   loop {
     clock.gather().await;
     let Some(news) = together(&mut heard).await else {
       return;
     };
-    hear(&window(known).await, news);
+    let known = window(known).await;
+    hear(&known, news);
+    if gives_way(&known) {
+      return;
+    }
   }
+}
+
+/// A runner that is updated ends only once nobody is there, and a window that came back at once would start it again. One on this
+/// computer closes its window for that.
+fn gives_way(known: &Known) -> bool {
+  known.elsewhere().is_some() && known.0.line.is_updated.load(Ordering::Relaxed)
 }
 
 async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
@@ -520,7 +589,7 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
   let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
-  let (mut not_read, mut have_worktrees_changed) = (None, false);
+  let (mut not_read, mut origins, mut have_worktrees_changed) = (None, None, false);
   let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
   let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
@@ -532,6 +601,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Held(new) => held = Some(new),
       News::NotRead(new) => not_read = Some(new),
       News::WorktreesChanged => have_worktrees_changed = true,
+      News::Origins(new) => origins = Some(new),
       News::Limits(new) => limits = Some(new),
       News::Usage(new) => usage = Some(new),
       News::Update(new) => update = Some(new),
@@ -544,7 +614,8 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
-      News::Show(url) => desk::show(&*inner.outside, &url),
+      News::SignInAt { page, to } => coming_back::shows(known, page, to),
+      News::BrowserCameBack { reception, visit, path } => coming_back::has_come(known, reception, visit, path),
       News::InPage {
         call,
         chat,
@@ -561,11 +632,15 @@ fn hear(known: &Known, all: Vec<News>) {
         does,
       }))),
       News::LeavePage(call) => in_pages.push(Wanted::Leaves(call)),
+      News::Notice { chat, notice } => known.shows_notice(chat, notice),
       News::FromScript { chat, what, .. } => chats::from_script(known, chat, what),
     }
   }
   if let Some(settings) = settings {
     accounts::told(known, settings);
+  }
+  if let Some(origins) = origins {
+    set(&inner.origins, Arc::new(origins));
   }
   if let Some(servers) = servers {
     set(&inner.servers, servers.into());
@@ -583,8 +658,20 @@ fn hear(known: &Known, all: Vec<News>) {
     super::usage::told(known, usage);
   }
   // Another computer is updated, and its data are moved, in a window that is open there.
+  if let Some(update) = &update {
+    let is_updated = matches!(update.stands, Stands::Installing { .. });
+    inner.line.is_updated.store(is_updated, Ordering::Relaxed);
+  }
   let is_here = known.elsewhere().is_none();
-  if let Some(update) = update.filter(|_| is_here) {
+  if let Some(update) = update {
+    let update = match is_here {
+      true => update,
+      // The rest is said of the app in this window.
+      false => Update {
+        versions: update.versions,
+        ..Update::default()
+      },
+    };
     set(&inner.update, Arc::new(update));
   }
   if let Some(storage) = storage.filter(|_| is_here) {

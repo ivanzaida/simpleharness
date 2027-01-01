@@ -14,7 +14,8 @@ use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::devices::{Ask, Devices, Reply, Stands};
+use serde::{Deserialize, Serialize};
+use simpleharness_link::devices::{Ask, Devices, Reply, Stands, Updating};
 use simpleharness_link::messages::Messages;
 use simpleharness_link::phone::Phone;
 use simpleharness_link::runner::{Runner, Talk, Way};
@@ -23,7 +24,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_sealed::wire::Id;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use zeroize::Zeroizing;
 
 pub use keeper::{Keeper, Means};
@@ -45,6 +46,22 @@ pub trait Doors: Send + 'static {
   fn next(&mut self) -> BoxFuture<'_, (Id, Way)>;
 }
 
+/// What another computer wants of this one. Two versions say it to each other, so it only ever grows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wanted {
+  pub version: String,
+  #[serde(default)]
+  pub stops_everything: bool,
+  #[serde(default)]
+  pub by_itself: bool,
+}
+
+/// This computer updates itself, from where its updates always come from.
+pub trait Updates: Send + Sync + 'static {
+  fn to(&self, wanted: Wanted);
+  fn stands(&self) -> watch::Receiver<Updating>;
+}
+
 /// The runner for the phone of this name.
 pub type OfPhones = Arc<dyn Fn(&str) -> Arc<dyn Runner> + Send + Sync>;
 
@@ -53,6 +70,7 @@ pub enum Gives {
     runner: Arc<dyn Runner>,
     /// Never the runner itself: a phone can do only what stands in [`Phone`].
     phones: OfPhones,
+    updates: Arc<dyn Updates>,
   },
   /// A phone has nothing for the others.
   Nothing,

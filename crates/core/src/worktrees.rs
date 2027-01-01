@@ -38,6 +38,7 @@ mod name;
 pub mod of_chats;
 pub mod of_helpers;
 pub mod of_projects;
+pub mod origin;
 mod repository;
 pub mod table;
 

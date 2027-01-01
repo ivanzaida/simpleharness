@@ -1,6 +1,6 @@
 use simpleharness_link::import::{Found, Hurdle, Importable, Origin, Program};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::imports::{left, row};
+use simpleharness_ui::imports::{IMPORT, left, row};
 use simpleharness_ui::rows::card;
 
 use lurq::app::events::MouseEvent;
@@ -58,7 +58,7 @@ fn line_is_there_only_while_something_is_left() {
         servers: servers.clone(),
         unread: Vec::new(),
       };
-      let line = left(&Words::of(ctx), &importable, |_| {});
+      let line = left(&Words::of(ctx), IMPORT, &importable, |_| {});
       Column::new().id("all").with_children(line).into()
     });
     screen.settle();

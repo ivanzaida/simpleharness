@@ -10,6 +10,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use simpleharness_link::agent::{Quota, UsedLimit};
+use simpleharness_link::install::Program;
 use simpleharness_link::settings::AgentKind;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -77,7 +78,6 @@ impl ModelDefault {
   }
 }
 
-/// `on_windows` is a variable and a folder in what it names. On a Mac both makers' installers use the same one.
 fn picture(media_type: &Value, data: &Value) -> Option<Image> {
   let media_type = media_type.as_str()?;
   let can_be_shown = matches!(media_type, "image/png" | "image/jpeg" | "image/gif" | "image/webp");
@@ -88,7 +88,12 @@ fn picture(media_type: &Value, data: &Value) -> Option<Image> {
   })
 }
 
-fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, ProcessError> {
+/// `on_windows` is a variable and a folder in what it names. On a Mac both makers' installers use the same one.
+pub(crate) fn place_of(program: Program) -> Result<PathBuf, ProcessError> {
+  let (program, on_windows) = match program {
+    Program::ClaudeCode => ("claude", ("USERPROFILE", r".local\bin")),
+    Program::Codex => ("codex", ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin")),
+  };
   let (root, folder) = if cfg!(windows) {
     on_windows
   } else {

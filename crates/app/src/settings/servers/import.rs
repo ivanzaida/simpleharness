@@ -22,6 +22,7 @@ use simpleharness_ui::signals::{set, until};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
@@ -162,7 +163,14 @@ impl Component for ImportServers {
       opened: opened.clone(),
       told: self.told.clone(),
     };
-    question(ctx, &opened, &words.t("servers.import.title"))
+    let desk = Desk::of(ctx);
+    let title = names::title(
+      &words,
+      &desk,
+      "servers.import.title",
+      "computers.dialogs.import_servers",
+    );
+    question(ctx, &opened, &title)
       .id("import-dialog")
       .width(WIDTH)
       .child(says(&words.t("servers.import.note")))

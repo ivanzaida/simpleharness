@@ -548,6 +548,7 @@ impl Component for Tried {
         id: if begins.id == "message" { "row" } else { "row-of-narrow" },
         project: "ferry-times",
         is_new: true,
+        computer: None,
         works: None,
         account: "Personal",
         trouble: None,

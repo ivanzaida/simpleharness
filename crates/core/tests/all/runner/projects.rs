@@ -12,6 +12,7 @@ use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, What};
+use simpleharness_link::folders::{Folders, Inside, Subfolder};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::serve::Service;
@@ -446,4 +447,107 @@ fn runner_knows_how_much_is_in_a_folder() {
       assert_eq!(screen.shown(chat).chat.mode, mode, "{project}");
     }
   });
+}
+
+#[test]
+fn runner_tells_which_folders_its_computer_has() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut screen, _model, _, project) = near.set_up([]).await;
+    let look = async |screen: &Screen, path: Option<&str>| match screen.ask(Ask::Folders(path.map(str::to_owned))).await
+    {
+      Ok(Reply::Folders(folders)) => *folders,
+      other => panic!("{path:?}: {other:?}"),
+    };
+    let beside = Path::new(&project).parent().unwrap().join("beside");
+    for name in ["Zebra/.git", "apples", ".hidden"] {
+      fs::create_dir_all(beside.join(name)).unwrap();
+    }
+    fs::write(beside.join("notes.txt"), "").unwrap();
+    junction(&beside.join("link"), project.as_ref());
+    symlink_to_nothing(&beside.join("lost"));
+    let whole = beside.to_str().unwrap();
+    let added = beside.join("apples").to_str().unwrap().to_owned();
+    screen.add_project(added.as_ref()).await;
+    screen
+      .until(|screen| screen.settings.as_ref().is_some_and(|all| all.projects.len() > 1))
+      .await;
+
+    // It begins beside the project that was chosen last.
+    let begins = look(&screen, None).await;
+    assert_eq!(begins, look(&screen, Some(&native(&format!("{whole}/Zebra/..")))).await);
+    let Folders {
+      path,
+      above,
+      places,
+      inside,
+    } = begins;
+    assert_eq!(path, whole);
+    assert_eq!(above.as_deref(), beside.parent().unwrap().to_str());
+    assert!(places.home.is_some() && places.own.len() == 2 && !places.drives.is_empty());
+    let folder = |name: &str| Subfolder {
+      name: name.to_owned(),
+      ..Subfolder::default()
+    };
+    let hidden = cfg!(windows).then(|| folder(".hidden"));
+    let apples = Subfolder {
+      is_project: true,
+      ..folder("apples")
+    };
+    let link = Subfolder {
+      is_link: true,
+      ..folder("link")
+    };
+    let zebra = Subfolder {
+      has_git: true,
+      ..folder("Zebra")
+    };
+    let all = hidden.into_iter().chain([apples, link, zebra]).collect();
+    assert_eq!(inside, Inside::Folders { all, left_out: 0 });
+    let through = look(&screen, beside.join("link").to_str()).await;
+    assert_eq!(through.path, project);
+
+    for none in [
+      "ferry-times",
+      &native(&format!("{whole}/gone")),
+      &native(&format!("{whole}/notes.txt")),
+    ] {
+      let Inside::NotOpened(why) = look(&screen, Some(none)).await.inside else {
+        panic!("{none} is opened");
+      };
+      assert!(why.sentence.starts_with("There is no folder"), "{none}: {why:?}");
+    }
+
+    let make = |name: &str| Ask::NewFolder {
+      within: whole.to_owned(),
+      name: name.to_owned(),
+    };
+    for (name, says) in [
+      ("", "folder"),
+      ("..", "folder"),
+      ("a/b", "folder"),
+      ("apples", "already"),
+      #[cfg(windows)]
+      ("nul", "Windows does not allow"),
+      #[cfg(windows)]
+      ("what?", "Windows does not allow"),
+    ] {
+      let refusal = screen.refused(make(name)).await;
+      is_a_sentence(&refusal);
+      assert!(refusal.told.sentence.contains(says), "{name}: {refusal:?}");
+    }
+    let new = beside.join("tide alerts");
+    let made = Folder {
+      path: new.to_str().unwrap().to_owned(),
+      kind: FolderKind::Ordinary,
+    };
+    assert_eq!(screen.ask(make(" tide alerts ")).await, Ok(Reply::Folder(made)));
+    assert!(new.is_dir());
+  });
+}
+
+fn symlink_to_nothing(link: &Path) {
+  #[cfg(unix)]
+  std::os::unix::fs::symlink("gone", link).unwrap();
+  #[cfg(windows)]
+  let _ = link;
 }

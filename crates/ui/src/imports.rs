@@ -64,6 +64,7 @@ fn whence(words: &Words, found: &Found) -> String {
 
 pub fn left(
   words: &Words,
+  id: &str,
   found: &Importable,
   on_import: impl Fn(MouseEvent) + Send + Sync + 'static,
 ) -> Option<Column> {
@@ -105,7 +106,7 @@ pub fn left(
           .color(Shade::Soft)
           .flex(1.0),
       )
-      .child(quiet(&opens).size(ButtonSize::Sm).id(IMPORT).on_click(on_import))
+      .child(quiet(&opens).size(ButtonSize::Sm).id(id.to_owned()).on_click(on_import))
   });
   let unread = found
     .unread

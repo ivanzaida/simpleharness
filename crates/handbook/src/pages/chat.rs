@@ -540,7 +540,7 @@ fn pane(step: Step, is_open: bool) -> Step {
 
 fn tests(id: &str, state: State, did: &str) -> Step {
   let passed = match state {
-    State::Running { .. } => None,
+    State::Running { .. } | State::LastSeen { .. } => None,
     State::Failed { .. } => Some("1 failed"),
     State::Done { .. } | State::Stopped { .. } => Some("3 passed"),
   };
@@ -577,6 +577,18 @@ fn steps(ctx: &mut Ctx) -> Shown {
       below(
         tests("step-running", State::Running { since: now - 4000 }, "Running"),
         true,
+      ),
+    )
+    .within(
+      COLUMN,
+      "Running when its computer was last reached",
+      tests(
+        "step-last-seen",
+        State::LastSeen {
+          since: now - 64_000,
+          at: now - 60_000,
+        },
+        "Running",
       ),
     )
     .within(

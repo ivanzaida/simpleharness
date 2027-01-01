@@ -57,7 +57,7 @@ of_each_page! {
   colours typography spacing symbols motion
   controls
   rows menus time_list agent_menu
-  dialogs settings accounts servers imports name_value
+  dialogs folders settings accounts servers imports name_value
   code
   replies chat questions proposed_plan pictures message_box send_later waiting woken mail goal file_menu command_menu under_box approval
   details pane worktree browser helper_task marks

@@ -14,6 +14,7 @@ use simpleharness_ui::screen::Cost;
 use url::Url;
 
 use crate::support::conversation::{Conversation, who};
+use crate::support::keeper::{MINI, connected};
 use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
@@ -226,6 +227,36 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
 }
 
 #[test]
+fn quick_200_chats_of_another_computer_cost_a_page_nothing() {
+  let costs = [false, true].map(|with_another| {
+    let stage = Stage::with(world(MANY));
+    let mini = Stage::beside(&stage, "Mini PC", world(Size { entries: 10, ..MANY }));
+    stage.keeper.change(|stands| {
+      *stands = connected();
+      stands.devices.retain(|device| device.id == MINI && with_another);
+    });
+    let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+    screen.open(CSV);
+    screen.settle();
+    screen.click("message-text");
+    screen.write("a");
+    screen.settle();
+    let names_one = |id: &String| id.ends_with("-computer");
+    assert_eq!(screen.ids("chat-1-").iter().any(names_one), with_another);
+    [
+      screen.cost(|screen| screen.write("b")),
+      screen.cost(|screen| {
+        stage.chat(CSV, |chat| chat.text(" and goes on"));
+        screen.settle();
+      }),
+      screen.cost(|_| mini.chat(CSV, |chat| chat.text(" and goes on"))),
+    ]
+  });
+  let [alone, beside] = costs.map(|costs| costs.map(|cost| cost.renders));
+  assert_eq!(alone, beside);
+}
+
+#[test]
 fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
   // lurq renders a `Markdown` twice for each new text, and what it grows in with the row.
@@ -271,7 +302,7 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("CopyButton", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 52);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 53);
 }
 
 #[test]
@@ -284,7 +315,7 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
   // Its frames on the way are counted as well, and those in which the button to the end fades in.
-  at_most(&cost, 8, 187);
+  at_most(&cost, 8, 191);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 

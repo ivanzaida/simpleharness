@@ -16,7 +16,7 @@ use simpleharness_ui::signals::{Truth, set, until};
 use tokio::sync::oneshot;
 
 use crate::known::connection::{No, another, asking, not_there, surely};
-use crate::known::{Known, Said, SignInTo, SigningIn, Trying, chats, lock, remembered};
+use crate::known::{Known, Said, SignInTo, SigningIn, Trying, chats, coming_back, lock, remembered};
 
 /// An answer can overtake the news that were told before it.
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
@@ -648,6 +648,7 @@ pub fn sign_in(known: &Known, to: SignInTo, method: Option<simpleharness_link::a
     },
     SignInTo::Server(name) => Ask::SignInToServer(name.clone()),
   };
+  coming_back::is_over(known, &to);
   // It is asked while nobody else can change this, so that the runner hears of a cancel after it.
   let (number, asked) = sign_ins(known).change(|sign_ins| {
     sign_ins.last += 1;
@@ -670,14 +671,20 @@ pub fn sign_in(known: &Known, to: SignInTo, method: Option<simpleharness_link::a
     if is_signed_in {
       times_signed_in(&known, &to).update(|times| *times += 1);
     }
-    sign_ins(&known).change(|sign_ins| match answer {
-      Ok(_) | Err(No::Lost(_)) => sign_ins.all.retain(|(own, _)| *own != number),
-      Err(no) => {
-        if let Some((_, own)) = sign_ins.all.iter_mut().find(|(own, _)| *own == number) {
-          own.refused = Some(no.refusal());
-        }
+    let is_the_last = sign_ins(&known).change(|sign_ins| {
+      let own = sign_ins.all.iter_mut().find(|(own, _)| *own == number);
+      let is_the_last = own.is_some();
+      match (answer, own) {
+        (Ok(_) | Err(No::Lost(_)), _) => sign_ins.all.retain(|(own, _)| *own != number),
+        // What kept the browser from opening here says more than that it was cancelled for that.
+        (Err(no), Some((_, own))) => _ = own.refused.get_or_insert_with(|| no.refusal()),
+        (Err(_), None) => {}
       }
+      is_the_last
     });
+    if is_the_last {
+      coming_back::is_over(&known, &to);
+    }
     if let (true, SignInTo::Account(id)) = (is_signed_in, &to) {
       ask_again(&known, id);
     }
@@ -690,15 +697,38 @@ fn forget_why_not(known: &Known, servers: &[String]) {
   sign_ins(known).change(|sign_ins| sign_ins.all.retain(stays));
 }
 
+pub fn waits_for_browser(known: &Known, to: &SignInTo) -> bool {
+  let waits = |sign_ins: &mut SignIns| {
+    let own = sign_ins.all.iter().find(|(_, own)| own.to == *to);
+    own.is_some_and(|(_, own)| own.refused.is_none())
+  };
+  sign_ins(known).change(waits)
+}
+
+pub fn cannot_sign_in(known: &Known, to: &SignInTo, why: Refusal) {
+  let cancelled = sign_ins(known).change(|sign_ins| {
+    let (_, own) = sign_ins.all.iter_mut().find(|(_, own)| own.to == *to)?;
+    own.refused = Some(why);
+    Some(asking(known, cancelling(to)))
+  });
+  if let Some(cancelled) = cancelled {
+    known.spawn(async move { drop(cancelled.await) });
+  }
+}
+
+fn cancelling(to: &SignInTo) -> Ask {
+  match to {
+    SignInTo::Account(id) => Ask::CancelSignIn(id.clone()),
+    SignInTo::Server(name) => Ask::CancelSignInToServer(name.clone()),
+  }
+}
+
 pub fn cancel(known: &Known, to: &SignInTo) {
+  coming_back::is_over(known, to);
   let cancelled = sign_ins(known).change(|sign_ins| {
     let at = sign_ins.all.iter().position(|(_, own)| own.to == *to)?;
     let (_, own) = sign_ins.all.remove(at);
-    let ask = match to {
-      SignInTo::Account(id) => Ask::CancelSignIn(id.clone()),
-      SignInTo::Server(name) => Ask::CancelSignInToServer(name.clone()),
-    };
-    own.refused.is_none().then(|| asking(known, ask))
+    own.refused.is_none().then(|| asking(known, cancelling(to)))
   });
   if let Some(cancelled) = cancelled {
     known.spawn(async move { drop(cancelled.await) });

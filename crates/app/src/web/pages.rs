@@ -1012,6 +1012,8 @@ impl Pages {
       .known
       .shown()
       .with_untracked(|shown| shown.identity == own.identity);
+    // Each computer has a chat that it showed last, and the keys are for the one in front.
+    let is_shown = is_shown && self.0.places.are_shown();
     is_shown && self.has_a_page_in_front() && (own.keyboard.was_last_in_the_pane() || own.keyboard.is_in_the_pane())
   }
 

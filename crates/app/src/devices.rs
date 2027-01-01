@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lurq::core::Signal;
-use simpleharness_link::devices::{self as link, Ask, Reply, Stands};
+use simpleharness_link::devices::{self as link, Ask, Reply, Stands, Updating};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::told;
@@ -149,6 +149,14 @@ fn is_done(ask: &Ask, stands: &Stands) -> bool {
     Ask::Rename { device, name } => {
       let mut renamed = stands.devices.iter().filter(|there| there.id == *device);
       renamed.all(|there| there.name == *name)
+    }
+    Ask::Update { device, by_itself, .. } => {
+      let mut asked = stands.devices.iter().filter(|there| there.id == *device);
+      asked.all(|there| match there.updating {
+        Updating::AtRest => false,
+        Updating::Waits => *by_itself,
+        Updating::Goes | Updating::Failed { .. } => true,
+      })
     }
     Ask::Follow | Ask::Offer | Ask::TakeBack | Ask::TryAgain => true,
   }

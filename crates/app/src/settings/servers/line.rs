@@ -14,6 +14,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow};
 
 use crate::command_line;
+use crate::computers::key_on;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Known, SignInTo, SigningIn};
@@ -253,7 +254,7 @@ impl Component for ServerLine {
     Lines::of(ctx).are_led_to(&server, [removes.clone(), row.clone()]);
     Self {
       // The runner takes no two names that differ in capitals alone.
-      id: format!("server-{}", server.to_lowercase()).into(),
+      id: key_on(&desk, &format!("server-{}", server.to_lowercase())).into(),
       stands,
       errands: errands.clone(),
       row,
