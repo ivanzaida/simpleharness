@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,12 +8,13 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
+use simpleharness_link::chat::{Begun, ChatId, Message, Now, Outcome};
 use simpleharness_link::commands::Command;
+use simpleharness_link::data_folder::Home;
 use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::import::Importable;
 use simpleharness_link::later::Times;
-use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
+use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Shown, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
@@ -32,22 +33,25 @@ use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::clock::{Clock, SystemClock};
-use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan, title};
+use crate::conversation::{BegunFrom, ChatError, Chats, Happened, Reach, ToPlan, title};
 use crate::imports::{Offered, Others};
 use crate::keys::{Keys, SystemKeys};
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
+use crate::storage;
 use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
 use crate::tools::computer::{self, Computer};
+use crate::tools::in_worktrees::keep_empty;
 use crate::tools::web_search::WebSearch;
 use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
 use crashes::{Crashes, Reports};
 use daily::Daily;
 use limits::Limits;
+use mover::ToMove;
 use notices::{Notices, Notifier};
 use on_screen::Stopped;
 use pages::Pages;
@@ -59,6 +63,7 @@ use rooms::{AtDoor, Rooms};
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
+use storing::{Storing, projects_of};
 use timekeeper::Timekeeper;
 use updating::{Around, Updating};
 use usage::Usage;
@@ -66,7 +71,7 @@ use windows::Windows;
 use worktrees::is_to_be_made;
 
 pub mod limits;
-mod log;
+pub(crate) mod log;
 pub mod notices;
 pub mod on_screen;
 pub mod pages;
@@ -77,6 +82,7 @@ pub use reply_picture::decode_picture;
 pub mod crashes;
 mod daily;
 mod gate;
+mod mover;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -85,6 +91,7 @@ mod rooms;
 pub mod searching;
 mod sign_ins;
 mod standstill;
+mod storing;
 mod timekeeper;
 mod updating;
 pub mod usage;
@@ -114,6 +121,8 @@ pub struct Means {
   pub computer: computer::Means,
   /// `None` where no other version can be installed.
   pub updates: Option<Updates>,
+  /// `None` where the data cannot be moved.
+  pub storage: Option<storage::Means>,
   pub others: Others,
   /// `None` where nothing is known of the program that could break.
   pub reports: Option<Reports>,
@@ -133,6 +142,7 @@ impl Means {
       git: None,
       computer: computer::Means::default(),
       updates: Updates::of_this_computer(),
+      storage: None,
       others: Others::of_this_person(),
       reports: Reports::of_this_computer(),
     }
@@ -147,13 +157,13 @@ pub struct Work {
   still: Arc<Standstill>,
   timekeeper: Timekeeper,
   updating: Arc<Updating>,
+  storing: Arc<Storing>,
   crashes: Arc<Crashes>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
   pictures: reply_picture::Pictures,
   others: Others,
-  telling: Mutex<()>,
   _finishes: AbortOnDropHandle<()>,
 }
 
@@ -172,22 +182,28 @@ impl Work {
       git,
       computer,
       updates,
+      storage,
       others,
       reports,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
     let turns = Turns::of(folder);
+    let (small_file, within) = (storage.as_ref().map(|means| means.home.clone()), folder.to_owned());
     let store = spawn_blocking(move || {
-      // No turn has begun, so whatever is there was left by a runner that was killed.
-      turns.sweep();
+      let moved = small_file.map(|home| storage::holds_what_was_moved(&Home::new(home, None), &within));
+      let moved = moved.transpose()?.flatten();
       let made = std::fs::create_dir_all(&needed);
       let folder = needed.display().to_string();
       made.map_err(|error| told!("settings.folder", folder, why = &error))?;
-      Store::open(&file).map_err(|error| error.told())
+      let store = Store::open(&file).map_err(|error| error.told())?;
+      // No turn has begun, so what is there was left by a runner that was killed. In a folder that is not ours nothing may go.
+      turns.sweep();
+      Ok((store, moved))
     });
     let store = store.await.map_err(|_| told!("database.fault_at_start"))?;
-    let store = Arc::new(store.map_err(Told::whole)?);
+    let (store, moved) = store.map_err(Told::whole)?;
+    let store = Arc::new(store);
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
@@ -210,12 +226,19 @@ impl Work {
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
+    let data = storing::own_data(storage.as_ref(), folder);
+    let storing = Storing::new(storage, data.clone());
+    storing.begins().await.map_err(Told::whole)?;
+    drop(moved);
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
     let chats = Arc::new(chats);
     let worktrees = Arc::new(Worktrees::new(store.clone(), folder.to_owned(), git));
     let listed = chats.clone();
     worktrees.tell(Box::new(move |chat| listed.mark(chat)));
+    if let Err(error) = worktrees.forget_unmade().await {
+      tracing::warn!(%error, "some worktrees that were never made are still known");
+    }
     let finishes = worktrees.clone();
     let finishes = tokio::spawn(async move { finishes.finish().await });
 
@@ -232,7 +255,7 @@ impl Work {
       browser: Browser::with(browser),
       pages: Arc::new(Pages::default()),
       search: Arc::new(search),
-      data: folder.to_owned(),
+      data,
       logs,
       home,
       outputs: Outputs::default(),
@@ -244,6 +267,7 @@ impl Work {
     });
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
     let broken_off = broken_off.map(|chat| chat.id).collect();
+    hold_servers_at_work(&parts);
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
     let _ = parts.rooms.set(Arc::downgrade(&rooms));
@@ -256,6 +280,7 @@ impl Work {
         rooms.commands(),
         notices.clone(),
         updating.follow(),
+        storing.follow(),
         crashes.follow(),
       ),
       notices,
@@ -266,6 +291,7 @@ impl Work {
         Daily::new(updating.clone()),
       ),
       updating,
+      storing,
       crashes,
       still,
       rooms,
@@ -274,10 +300,11 @@ impl Work {
       sign_ins: SignIns::default(),
       pictures: Default::default(),
       others,
-      telling: Mutex::default(),
       _finishes: AbortOnDropHandle::new(finishes),
     };
-    work.tell_servers();
+    let told = work.parts.tell_servers().await;
+    told.map_err(|error| error.told().whole())?;
+    work.storing.clears_up();
     Ok(work)
   }
 
@@ -293,6 +320,7 @@ impl Work {
     self.parts.chats.break_off_goals();
     self.rooms.stop_all().await;
     self.notices.close_once_all_is_told().await;
+    self.crashes.close().await;
     self.parts.browser.close().await;
     self.parts.computer.close().await;
     self.parts.limits.save().await;
@@ -303,6 +331,20 @@ impl Work {
 
   pub fn take_update(&self) -> Option<Ready> {
     self.updating.take_ready()
+  }
+
+  pub async fn take_ready_to_move(&self) -> Option<ToMove> {
+    let ready = self.storing.take_ready()?;
+    let settings = (*self.parts.settings.now()).clone();
+    let chats = self.parts.chats.all().await.unwrap_or_default();
+    let chats = chats.into_iter().map(|chat| Shown { chat, commands: 0 });
+    let remembered = remembered::find(&self.store, OF_THE_WINDOW).await;
+    Some(ToMove {
+      ready,
+      settings,
+      chats: chats.collect(),
+      remembered: remembered.unwrap_or_default(),
+    })
   }
 
   async fn stop_everything(&self, window: &Window<Messages>) {
@@ -347,6 +389,9 @@ impl Work {
       // It would be ended a moment later, and the window that has said it is about to close.
       if self.updating.is_installing() && !matches!(ask, Ask::Follow) {
         return Err(refused(told!("update.installs")));
+      }
+      if self.storing.is_moving() && !matches!(ask, Ask::Follow) {
+        return Err(refused(told!("storage.moves")));
       }
     }
     let Parts {
@@ -403,7 +448,7 @@ impl Work {
         self.parts.usage.ask(&account, again);
       }
       Ask::ClaudeLogins => {
-        let methods = self.parts.agents.claude_logins(&self.parts.data);
+        let methods = self.parts.agents.claude_logins(self.parts.data.folder());
         return while_there(window, async { Ok(Reply::LoginMethods(methods.await)) }).await;
       }
       ref request @ (Ask::SignIn(ref account) | Ask::SignInWith(ref account, _)) => {
@@ -428,14 +473,27 @@ impl Work {
         servers.sign_out(&server).await?;
       }
 
-      Ask::Begin { project, mode } => {
-        let chat = self.begin_chat(&project, mode, false, None).await?;
+      Ask::SwitchServer { chat, server, on } => {
+        if settings.now().server(&server).is_none() {
+          return Err(refused(told!("server.gone", name = server)));
+        }
+        chats.switch_server(chat, &server, on).await?;
+        self.parts.tell_servers().await?;
+      }
+      Ask::ServersOfNewChat(names) => self.windows.holds_servers(window, names),
+
+      Ask::Begin { project, mode, servers } => {
+        let chat = self.begin_chat(&project, mode, false, None, servers).await?;
         self.remember_choice(&project, false).await;
         return Ok(Reply::Begun(chat));
       }
-      Ask::BeginDraft { project, in_worktree } => {
+      Ask::BeginDraft {
+        project,
+        in_worktree,
+        servers,
+      } => {
         return self
-          .begin_chat(&project, None, in_worktree, None)
+          .begin_chat(&project, None, in_worktree, None, servers)
           .await
           .map(Reply::Begun);
       }
@@ -466,8 +524,13 @@ impl Work {
         let possible = while_there(window, async { Ok(self.parts.worktrees.possible(&project).await) });
         return possible.await.map(Reply::Worktrees);
       }
-      Ask::BeginInWorktree { project, mode, from } => {
-        let chat = self.begin_chat(&project, mode, true, from.as_deref()).await?;
+      Ask::BeginInWorktree {
+        project,
+        mode,
+        from,
+        servers,
+      } => {
+        let chat = self.begin_chat(&project, mode, true, from.as_deref(), servers).await?;
         self.remember_choice(&project, true).await;
         return Ok(Reply::Begun(chat));
       }
@@ -546,36 +609,40 @@ impl Work {
         waiting,
         mut message,
         with,
+        once,
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
+        if chat.went_back(once).await.is_some() {
+          return Ok(Reply::WentBackBefore);
+        }
         prepare_to_wait(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
         };
-        chat.put_back(waiting, message, by).await?;
+        chat.put_back_once(waiting, once, message, by).await?;
       }
       Ask::PutBackChanged {
         chat: id,
         waiting,
         mut message,
         with,
+        once,
       } => {
         let chat = chats.chat(id).await?;
+        if let Some(answer) = chat.went_back(once).await {
+          return answer.map(|()| Reply::WentBackBefore);
+        }
         let ready = async {
           says_something(&message)?;
           self.can_be_used(id, &message).await?;
           prepare_message(&mut message, &CancellationToken::new()).await?;
           begun(&settings.now(), &with)
         };
-        match ready.await {
-          Ok(by) => chat.put_back(waiting, message, by).await?,
-          Err(refusal) => {
-            chat.put_back_as_it_was(waiting, self.windows.number(window)).await?;
-            return Err(refusal);
-          }
-        }
+        let changed = ready.await.map(|by| (message, by));
+        let holder = self.windows.number(window);
+        chat.put_back_changed(waiting, once, holder, changed).await??;
       }
       Ask::SendNow { chat, waiting } => {
         let door = self.rooms.door_to_begin(chat).await?;
@@ -674,7 +741,7 @@ impl Work {
         self.rooms.begin(chat, say_instead).await?;
       }
       Ask::TryAgain { chat, with } => {
-        let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
+        let try_again = async |room: &Room, given_up: &CancellationToken| room.try_again(&with, given_up).await;
         self.rooms.begin(chat, try_again).await?;
       }
       Ask::GoBack { chat, before } => {
@@ -697,6 +764,7 @@ impl Work {
       Ask::BeginFrom { chat, until } => {
         self.has_project(chat).await?;
         let BegunFrom { chat, left_out } = chats.begin_from(chat, until).await?;
+        self.told_servers().await;
         return Ok(Reply::BegunFrom { chat, left_out });
       }
       // Always through the room: one that is made at this moment could still have the old mode.
@@ -877,16 +945,32 @@ impl Work {
         version,
         stops_everything,
       } => {
-        // So that it is known as one that is there.
-        self.windows.number(window);
-        let around = Around {
-          rooms: self.rooms.clone(),
-          windows: self.windows.clone(),
-        };
+        if self.storing.is_under_way() {
+          return Err(refused(told!("storage.under_way")));
+        }
+        let around = self.around(window);
         self.updating.update(around, &version, stops_everything)?;
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
+
+      Ask::CountData => self.storing.counts()?,
+      Ask::LookAtFolder(folder) => {
+        let looks = while_there(window, self.storing.looks(folder, projects_of(&settings.now())));
+        return looks.await.map(Reply::Target);
+      }
+      Ask::MoveData { to, stops_everything } => {
+        if self.updating.is_under_way() {
+          return Err(refused(told!("storage.updates")));
+        }
+        let projects = projects_of(&settings.now());
+        self
+          .storing
+          .moves(self.around(window), to, projects, stops_everything)?;
+      }
+      Ask::DoNotMove => self.storing.take_back(),
+      Ask::LeavesData => {}
+      Ask::SawNotMoved => self.storing.saw_not_moved(),
 
       Ask::Importable { at_start } => {
         let found = while_there(window, self.importable(at_start)).await?;
@@ -898,6 +982,15 @@ impl Work {
       Ask::ForgetCrash(number) => self.crashes.forget(&number).await,
     }
     Ok(Reply::Done)
+  }
+
+  fn around(&self, window: &Window<Messages>) -> Around {
+    // So that it is known as one that is there.
+    self.windows.number(window);
+    Around {
+      rooms: self.rooms.clone(),
+      windows: self.windows.clone(),
+    }
   }
 
   async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
@@ -1008,7 +1101,7 @@ impl Work {
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);
     }
-    self.tell_servers();
+    self.told_servers().await;
     if reports_otherwise {
       self.crashes.look().await;
     }
@@ -1068,15 +1161,15 @@ impl Work {
         told.push(told!("import.not_added", name, why = error.told().whole()));
       }
     }
-    self.tell_servers();
+    self.told_servers().await;
     Ok(told)
   }
 
-  fn tell_servers(&self) {
-    // One after the other, and each with what is set by then. So the last one brings the newest.
-    let _turn = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
-    let settings = self.parts.settings.now();
-    self.parts.servers.set(settings.servers.clone());
+  /// For what is done already, whatever becomes of this.
+  async fn told_servers(&self) {
+    if let Err(error) = self.parts.tell_servers().await {
+      tracing::warn!(%error, "the MCP servers are not told what has changed");
+    }
   }
 
   async fn delete(&self, chat: ChatId, seen: BTreeMap<WorktreeId, String>) -> Result<(), Refusal> {
@@ -1089,7 +1182,10 @@ impl Work {
     let delete = async || {
       chats.chat(chat).await?.stop().await;
       let go = self.goes_with(chat, &seen).await?;
+      let mut nobody = Vec::new();
       for (worktree, seen) in &go {
+        let row = worktrees.row(*worktree).await?;
+        nobody.push(keep_empty(row.top.as_ref()).ok_or_else(rooms::busy)?);
         worktrees.can_go(*worktree, seen).await?;
       }
       for (worktree, seen) in go {
@@ -1101,6 +1197,7 @@ impl Work {
       Ok(chats.delete(chat).await?)
     };
     self.rooms.close(chat, delete).await?;
+    self.told_servers().await;
     let held: Vec<_> = held.into_iter().filter(|file| file.chat == chat).collect();
     self.rooms.are_free(&held).await;
     if let Err(error) = worktrees.forget_unused().await {
@@ -1138,7 +1235,8 @@ impl Service for Work {
 
   fn works(&self) -> bool {
     // Nothing can begin then. What came in all the same is kept in its chat and goes on with the next runner.
-    !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
+    self.storing.is_moving()
+      || !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
   }
 
   fn stays_for(&self) -> Option<String> {
@@ -1148,6 +1246,22 @@ impl Service for Work {
   fn ends_with_its_windows(&self) -> bool {
     self.still.lasts() || self.updating.is_installing()
   }
+
+  fn hands_over(&self) -> bool {
+    self.storing.is_ready()
+  }
+}
+
+fn hold_servers_at_work(parts: &Parts) {
+  let (servers, holds) = (parts.servers.clone(), Mutex::new(HashMap::new()));
+  parts.chats.tell(Box::new(move |chat, happened| {
+    let mut holds = holds.lock().unwrap_or_else(PoisonError::into_inner);
+    match happened {
+      Happened::Now(Now::Idle) | Happened::Deleted => _ = holds.remove(&chat),
+      Happened::Now(_) => _ = holds.entry(chat).or_insert_with(|| servers.hold(chat)),
+      _ => {}
+    }
+  }));
 }
 
 async fn stop_all_who_are_stopped_on_the_screen(mut stopped: mpsc::UnboundedReceiver<Stopped>, rooms: Weak<Rooms>) {

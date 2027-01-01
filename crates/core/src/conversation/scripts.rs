@@ -6,11 +6,12 @@ use simpleharness_link::chat::{Begun, ChatId, Entry, Message, What};
 use simpleharness_link::commands::Whose;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::scripts::{Script, ScriptEnded, ScriptNews};
-use simpleharness_link::turn::{Ended, Step, take_back};
+use simpleharness_link::turn::{Ended, Failure, Step, take_back};
 
 use super::alone::Reason;
 use super::database::{raw, sql};
 use super::kind::Kind;
+use super::memory::Cover;
 use super::shared::{Asker, New, Shared, State};
 use super::waiting::Fate;
 use super::{Answerer, Chat, ChatError};
@@ -18,6 +19,8 @@ use super::{Answerer, Chat, ChatError};
 /// More would only wait, for they run one after the other.
 pub(super) const MOST: usize = 10;
 const MOST_OF_A_REPLY: usize = 1024 * 1024;
+/// So that no secret is cut in two before it is hidden.
+const BEHIND_A_REPLY: usize = 64 * 1024;
 
 pub(super) type Runs = BTreeSet<u64>;
 
@@ -45,6 +48,21 @@ pub struct TurnReply {
   /// What was said after its last call, or before that if it ended with one.
   pub text: String,
   pub ended: Ended,
+}
+
+impl TurnReply {
+  pub(crate) fn covered(self, cover: &Cover) -> Self {
+    let mut text = cover(self.text);
+    text.truncate(text.floor_char_boundary(MOST_OF_A_REPLY));
+    let ended = match self.ended {
+      Ended::Failed(failure) => Ended::Failed(Failure {
+        told: failure.told.each(&|text| cover(text.to_owned())),
+        ..failure
+      }),
+      ended => ended,
+    };
+    Self { text, ended, ..self }
+  }
 }
 
 impl State {
@@ -149,7 +167,7 @@ impl Chat {
   /// `None` if somebody works now, so that it has to [wait](Self::wait_for_run).
   pub async fn say_for_run(&self, script: Script, message: Message, by: Answerer) -> Result<Option<Sent>, ChatError> {
     let said = New::sent_by(script, message);
-    match self.begin(Some(said), by, Reason::Script).await {
+    match self.begin(Some(said), None, by, Reason::Script).await {
       Ok(begun) => Ok(Some(Sent::Began(begun))),
       Err(ChatError::Working) => Ok(None),
       Err(error) => Err(error),
@@ -232,7 +250,7 @@ fn reply(look: &Connection, chat: ChatId, begun: u64) -> rusqlite::Result<Option
     };
     match what {
       What::Begun(begun) if by.is_none() => by = Some(begun),
-      What::Step(Step::Text(piece)) if text.len() < MOST_OF_A_REPLY => text.push_str(&piece),
+      What::Step(Step::Text(piece)) if text.len() < MOST_OF_A_REPLY + BEHIND_A_REPLY => text.push_str(&piece),
       What::Step(Step::TakenBack(mut bytes)) => take_back(&mut text, &mut bytes),
       What::Step(Step::ToolCall(_)) if !text.trim().is_empty() => before = std::mem::take(&mut text),
       What::Ended(how) => ended = Some(how),

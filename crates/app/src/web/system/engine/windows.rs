@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::core::Effect;
-use lurq_browser::{Error, JournalOptions, Pending, Site, WebPage};
+use lurq_browser::{Error, JournalOptions, Site, WebPage};
 use serde_json::{Value, json};
 use simpleharness_link::settings::Theme;
 
@@ -77,13 +77,6 @@ pub fn tell_the_theme(page: &WebPage, theme: Theme) {
   };
   let features = json!([{ "name": "prefers-color-scheme", "value": value }]);
   drop(page.cdp("Emulation.setEmulatedMedia", json!({ "features": features })));
-}
-
-/// Unlike with `WebPage::eval` this is not as good as a press to the page.
-pub fn is_so(page: &WebPage, script: &str) -> impl Future<Output = Option<bool>> + Send + 'static {
-  let script = json!({ "expression": script, "returnByValue": true, "awaitPromise": true });
-  let said: Pending<Value> = page.cdp("Runtime.evaluate", script);
-  async move { said.await.ok()?["result"]["value"].as_bool() }
 }
 
 /// WebView2 would send the form that has led here once more, and does not ask as a browser does. `then` is given the address

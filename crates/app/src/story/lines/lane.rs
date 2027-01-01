@@ -64,6 +64,7 @@ enum LineAtWork {
 }
 
 struct Turn {
+  number: u64,
   by: Begun,
   at: u64,
   over: Option<Over>,
@@ -334,7 +335,7 @@ impl Lane {
     }
   }
 
-  pub fn begins(&mut self, by: &Begun, at: u64) {
+  pub fn begins(&mut self, number: u64, by: &Begun, at: u64) {
     self.cannot_be_tried();
     // Its end was lost.
     if self.turns.last().is_some_and(|turn| turn.over.is_none()) {
@@ -345,6 +346,7 @@ impl Lane {
     }
     self.ahead = Ahead::default();
     self.turns.push(Turn {
+      number,
       by: by.clone(),
       at,
       over: None,
@@ -352,6 +354,14 @@ impl Lane {
       plan: None,
       goes_on_after_check: false,
     });
+  }
+
+  pub fn turn(&self) -> Option<crate::story::Turn> {
+    let last = self.turns.last()?;
+    Some(crate::story::Turn {
+      number: last.number,
+      is_over: last.over.is_some(),
+    })
   }
 
   pub fn ends(&mut self, number: u64, at: u64, how: &Ended, can_be_tried: bool) {
@@ -518,22 +528,37 @@ impl Lane {
     self.works_for = Some(agent.into());
   }
 
-  pub fn has_message(&self, id: &str) -> bool {
-    let call = self.last_with(id).and_then(|place| self.call(place));
-    call.is_some_and(|call| call.is("send_message"))
+  pub fn message_it_begins_with(&self, id: &str, to: u32, entry: Option<u64>) -> Option<usize> {
+    let place = match entry {
+      Some(entry) => self.message_in(id, entry),
+      // A start can be here before its own `delegate`, and then the last call with this ID is one of an earlier turn.
+      None => self.last_with(id),
+    };
+    place.filter(|place| {
+      let call = self.call(*place);
+      call.is_some_and(|call| call.is("send_message") && call.helper() == Some(to))
+    })
   }
 
-  fn call_that_wrote(&self, mail: &Mail) -> Option<usize> {
-    let places = self.calls.get(&mail.written_by)?.iter().rev();
+  fn message_in(&self, id: &str, entry: u64) -> Option<usize> {
+    let mut places = self.calls.get(id)?.iter().copied();
+    places.find(|place| self.items[*place].number == entry)
+  }
+
+  pub fn call_that_wrote(&self, written_by: &str, at: u64, entry: Option<u64>) -> Option<usize> {
+    if let Some(entry) = entry {
+      return self.message_in(written_by, entry);
+    }
+    let places = self.calls.get(written_by)?.iter().rev();
     let is_it = |place: &&usize| {
       let call = self.call(**place);
-      call.is_some_and(|call| call.is("send_message") && call.at <= mail.at)
+      call.is_some_and(|call| call.is("send_message") && call.at <= at)
     };
     places.copied().find(|place| is_it(&place))
   }
 
   pub fn is_unread(&mut self, mail: &Mail, why: &Told) {
-    if let Some(place) = self.call_that_wrote(mail)
+    if let Some(place) = self.call_that_wrote(&mail.written_by, mail.at, mail.entry)
       && let Some(call) = self.call_mut(place)
       && call.mail.unread.as_ref() != Some(why)
     {
@@ -542,8 +567,20 @@ impl Lane {
     }
   }
 
-  pub fn is_not_read_yet(&mut self, all: &[&Mail]) {
-    let now: BTreeSet<_> = all.iter().filter_map(|mail| self.call_that_wrote(mail)).collect();
+  pub fn is_read(&mut self, mail: &Mail) {
+    if let Some(place) = self.call_that_wrote(&mail.written_by, mail.at, mail.entry) {
+      self.is_read_at(place);
+    }
+  }
+
+  pub fn is_read_at(&mut self, place: usize) {
+    if let Some(call) = self.call_mut(place) {
+      call.mail.is_read = true;
+      self.touched.insert(place);
+    }
+  }
+
+  pub fn is_not_read_yet(&mut self, now: BTreeSet<usize>) {
     let before = mem::replace(&mut self.not_read_yet, now.clone());
     for place in before.symmetric_difference(&now) {
       if let Some(call) = self.call_mut(*place) {

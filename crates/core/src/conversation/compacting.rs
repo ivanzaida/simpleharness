@@ -200,11 +200,11 @@ impl Chat {
         return Err(ChatError::Working);
       }
       state.can_be_saved()?;
-      let Some((keep, was_planned)) = state.take_compact(waiting) else {
+      let Some((keep, letter)) = state.take_compact(waiting) else {
         return Ok(None);
       };
-      let begun = self.begin_compacting(state, by, keep, was_planned);
-      state.has_entered(waiting, begun);
+      let begun = self.begin_compacting(state, by, keep, letter.planned.is_some());
+      state.has_entered(letter.waited_as(waiting), begun);
       Ok(Some(begun))
     })?;
     if let Some(begun) = begun {

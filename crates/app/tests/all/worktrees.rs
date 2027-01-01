@@ -1,3 +1,4 @@
+mod beside;
 mod drawn;
 mod helping;
 mod lost;

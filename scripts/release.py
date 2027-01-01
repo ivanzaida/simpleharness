@@ -14,6 +14,7 @@ PROGRAMS = {
     f"{OWN}-runner": "Runs the agents of simpleharness",
     f"{OWN}-pdf": "Reads PDF files for simpleharness",
     f"{OWN}-hands": "Uses other programs for the agents of simpleharness",
+    f"{OWN}-remote": "Connects your other devices to simpleharness",
 }
 COMMAND = ["build", "--release", "--locked", "--no-default-features", "--package", OWN, "--package", f"{OWN}-core",
            *(word for program in PROGRAMS for word in ("--bin", program))]

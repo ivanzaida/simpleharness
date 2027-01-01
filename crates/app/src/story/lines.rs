@@ -1,3 +1,4 @@
+mod deciding;
 pub mod event;
 pub mod lane;
 mod rows;
@@ -11,14 +12,17 @@ use serde_json::Value;
 use simpleharness_link::approval::{Decision, Need};
 use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply};
 use simpleharness_link::commands::Command;
-use simpleharness_link::mail::Mail;
-use simpleharness_link::scripts::ScriptNews;
+use simpleharness_link::mail::{Mail, NotRead};
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::task::Task;
+use simpleharness_link::told;
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_link::woken::Untold;
 
+use crate::chat::approval::can_be_compared;
 use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
+use crate::story::lines::deciding::Deciding;
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
@@ -33,6 +37,7 @@ pub struct SoFar {
   chat: Chat,
   tasks: Vec<Task>,
   untold: Vec<Untold>,
+  not_read_there: Vec<NotRead>,
   untold_lines: Vec<Arc<Line>>,
   has_broken_off: bool,
   told: Told,
@@ -46,6 +51,7 @@ struct Chat {
   scripts: BTreeMap<u64, Running>,
   finished_commands: HashMap<u64, ScriptPlace>,
   asked: BTreeMap<u64, Arc<Asked>>,
+  deciding: Option<Deciding>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
   has_new_command: bool,
@@ -66,6 +72,10 @@ impl SoFar {
       }
       Next::Back(to) => self.go_back(to),
     }
+    // It can be known before the call that has written it.
+    if !self.not_read_there.is_empty() {
+      self.chat.mail_waits(&self.untold, &self.not_read_there);
+    }
     self.tell();
   }
 
@@ -78,7 +88,17 @@ impl SoFar {
   fn untold(&mut self, untold: Vec<Untold>) {
     self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold));
     self.untold = untold;
-    self.chat.mail_waits(&self.untold);
+    self.chat.mail_waits(&self.untold, &self.not_read_there);
+  }
+
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) -> bool {
+    let is_new = self.not_read_there != all;
+    if is_new {
+      self.not_read_there = all;
+      self.chat.mail_waits(&self.untold, &self.not_read_there);
+      self.tell();
+    }
+    is_new
   }
 
   pub fn tasks(&mut self, tasks: &[Task]) {
@@ -137,7 +157,7 @@ impl SoFar {
       chat.take(event);
     }
     chat.runs(&self.tasks);
-    chat.mail_waits(&self.untold);
+    chat.mail_waits(&self.untold, &self.not_read_there);
     chat.thinking.sending(self.chat.thinking.pending);
     chat.remember(&self.chat);
     self.chat = chat;
@@ -210,6 +230,11 @@ impl SoFar {
       .collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
+    let decided = chat.deciding.as_ref().map(|deciding| &deciding.decided);
+    if told.decided.as_deref() != decided {
+      told.decided = decided.cloned().map(Arc::new);
+    }
+    told.turn = chat.lane.turn();
     let context = chat.contexts.told();
     if told.context != context {
       told.context = context;
@@ -303,6 +328,12 @@ impl Chat {
     if let News::Woken { mail, .. } = &event.news {
       mail.iter().for_each(|mail| self.has_mail(mail));
     }
+    if let News::Read { mail, .. } = &event.news {
+      mail.iter().for_each(|mail| self.lane.is_read(mail));
+    }
+    if let Some(deciding) = &mut self.deciding {
+      deciding.hears(event);
+    }
     match &event.news {
       News::Begun(by, _) => self.begins(number, at, by),
       News::Handed {
@@ -312,15 +343,19 @@ impl Chat {
         call,
         terms,
       } => {
+        let message = helper.and_then(|helper| self.lane.message_it_begins_with(call, helper, terms.message));
         let order = Order {
           by,
           name,
           task,
           call,
           terms,
-          is_message: self.lane.has_message(call),
+          is_message: message.is_some(),
         };
         self.hands(helper, number, at, &order);
+        if let Some(message) = message {
+          self.lane.is_read_at(message);
+        }
       }
       News::Stage(stage) => self.helps(helper, |helping| helping.is_at(*stage, at)),
       News::StoppedBy(stopper) => self.helps(helper, |helping| helping.stopped_by(*stopper)),
@@ -432,9 +467,9 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
-      News::Read(all) => {
+      News::Read { texts, .. } => {
         lane.goes_on();
-        lane.says(number, Key::Entry(number), Says::Written(all.clone()));
+        lane.says(number, Key::Entry(number), Says::Written(texts.clone()));
       }
       News::Woken { woken: None, .. } => lane.goes_on(),
       News::Woken {
@@ -541,13 +576,18 @@ impl Chat {
     }
   }
 
-  fn mail_waits(&mut self, untold: &[Untold]) {
+  fn mail_waits(&mut self, untold: &[Untold], there: &[NotRead]) {
     let mail = || untold.iter().filter_map(|untold| untold.of.mail());
     for mail in mail().filter(|mail| mail.unread.is_some()) {
       self.has_mail(mail);
     }
     let to_helpers = mail().filter(|mail| mail.unread.is_none() && mail.to.helper().is_some());
-    self.lane.is_not_read_yet(&to_helpers.collect::<Vec<_>>());
+    let to_helpers = to_helpers.map(|mail| self.lane.call_that_wrote(&mail.written_by, mail.at, mail.entry));
+    let there = there
+      .iter()
+      .map(|mail| self.lane.call_that_wrote(&mail.written_by, mail.at, None));
+    let places = to_helpers.chain(there).flatten().collect();
+    self.lane.is_not_read_yet(places);
   }
 
   fn helps(&mut self, helper: Option<u32>, does: impl FnOnce(&mut Helping)) {
@@ -559,7 +599,7 @@ impl Chat {
 
   fn begins(&mut self, number: u64, at: u64, by: &Begun) {
     self.contexts.begins(by);
-    self.lane.begins(by, at);
+    self.lane.begins(number, by, at);
     if !self.lane.goes_on_after_check() {
       self.lane.answers(number, Key::Entry(number), by);
     }
@@ -582,6 +622,9 @@ impl Chat {
     let Some(asked) = self.asked.remove(&question) else {
       return;
     };
+    if can_be_compared(&asked.question) {
+      self.deciding = Some(Deciding::new(asked.clone(), reply.map(Arc::as_ref)));
+    }
     let lane = if let Some(running) = asked
       .who
       .script
@@ -646,6 +689,14 @@ enum ScriptPlace {
   InCall(simpleharness_link::scripts::Called),
 }
 
+fn reason(end: &ScriptEnded) -> Option<told::Told> {
+  match end {
+    ScriptEnded::Unusable(why) => Some(why.clone()),
+    ScriptEnded::Failed(fault) if !fault.words.trim().is_empty() => Some(told::Told::said(fault.words.as_str())),
+    _ => None,
+  }
+}
+
 struct Running {
   place: ScriptPlace,
   run: crate::story::Run,
@@ -684,6 +735,7 @@ impl Running {
   }
 
   fn hears(&mut self, lane: &mut Lane, number: u64, at: u64, what: &ScriptNews, pictures: &Arc<[Picture]>) -> bool {
+    let is_of_the_person = matches!(self.place, ScriptPlace::InChat(_));
     let showed = match what {
       ScriptNews::Step(_) if !pictures.is_empty() => Some(Showed::Pictures(pictures.clone())),
       ScriptNews::Shows(text) => Some(Showed::Text(text.clone())),
@@ -693,10 +745,11 @@ impl Running {
         title: title.clone(),
         text: text.clone(),
       }),
+      // An agent has it in the answer of its call.
+      ScriptNews::Ended(end) if is_of_the_person => reason(end).map(Showed::Reason),
       _ => None,
     };
     if let Some(showed) = showed {
-      let is_of_the_person = matches!(self.place, ScriptPlace::InChat(_));
       lane.shows(number, &self.run.script, showed, is_of_the_person);
     }
     match what {

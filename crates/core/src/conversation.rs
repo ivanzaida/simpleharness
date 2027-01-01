@@ -12,6 +12,7 @@ use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::question::Who;
+use simpleharness_link::server::Switches;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::tools::OfProgram;
@@ -25,6 +26,7 @@ use crate::agent::Agent;
 use crate::clock::{Clock, SystemClock};
 use crate::commands::Commands;
 use crate::question::Questions;
+use crate::secrets::Covers;
 use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
@@ -56,10 +58,12 @@ mod kind;
 mod later;
 mod list;
 mod look_back;
+mod masks;
 mod memory;
 mod pieces;
 mod plan_first;
 mod scripts;
+mod servers;
 mod shared;
 mod suggestion;
 mod turns;
@@ -74,25 +78,27 @@ pub(crate) use between::TABLES as BETWEEN;
 pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
 pub use changes::returning::Reach;
 pub use copy::BegunFrom;
-pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub(crate) use database::{TABLES, WRITTEN};
 pub(crate) use fill::TABLES as WINDOWS;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
-pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
-pub(crate) use history::CutOff;
+pub(crate) use helpers::{Again, LABELS, MailOfHelpers, PastOfHelper};
+pub(crate) use history::Unfinished;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use look_back::{LookBack, Said as SaidBefore, Search as SearchBack, Words};
+pub(crate) use memory::cover_or_why;
 pub use memory::{Around, Cover};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
+pub(crate) use servers::{Moved, TABLES as SERVERS};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
 pub use suggestion::{Spent, SuggestionDue};
 pub(crate) use turns::TABLES as TURNS;
-pub(crate) use waiting::{TABLES as WAITING, size};
+pub(crate) use waiting::{ENTERED, TABLES as WAITING, size};
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
 pub(crate) use woken::asking::Answered;
@@ -256,10 +262,16 @@ impl Chats {
   }
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
-    self.begin_in(project, mode, None).await
+    self.begin_in(project, mode, None, Switches::new()).await
   }
 
-  pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
+  pub async fn begin_in(
+    &self,
+    project: &str,
+    mode: Mode,
+    worktree: Option<Row>,
+    servers: Switches,
+  ) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
       project: project.clone(),
@@ -267,7 +279,8 @@ impl Chats {
     };
     let begin = move |change: &Transaction| {
       let worktree = worktree.map(|worktree| table::add(change, &worktree)).transpose()?;
-      database::begin(change, &project, mode, worktree, now).map(Some)
+      let chat = database::begin(change, &project, mode, worktree, now)?;
+      servers::put(change, chat, &servers)
     };
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))
@@ -510,6 +523,10 @@ impl Chat {
     self.changes.clone()
   }
 
+  pub(crate) fn hides(&self, covers: Arc<Covers>) {
+    self.shared.hides(covers);
+  }
+
   pub fn refresh_changes(&self) {
     self.changes.refresh.notify_one();
   }
@@ -541,21 +558,28 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    self.say_at(message, by, None).await
+    self.say_at(message, by, None, None).await
   }
 
-  pub async fn say_at(&self, message: Message, by: Answerer, thinking_since: Option<u64>) -> Result<(), ChatError> {
+  /// `place` is of a message that somebody has taken out and sends with this one.
+  pub async fn say_at(
+    &self,
+    message: Message,
+    by: Answerer,
+    thinking_since: Option<u64>,
+    place: Option<u64>,
+  ) -> Result<(), ChatError> {
     self
-      .begin(Some(New::said(message, thinking_since)), by, Reason::Person)
+      .begin(Some(New::said(message, thinking_since)), place, by, Reason::Person)
       .await
       .map(drop)
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
-    self.begin(None, by, Reason::TryAgain).await.map(drop)
+    self.begin(None, None, by, Reason::TryAgain).await.map(drop)
   }
 
-  async fn begin(&self, said: Option<New>, by: Answerer, reason: Reason) -> Result<u64, ChatError> {
+  async fn begin(&self, said: Option<New>, place: Option<u64>, by: Answerer, reason: Reason) -> Result<u64, ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
       match (&said, state.outcome) {
@@ -568,7 +592,10 @@ impl Chat {
       state.tell_first(&by.name);
       let thinking_since = said.and_then(|mut said| {
         let since = said.thinking_since.take();
-        state.append(said);
+        let entry = state.append(said);
+        if let Some(place) = place {
+          state.is_sent_as(place, entry);
+        }
         since
       });
       Ok(self.begin_turn(state, by, reason, thinking_since))
@@ -579,12 +606,13 @@ impl Chat {
   }
 
   fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason, thinking_since: Option<u64>) -> u64 {
+    let by_a_message_of_the_person = (reason != Reason::TryAgain).then(|| state.has_just_heard_the_person());
     state.begins(reason);
     let mut entry = New::from(What::Begun(by.begun()));
     entry.thinking_since = thinking_since;
     let begun = state.append(entry);
     let stop = CancellationToken::new();
-    state.turn = Some(Running::new(begun, &by, stop.clone()));
+    state.turn = Some(Running::new(begun, &by, by_a_message_of_the_person, stop.clone()));
     // The keeper is there as long as the chat is not gone.
     let begin = Begin {
       begun,
@@ -662,12 +690,35 @@ impl Chat {
   }
 
   pub async fn put_back(&self, waiting: u64, message: Message, by: Begun) -> Result<(), ChatError> {
-    self.shared.put_back(waiting, message, by).await
+    self.shared.put_back(waiting, None, message, by).await
   }
 
-  /// Only one that this window has got with [`Self::take_into_box`] and has not given back.
-  pub async fn put_back_as_it_was(&self, waiting: u64, window: u64) -> Result<(), ChatError> {
-    self.shared.put_back_as_it_was(waiting, window).await
+  /// As [`Self::put_back`], but nothing happens if [`Self::went_back`] knows `once`.
+  pub async fn put_back_once(
+    &self,
+    waiting: u64,
+    once: Option<u64>,
+    message: Message,
+    by: Begun,
+  ) -> Result<(), ChatError> {
+    self.shared.put_back(waiting, once, message, by).await
+  }
+
+  /// What somebody was told who has put a message back with this `once`, for a connection that broke off can have kept it from them.
+  pub async fn went_back(&self, once: Option<u64>) -> Option<Result<(), Refusal>> {
+    self.shared.went_back(once).await
+  }
+
+  /// If the change is refused, it is back as it was, but only if this window has got it with [`Self::take_into_box`] and has not
+  /// given it back.
+  pub async fn put_back_changed(
+    &self,
+    waiting: u64,
+    once: Option<u64>,
+    window: u64,
+    changed: Result<(Message, Begun), Refusal>,
+  ) -> Result<Result<(), Refusal>, ChatError> {
+    self.shared.put_back_changed(waiting, once, window, changed).await
   }
 
   /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].
@@ -696,7 +747,8 @@ impl Chat {
 
   /// Then it changes nothing about a plan that the person waits for.
   pub fn is_no_word_of_the_person(&self, waiting: u64) -> bool {
-    matches!(self.shared.state().queue.reason(waiting), Reason::Plan | Reason::Script)
+    let reason = self.shared.state().queue.reason(waiting);
+    matches!(reason, Reason::Plan | Reason::AllowedPlan | Reason::Script)
   }
 
   pub fn hold_back(&self) {
@@ -734,8 +786,9 @@ impl Chat {
     }
   }
 
+  /// One of an agent counts as not allowed. What it plans with the yes of the person goes through [`Self::plans`].
   pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
-    self.shared.plan(to_plan, now).await
+    self.shared.plan(to_plan, false, now).await
   }
 
   pub(crate) fn look_back(&self) -> LookBack {

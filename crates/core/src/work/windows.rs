@@ -9,6 +9,7 @@ use simpleharness_link::chat::{ChatId, Listed, Next};
 use simpleharness_link::crash::Crash;
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::told;
 use simpleharness_link::update::Update;
 use simpleharness_link::wire::{LONGEST, WireError};
@@ -21,6 +22,7 @@ use super::notices::Notices;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
+use crate::mcp::servers::Hold;
 
 const NEXT_TRY: Duration = Duration::from_secs(1);
 const REMEMBERED: usize = 100;
@@ -30,6 +32,7 @@ pub struct Windows {
   commands: watch::Receiver<Commands>,
   notices: Arc<Notices>,
   updates: watch::Receiver<Update>,
+  storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
   all: Mutex<Vec<Arc<Seat>>>,
   last: AtomicU64,
@@ -40,6 +43,7 @@ struct Seat {
   window: Window<Messages>,
   overview: Mutex<Option<Telling>>,
   looks: Mutex<Looks>,
+  of_new_chat: Mutex<Option<Hold>>,
 }
 
 /// A chat that has to be read first is opened after what was asked behind it. So the numbers say what was meant last,
@@ -122,6 +126,7 @@ impl Windows {
     commands: watch::Receiver<Commands>,
     notices: Arc<Notices>,
     updates: watch::Receiver<Update>,
+    storage: watch::Receiver<Option<Storage>>,
     crash: watch::Receiver<Option<Box<Crash>>>,
   ) -> Arc<Self> {
     Arc::new(Self {
@@ -129,6 +134,7 @@ impl Windows {
       commands,
       notices,
       updates,
+      storage,
       crash,
       all: Mutex::default(),
       last: AtomicU64::new(0),
@@ -143,6 +149,7 @@ impl Windows {
       commands: self.commands.clone(),
       usage: self.parts.usage.follow(),
       updates: self.updates.clone(),
+      storage: self.storage.clone(),
       crash: self.crash.clone(),
       told: HashMap::new(),
     };
@@ -165,6 +172,11 @@ impl Windows {
     let watch = opened.watch(after);
     let last = watch.newest_when_made();
     let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
+    let servers = self.parts.servers.hold(chat);
+    let tell = async move {
+      let _connected = servers;
+      tell.await
+    };
     locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(last)
   }
@@ -174,6 +186,14 @@ impl Windows {
     if let Some(telling) = telling {
       telling.end().await;
     }
+  }
+
+  pub fn holds_servers(self: &Arc<Self>, window: &Window<Messages>, servers: Vec<String>) {
+    let seat = self.seat(window);
+    // One that is in both stays connected.
+    let hold = self.parts.servers.hold_for_new_chat(servers);
+    let before = locked(&seat.of_new_chat).replace(hold);
+    drop(before);
   }
 
   pub fn number(self: &Arc<Self>, window: &Window<Messages>) -> u64 {
@@ -211,6 +231,7 @@ impl Windows {
       window: window.clone(),
       overview: Mutex::default(),
       looks: Mutex::default(),
+      of_new_chat: Mutex::default(),
     });
     all.push(seat.clone());
     let (windows, window) = (Arc::downgrade(self), window.clone());
@@ -232,6 +253,7 @@ struct Overview {
   commands: watch::Receiver<Commands>,
   usage: watch::Receiver<Vec<AccountUsage>>,
   updates: watch::Receiver<Update>,
+  storage: watch::Receiver<Option<Storage>>,
   crash: watch::Receiver<Option<Box<Crash>>>,
   told: HashMap<ChatId, u32>,
 }
@@ -252,8 +274,12 @@ impl Overview {
     let mut held = self.parts.chats.between().held();
     let now = held.borrow_and_update().clone();
     self.say(News::Held(now)).await?;
+    let mut not_read = self.parts.chats.between().not_read();
+    let now = not_read.borrow_and_update().clone();
+    self.say(News::NotRead(now)).await?;
     let now = self.updates.borrow_and_update().clone();
     self.say(News::Update(now)).await?;
+    self.tell_of_storage().await?;
     let now = self.crash.borrow_and_update().clone();
     self.say(News::Crash(now)).await?;
     self.told = self.commands.borrow_and_update().running();
@@ -281,10 +307,15 @@ impl Overview {
           let now = held.borrow_and_update().clone();
           self.say(News::Held(now)).await?;
         }
+        Ok(()) = not_read.changed() => {
+          let now = not_read.borrow_and_update().clone();
+          self.say(News::NotRead(now)).await?;
+        }
         Ok(()) = self.updates.changed() => {
           let now = self.updates.borrow_and_update().clone();
           self.say(News::Update(now)).await?;
         }
+        Ok(()) = self.storage.changed() => self.tell_of_storage().await?,
         Ok(()) = self.crash.changed() => {
           let now = self.crash.borrow_and_update().clone();
           self.say(News::Crash(now)).await?;
@@ -307,6 +338,14 @@ impl Overview {
 
   async fn say(&self, news: News) -> Result<(), Untold> {
     self.window.tell_at_its_pace(&news).await
+  }
+
+  async fn tell_of_storage(&mut self) -> Result<(), Untold> {
+    let now = self.storage.borrow_and_update().clone();
+    match now {
+      Some(now) => self.say(News::Storage(now)).await,
+      None => Ok(()),
+    }
   }
 
   async fn tell_of(&mut self, changed: ListNews) -> Result<(), Untold> {

@@ -160,6 +160,19 @@ pub async fn of_project(scene: &mut Scene<'_>) {
   take_notes(scene, &project.join(NOTES).to_string_lossy()).await;
 }
 
+pub async fn in_a_worktree(scene: &mut Scene<'_>) {
+  const BRANCH: &str = "practice-beside";
+  scene.say("I try it in a worktree of its own, beside this chat.").await;
+  let Some(made) = scene.try_to("worktree_add", json!({"branch_name": BRANCH})).await else {
+    return;
+  };
+  let folder = made.split('`').nth(1).unwrap_or_default();
+  take_notes(scene, &Path::new(folder).join(NOTES).to_string_lossy()).await;
+  if let Some(deleted) = scene.try_to("worktree_delete", json!({"branch_name": BRANCH})).await {
+    scene.say(&deleted).await;
+  }
+}
+
 pub async fn outside(scene: &mut Scene<'_>) {
   let file = scene.place.outside().to_string_lossy().into_owned();
   scene.say("The timetable is in another folder. I read it there.").await;

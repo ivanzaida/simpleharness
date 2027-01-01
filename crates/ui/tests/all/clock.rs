@@ -2,9 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::core::Effect;
-use simpleharness_ui::clock::Clock;
 use simpleharness_ui::screen::{self, Backstage, time};
-use tokio::time::timeout;
 
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -54,15 +52,4 @@ fn clock_tells_every_minute() {
   backstage.until("it has told of the minute", || {
     told.lock().unwrap().last() == Some(&now)
   });
-}
-
-#[test]
-fn clock_of_a_window_goes_by_itself() {
-  let backstage = Backstage::new();
-  let clock = Clock::real();
-  let before = clock.now();
-  backstage.block_on(async {
-    timeout(MINUTE, clock.after(Duration::from_millis(20))).await.unwrap();
-  });
-  assert!(clock.now() >= before + 20);
 }

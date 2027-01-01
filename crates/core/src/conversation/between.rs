@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, Transaction, params};
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use tokio::sync::watch;
 
 use super::ChatError;
 use super::database::{json, sql};
 use super::shared::since_1970;
+use super::woken::chats;
 use crate::store::Store;
 use crate::tools::path::Together;
 
@@ -61,6 +62,7 @@ struct Holding {
 struct State {
   pairs: BTreeMap<Two, Pair>,
   held: Vec<Holding>,
+  not_read: Vec<NotRead>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,7 @@ pub struct Between {
   store: Arc<Store>,
   state: Mutex<State>,
   held: watch::Sender<Vec<HeldFile>>,
+  not_read: watch::Sender<Vec<NotRead>>,
   words: watch::Sender<()>,
   /// So that two chats never hold the same file.
   holding: tokio::sync::Mutex<()>,
@@ -96,12 +99,14 @@ impl Between {
     Self::with(store, State::default())
   }
 
-  fn with(store: Arc<Store>, state: State) -> Self {
+  fn with(store: Arc<Store>, mut state: State) -> Self {
+    let not_read = std::mem::take(&mut state.not_read);
     let held = shown(&state);
     Self {
       store,
       state: Mutex::new(state),
       held: watch::Sender::new(held),
+      not_read: watch::Sender::new(not_read),
       words: watch::Sender::default(),
       holding: tokio::sync::Mutex::default(),
     }
@@ -249,6 +254,21 @@ impl Between {
     self.held.subscribe()
   }
 
+  pub fn not_read(&self) -> watch::Receiver<Vec<NotRead>> {
+    self.not_read.subscribe()
+  }
+
+  pub(super) fn has_not_read(&self, chat: ChatId, all: Vec<NotRead>) {
+    self.not_read.send_if_modified(|now| {
+      let is_new = !now.iter().filter(|own| own.to == chat).eq(&all);
+      if is_new {
+        now.retain(|own| own.to != chat);
+        now.extend(all);
+      }
+      is_new
+    });
+  }
+
   /// All of them or none.
   pub async fn hold(
     &self,
@@ -362,6 +382,11 @@ impl Between {
 
   pub fn is_gone(&self, chat: ChatId) {
     self.state().pairs.retain(|of, _| of.0 != chat && of.1 != chat);
+    self.not_read.send_if_modified(|now| {
+      let before = now.len();
+      now.retain(|own| own.from != chat && own.to != chat);
+      now.len() != before
+    });
     self.change_held(|held| {
       held.retain(|held| held.file.chat != chat);
       held
@@ -395,7 +420,10 @@ fn save_file(change: &Transaction, file: &HeldFile) -> rusqlite::Result<()> {
 }
 
 fn find(look: &Connection) -> rusqlite::Result<State> {
-  let mut state = State::default();
+  let mut state = State {
+    not_read: chats::not_read(look)?,
+    ..State::default()
+  };
   let mut pairs = look.prepare("SELECT one, other, messages, stopped FROM chat_pairs")?;
   let mut rows = pairs.query([])?;
   while let Some(row) = rows.next()? {

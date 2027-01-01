@@ -173,7 +173,8 @@
     },
     "kilobytes": "{{number}} KB",
     "megabytes": "{{number}} MB",
-    "gigabytes": "{{number}} GB"
+    "gigabytes": "{{number}} GB",
+    "of": "{{done}} of {{all}}"
   },
   "thousands": ",",
   "since": {

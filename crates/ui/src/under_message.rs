@@ -1,8 +1,6 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use jiff::tz::TimeZone;
-use lurq::animation::Transition;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::theme::IconSize;
@@ -19,9 +17,10 @@ use crate::controls::{icon_button, tip};
 use crate::copy::copy_under_message;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion;
 use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
 use crate::rows::changed_in;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, height};
 use crate::words::{MONTHS, local, whole};
 
 pub const HIGH: f32 = height::PANE_BUTTON;
@@ -29,8 +28,6 @@ pub const HIGH: f32 = height::PANE_BUTTON;
 /// Its symbol stands below the first letter of a reply, and the button around it reaches so much further to the left. What
 /// holds the row begins there.
 pub const LEFT_OF_WORDS: f32 = BUTTON_EDGE_TO_SYMBOL;
-
-const AS_A_MENU_OPENS: Duration = Duration::from_millis(160);
 
 const MINUTE: u64 = 60_000;
 const HOUR: u64 = 60 * MINUTE;
@@ -153,7 +150,7 @@ impl From<UnderMessage> for Element {
       .align_items(Alignment::Center)
       .interaction_group(true)
       .opacity(if shows == Shows::Always { 1.0 } else { 0.0 })
-      .transition(Transition::opacity().duration(AS_A_MENU_OPENS));
+      .transition(motion::fades());
     let row = row.within_style(Style::new().opacity(1.0));
     let row = match shows {
       Shows::WithTheFocus => row.within_hovered_style(Style::new().opacity(0.0)),
@@ -274,7 +271,7 @@ impl Component for Summed {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (words, SummedProps { id, sum }) = (Words::of(ctx), ctx.props::<SummedProps>().clone());
-    let says = |says: Arc<str>| Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap();
+    let says = |says: Arc<str>| even_digits(Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap());
     let lines = sum.lines.filter(|lines| lines.added + lines.removed > 0);
     Row::new()
       .id(id)
