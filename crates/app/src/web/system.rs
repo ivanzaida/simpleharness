@@ -330,6 +330,14 @@ impl Inner {
           }
           return None;
         }
+        // Nobody is asked: the address alone is loaded, whoever has pressed.
+        Request::Resend { address, reply } => {
+          reply.refuse();
+          if let Some(page) = page.upgrade() {
+            page.led.loads_anew(&address);
+          }
+          return None;
+        }
         Request::SignIn { address, realm, reply } => {
           heard.asks_who_it_is();
           let heard = heard.clone();
@@ -395,12 +403,9 @@ impl Inner {
           folder,
           reply,
         } => {
-          let (own, is_asked) = (page.clone(), hands.keeps_agents_out(Because::HasSomethingOpen));
+          let is_asked = hands.keeps_agents_out(Because::HasSomethingOpen);
           let reply = Reply::new(move |given: Option<Vec<PathBuf>>| {
             drop(is_asked);
-            if let Some(page) = own.upgrade().filter(|_| given.is_some()) {
-              page.hands().is_touched();
-            }
             match given {
               Some(files) => reply.give(files),
               None => reply.refuse(),
@@ -699,11 +704,7 @@ impl Led {
   }
 
   fn loads_again(&self) {
-    let led = self.clone();
-    engine::no_form_is_sent_again(&self.page, move |instead| match instead {
-      Some(address) => led.loads_anew(address),
-      None => led.goes(Way::Again, WebPage::reload),
-    });
+    self.goes(Way::Again, WebPage::reload);
   }
 
   /// To a place in what is there already the browser only moves, and loads nothing.
@@ -920,7 +921,6 @@ impl Page for Shown {
 
   fn does(&self, act: Act) -> Working<()> {
     match act {
-      // It goes only once the browser has said how it came here.
       Act::Key { keys, .. } if loads_again(&keys) => self.is_led(Led::loads_again),
       Act::Leave(Leaves::Back) if !self.can_go_back().get_untracked() => {
         Box::pin(async { Err(NotDone::Never(words::NOTHING_BEFORE.into())) })

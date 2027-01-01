@@ -7,7 +7,6 @@ use simpleharness_link::settings::Theme;
 
 use super::{Came, Hears};
 use crate::web::Missing;
-use crate::web::system::heard::without_place;
 
 pub fn journal() -> JournalOptions {
   JournalOptions {
@@ -79,13 +78,6 @@ pub fn tell_the_theme(page: &WebPage, theme: Theme) {
   drop(page.cdp("Emulation.setEmulatedMedia", json!({ "features": features })));
 }
 
-/// WebView2 would send the form that has led here once more, and does not ask as a browser does. `then` is given the address
-/// to go to instead.
-pub fn no_form_is_sent_again(page: &WebPage, then: impl FnOnce(Option<&str>) + Send + 'static) {
-  let history = page.cdp("Page.getNavigationHistory", json!({}));
-  history.then(move |said| then(where_a_form_led(&said.unwrap_or_default())));
-}
-
 /// A browser that does not start for the same reason as before is still in the life that it was in.
 pub fn may_not_start(page: &WebPage, tells: impl FnOnce() + Send + 'static) {
   page.cdp("Page.getNavigationHistory", json!({})).then(move |said| {
@@ -102,26 +94,6 @@ pub fn after_a_step_through_history(_page: &WebPage, _tells: impl FnOnce() + Sen
 pub async fn forget_site(page: &WebPage, site: &Site) {
   let of_site = json!({ "origin": site.as_str(), "storageTypes": "all" });
   let _ = page.cdp("Storage.clearDataForOrigin", of_site).await;
-}
-
-/// Each place in a page that somebody has gone to is an entry of its own, which does not say that a form has led to the page.
-fn where_a_form_led(history: &Value) -> Option<&str> {
-  let now = history["currentIndex"].as_u64()? as usize;
-  let entries = history["entries"].as_array()?.get(..=now)?;
-  let address = entries.last()?["url"].as_str()?;
-  for entry in entries.iter().rev() {
-    let own = entry["url"].as_str()?;
-    if without_place(own) != without_place(address) {
-      return None;
-    }
-    if entry["transitionType"] == "form_submit" {
-      return Some(address);
-    }
-    if !own.contains('#') {
-      return None;
-    }
-  }
-  None
 }
 
 /// `None` where the page before stays: it was stopped, or a file is saved.

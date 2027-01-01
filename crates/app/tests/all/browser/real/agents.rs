@@ -1047,6 +1047,12 @@ fn browser_real_agent_goes_back_to_what_came_of_a_form_without_sending_it_again(
   assert_eq!(real.is_done(goes_to("/fares")).title, "Fares");
   let now = real.is_done(BACK);
   assert_eq!(now.address.path(), "/stays");
+  real.is_done(Does::Press {
+    on: None,
+    keys: "F5".into(),
+    within: None,
+  });
+  assert_eq!(site.posts(), 1, "{:?}", site.asked());
   // What the browser has not kept it loads again after a moment, by the address alone.
   real.own.screen.wait(super::super::TRIES_AGAIN);
   real.rests();

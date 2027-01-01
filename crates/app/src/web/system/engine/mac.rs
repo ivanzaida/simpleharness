@@ -201,11 +201,6 @@ pub fn tell_the_theme(_page: &WebPage, theme: Theme) {
   });
 }
 
-/// WebKit asks before it sends one again, and `lurq_browser` answers no, but not where the address names a place in the page.
-pub fn no_form_is_sent_again(_page: &WebPage, then: impl FnOnce(Option<&str>) + Send + 'static) {
-  then(None);
-}
-
 pub fn may_not_start(_page: &WebPage, _tells: impl FnOnce() + Send + 'static) {}
 
 /// Of a step in a frame, or to the same address, WebKit tells nothing. The page answers only once it has begun the step.

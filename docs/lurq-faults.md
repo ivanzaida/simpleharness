@@ -1,6 +1,6 @@
-# Faults of lurq 0.91.0
+# Faults of lurq 0.92.0
 
-The references below are to the source of `lurq` and `lurq_browser` 0.91.0.
+The references below are to the source of `lurq` and `lurq_browser` 0.92.0.
 
 ## What is still there
 
@@ -20,28 +20,6 @@ let list = VirtualizedList::new_shared(ctx, items.get()).estimate_height(move |_
 ```
 
 Mend: keep the estimate of a row for as long as its item is the same.
-
-### A text whose first and last line have letters of different sizes gets a wrong height
-
-The height of a rich text is taken from the baseline of its first line to that of its last, plus the height of the last line. This holds
-only if both baselines lie equally deep in their lines, and how deep they lie depends on the font and its size. If the last line has
-only smaller letters the text is too low, and what holds it cuts that line off at the bottom. If the first one has them, there is empty
-room below.
-
-In a message of the person a link is an object in the text, and its span has letters of 1 px, for the sign that lurq puts there comes
-from another font and would move the words beside it. If words stand in the first line and nothing but a link to a page or a file in
-the last, 4.7 of its 21 px are missing.
-
-Where: `last_line_y - first_line_y + last_line_height` in `measure_buffer`, `src/app/glyph_engine.rs:3661`.
-
-```rust
-// Two lines, each 21 high.
-let letters = |size: f32| TextStyle { font_size: size, line_height: 21.0 / size, ..TextStyle::default() };
-Text::rich([RichTextSpan::new("Ferry\n", letters(14.0)), RichTextSpan::new("Ferry", letters(1.0))])
-// It is 36.6 high and not 42. With the two sizes the other way round it is 47.4.
-```
-
-Mend: count from the top of the first line to the bottom of the last, `run.line_top + run.line_height` of the last run.
 
 ### A hover card that was moved into the window takes the wrong side for its own
 
@@ -64,10 +42,10 @@ The card of a command in an approval does not meet it: it is an `Overlay` that i
 
 A press on an element with `start_drag_buttons` begins to select a text instead, if one that can be selected stands at the same height
 anywhere in the window, and then no `on_drag_start` and no `on_drag_move` comes. So an edge beside a chat, and the divider of a
-`Splitter` there as well, can be dragged only at the heights between two texts. 0.91.0 and 0.92.0 have the same code.
+`Splitter` there as well, can be dragged only at the heights between two texts. Reported as [lurq#547](https://github.com/ivanzaida/lurq/issues/547).
 
 Where: `selectable_text_drag_start_endpoint` in `src/app/runtime.rs:15040` takes the nearest text of the window, and `pending_drag` in
-line 6889 is there only without a selection that begins.
+line 6891 is there only without a selection that begins.
 
 ```rust
 let edge = Row::new().size(8.0, 200.0).start_drag_buttons(MouseButtonMask::LEFT).on_drag_move(|event: DragEvent| moves(event));
@@ -81,18 +59,19 @@ layer in `window.rs`, and `is_pressed` in `pane/edge.rs` becomes an `on_drag_mov
 ### What moves away from a place that fades loses the components in it
 
 A component is mounted elsewhere, its old place leaves with an `exit_animation`, and it gets other props in the same render. The
-components that it holds and that have not changed are then missing in the new place, until they render again for another reason.
-Found with the details of a chat. The example is what they came down to and was not tried by itself; the cause is read from the code,
-which is the same in 0.91.0 and 0.92.0.
+components that it declares with `Element::component` and that have not changed are then missing in the new place, also once the
+animation is over, until they render again for another reason. Those that it mounts with `ctx.mount_keyed` stay. Found with the details of
+a chat, and reported as [lurq#548](https://github.com/ivanzaida/lurq/issues/548), where the whole example is, with what came of it.
 
 Where: `replace_live_component_root` in `src/app/runtime.rs` lets the unchanged ones stand for themselves, and looks for their nodes
 in the old tree only after `preserve_ids_from` has moved what leaves out of it, so `take_held_components_from` finds nothing.
 
 ```rust
-let cards = ctx.mount_keyed::<Cards>("cards", is_over); // `Cards` holds a component that does not change with `is_over`
+// `Cards` declares its card: `Column::new().width(if is_over { 300.0 } else { 200.0 }).child(Element::component::<Card>(()))`
+let cards: Element = ctx.mount_keyed::<Cards>("cards", is_over).into();
 let (beside, over) = if is_over { (None, Some(cards)) } else { (Some(cards), None) };
 let leaves = |cards| Column::new().key("beside").exit_animation(animation).child(cards);
-Row::new().child(Row::new().presence().with_children(beside.map(leaves))).with_children(over) // as `is_over` turns true, it is empty
+Row::new().child(Row::new().presence().with_children(beside.map(leaves))).with_children(over) // as `is_over` turns true, no `Card` is there
 ```
 
 Mend: take them from the old tree before what leaves goes over, or make them from their slots if they are not found. Until then the
@@ -113,6 +92,22 @@ assert_eq!(page.touched().get_untracked(), 2); // which of the two was the press
 
 Mend: a kind with it, such as `At::Pressed`, `At::Scrolled`. Until then the app hears presses and keys around the `WebView`, and an input
 method by its script in the page.
+
+### On a Mac a form is sent again from a place in the page that it led to
+
+`WebPage::reload` asks by `Request::Resend` before it sends a form once more, but not if the address of the page names a place in it. Then
+the form is sent at once, and nobody is asked. Found by reading, and by what 0.91.0 did; on Windows it asks there as well.
+
+Where: `goes` in `src/mac/asks.rs:152` of `lurq_browser_engine` allows all for which `stays` holds before it looks for
+`FormResubmitted`, and `stays` leaves out only `Reload`.
+
+```rust
+page.eval("document.forms[0].submit()"); // it is posted to `/stays#in`
+page.reload(); // `on_request` hears of no `Request::Resend`, and the server gets a second POST
+```
+
+Mend: leave `FormResubmitted` out in `stays` as well. Until then `browser_real_loads_a_place_again_without_sending_the_form_again` is
+ignored on a Mac.
 
 ## Mended in 0.91.0
 

@@ -43,7 +43,7 @@ pub fn ours(words: &Words, items: Vec<MenuItem>) -> Vec<MenuItem> {
   ours
 }
 
-/// The browser's own does nothing on a page that a form has led to: it waits for somebody to be asked, and WebView2 asks nobody.
+/// Of the browser's own nobody would hear that it is the person who leads the page then.
 pub fn with_our_reload(
   items: &[MenuItem],
   reply: Reply<i32>,

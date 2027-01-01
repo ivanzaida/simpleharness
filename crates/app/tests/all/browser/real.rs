@@ -589,7 +589,7 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("", false, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.91 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.92 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("?in", false, "#in"), ("", true, "#there")]);
@@ -637,6 +637,33 @@ fn loads_a_forms_result_again(cases: &[(&str, bool, &str)]) {
     }
   }
 
+  window.ends();
+}
+
+#[test]
+fn browser_real_loads_a_forms_result_again_that_was_come_back_to_without_sending_the_form() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&format!("{}/stays", site.address()), "Not yet");
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
+    title(screen) == "Welcome, Kim"
+  });
+  for way in WAYS {
+    window.goes_to(&format!("{}/fares", site.address()), "Fares");
+    window.screen.click("browser-back");
+    let stays = format!("{}/stays", site.address());
+    window.until("one is back", |screen| {
+      title(screen) != "Fares" && screen.value("browser-address") == stays
+    });
+    window.rests();
+    let before = site.asked().len();
+    window.loads_again_by(way);
+    window.until(&format!("it is loaded again by {way}"), |_| site.asked().len() > before);
+    window.is_called("Still Kim");
+    assert_eq!(site.posts(), 1, "{way}: {:?}", site.asked());
+  }
   window.ends();
 }
 

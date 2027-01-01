@@ -570,6 +570,50 @@ fn parts_your_message_keeps_a_long_name_within_it() {
 }
 
 #[test]
+fn parts_your_message_shows_a_link_on_its_last_line_whole() {
+  let line = naming("one", &Pressed::default()).bounds("message").height - AROUND_A_MESSAGE;
+  let whole = [
+    ("https://example.com/winter", "message-page-0"),
+    ("@src/a.rs", "message-file-0"),
+  ];
+  for (link, id) in whole {
+    for lines in 1..=3 {
+      let text = match lines {
+        1 => format!("Look at {link}"),
+        _ => format!("{}{link}", "Look at this.\n".repeat(lines - 1)),
+      };
+      let mut screen = naming(&text, &Pressed::default());
+      let (message, link) = (screen.bounds("message"), screen.bounds(id));
+      assert_eq!(message.height, lines as f32 * line + AROUND_A_MESSAGE, "{text}");
+      let below = message.y + message.height - link.y - link.height;
+      assert!(below >= AROUND_A_MESSAGE / 2.0 - 0.5, "{text}: {link:?} in {message:?}");
+      assert_eq!(screen.sticks_out_of("message"), [""; 0], "{text}");
+    }
+  }
+}
+
+#[test]
+fn parts_a_notice_that_ends_in_a_path_is_as_high_as_its_lines() {
+  let high = |says: &str| {
+    let says = says.to_owned();
+    let mut screen = Screen::of((800, 400), move |ctx| {
+      let notice = Row::new().id("notice").child(refused(ctx, "close", &says, || {}));
+      Column::new().width(Dimension::Pct(100.0)).child(notice).into()
+    });
+    assert_eq!(screen.sticks_out_of("notice"), [""; 0], "{says}");
+    screen.bounds("notice").height
+  };
+  let words = ["It is gone:"; 3];
+  for lines in 1..=3 {
+    let before = words[1..lines].join("\n");
+    let (path, plain) = [r"E:\code\web", "code"]
+      .map(|last| high(format!("{before}\n{last}").trim_start()))
+      .into();
+    assert_eq!(path, plain, "{lines} lines");
+  }
+}
+
+#[test]
 fn parts_your_message_that_names_files_is_folded_as_well() {
   let lines = |many: usize| vec!["Look at @src/a.rs please."; many].join("\n");
   let line = naming("one", &Pressed::default()).bounds("message").height - AROUND_A_MESSAGE;
