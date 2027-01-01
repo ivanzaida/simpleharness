@@ -207,7 +207,7 @@ impl Desk {
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
-    let pages = Pages::new(web, &known, (&side, &places), clock.clone(), runtime.clone());
+    let pages = Pages::new(web, &known, (&side, &places), &keys, clock.clone(), runtime.clone());
     let folders = {
       let settings = known.settings().clone();
       Memo::new(move || {

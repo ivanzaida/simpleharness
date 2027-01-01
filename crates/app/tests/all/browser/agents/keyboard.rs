@@ -228,7 +228,9 @@ fn browser_agent_that_closes_the_page_with_the_keyboard_gives_it_to_the_message(
   assert_eq!(window.screen.value("browser-address"), "harbour-office.example/sign-in");
   assert_eq!(window.screen.focus().as_deref(), Some(TEXT));
   window.screen.key("b");
-  assert_eq!(window.screen.value(TEXT), "b");
+  window.screen.key("Enter");
+  window.screen.settle();
+  assert_eq!(window.screen.value(TEXT), "b", "nobody has meant to send it yet");
   assert!(!yours.is_with_the_keyboard() && yours.asked().is_empty());
 }
 

@@ -397,6 +397,32 @@ fn computers_let_go_of_one_that_is_updated_and_come_back() {
 }
 
 #[test]
+fn computers_take_no_key_from_the_chat_in_front_as_a_page_of_another_closes() {
+  let stage = this_pc();
+  let mini = mini_pc(&stage);
+  let (mut screen, computers) = Screen::with_others(&stage, &[(MINI, &mini)]);
+  screen.click("chat-1-7");
+  screen.awaits("Tides of the harbour is done.");
+  let there = computers.of_untracked(Computer(1)).unwrap();
+  there.show_beside(&"https://tides.example/".parse().unwrap());
+  screen.settle();
+  screen.click("played-page");
+  screen.settle();
+  // By a key or a notice, so nothing was pressed beside the page.
+  screen.desk.places.go(Place::Chat(CSV));
+  screen.awaits("Last CSV row missing");
+  screen.settle();
+  screen.write("Go on.");
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  mini.web().last().closes_by_itself();
+  screen.until("it has closed itself", |_| mini.web().pages().is_empty());
+  screen.key("Enter");
+  let says = |ask: &Ask| matches!(ask, Ask::Say { chat: CSV, .. }).then_some(());
+  screen.until("it is sent", |_| !stage.asked(says).is_empty());
+}
+
+#[test]
 fn computers_offer_another_one_if_no_chat_can_begin_there() {
   let stage = this_pc();
   let mini = mini_pc(&stage);
