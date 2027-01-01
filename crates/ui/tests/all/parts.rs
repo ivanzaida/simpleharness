@@ -594,13 +594,13 @@ fn parts_your_message_shows_a_link_on_its_last_line_whole() {
 
 #[test]
 fn parts_a_notice_that_ends_in_a_path_is_as_high_as_its_lines() {
-  let high = |says: &str| {
-    let says = says.to_owned();
+  let high = |text: &str| {
+    let says = text.to_owned();
     let mut screen = Screen::of((800, 400), move |ctx| {
       let notice = Row::new().id("notice").child(refused(ctx, "close", &says, || {}));
       Column::new().width(Dimension::Pct(100.0)).child(notice).into()
     });
-    assert_eq!(screen.sticks_out_of("notice"), [""; 0], "{says}");
+    assert_eq!(screen.sticks_out_of("notice"), [""; 0], "{text}");
     screen.bounds("notice").height
   };
   let words = ["It is gone:"; 3];
