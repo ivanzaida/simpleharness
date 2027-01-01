@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -15,8 +16,8 @@ const SHORTEST_IN_A_TEXT: usize = 4;
 const TELLING: usize = 24;
 const MOST: usize = 200;
 /// The first eight digits of a card only name who has issued it, and fewer stand in many a date or price.
-const SHORTEST_NUMBER: usize = 9;
-const END_OF_A_NUMBER: usize = 4;
+/// A longer one than that of a card can be cut in a text, so it is found by its beginning.
+const NUMBER: RangeInclusive<usize> = 9..=19;
 const INSTEAD: &str = "***";
 
 /// It is kept for as long as the page is open, for the next page can have it in its address.
@@ -49,12 +50,6 @@ impl Secrets {
       return;
     }
     let mut all = lock(&self.0);
-    // A page that shows only the last digits in the field tells them to everybody.
-    let is_end_of =
-      |secret: &Secret| secret.field == field && number_of(&secret.value).is_some_and(|number| number.ends_with(value));
-    if value.chars().count() <= END_OF_A_NUMBER && all.iter().any(is_end_of) {
-      return;
-    }
     let goes_on = |secret: &&mut Secret| secret.field == field && value.starts_with(&secret.value);
     if let Some(same) = all.iter_mut().find(goes_on) {
       value.clone_into(&mut same.value);
@@ -179,7 +174,7 @@ fn number_of(value: &str) -> Option<String> {
     digits.push(digit);
     left = behind_what_groups(&left[1..]);
   }
-  (digits.len() >= SHORTEST_NUMBER).then_some(digits)
+  NUMBER.contains(&digits.len()).then_some(digits)
 }
 
 fn without_number(text: &str, number: &str) -> String {
@@ -313,7 +308,7 @@ mod tests {
     for typed in ["4929", "49291", "4929 12", "4929 1234 56787", "4929 1234 5678 7301"] {
       secrets.holds("1", typed);
     }
-    for left in ["4929 1234 5678 730", "**** 7301", "7301"] {
+    for left in ["4929 1234 5678 730", "**** 7301"] {
       secrets.holds("1", left);
     }
     secrets.holds("2", "378282246310005");
@@ -352,6 +347,9 @@ mod tests {
     secrets.holds("3", &long);
     let cut = format!("[4 text field = \"{}...\"]", &long[..100]);
     assert_eq!(secrets.hide(&cut), "[4 text field = \"***...\"]");
+    secrets.holds("4", &"0123456789".repeat(15));
+    let cut = format!("{}...", "0123456789".repeat(10));
+    assert_eq!(secrets.hide(&cut), "***...");
     secrets.holds("3", "another one");
     assert_eq!(secrets.hide(&format!("{long} or another one")), "*** or ***");
   }
