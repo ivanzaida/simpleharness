@@ -26,6 +26,7 @@ use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, ROUTES, claude,
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::refusal;
+use crate::woken::{tests_failed, untold};
 
 const TEXT: &str = "message-text";
 const LATER: &str = "message-later";
@@ -2007,6 +2008,28 @@ fn room_above(screen: &mut Screen<'_>, line: &str) -> f32 {
   top - last.expect("something stands above it")
 }
 
+type Joins = fn(&mut Conversation) -> String;
+
+fn comes_planned(chat: &mut Conversation) -> String {
+  let number = chat.has_planned_by_itself(What::SaidMeanwhile(FILES.to_owned()), "Claude Code", None);
+  format!("own-message-{number}-line")
+}
+
+fn comes_from_the_person(chat: &mut Conversation) -> String {
+  format!("message-{}", chat.add(What::SaidMeanwhile(FILES.to_owned())))
+}
+
+fn comes_from_a_task(chat: &mut Conversation) -> String {
+  chat.untold.clear();
+  let number = chat.add(What::WokenMeanwhile(vec![tests_failed().into()]));
+  format!("woken-{number}-0-line")
+}
+
+fn comes_untold(chat: &mut Conversation) -> String {
+  chat.untold = vec![untold(70, tests_failed(), None)];
+  "woken-70-untold-0-line".to_owned()
+}
+
 #[test]
 fn later_message_in_a_turn_stands_as_close_to_what_is_above_as_two_steps() {
   let (chat, [third, meanwhile]) = said_by_an_agent();
@@ -2022,13 +2045,71 @@ fn later_message_in_a_turn_stands_as_close_to_what_is_above_as_two_steps() {
     BETWEEN_BLOCKS,
     "the row of the reply is there"
   );
+
+  let mut chat = scene::csv(Far::Fixed);
+  chat.said("Look at all of them.");
+  chat.begins(&claude());
+  chat.text("I look at the files.");
+  let task = comes_from_a_task(&mut chat);
+  chat.text("One test fails.");
+  let own = comes_from_the_person(&mut chat);
+  chat.text("They are there.");
+  chat.ends(Ended::Done);
+  let number = chat.add(What::Woken(vec![tests_failed().into()]));
+  let begins = format!("woken-{number}-0-line");
+  chat.begins(&claude());
+  chat.text("It fails again.");
+  chat.ends(Ended::Done);
+  chat.ends_at(scene::now());
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.leave();
+  screen.picture("in-a-turn");
+  let rooms = [task, own, begins].map(|line| room_above(&mut screen, &line));
+  assert_eq!(rooms, [BETWEEN_PARTS, BETWEEN_PARTS, BETWEEN_BLOCKS]);
+}
+
+#[test]
+fn later_messages_in_a_turn_keep_their_space_to_each_other() {
+  let mut chat = scene::csv(Far::Fixed);
+  chat.said("Look at all of them.");
+  chat.begins(&claude());
+  chat.text("I look at the files.");
+  let kinds: [Joins; 5] = [
+    comes_from_a_task,
+    comes_from_a_task,
+    comes_from_the_person,
+    comes_from_the_person,
+    comes_from_a_task,
+  ];
+  let lines = kinds.map(|comes| comes(&mut chat));
+  chat.text("They are there.");
+  chat.ends_at(scene::now());
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.leave();
+  screen.picture("in-a-turn-in-a-row");
+  let bounds = lines.map(|line| screen.bounds(&line));
+  let rooms: Vec<f32> = bounds
+    .windows(2)
+    .map(|two| two[1].y - two[0].y - two[0].height)
+    .collect();
+  assert_eq!(rooms, [8.0, BETWEEN_BLOCKS, BETWEEN_BLOCKS, BETWEEN_BLOCKS]);
 }
 
 #[test]
 fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_on() {
   let looks: fn(&mut Conversation) = |chat| chat.uses("look", "run_command", json!({"command": "ls"}), "import.csv");
   let says: fn(&mut Conversation) = |chat| chat.text("I look at the files.");
-  for (above, does) in [("a step", looks), ("a text", says)] {
+  let kinds: [(&str, &[Joins]); 3] = [
+    ("a planned message", &[comes_planned]),
+    ("a message of the person", &[comes_from_the_person]),
+    ("a task", &[comes_untold, comes_from_a_task]),
+  ];
+  let all = kinds
+    .iter()
+    .flat_map(|kind| [("a step", looks), ("a text", says)].map(|above| (kind, above)));
+  for ((what, comes), (above, does)) in all {
     let mut chat = scene::csv(Far::Fixed);
     for turn in 1..=10 {
       chat.said(&format!("Question {turn}"));
@@ -2050,40 +2131,39 @@ fn later_message_in_a_turn_moves_nothing_when_it_comes_and_when_the_agent_goes_o
       screen.turn();
       screen.after(Duration::ZERO);
     };
-
-    let number = Mutex::new(0);
-    changes(&mut screen, &|chat| {
-      let what = What::SaidMeanwhile(FILES.to_owned());
-      *number.lock().unwrap() = chat.has_planned_by_itself(what, "Claude Code", None);
-    });
-    let line = format!("own-message-{}-line", number.into_inner().unwrap());
-    let stays = |screen: &mut Screen<'_>, (id, y): (&str, f32), when: &str| {
+    let stays = |screen: &mut Screen<'_>, line: &str, (id, y): (&str, f32), when: &str| {
       for moment in [MOMENT; 10].into_iter().chain([REST]) {
-        assert_eq!(room_above(screen, &line), BETWEEN_PARTS, "below {above}, {when}");
-        assert_eq!(screen.bounds(id).y, y, "{id} below {above}, {when}");
+        assert_eq!(room_above(screen, line), BETWEEN_PARTS, "{what} below {above}, {when}");
+        assert_eq!(screen.bounds(id).y, y, "{id} with {what} below {above}, {when}");
         screen.after(moment);
       }
-      assert_eq!(room_above(screen, &line), BETWEEN_PARTS, "below {above}, {when}");
-      assert_eq!(screen.bounds(id).y, y, "{id} below {above}, {when}");
+      assert_eq!(room_above(screen, line), BETWEEN_PARTS, "{what} below {above}, {when}");
+      assert_eq!(screen.bounds(id).y, y, "{id} with {what} below {above}, {when}");
     };
-    stays(&mut screen, work, "when it comes");
+
+    let came = Mutex::new(String::new());
+    for comes in *comes {
+      changes(&mut screen, &|chat| *came.lock().unwrap() = comes(chat));
+      stays(&mut screen, &came.lock().unwrap(), work, "when it comes");
+    }
+    let line = came.into_inner().unwrap();
     changes(&mut screen, &|chat| chat.text("They are there."));
-    stays(&mut screen, work, "when the agent goes on");
+    stays(&mut screen, &line, work, "when the agent goes on");
     let stood = screen.bounds(&line).y;
     changes(&mut screen, &|chat| {
       chat.ends(Ended::Done);
       chat.ends_at(scene::now());
     });
-    stays(&mut screen, (&line, stood), "when the turn ends");
+    stays(&mut screen, &line, (&line, stood), "when the turn ends");
 
     let mut again = opened(&stage);
     assert_eq!(
       room_above(&mut again, &line),
       BETWEEN_PARTS,
-      "below {above}, opened anew"
+      "{what} below {above}, opened anew"
     );
     again.leave();
-    again.picture(&format!("own-message-below-{}", above.replace(' ', "-")));
+    again.picture(&format!("{what} below {above}").replace(' ', "-"));
   }
 }
 

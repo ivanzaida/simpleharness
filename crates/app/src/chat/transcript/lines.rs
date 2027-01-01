@@ -474,6 +474,7 @@ fn items(
         } | Says::GoesOnFrom { .. }
       )
       || matches!(&line.says, Says::Compacts(compacts) if !compacts.in_turn);
+    let reply_goes_on = reply.as_ref().is_some_and(Reply::goes_on);
     if is_block {
       let reply = reply.take().filter(|reply| !reply.has_its_row);
       items.extend(reply.and_then(|reply| reply.row_below()));
@@ -486,6 +487,8 @@ fn items(
       Some(item) if is_block => item.below_its_row().unwrap_or(match &line.says {
         // The reply above it goes on, so it has no row that the room would be for.
         Says::OwnMessage(own) if own.is_meanwhile => BETWEEN_PARTS,
+        Says::You { is_meanwhile: true, .. } if reply_goes_on => BETWEEN_PARTS,
+        Says::Woken(_) if reply_goes_on && !begins_with_mail(line) => BETWEEN_PARTS,
         _ => BETWEEN_BLOCKS,
       }),
       Some(_) => BETWEEN_PARTS,
@@ -624,6 +627,10 @@ struct Reply<'l> {
 }
 
 impl Reply<'_> {
+  fn goes_on(&self) -> bool {
+    matches!(self.byline.says, Says::Agent { ended: None, .. })
+  }
+
   fn row_below(&self) -> Option<Item> {
     Some(Item::Under {
       above: BETWEEN_PARTS,
