@@ -524,15 +524,17 @@ pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
       set(&has_made, all.iter().any(|of| of.made_by_chat));
     }
   });
+  let lines = ctx.memo({
+    let lines = chat.lines.clone();
+    move || lines.with(|lines| lines.len())
+  });
   let before = Mutex::new(None);
   ctx.on_effect(move || {
     let now = Reasons {
       told_anew: chat.told_anew.get(),
       is_in_front: desk.places.in_front().get(),
       listed: chat.listed.get(),
-      says_more: has_made
-        .get()
-        .then(|| (chat.lines.with(|lines| lines.len()), chat.refused.get())),
+      says_more: has_made.get().then(|| (lines.get(), chat.refused.get())),
     };
     let Some(id) = chat.number.get().filter(|_| desk.known.is_there()) else {
       lock(&before).take();
