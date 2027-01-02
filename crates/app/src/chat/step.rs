@@ -310,15 +310,15 @@ pub fn below(
         answer: answer.clone(),
       };
       let printed = match task {
-        0 => answered.mount(ctx),
-        task => {
+        None => answered.mount(ctx),
+        Some(task) => {
           let props = PrintingProps {
             chat: chat.clone(),
             key: line.key,
             task: *task,
             answered,
           };
-          ctx.mount_keyed::<Printing>(&task.to_string(), props)
+          ctx.mount_keyed::<Printing>(&format!("{}-{}", task.number, task.begun), props)
         }
       };
       Some(with_command(id, ran.as_deref(), printed))

@@ -141,7 +141,7 @@ impl Component for One {
       WokenBy::Task(OfTask { task, begun, .. }) => {
         let (task, begun, tasks) = (*task, *begun, chat.tasks.clone());
         let is_there = move || tasks.with(|tasks| tasks.iter().any(|own| (own.id, own.begun) == (task, begun)));
-        (task, begun, ctx.memo(is_there), Pane::Tasks { task: Some(task) })
+        (task, begun, ctx.memo(is_there), Pane::of_task(task, Some(begun)))
       }
       WokenBy::Helper(OfHelper { helper, begun, .. }) => {
         let (helper, helpers) = (*helper, chat.helpers.clone());

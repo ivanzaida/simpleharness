@@ -284,7 +284,7 @@ impl Storing {
         break shut;
       }
       if self.stops_everything.load(Ordering::Relaxed) {
-        around.rooms.stop_all().await;
+        around.rooms.end_all().await;
       }
       sleep(LOOKS_AGAIN).await;
     };

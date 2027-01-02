@@ -145,8 +145,8 @@ impl ChatMenu {
 }
 
 /// What ran in a runner went with it.
-pub(super) fn busy(known: &Known, shown: &Shown) -> Option<Busy> {
-  Busy::of(shown).filter(|_| !known.is_away())
+pub(super) fn busy(known: &Known, shown: &Arc<Shown>) -> Option<Busy> {
+  Busy::of(&known.with_its_terminal(shown)).filter(|_| !known.is_away())
 }
 
 /// The menu, the question or the field can be gone before the runner refuses what was asked there.

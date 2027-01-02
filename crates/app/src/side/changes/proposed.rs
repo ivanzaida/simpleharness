@@ -14,6 +14,7 @@ use simpleharness_link::chat::Question;
 use simpleharness_link::visible::name_read_back;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::pane::{File, Item, List, NotApplied, Picked, Room, Says, Sum, nothing, pane};
 use simpleharness_ui::signals::set;
 
@@ -182,6 +183,60 @@ impl Watched {
   }
 }
 
+#[derive(Clone)]
+struct Looks {
+  of: Option<Arc<Asked>>,
+  preview: Preview,
+  parts: Arc<[Part]>,
+  all: Signal<Option<All>>,
+  chosen: Signal<Option<usize>>,
+}
+
+impl Looks {
+  /// The same number is not enough: what is allowed here has to be what was compared.
+  fn of(kept: &Kept, asked: Option<Arc<Asked>>) -> Self {
+    let Some(asked) = asked else {
+      return Self::at(None);
+    };
+    let before = kept.find::<Self>("looks");
+    let is_it = |looks: &Self| looks.of.as_ref().is_some_and(|of| of.question == asked.question);
+    before.filter(is_it).unwrap_or_else(|| {
+      let looks = Self::at(Some(asked));
+      kept.put("looks", looks.clone());
+      looks
+    })
+  }
+
+  fn at(asked: Option<Arc<Asked>>) -> Self {
+    let (preview, parts): (_, Arc<[Part]>) = match asked.as_ref().map(|asked| &asked.question) {
+      Some(Question::Approval(asks)) => (Preview::Edit, Part::all_of(asks).into()),
+      Some(Question::ToRun(request)) => {
+        let preview = match request.since {
+          None => Preview::Code,
+          Some(_) => Preview::CodeChanges,
+        };
+        let part = |change: &FileChange| Part {
+          change: Arc::new(change.clone()),
+          is_special: false,
+          shown: match preview {
+            Preview::Code => Shown::source(),
+            Preview::Edit | Preview::CodeChanges => Shown::default(),
+          },
+        };
+        (preview, request.code.iter().map(part).collect())
+      }
+      _ => (Preview::Edit, Arc::default()),
+    };
+    Self {
+      of: asked,
+      preview,
+      parts,
+      all: Signal::new(None),
+      chosen: Signal::new(None),
+    }
+  }
+}
+
 pub struct Proposed {
   of: OpenChat,
   question: u64,
@@ -255,38 +310,21 @@ impl Component for Proposed {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let (desk, props) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let kept = props.provide_kept(ctx, &desk);
+    let OnePaneProps { chat, pane } = props;
     let question = match pane {
       Pane::Proposed { question } => question,
       _ => unreachable!("the other panes have a component of their own"),
     };
-    let asked = asked_in(&chat, question);
-    let (preview, parts): (_, Arc<[Part]>) = match asked.as_ref().map(|asked| &asked.question) {
-      Some(Question::Approval(asks)) => (Preview::Edit, Part::all_of(asks).into()),
-      Some(Question::ToRun(request)) => {
-        let preview = if request.since.is_none() {
-          Preview::Code
-        } else {
-          Preview::CodeChanges
-        };
-        let parts = request
-          .code
-          .iter()
-          .map(|change| Part {
-            change: Arc::new(change.clone()),
-            is_special: false,
-            shown: if preview == Preview::Code {
-              Shown::source()
-            } else {
-              Shown::default()
-            },
-          })
-          .collect();
-        (preview, parts)
-      }
-      _ => (Preview::Edit, Arc::default()),
-    };
-    let (all, chosen, proposing) = (ctx.signal(None), ctx.signal(None), Arc::new(desk.side.proposes()));
+    let Looks {
+      preview,
+      parts,
+      all,
+      chosen,
+      ..
+    } = Looks::of(&kept, asked_in(&chat, question));
+    let proposing = Arc::new(desk.side.proposes());
     // No memo: it stops reading at the first file that is not compared yet, and a memo follows only what its first run has read.
     ctx.on_effect({
       let watched = Watched {

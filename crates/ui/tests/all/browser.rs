@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Stack};
 use lurq::core::{ElementRef, Signal};
 use lurq::node::dimension::Dimension;
@@ -410,6 +411,28 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   screen.key("Enter");
   screen.key("Esc");
   assert_eq!(take(&heard), [Answer::Keep, Answer::Keep]);
+  let question = screen.bounds("browser-in-use");
+  let buttons = ["browser-close-anyway", "browser-keep-open"];
+  for key in ["Tab", "Shift+Tab"] {
+    for to in [buttons[0], buttons[1], buttons[0], buttons[1]] {
+      screen.key(key);
+      assert_eq!(screen.focus().as_deref(), Some(to), "{key}");
+    }
+  }
+  for (key, to) in [("Tab", buttons[0]), ("Shift+Tab", buttons[1])] {
+    screen.click_at(question.x - 10.0, question.y, MouseButton::Left, 1);
+    screen.key(key);
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some(to),
+      "{key} after a press beside the question"
+    );
+  }
+  for key in ["Enter", "Esc"] {
+    screen.click_at(question.x - 10.0, question.y, MouseButton::Left, 1);
+    screen.key(key);
+    assert_eq!(take(&heard), [Answer::Keep], "{key} after a press beside the question");
+  }
   screen.click("browser-close-anyway");
   assert_eq!(take(&heard), [Answer::Close]);
   screen.click("beside");

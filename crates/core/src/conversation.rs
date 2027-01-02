@@ -76,6 +76,7 @@ pub use back::Forgotten;
 pub(crate) use back::{forget, session};
 pub(crate) use between::TABLES as BETWEEN;
 pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
+pub(crate) use changes::WithMark;
 pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::beginning;
@@ -525,6 +526,11 @@ impl Chat {
 
   pub(crate) fn hides(&self, covers: Arc<Covers>) {
     self.shared.hides(covers);
+  }
+
+  /// Once all is saved.
+  pub(crate) async fn names_with_mark(&self) -> Result<WithMark, ChatError> {
+    self.shared.names_with_mark().await
   }
 
   pub fn refresh_changes(&self) {

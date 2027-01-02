@@ -48,7 +48,7 @@ impl Shortcuts {
     });
     listening.push({
       let front = computers.front().clone();
-      keys.listen("F6", move || leads_into_the_browser(&front.get_untracked()))
+      keys.listen("F6", move || leads_into_the_pane(&front.get_untracked()))
     });
     // lurq goes back with these by itself, also from behind a menu. Here one hears whether they were for the page.
     listening.extend(STEPS.map(|key| {
@@ -82,10 +82,20 @@ impl Shortcuts {
   }
 }
 
-fn leads_into_the_browser(desk: &Desk) -> bool {
+/// From the message box. A terminal behind another tab is no way to go, as long as there is a page.
+fn leads_into_the_pane(desk: &Desk) -> bool {
   let is_on_page = !matches!(desk.places.now().get_untracked(), Place::Settings(_));
   let opened = desk.side.opened().get_untracked();
-  let has_page = is_on_page && opened.is_open && opened.tabs.contains(&Pane::Browser);
+  let has = |pane: &Pane| is_on_page && opened.is_open && opened.tabs.contains(pane);
+  if has(&Pane::Terminal) && (desk.side.is_open(&Pane::Terminal) || !has(&Pane::Browser)) {
+    if !desk.side.is_open(&Pane::Terminal) {
+      desk.side.goes_to(Pane::Terminal);
+    }
+    let chat = desk.known.shown().get_untracked();
+    desk.terminals.leads_the_keyboard_into(&chat);
+    return true;
+  }
+  let has_page = has(&Pane::Browser);
   if has_page {
     if !desk.side.is_open(&Pane::Browser) {
       desk.side.goes_to(Pane::Browser);

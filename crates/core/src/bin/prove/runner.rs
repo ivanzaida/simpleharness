@@ -143,6 +143,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     storage: None,
     others: Others::default(),
     reports: None,
+    shell: None,
   })
 }
 

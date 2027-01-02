@@ -18,7 +18,7 @@ use tokio::task::spawn_blocking;
 use self::compared::{Compared, Opened, Wanted};
 use self::sides::{Painted, Rest, Sides};
 use crate::clock::Clock;
-use crate::code::{ALL, Beside, Item, Opens, Place, Reading, Stands, copied, list};
+use crate::code::{ALL, Beside, Item, Opens, Place, Reading, Stands, Stood, copied, list};
 use crate::controls::spinner;
 use crate::i18n::Words;
 use crate::signals::Truth;
@@ -64,7 +64,6 @@ impl From<Diff> for Element {
   }
 }
 
-/// Made once, in `create`, by whoever shows the change.
 #[derive(Clone)]
 pub struct Shown {
   source_only: bool,
@@ -73,6 +72,7 @@ pub struct Shown {
   kept: Arc<Truth<Kept, Option<Seen>>>,
   /// What was compared last. Whoever compares holds this until it is shown.
   last: Arc<Mutex<Option<Wanted>>>,
+  stood: Stood,
 }
 
 #[derive(Default)]
@@ -102,6 +102,7 @@ impl Default for Shown {
       seen,
       kept: Arc::new(kept),
       last: Arc::default(),
+      stood: Stood::default(),
     }
   }
 }
@@ -179,9 +180,10 @@ impl Component for DiffView {
       let diff = ctx.props::<Diff>();
       (diff.id.clone(), diff.shown.clone())
     };
+    let stood = shown.stood.clone();
     ctx.provide(Opens(Arc::new(move |place| shown.open(place))));
     Self {
-      reading: Reading::provide(ctx, id),
+      reading: Reading::provide(ctx, id, stood),
     }
   }
 

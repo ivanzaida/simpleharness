@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::thread;
 
 use lurq::core::{Effect, ElementRef};
+use serde_json::json;
 use simpleharness::place::{Dialog, Dialogs, NamedAt, Opened, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
@@ -86,6 +87,44 @@ fn place_of_what_is_gone_leaves_no_step_that_leads_nowhere() {
 }
 
 #[test]
+fn place_after_a_chat_that_is_gone_is_a_chat_and_no_page_of_the_settings() {
+  let gone = |place: &Place| *place == Place::Chat(2);
+  let goes_through_the_settings = |places: &Places| {
+    for page in [Page::General, Page::Agents] {
+      places.go(Place::Settings(page));
+    }
+  };
+  for (visits, before) in [(&[1, 3][..], Place::Chat(3)), (&[], new())] {
+    let places = places(visits);
+    goes_through_the_settings(&places);
+    places.go(Place::Chat(2));
+    places.forget(gone);
+    assert_eq!(now(&places), before);
+    assert_eq!(places.leads().get_untracked().back, !visits.is_empty());
+  }
+
+  let only_settings = Places::new(Place::Settings(Page::General));
+  only_settings.go(Place::Chat(2));
+  only_settings.forget(gone);
+  assert_eq!(now(&only_settings), new());
+
+  let elsewhere = places(&[1, 2]);
+  goes_through_the_settings(&elsewhere);
+  elsewhere.forget(gone);
+  assert_eq!(now(&elsewhere), Place::Settings(Page::Agents), "the chat was not shown");
+  elsewhere.back();
+  elsewhere.back();
+  assert_eq!(now(&elsewhere), Place::Chat(1));
+
+  let project = || Place::Settings(Page::Project(PHOTO_SORTER.to_owned()));
+  let of_settings = places(&[1]);
+  of_settings.go(Place::Settings(Page::Agents));
+  of_settings.go(project());
+  of_settings.forget(|place| *place == project());
+  assert_eq!(now(&of_settings), Place::Settings(Page::Agents));
+}
+
+#[test]
 fn place_of_a_new_chat_becomes_that_of_the_chat() {
   let places = places(&[1]);
   places.go(new());
@@ -164,7 +203,7 @@ fn file(path: &str) -> Pane {
 
 const CHANGES: Pane = Pane::Changes { file: None };
 const HELPERS: Pane = Pane::Helpers { helper: None };
-const TASKS: Pane = Pane::Tasks { task: None };
+const TASKS: Pane = Pane::TASKS;
 
 #[test]
 fn place_of_what_is_opened_is_a_tab() {
@@ -184,6 +223,15 @@ fn place_of_what_is_opened_is_a_tab() {
   side.open(csv.clone());
   assert_eq!(panes(&side), [CHANGES, one, csv.clone(), readme]);
   assert_eq!(front(&side), Some(csv));
+}
+
+#[test]
+fn place_of_a_task_is_read_as_an_older_version_has_kept_it() {
+  let read = |kept| serde_json::from_value::<Pane>(kept).unwrap();
+  assert_eq!(read(json!({"Tasks": {"task": 3}})), Pane::of_task(3, None));
+  assert_eq!(read(json!({"Tasks": {"task": null}})), TASKS);
+  let pane = Pane::of_task(3, Some(40));
+  assert_eq!(read(serde_json::to_value(&pane).unwrap()), pane);
 }
 
 #[test]
@@ -511,8 +559,27 @@ fn place_of_a_chat_that_is_deleted_is_left() {
   stage.until("the chats are there", || desk.known.has_begun().get_untracked());
   desk.places.go(Place::Chat(HEIC));
   desk.places.go(Place::Chat(CSV));
+  desk.side.open(file("src/import/csv.rs"));
   stage.change(|world| world.chats.retain(|chat| chat.listed.id != CSV));
   stage.until("the person is where they were before", || {
     now(&desk.places) == Place::Chat(HEIC)
   });
+  stage.settle();
+  let has_tabs = |chat| desk.side.kept().get_untracked().of_chats.contains_key(&chat);
+  assert!(!has_tabs(CSV), "what its tabs hold goes with it");
+
+  desk.side.open(file("src/main.rs"));
+  desk.places.go(Place::Settings(Page::General));
+  stage.settle();
+  assert!(has_tabs(HEIC));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != HEIC));
+  stage.until("it is gone", || {
+    let chats = desk.known.chats().get_untracked();
+    chats.iter().all(|shown| shown.chat.id != HEIC)
+  });
+  stage.settle();
+  assert!(!has_tabs(HEIC), "also behind the settings");
+  desk.places.go(Place::Chat(PARSER));
+  stage.settle();
+  assert!(!has_tabs(HEIC), "and with the next chat they do not come back");
 }

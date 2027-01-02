@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use simpleharness_link::settings::KeptSecret;
@@ -27,6 +27,7 @@ pub struct Secrets {
 
 /// After a start the runner knows no secret until a command has used it, and one can be older in the chat than in the
 /// settings.
+#[derive(Default)]
 pub struct Covers {
   secrets: Secrets,
   /// By their keys, and a value that is replaced gets another one.
@@ -168,19 +169,35 @@ impl Covers {
 
   /// If one cannot be read, the others are hidden all the same.
   pub async fn renew(self: &Arc<Self>) {
-    let last_read = || self.last_read.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(count_of_hidden) = self.count_of_hidden() else {
-      return;
-    };
-    let is_read = last_read().as_ref().is_some_and(|last| {
+    if let Some(count_of_hidden) = self.changed_since_read() {
+      let failed = self.read().await.err();
+      self.were_read(count_of_hidden, failed);
+    }
+  }
+
+  /// As [`Self::renew`], for a thread that may block.
+  pub fn renew_here(&self) {
+    if let Some(count_of_hidden) = self.changed_since_read() {
+      let failed = self.read_here().err();
+      self.were_read(count_of_hidden, failed);
+    }
+  }
+
+  fn last_read(&self) -> MutexGuard<'_, Option<LastRead>> {
+    self.last_read.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn changed_since_read(&self) -> Option<u64> {
+    let count_of_hidden = self.count_of_hidden()?;
+    let is_read = self.last_read().as_ref().is_some_and(|last| {
       let waits = last.failed_at.is_none_or(|at| at.elapsed() < LOOKS_AGAIN_AFTER);
       last.count_of_hidden == count_of_hidden && waits
     });
-    if is_read {
-      return;
-    }
-    let failed = self.read().await.err();
-    let mut last_read = last_read();
+    (!is_read).then_some(count_of_hidden)
+  }
+
+  fn were_read(&self, count_of_hidden: u64, failed: Option<String>) {
+    let mut last_read = self.last_read();
     if let Some(why) = &failed
       && last_read.as_ref().is_none_or(|last| last.failed_at.is_none())
     {
@@ -194,13 +211,14 @@ impl Covers {
 
   async fn read(self: &Arc<Self>) -> Result<(), String> {
     let covers = self.clone();
-    let read = spawn_blocking(move || {
-      let mut known = covers.known.lock().unwrap_or_else(PoisonError::into_inner);
-      covers.secrets.hide_all(&mut known)
-    });
-    read.await.unwrap_or_else(|_| {
+    spawn_blocking(move || covers.read_here()).await.unwrap_or_else(|_| {
       Err("A fault in simpleharness kept it from reading the secrets to hide. Tell the user.".into())
     })
+  }
+
+  fn read_here(&self) -> Result<(), String> {
+    let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+    self.secrets.hide_all(&mut known)
   }
 
   /// A command gets the text as it is, so what it shows, keeps or runs hides the secrets in there as if it had used them.

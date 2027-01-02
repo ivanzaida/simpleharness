@@ -9,8 +9,9 @@ use simpleharness_link::later::When;
 use simpleharness_link::messages::{Ask, Refusal, Reply, With};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
-use simpleharness_ui::signals::set;
+use simpleharness_ui::signals::{set, until};
 use tokio::sync::oneshot;
+use tokio::task::yield_now;
 use tokio_util::sync::CancellationToken;
 
 use super::{OnItsWay, delete, list, show_again, stand};
@@ -22,7 +23,7 @@ use crate::chat::message_box::through::forgets_copies;
 use crate::chat::slash::as_sent;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
-use crate::known::connection::{No, another, asking};
+use crate::known::connection::{No, another, asking, not_there};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
@@ -121,6 +122,58 @@ pub fn send(chat: &OpenChat) {
     begun: None,
   };
   known.spawn(sending.go(message, with));
+}
+
+/// For what needs a chat before anything is said in it. What is written stays in the box.
+pub async fn begin_unsaid(chat: &OpenChat) -> Result<ChatId, Refusal> {
+  let stop = CancellationToken::new();
+  loop {
+    until(&chat.sending, |sending| !*sending).await;
+    if let Some(id) = chat.number.get_untracked() {
+      return Ok(id);
+    }
+    let is_taken = {
+      let sending = &mut lock(&chat.keeping).sending;
+      let is_taken = sending.is_some();
+      sending.get_or_insert_with(|| OnItsWay {
+        stop: stop.clone(),
+        begins_no_turn: true,
+        is_taken: false,
+      });
+      is_taken
+    };
+    if !is_taken {
+      break;
+    }
+    yield_now().await;
+  }
+  chat.sending.set(true);
+  let known = || chat.known.upgrade().map(Known);
+  let page = known().map(|known| known.0.places.now().get_untracked());
+  let mut sending = Sending {
+    known: chat.known.clone(),
+    chat: chat.clone(),
+    editing: None,
+    steer: false,
+    when: None,
+    begins_no_turn: true,
+    thinking_since: None,
+    page_before: page.filter(|page| matches!(page, Place::NewChat { .. })),
+    stop,
+    has_stopped: false,
+    begun: None,
+  };
+  let begun = sending.begin().await;
+  if let Some(known) = known() {
+    sending.shows_it(&known);
+  }
+  lock(&chat.keeping).sending = None;
+  chat.sending.set(false);
+  if let Some(known) = known() {
+    show_again(&known);
+    remembered::changed(&known);
+  }
+  begun.map_err(|no| no.map_or_else(not_there, No::refusal))
 }
 
 struct Sending {

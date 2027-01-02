@@ -516,13 +516,17 @@ impl Host {
       tokio::select! {
         news = running.next() => match news {
           app::News::Asks(asked) => {
+            self.begins.kit.covers.renew().await;
             let host = self.clone();
             answers.push(async move {
               let (answer, room) = host.answer(&asked).await;
               (asked, answer, room)
             });
           }
-          app::News::Ended(ended) => return ended,
+          app::News::Ended(ended) => {
+            self.begins.kit.covers.renew().await;
+            return ended;
+          }
         },
         Some((asked, answer, room)) = answers.next(), if !answers.is_empty() => running.answer(asked, answer, room),
       }
@@ -656,8 +660,8 @@ impl Host {
   }
 
   async fn shows_the_person(&self, text: String) {
-    let (desk, whole) = (self.begins.desk.clone(), text.clone());
-    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole)).await;
+    let (desk, whole, hidden) = (self.begins.desk.clone(), text.clone(), self.hidden().clone());
+    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole, &hidden)).await;
     let parts = parts.unwrap_or_else(|error| {
       tracing::error!(%error, "looking for the files that a command shows broke");
       vec![ScriptNews::Shows(written_out(&text).into_owned())]
@@ -833,7 +837,7 @@ impl Host {
     Ok(as_json(&reply.covered(&self.cover().await?)))
   }
 
-  /// Unlike `covered` it also knows the secrets that no command was given yet.
+  /// Unlike `covered` it fails if a secret cannot be read.
   async fn cover(&self) -> Result<Cover, AppError> {
     let cover = self.begins.kit.chat_history.cover().await;
     cover.map_err(|why| AppError::new(Code::Failed, why))
@@ -967,7 +971,7 @@ impl Host {
 
   async fn set(&self, values: &[Json]) -> Answer {
     let (key, mut value): (String, Json) = (at(values, 0)?, at(values, 1)?);
-    self.begins.desk.hidden().json(&mut value);
+    self.hidden().json(&mut value);
     self.keep(&key, Some(value)).await
   }
 
@@ -989,7 +993,7 @@ impl Host {
   }
 
   async fn uses_tool(&self, does: &str, values: &[Json]) -> Answer {
-    let hidden = self.begins.desk.hidden();
+    let hidden = self.hidden();
     let (tool, arguments) = tool(does, values, hidden)?;
     if let Some((_, rights)) = &self.begins.caller
       && (!rights.allow(&[tool.into()]) || self.only_reads() && !RUN_DURING_A_PLAN.contains(&tool))
@@ -1029,6 +1033,7 @@ impl Host {
       }
     }
     let words = answer.text.clone();
+    answer.text = hidden.text(answer.text);
     if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
       let end = answer.text.floor_char_boundary(MOST_BYTES_OF_A_STEP_IN_THE_CHAT);
       let missing = answer.text.len() - end;
@@ -1099,9 +1104,13 @@ impl Host {
     Ok(())
   }
 
-  /// A command can have read a value out of a file that one of its programs has written.
+  /// Also of the secrets that no command was given yet: this one can have read any of them in a file.
+  fn hidden(&self) -> &Hidden {
+    self.begins.kit.covers.whole()
+  }
+
   fn covered(&self, text: &str) -> String {
-    self.begins.desk.hidden().text(text.to_owned())
+    self.hidden().text(text.to_owned())
   }
 
   fn readable(&self, text: &str) -> String {
@@ -1126,7 +1135,7 @@ impl Host {
   }
 }
 
-fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
+fn with_files_apart(workspace: &Workspace, text: &str, hidden: &Hidden) -> Vec<ScriptNews> {
   let mut looked_at = 0;
   let mut file = |line: &str| {
     let path = line.trim();
@@ -1136,11 +1145,13 @@ fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
     looked_at += 1;
     let place = workspace.picture(path)?;
     let is_of_the_project = !Path::new(&place.shown).is_absolute() && place.full.is_file();
-    (is_of_the_project && written_out(&place.shown) == place.shown).then_some(place.shown)
+    let is_shown = is_of_the_project && written_out(&place.shown) == place.shown;
+    // Only now a secret can stand in it: `a/./b` has become `a/b`.
+    is_shown.then(|| hidden.path(&place.shown).map_or(Ok(place.shown), Err))
   };
   let mut parts = Vec::new();
   let mut lines = Vec::new();
-  let words = |lines: &mut Vec<&str>, parts: &mut Vec<ScriptNews>| {
+  let words = |lines: &mut Vec<String>, parts: &mut Vec<ScriptNews>| {
     let text = std::mem::take(lines).join("\n");
     if !text.trim().is_empty() {
       parts.push(ScriptNews::Shows(written_out(&text).into_owned()));
@@ -1148,15 +1159,16 @@ fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
   };
   for line in text.split('\n') {
     match file(line) {
-      Some(path) => {
+      Some(Err(covered)) => lines.push(covered),
+      Some(Ok(path)) => {
         words(&mut lines, &mut parts);
         parts.push(ScriptNews::ShowsFile(path));
       }
-      None => lines.push(line),
+      None => lines.push(line.to_owned()),
     }
   }
   if parts.is_empty() {
-    return vec![ScriptNews::Shows(written_out(text).into_owned())];
+    return vec![ScriptNews::Shows(written_out(&lines.join("\n")).into_owned())];
   }
   words(&mut lines, &mut parts);
   parts

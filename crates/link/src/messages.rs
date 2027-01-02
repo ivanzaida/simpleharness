@@ -17,7 +17,7 @@ use crate::import::Importable;
 use crate::install::{Command, Install, Installed};
 use crate::later::{Times, When};
 use crate::mail::{HeldFile, NotRead};
-use crate::notice::Notice;
+use crate::notice::{Notice, ShownNotice};
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Origin, Page, Surroundings};
 use crate::question::Who;
@@ -28,6 +28,7 @@ use crate::settings::{Change, Settings};
 use crate::sign_in::{Handed, SignInTo};
 use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
+use crate::terminal::{Answer as OfTerminal, Said, Wish};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
 use crate::update::Update;
@@ -211,13 +212,21 @@ pub enum Ask {
   },
   /// By a window that shows more than one computer. Nobody looks for them before that.
   FollowOrigins,
-  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes.
+  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes, but only
+  /// if it has this mark or this is 0.
   ShowNotice {
     computer: String,
     name: String,
     chat: ChatId,
     notice: Option<Notice>,
+    #[serde(default)]
+    mark: u64,
   },
+  /// Those that this runner shows for the chats of another computer, by the id of its device, and that stay until they are over.
+  NoticesOf(String),
+  /// To the runner of the chats, by a window that has come to it from another computer, with what is shown there. The reply has
+  /// those that are over.
+  NoticesOver(Vec<ShownNotice>),
   /// Nothing comes of it if the runner sees a reason against it.
   Suggest {
     chat: ChatId,
@@ -472,6 +481,11 @@ pub enum Ask {
     chat: ChatId,
     task: u32,
   },
+  /// The terminal of the chat. Answered with [`Reply::Terminal`].
+  Terminal {
+    chat: ChatId,
+    wish: Wish,
+  },
   /// By [`HeldFile::id`]. The chat that holds it is told, and each one that was refused it goes on. Nothing happens if nobody
   /// holds it any more.
   ReleaseFile(u64),
@@ -490,6 +504,10 @@ pub enum Ask {
   Output {
     chat: ChatId,
     task: u32,
+    /// Each runner counts from 1, so there is none for a task with this number that has begun at another time. A window of an older
+    /// version does not say it, and gets that of whichever has the number.
+    #[serde(default)]
+    begun: Option<u64>,
     from: u64,
   },
   /// `helper` is the one that wrote the entry: its paths begin in its own folder.
@@ -671,6 +689,7 @@ pub enum Reply {
   Opened(u64),
   /// `None` if the command is no longer in the list.
   Output(Option<Printed>),
+  Terminal(OfTerminal),
   Picture(Option<Image>),
   ReplyPicture(ReplyPicture),
   /// `None` if the chat has not changed this file, or it is again as it was.
@@ -696,6 +715,7 @@ pub enum Reply {
   /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
   WorktreeRemoved(Vec<String>),
   Target(Target),
+  Notices(Vec<ShownNotice>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -742,13 +762,16 @@ pub enum News {
   /// A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
 
-  /// Only to a window on another computer, if it was used last. `None` takes back the one that the chat has.
+  /// Only to a window on another computer, if it was used last. `None` takes back the one with this mark, and is told to all
+  /// windows on other computers, for the one that has shown it can be gone.
   Notice {
     chat: ChatId,
     notice: Option<Notice>,
+    #[serde(default)]
+    mark: u64,
   },
 
-  /// This and the next three have the `look` of the [`Ask::Open`] that they belong to.
+  /// This, [`News::Tasks`], [`News::Changes`] and [`News::Lost`] have the `look` of the [`Ask::Open`] that they belong to.
   Next {
     chat: ChatId,
     look: u64,
@@ -758,6 +781,11 @@ pub enum News {
     chat: ChatId,
     look: u64,
     tasks: Vec<Task>,
+  },
+  Terminal {
+    /// `None` only for [`Said::Possible`], which is of no chat.
+    chat: Option<ChatId>,
+    said: Said,
   },
   /// Without those that are again as they were. The one that was changed first comes first.
   Changes {

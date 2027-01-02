@@ -1,6 +1,12 @@
+use std::fmt::Debug;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::{Task, TaskState};
-use simpleharness_link::terminal::{Colour, Ink, Letters, Modes, Piece, Row, Size, View, marked};
+use simpleharness_link::terminal::{Answer, Colour, Ink, Letters, Modes, Piece, Row, Size, View, marked};
 
 #[test]
 fn terminal_takes_no_end_of_the_mark_and_no_code_from_what_is_pasted() {
@@ -15,6 +21,31 @@ fn terminal_takes_no_end_of_the_mark_and_no_code_from_what_is_pasted() {
     assert_eq!(marked(pasted, false), goes);
     assert_eq!(marked(pasted, true), format!("\x1b[200~{goes}\x1b[201~"));
   }
+}
+
+#[test]
+fn terminal_and_output_of_an_older_version_come_without_the_start_of_the_task() {
+  let output = Ask::Output {
+    chat: 1,
+    task: 3,
+    begun: None,
+    from: 12,
+  };
+  let moved = Answer::InBackground {
+    task: Some(3),
+    begun: None,
+    begins: None,
+  };
+  is_read_without_the_start(&output, "output");
+  is_read_without_the_start(&moved, "in_background");
+}
+
+fn is_read_without_the_start<T: Serialize + DeserializeOwned + Debug>(what: &T, name: &str) {
+  let mut older = serde_json::to_value(what).unwrap();
+  let begun = older[name].as_object_mut().unwrap().remove("begun");
+  assert_eq!(begun, Some(Value::Null));
+  let read: T = serde_json::from_value(older).unwrap();
+  assert_eq!(format!("{read:?}"), format!("{what:?}"));
 }
 
 #[test]

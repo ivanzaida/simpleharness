@@ -15,6 +15,7 @@ use super::replacement::{
   still_is, write_beside,
 };
 use super::text::Text;
+use crate::hidden::MARK;
 use crate::question::Who;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +33,16 @@ pub struct FileChange {
 impl FileChange {
   pub fn changes_nothing(&self) -> bool {
     self.before == self.after
+  }
+
+  /// The door has covered what is shown of it, and [`Place::full`] is not to be kept either.
+  pub fn is_named_by_a_secret(&self) -> bool {
+    self.has_secret && self.place.shown.contains(MARK)
+  }
+
+  /// It gets a name that it has not had, also where another file has that one.
+  pub fn is_newly_named(&self) -> bool {
+    self.after.is_some() && (self.before.is_none() || self.moved_from.is_some())
   }
 
   pub fn record(&self) -> Change {
@@ -88,9 +99,12 @@ impl Meant {
     }
   }
 
-  /// When the call is over none of these is there, unless Windows did not let us remove or rename it.
+  /// When the call is over none of these is there, unless Windows did not let us remove or rename it. Those beside a file that is
+  /// named by a secret are missing: their folder can have the secret in its name, and the note keeps them.
   pub fn beside(&self) -> impl Iterator<Item = PathBuf> {
-    (0..self.files.len()).flat_map(|number| self.names(number))
+    let files = self.files.iter().enumerate();
+    let told = files.filter(|(_, file)| !file.is_named_by_a_secret());
+    told.flat_map(|(number, _)| self.names(number))
   }
 
   fn names(&self, number: usize) -> [PathBuf; 2] {

@@ -489,25 +489,29 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
   Ok(full)
 }
 
-/// `None` if it is on a share or a link on the way leads to one, and then no server was asked. `leads_to` says where a link leads.
+/// [`NoPlace::OnTheNetwork`] also if a link on the way leads there, and then no server was asked. `leads_to` says where a link leads.
 pub(crate) fn on_this_computer(
   path: &Path,
   leads_to: &dyn Fn(&Path) -> io::Result<Option<PathBuf>>,
-) -> Option<PathBuf> {
-  let mut path = spelled(path.to_str()?, path).ok()?;
+) -> Result<PathBuf, NoPlace> {
+  let spelled = |path: &Path, base: &Path| {
+    let path = by_its_letter(path).ok_or(NoPlace::ABadLink)?;
+    spelled(path.to_str().ok_or(NoPlace::ABadLink)?, base)
+  };
+  let mut path = spelled(path, path)?;
   'links: for _ in 0..=MOST_LINKS {
     if is_on_the_network(&path) {
-      return None;
+      return Err(NoPlace::OnTheNetwork);
     }
     let mut there = top(&path);
-    let rest = path.strip_prefix(&there).ok()?.to_owned();
+    let rest = path.strip_prefix(&there).unwrap_or(Path::new("")).to_owned();
     let mut rest = rest.components();
     while let Some(part) = rest.next() {
       let next = there.join(part);
       match leads_to(&next) {
         Ok(None) => there = next,
         Ok(Some(target)) => {
-          path = spelled(target.to_str()?, &there).ok()?;
+          path = spelled(&target, &there)?;
           path.extend(rest);
           continue 'links;
         }
@@ -515,9 +519,18 @@ pub(crate) fn on_this_computer(
         Err(_) => break,
       }
     }
-    return Some(as_on_disk(&there, &path));
+    return Ok(as_on_disk(&there, &path));
   }
-  None
+  Err(NoPlace::ABadLink)
+}
+
+/// A link can name its disk as `\\?\Volume{..}\`, which is always one of this computer.
+fn by_its_letter(path: &Path) -> Option<PathBuf> {
+  let disk = top(path);
+  if !is_volume(&disk) {
+    return Some(path.into());
+  }
+  Some(as_the_disk_has_it(&disk).ok()?.join(path.strip_prefix(&disk).ok()?))
 }
 
 pub(crate) fn leads_to(path: &Path) -> io::Result<Option<PathBuf>> {

@@ -1,4 +1,8 @@
-pub(super) const FOR_NO_PERSON: &[&str] = &["app/src/web/agent/words.rs", "app/src/web/system/inside.rs"];
+pub(super) const FOR_NO_PERSON: &[&str] = &[
+  "app/src/web/agent/words.rs",
+  "app/src/web/system/inside.rs",
+  "ui/src/terminal/typed.rs",
+];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
@@ -59,7 +63,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   (
     "app/src/place.rs",
-    &["changes", "proposed", "helpers", "tasks", "browser"],
+    &["changes", "proposed", "helpers", "tasks", "browser", "terminal"],
   ),
   ("app/src/side/browser.rs", &["Ctrl+Enter"]),
   ("app/src/side/panes.rs", &["panes"]),
@@ -80,7 +84,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",
-    &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
+    &["*** Delete File: ", "*** Update File: ", "*** Add File: ", "Enter"],
   ),
   ("app/src/web/agent/secrets.rs", &["Secrets"]),
   ("app/src/web/rules.rs", &["yours"]),
@@ -129,7 +133,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
   ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
   ("ui/src/clock.rs", &["C"]),
-  ("ui/src/code/lines.rs", &["folded {}", "note {number}"]),
+  ("ui/src/code/lines.rs", &["folded {begins}", "note {number}"]),
   (
     "ui/src/i18n.rs",
     &[
@@ -164,6 +168,8 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "ui/src/sent/fold.rs",
     &["[Cut here", "[This is the first ", "[This is part "],
   ),
+  ("ui/src/terminal.rs", &["terminal {}"]),
+  ("ui/src/terminal/hands.rs", &["Ctrl+C", "Ctrl+V"]),
   ("ui/src/theme.rs", &["Inter Variable", "JetBrains Mono"]),
   ("ui/src/usage.rs", &["CNY"]),
 ];

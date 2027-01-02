@@ -264,6 +264,7 @@ impl Window {
       | News::Update(_)
       | News::Storage(_)
       | News::Crash(_)
+      | News::Terminal { .. }
       | News::Notice { .. }
       | News::Changes { .. } => {}
       News::InPage { call, .. } => {

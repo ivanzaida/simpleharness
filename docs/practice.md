@@ -33,6 +33,9 @@ For the import of MCP servers put made-up files into `target/practice/data/pract
 programs: `.claude.json`, `.codex/config.toml` and `.dsh/profiles/<name>/cordis.yml`. The window comes with the next `run`, but only as
 long as it was never shown there; the page MCP servers reads them each time it opens.
 
+The terminal has the shell of the person. With a file `target/practice/data/practice/played-shell` it is one that is only played, from the
+next `run` on, as the tests have it: `run hears` starts a program in it that repeats each line until `end`.
+
 The first word of a message says what the agent does, in every chat and with every account:
 
 | Word | What there is to see |
@@ -51,6 +54,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `tests` | asks for tests in the background and ends its turn; about five seconds later they have ended, one of them failed, and the agent goes on by itself |
 | `serve` | asks for a server in the background, and goes on by itself when that prints that it listens, three seconds later; a minute later it ends, and the agent is told of that as well |
 | `weeks` | asks for one command after the other in the background, a new one whenever the last is over; after 20 of them the chat waits for you. Allow them all, or take Autopilot |
+| `terminal` | reads the terminal of the chat and types three commands into it. Open one first, or the agent says that only you can. Each asks, and not in Autopilot. Press "Take over" above it meanwhile, and the next one is refused |
 | `outside` | asks for a file outside of the project, whose folder can be trusted |
 | `question` | asks one question with three choices, and repeats the answer |
 | `questions` | asks three: choices, several choices, and one to be answered in words |

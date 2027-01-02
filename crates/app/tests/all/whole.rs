@@ -18,6 +18,9 @@ mod stops;
 #[cfg(windows)]
 mod storage;
 mod suggesting;
+/// For a Mac it is switched on here once its runner starts a shell.
+#[cfg(windows)]
+mod terminal;
 mod usage;
 mod waiting;
 mod window;
@@ -73,8 +76,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[..at].ends_with(goes_on) && !window[at + name.len()..].starts_with(goes_on))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 115),
-    ("messages.rs", "News", 24),
+    ("messages.rs", "Ask", 118),
+    ("messages.rs", "News", 25),
     ("settings.rs", "Change", 32),
   ] {
     let mut all = variants(file, name);

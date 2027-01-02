@@ -251,12 +251,13 @@ pub fn follows_what_is_proposed(known: Known, side: Side, pages: Pages) -> Effec
     let next = first(&asked).filter(|asked| can_be_compared(&asked.question));
     let proposes = Proposes {
       chat: chat.identity,
+      is_read: chat.opening.get() == Opening::There,
       open: asked.iter().map(|asked| asked.number).collect(),
       next: next.map(|asked| asked.number),
       decided: decided.as_ref().map(|decided| decided.asked.number),
       turn: chat.turn.get(),
       outlives_turn: decided.is_some_and(|decided| outlives_the_turn(&chat, &decided.asked.who)),
-      is_written_in: pages.is_somebody_writing_in(&chat),
+      is_written_in: pages.is_somebody_writing_in(&chat) || side.is_written_in_terminal(),
     };
     pages.lose_the_keys_if_hidden(&chat, || side.follows(&proposes));
   })

@@ -1,4 +1,4 @@
-use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special};
+use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special, Typed};
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::diff::compare;
 use simpleharness_link::phone::{
@@ -171,6 +171,10 @@ fn needs(need: &Need) -> Told {
     Need::Change { path, .. } => told!("phone.change", path),
     Need::Command { command, .. } => told!("phone.run", command),
     Need::Input { command, text, .. } => told!("phone.type", command, text = whole(text, String::clone)),
+    Need::Terminal { typed } => told!(
+      "phone.type_in_terminal",
+      text = whole(typed, |typed| in_one_text(typed))
+    ),
     Need::Search { query, .. } => told!("phone.search_web", query),
     Need::Page { url } => told!("phone.open", page = url.as_str()),
     Need::Open { url, script } => told!(
@@ -221,6 +225,27 @@ fn whole<T>(part: &Part<T>, text: impl Fn(&T) -> String) -> String {
     Part::Whole(whole) => text(whole),
     Part::LeftOut { bytes } => told!("phone.left_out", bytes = *bytes).sentence,
   }
+}
+
+/// What comes after an Enter begins a line. The text is in quotes, so that one with `[Enter]` in it is told from the key.
+fn in_one_text(typed: &[Typed]) -> String {
+  let mut text = String::new();
+  for typed in typed {
+    if text.ends_with("[Enter]") {
+      text.push('\n');
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+      text.push(' ');
+    }
+    match typed {
+      Typed::Text(typed) => {
+        let typed = typed.replace('\\', r"\\").replace('"', "\\\"");
+        text.push_str(&format!("\"{typed}\""));
+      }
+      Typed::Key(name) => text.push_str(&format!("[{name}]")),
+    }
+  }
+  text
 }
 
 pub(super) fn changed(change: &FileChange) -> Changed {
@@ -296,6 +321,29 @@ mod tests {
       is_own_folder: true,
       background: false,
       secrets: secrets.iter().map(ToString::to_string).collect(),
+    }
+  }
+
+  #[test]
+  fn phone_shows_each_key_that_is_typed_in_the_terminal() {
+    let (text, key) = (
+      |text: &str| Typed::Text(text.into()),
+      |name: &str| Typed::Key(name.into()),
+    );
+    for (typed, shown) in [
+      (
+        vec![key("Ctrl+C"), text("dir"), key("Enter"), text("y"), key("Enter")],
+        r#"[Ctrl+C] "dir" [Enter]
+"y" [Enter]"#,
+      ),
+      (vec![text("dir [Enter]")], r#""dir [Enter]""#),
+      (vec![text(r#"dir" [Enter] "C:\"#)], r#""dir\" [Enter] \"C:\\""#),
+    ] {
+      let typed = Part::Whole(typed);
+      let Asks::Other { needs, .. } = asks(&approval(vec![Need::Terminal { typed }], Vec::new())) else {
+        panic!("it is no command");
+      };
+      assert_eq!(needs, [format!("Type in the terminal:\n{shown}")]);
     }
   }
 

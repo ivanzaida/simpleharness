@@ -27,7 +27,7 @@ use crate::known::{OpenChat, lock};
 use crate::place::Places;
 use crate::side::panes::OnePaneProps;
 use crate::web::agent::hands::Hands;
-use crate::web::keyboard::Part;
+use crate::web::keyboard::{Keyboard, Part};
 use crate::web::pages::{OfChat, SignInLasts, Tab};
 use crate::web::{Missing, Page, Stands};
 
@@ -166,17 +166,33 @@ impl Component for Browser {
   }
 }
 
+pub trait HasKeyboard: Send + Sync {
+  fn keyboard(&self) -> &Keyboard;
+}
+
+impl HasKeyboard for OfChat {
+  fn keyboard(&self) -> &Keyboard {
+    self.keyboard()
+  }
+}
+
 pub struct KeysOfPane {
-  of: Arc<OfChat>,
+  of: Arc<dyn HasKeyboard>,
   places: Places,
   keys: Keys,
   is_in: Arc<AtomicBool>,
+  has_dismissed_the_question: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl KeysOfPane {
-  pub fn new(desk: &Desk, chat: &OpenChat) -> Self {
+  pub fn new(
+    desk: &Desk,
+    of: Arc<dyn HasKeyboard>,
+    has_dismissed_the_question: impl Fn() -> bool + Send + Sync + 'static,
+  ) -> Self {
     Self {
-      of: desk.pages.of(chat),
+      of,
+      has_dismissed_the_question: Arc::new(has_dismissed_the_question),
       places: desk.places.clone(),
       keys: desk.keys.clone(),
       is_in: Arc::default(),
@@ -186,12 +202,20 @@ impl KeysOfPane {
   pub fn on(&self, pane: Column) -> Column {
     let (hears, is_in) = (self.of.clone(), self.is_in.clone());
     let (places, keys) = (self.places.clone(), self.keys.clone());
+    let has_dismissed_the_question = self.has_dismissed_the_question.clone();
     let begins = move |event: KeyboardEvent| {
       let keyboard = hears.keyboard();
       if event.focus_within {
         keyboard.comes_into_the_pane();
       }
       is_in.store(keyboard.was_last_in_the_pane(), Ordering::Relaxed);
+      let can_act = event.focus_within && is_plain(&event) && !event.composing && !keys.is_held();
+      // Before the address and whatever else in the pane has a use for it.
+      if can_act && event.key == "Escape" && has_dismissed_the_question() {
+        event.stop_propagation();
+        event.prevent_default();
+        return;
+      }
       let is_ours = event.focus_within && !keyboard.is_in_any_part();
       if is_ours && event.key == "F6" && is_plain(&event) && !keys.is_held() {
         event.stop_propagation();

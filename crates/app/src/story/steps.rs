@@ -21,6 +21,7 @@ use simpleharness_ui::step::State;
 use simpleharness_ui::waiting::Holds;
 
 use crate::place::Pane;
+use crate::side::tasks::shown::Which;
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
@@ -30,9 +31,6 @@ use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, said, script, text};
 use crate::story::{Brought, Goes, InBrowser, Opens, Outcome, Says, Step, Word};
-
-/// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
-const FORGOTTEN: u32 = 0;
 
 pub struct Call {
   pub agent: String,
@@ -259,7 +257,14 @@ impl Call {
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let is_alone_once_done = matches!(
       &*self.tool,
-      "update_plan" | "list_tasks" | "stop_task" | "send_to_task" | "start_chat" | "hold_file" | "chat_history"
+      "update_plan"
+        | "list_tasks"
+        | "stop_task"
+        | "send_to_task"
+        | "send_to_terminal"
+        | "start_chat"
+        | "hold_file"
+        | "chat_history"
     );
     let runs = matches!(stands.state, State::Running { .. });
     let step = self.step(stands);
@@ -621,7 +626,9 @@ impl Call {
       ("read_file", State::Done { .. }) => {
         text(&self.arguments, "path").map_or_else(sent, |path| Opens::Pane(Pane::File { path: path.to_owned() }))
       }
-      ("web_fetch" | "web_search", State::Done { .. }) => sent_and(self.answer_without_frame()),
+      ("web_fetch" | "web_search" | "terminal_output" | "send_to_terminal", State::Done { .. }) => {
+        sent_and(self.answer_without_frame())
+      }
       (_, State::Running { .. }) if !self.takes_time() || self.is("delegate") => Opens::Nothing,
       _ => sent(),
     }
@@ -645,10 +652,10 @@ impl Call {
     let has_failed = matches!(state, State::Failed { .. });
     match &self.task {
       Some(task) if task.background && !has_failed && (goes_on || answer.is_none()) => {
-        Opens::Pane(Pane::Tasks { task: Some(task.id) })
+        Opens::Pane(Pane::of_task(task.id, Some(task.begun)))
       }
       Some(task) => Opens::Output {
-        task: task.id,
+        task: Some(Which::of(task)),
         answer,
         command: self.command(),
       },
@@ -657,7 +664,7 @@ impl Call {
         command: self.command(),
       },
       None => Opens::Output {
-        task: FORGOTTEN,
+        task: None,
         answer,
         command: self.command(),
       },

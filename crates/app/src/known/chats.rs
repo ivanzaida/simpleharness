@@ -5,7 +5,7 @@ mod stand;
 mod waiting;
 
 pub use list::OfList;
-pub use sending::{send, stop, try_again, waits, waits_no_more};
+pub use sending::{begin_unsaid, send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 use waiting::hold_again;
 pub use waiting::{
@@ -302,6 +302,7 @@ pub fn told(known: &Known, news: Vec<OfList>) {
   if !gone.is_empty() {
     let is_gone = |place: &Place| matches!(place, Place::Chat(id) if gone.contains(id));
     known.0.places.forget(is_gone);
+    known.0.side.forgets_chats(|id| gone.contains(&id));
   }
   list(known).change(|list| list.take(news));
   if !gone.is_empty() {

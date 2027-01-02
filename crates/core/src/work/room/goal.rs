@@ -29,7 +29,9 @@ pub struct AtCheck {
 }
 
 fn work(tasks: &[Task]) -> bool {
-  tasks.iter().any(|task| task.background && !task.state.is_over())
+  tasks
+    .iter()
+    .any(|task| task.background && !task.from_terminal && !task.state.is_over())
 }
 
 /// Ends with the room, for that has the tasks.

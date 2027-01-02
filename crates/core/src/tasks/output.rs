@@ -10,7 +10,8 @@ use simpleharness_link::task::Printed;
 use tokio::sync::watch;
 
 use super::terminal::clean;
-use crate::hidden::{Covered, Hidden};
+use crate::hidden::Covered;
+use crate::secrets::Covers;
 
 /// What is printed between the beginning and what came last is overwritten once there is more.
 const BEGINNING: u64 = 1024 * 1024;
@@ -20,12 +21,15 @@ const MOST_TOLD: usize = 32 * 1024;
 const MOST_FOR_A_SCRIPT: usize = 1024 * 1024;
 /// Colours and progress bars take much of what is not told.
 const LOOKED_AT_FOR_EACH: usize = 8;
+const LESS: &str = "If you need them, let the command print less, or write into a file and search that.";
 const PIECE: usize = 64 * 1024;
+/// So much tells whether a secret is shortened in front, `...4711`.
+const BEFORE: u64 = 3;
 
 pub struct Output {
   /// Nothing gets into the file but through this, so whoever reads it reads no secret.
   covered: Mutex<Covered>,
-  hidden: Hidden,
+  covers: Arc<Covers>,
   file: Mutex<File>,
   /// `printed` grows only while the file is locked.
   progress: watch::Sender<Progress>,
@@ -84,14 +88,14 @@ fn read_at(file: &File, bytes: &mut [u8], place: u64) -> io::Result<usize> {
 }
 
 impl Output {
-  pub fn new(hidden: Hidden) -> io::Result<Self> {
-    Self::with_room(BEGINNING, RECENT, hidden)
+  pub fn new(covers: Arc<Covers>) -> io::Result<Self> {
+    Self::with_room(BEGINNING, RECENT, covers)
   }
 
-  fn with_room(beginning: u64, recent: u64, hidden: Hidden) -> io::Result<Self> {
+  fn with_room(beginning: u64, recent: u64, covers: Arc<Covers>) -> io::Result<Self> {
     Ok(Self {
-      covered: Mutex::new(Covered::new(hidden.clone())),
-      hidden,
+      covered: Mutex::new(Covered::new(covers.whole().clone())),
+      covers,
       file: Mutex::new(tempfile::tempfile()?),
       progress: watch::Sender::new(Progress::default()),
       beginning,
@@ -122,7 +126,9 @@ impl Output {
     self.progress.send_modify(|progress| progress.closed = true);
   }
 
+  /// It blocks.
   pub(super) fn add(&self, bytes: &[u8]) {
+    self.covers.renew_here();
     let mut covered = self.covered();
     self.write(&covered.add(bytes));
   }
@@ -188,24 +194,55 @@ impl Output {
   }
 
   pub async fn next(self: &Arc<Self>, from: u64) -> io::Result<Printed> {
+    self.next_piece(from, PIECE).await
+  }
+
+  async fn next_piece(self: &Arc<Self>, from: u64, mut most: usize) -> io::Result<Printed> {
     let mut after = from;
     loop {
       self.more(after).await;
       let output = self.clone();
-      let read = tokio::task::spawn_blocking(move || output.read(from, PIECE));
-      let part = read.await.map_err(io::Error::other)??.of_whole_characters();
-      if part.is_last() || !part.bytes.is_empty() {
-        return Ok(Printed {
-          from: part.from,
-          text: part.text(),
-          next: part.end(),
-          total: part.progress.printed,
-          over: part.is_last(),
-        });
+      let read = tokio::task::spawn_blocking(move || output.shown(from, most));
+      let printed = read.await.map_err(io::Error::other)??;
+      if printed.over || printed.next > printed.from {
+        return Ok(printed);
       }
-      // There is only the beginning of a character.
-      after = part.progress.printed;
+      // There is only the beginning of a character or of a secret, and that can be longer than a piece.
+      match printed.from + (most as u64) < printed.total {
+        true => most *= 2,
+        false => after = printed.total,
+      }
     }
+  }
+
+  /// Ends before what could be the beginning of a secret, which is read again with what follows.
+  fn shown(&self, from: u64, most: usize) -> io::Result<Printed> {
+    // Only here, for whoever follows a quiet program can have waited for hours.
+    self.covers.renew_here();
+    let part = self.read(from, most)?;
+    let before = self.read(part.from.saturating_sub(BEFORE), part.from.min(BEFORE) as usize)?;
+    let before = if before.end() == part.from {
+      before.bytes
+    } else {
+      Vec::new()
+    };
+    let mut covered = Covered::behind(self.covers.whole().clone(), before);
+    let mut text = covered.add(&part.bytes);
+    let mut next = part.end();
+    if part.is_last() || part.before_gap {
+      text.extend(covered.end());
+    } else {
+      let cut = text.len() - whole(&text);
+      text.truncate(text.len() - cut);
+      next -= (covered.waiting().len() + cut) as u64;
+    }
+    Ok(Printed {
+      from: part.from,
+      text: String::from_utf8_lossy(&text).into_owned(),
+      next,
+      total: part.progress.printed,
+      over: part.is_last(),
+    })
   }
 
   fn place(&self, at: u64) -> (u64, u64) {
@@ -224,7 +261,7 @@ impl Output {
 
   /// What a program has written over and over can be a value only now.
   pub(super) fn clean(&self, text: &str) -> String {
-    self.hidden.text(clean(text))
+    self.covers.whole().text(clean(text))
   }
 
   fn file(&self) -> MutexGuard<'_, File> {
@@ -273,8 +310,7 @@ impl Output {
       next = all.end();
       told = self.clean(&all.text());
       if told.len() > most {
-        let (head, tail) = (head(&told), tail(&told));
-        told = shortened(head, (told.len() - head.len() - tail.len()) as u64, tail);
+        told = cut_to(&told, most, LESS);
       }
     } else {
       first.bytes.truncate(looked_at);
@@ -285,7 +321,7 @@ impl Output {
       let (first, last) = (self.clean(&first.text()), self.clean(&last.text()));
       let (head, tail) = (head(&first), tail(&last));
       let shown = (head.len() + tail.len()) as u64;
-      told = shortened(head, (printed - from).saturating_sub(shown), tail);
+      told = shortened(head, (printed - from).saturating_sub(shown), tail, LESS);
     }
     if broken {
       told.push_str("\n[What it printed after this is lost: the disk took no more of it.]");
@@ -330,14 +366,25 @@ fn tail(text: &str, most: usize) -> &str {
   }
 }
 
-fn shortened(head: &str, missing: u64, tail: &str) -> String {
+pub(crate) fn cut(text: &str, advice: &str) -> String {
+  match text.len() > MOST_TOLD {
+    true => cut_to(text, MOST_TOLD, advice),
+    false => text.into(),
+  }
+}
+
+fn cut_to(text: &str, most: usize, advice: &str) -> String {
+  let (head, tail) = (head(text, most / 2), tail(text, most / 2));
+  shortened(head, (text.len() - head.len() - tail.len()) as u64, tail, advice)
+}
+
+fn shortened(head: &str, missing: u64, tail: &str, advice: &str) -> String {
   let missing = match missing {
     ..1_048_576 => format!("{} KB", missing.div_ceil(1024)),
     _ => format!("{:.1} MB", missing as f64 / 1_048_576.0),
   };
   format!(
-    "{}\n\n[{missing} are left out here. If you need them, let the command print less, or write into a file and search \
-     that.]\n\n{tail}",
+    "{}\n\n[{missing} are left out here. {advice}]\n\n{tail}",
     head.trim_end_matches('\n')
   )
 }
@@ -347,10 +394,11 @@ mod tests {
   use std::time::Duration;
 
   use super::*;
+  use crate::secret::Secret;
 
   #[test]
   fn commands_output_is_kept_at_both_ends() {
-    let output = Output::with_room(10, 20, Hidden::default()).unwrap();
+    let output = Output::with_room(10, 20, Arc::default()).unwrap();
     let letters: Vec<u8> = (b'a'..=b'z').cycle().take(97).collect();
     for part in letters[..25].chunks(7) {
       output.add(part);
@@ -375,7 +423,7 @@ mod tests {
 
   #[tokio::test]
   async fn commands_output_is_followed_over_what_is_gone() {
-    let output = Arc::new(Output::with_room(10, 21, Hidden::default()).unwrap());
+    let output = Arc::new(Output::with_room(10, 21, Arc::default()).unwrap());
     let follow = async |mut from: u64, end: u64| {
       let mut pieces = Vec::new();
       while from < end || end == u64::MAX {
@@ -409,9 +457,40 @@ mod tests {
     assert_eq!(follow(9, u64::MAX).await, [(9, "\u{fffd}".into()), after]);
   }
 
+  #[tokio::test]
+  async fn commands_output_keeps_no_secret_that_no_command_has_had() {
+    const PIECE: usize = 8;
+    let covers = Arc::<Covers>::default();
+    let output = Arc::new(Output::new(covers.clone()).unwrap());
+    let reads = async |mut from: u64, expected: &str| {
+      let mut text = String::new();
+      while text != expected {
+        let next = tokio::time::timeout(Duration::from_secs(60), output.next_piece(from, PIECE));
+        let piece = next.await.expect("the next piece").unwrap();
+        text.push_str(&piece.text);
+        assert!(expected.starts_with(&text), "{text}");
+        from = piece.next;
+      }
+      from
+    };
+    // Printed before anybody knew that it is one.
+    output.add("got made-up/T\u{f6}ken.4711 ...ken.4711, made-up/T".as_bytes());
+    covers.whole().add_any(&Secret::new("made-up/T\u{f6}ken.4711"));
+    let from = reads(0, "got [hidden] ...[hidden], ").await;
+    output.add(b"ree, ");
+    let from = reads(from, "made-up/Tree, ").await;
+
+    output.add("made-up/T\u{f6}".as_bytes());
+    output.add(b"ken.4711 and made-up/T");
+    output.close();
+    reads(from, "[hidden] and [hidden]").await;
+    let kept = output.read(from, 100).unwrap().text();
+    assert_eq!(kept, "[hidden] and [hidden]");
+  }
+
   #[test]
   fn commands_output_is_told_from_both_ends() {
-    let output = Output::new(Hidden::default()).unwrap();
+    let output = Output::new(Arc::default()).unwrap();
     let line = |number: u32| format!("line {number}\n");
     let add = |from: u32, to: u32| output.add((from..to).map(line).collect::<String>().as_bytes());
     let check = |told: &str, first: u32, last: u32| {
@@ -451,7 +530,7 @@ mod tests {
     ] {
       assert_eq!(whole(bytes), complete, "{bytes:?}");
     }
-    let output = Output::new(Hidden::default()).unwrap();
+    let output = Output::new(Arc::default()).unwrap();
     output.add(b"a\xe2\x82");
     assert_eq!(output.told(0).unwrap(), ("a".into(), 1));
     output.add(b"\xac");

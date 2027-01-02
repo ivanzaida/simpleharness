@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Failure, FailureKind};
 use simpleharness_link::visible::seen;
 
 use super::Notice;
-use super::board::Subject;
+use super::board::{About, Subject};
 
 const MOST: usize = 200;
 
@@ -106,6 +106,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
+    stays: about.about() == About::Needs,
   }
 }
 
@@ -182,6 +183,7 @@ fn wants(approval: &Approval) -> Told {
       close: true,
     } if text.is_empty() => told!("notice.close_input", command),
     Need::Input { command, .. } => told!("notice.type", command),
+    Need::Terminal { .. } => told!("notice.type_in_terminal"),
     Need::Search { query, .. } => told!("notice.search_web", query),
     Need::Page { url } => told!("notice.read", file = url.as_str()),
     Need::Open { url, .. } => told!("notice.open", page = url.as_str()),
@@ -244,7 +246,7 @@ mod tests {
   use jiff::civil::date;
   use jiff::tz::TimeZone;
   use serde_json::Value;
-  use simpleharness_link::approval::Mode;
+  use simpleharness_link::approval::{Mode, Typed};
   use simpleharness_link::chat::Now;
   use simpleharness_link::later::Times;
   use simpleharness_link::question::{AskedInPage, Choice, ProposedPlan, Who};
@@ -532,6 +534,12 @@ mod tests {
       (
         vec![input(Part::Whole("1\n".into()), true)],
         "Wants to type into python",
+      ),
+      (
+        vec![Need::Terminal {
+          typed: Part::Whole(vec![Typed::Text("dir".into()), Typed::Key("Enter".into())]),
+        }],
+        "Wants to type in the terminal",
       ),
       (
         vec![input(Part::LeftOut { bytes: 9 }, false)],

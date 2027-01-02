@@ -16,7 +16,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 #[cfg_attr(windows, path = "process/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "process/mac.rs")]
-mod system;
+pub(crate) mod system;
 
 #[cfg(target_os = "macos")]
 pub mod path_of_shell;

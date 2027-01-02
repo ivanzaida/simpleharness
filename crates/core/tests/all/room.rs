@@ -201,6 +201,13 @@ async fn room_has_every_tool() {
     }
     let script = json!({"code": "show(1);"});
     refused(stage.uses("browser", script).await, "There is no browser");
+    for (tool, arguments) in [
+      ("terminal_output", json!({})),
+      ("send_to_terminal", json!({"text": "x"})),
+    ] {
+      let why = here("Only the user can open one", "There is no terminal on this system");
+      refused(stage.uses(tool, arguments).await, why);
+    }
     let winter = json!({"branch_name": "winter"});
     refused(
       stage.uses("worktree_add", winter.clone()).await,
@@ -246,8 +253,8 @@ async fn room_has_every_tool() {
   let offered = told.await.unwrap();
   let expected = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task \
                   list_tasks stop_task web_search web_fetch browser ask_user update_plan skill list_mcp_resources \
-                  read_mcp_resource present_plan send_message list_chats start_chat hold_file worktree_add \
-                  worktree_delete delegate helpers find_tools call_tool";
+                  read_mcp_resource terminal_output send_to_terminal present_plan send_message list_chats start_chat \
+                  hold_file worktree_add worktree_delete delegate helpers find_tools call_tool";
   assert_eq!(offered.join(" "), expected);
   // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their
   // beginning.
@@ -398,7 +405,7 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   let room = office.room(Mode::Autopilot).await;
   let play = async |stage: Stage| {
     let tools = stage.turn.tools.definitions();
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 32);
     for tool in tools {
       let unknown = stage.uses(&tool.name, json!({"made_up": 1})).await;
       refused(unknown, "The arguments are wrong: unknown field `made_up`, ");
@@ -483,7 +490,7 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
 
 /// In the words of others a tool can stand without what it needs in front.
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
-  assert_eq!(tools.len(), 30);
+  assert_eq!(tools.len(), 32);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
   // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
   // know it by a whole name.

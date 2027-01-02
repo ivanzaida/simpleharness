@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::address::Address;
 use simpleharness_link::agent::{Checked, Installed};
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{Begun, ChatId, Message, Now, Outcome};
+use simpleharness_link::chat::{Begun, ChatId, Message, Now};
 use simpleharness_link::commands::Command;
 use simpleharness_link::data_folder::Home;
 use simpleharness_link::goal::{self, Check, OfGoal, Run};
@@ -19,6 +19,7 @@ use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Shown, TakenOu
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::sign_in::SignInTo;
+use simpleharness_link::terminal::Wish;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
@@ -43,7 +44,8 @@ use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
 use crate::storage;
 use crate::store::Store;
-use crate::tasks::Outputs;
+use crate::tasks::{Outputs, TaskError, Tasks};
+use crate::terminal;
 use crate::times::Rule;
 use crate::tools::computer::{self, Computer};
 use crate::tools::in_worktrees::keep_empty;
@@ -69,6 +71,7 @@ use searching::Searching;
 use sign_ins::{SignIns, Way};
 use standstill::Standstill;
 use storing::{Storing, worked_in};
+use terminals::{Terminals, not_ended};
 use timekeeper::Timekeeper;
 use updating::{Around, Updating, Wanted};
 use usage::Usage;
@@ -100,6 +103,7 @@ pub mod searching;
 mod sign_ins;
 mod standstill;
 mod storing;
+mod terminals;
 mod timekeeper;
 mod updating;
 pub mod usage;
@@ -135,6 +139,8 @@ pub struct Means {
   pub others: Others,
   /// `None` where nothing is known of the program that could break.
   pub reports: Option<Reports>,
+  /// `None` for the shell of the person.
+  pub shell: Option<terminal::Shell>,
 }
 
 impl Means {
@@ -154,6 +160,7 @@ impl Means {
       storage: None,
       others: Others::of_this_person(),
       reports: Reports::of_this_computer(),
+      shell: None,
     }
   }
 }
@@ -197,6 +204,7 @@ impl Work {
       storage,
       others,
       reports,
+      shell,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -277,11 +285,12 @@ impl Work {
       clock,
       rooms: OnceLock::new(),
     });
-    let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
-    let broken_off = broken_off.map(|chat| chat.id).collect();
     hold_servers_at_work(&parts);
-    let notices = Notices::begin(parts.clone(), notifier, broken_off);
-    let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
+    let notices = Notices::begin(parts.clone(), notifier, store.clone(), &all);
+    terminals::ends_what_was_left(store.clone()).await;
+    let terminals = Terminals::new(parts.clone(), store.clone(), shell);
+    let shown_terminals = terminals.follow();
+    let rooms = Arc::new(Rooms::new(parts.clone(), still.clone(), terminals));
     let _ = parts.rooms.set(Arc::downgrade(&rooms));
     let rooms_of_them = Arc::downgrade(&rooms);
     let stops = move || tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, rooms_of_them));
@@ -290,7 +299,7 @@ impl Work {
     let work = Self {
       windows: Windows::new(
         parts.clone(),
-        rooms.commands(),
+        (rooms.commands(), shown_terminals),
         notices.clone(),
         updating.follow(),
         storing.follow(),
@@ -336,7 +345,7 @@ impl Work {
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
     self.parts.chats.break_off_goals();
-    self.rooms.stop_all().await;
+    self.rooms.end_all().await;
     self.notices.close_once_all_is_told().await;
     self.crashes.close().await;
     self.parts.browser.close().await;
@@ -365,7 +374,7 @@ impl Work {
     })
   }
 
-  async fn stop_everything(&self, window: &Window<Messages>) {
+  async fn stop_everything(&self, window: &Window<Messages>) -> Result<(), Refusal> {
     self.still.begins(self.windows.number(window));
     let stand_still = || {
       self.still.while_it_lasts(|| {
@@ -374,9 +383,10 @@ impl Work {
       })
     };
     stand_still();
-    tokio::join!(self.rooms.stop_all(), self.still.save());
+    let (stopped, ()) = tokio::join!(self.rooms.stop_all(), self.still.save());
     // Who had looked at the clock before this can have let one go in the meantime.
     stand_still();
+    stopped
   }
 
   async fn send_now(&self, door: AtDoor, chat: ChatId, which: Which) -> Result<bool, Refusal> {
@@ -880,14 +890,30 @@ impl Work {
       }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {
-          // It fails only if there is no such task, and then nothing of it runs.
-          let _ = room.tasks().stop(task).await;
+          // Otherwise it fails only if there is no such task, and then nothing of it runs.
+          if let Err(TaskError::NotEnded(names)) = room.tasks().stop(task).await {
+            return Err(not_ended(&names));
+          }
         }
       }
-      Ask::Output { chat, task, from } => {
+      Ask::Terminal { chat, wish } => {
+        let terminals = self.rooms.terminals();
+        let answer = match wish {
+          Wish::Look(look) => while_there(window, async { Ok(terminals.look(window, chat, look).await) }).await?,
+          wish => terminals.wish(&self.rooms, chat, wish).await?,
+        };
+        return Ok(Reply::Terminal(answer));
+      }
+      Ask::Output {
+        chat,
+        task,
+        begun,
+        from,
+      } => {
         // Not the room itself, which would stay for as long as this waits.
         let tasks = self.rooms.there(chat).map(|room| room.tasks().clone());
-        let Some(tasks) = tasks else {
+        let is_it = |tasks: &Tasks| begun.is_none() || tasks.get(task).map(|task| task.begun) == begun;
+        let Some(tasks) = tasks.filter(is_it) else {
           return Ok(Reply::Output(None));
         };
         let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
@@ -994,12 +1020,15 @@ impl Work {
         name,
         chat,
         notice,
+        mark,
       } => {
         if let Some(at) = Address::on(&computer, chat) {
           let notice = notice.map(|notice| on_computer(notice, &name));
-          self.notices.of_another(at, notice);
+          self.notices.of_another(at, mark, notice);
         }
       }
+      Ask::NoticesOf(computer) => return Ok(Reply::Notices(self.notices.shown_of(computer).await)),
+      Ask::NoticesOver(shown) => return Ok(Reply::Notices(self.notices.over(window, shown).await)),
       Ask::Suggest { chat, reply } => {
         if settings.now().general.suggest_next && !self.still.lasts() {
           let rooms = self.rooms.clone();
@@ -1022,7 +1051,7 @@ impl Work {
 
       Ask::StopAll => {
         self.pictures.stop(None);
-        self.stop_everything(window).await;
+        self.stop_everything(window).await?;
       }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
 
@@ -1565,7 +1594,15 @@ mod tests {
       (Ask::FileChange { chat, path }, true),
       (Ask::Picture { chat, name }, true),
       // It can wait for ever, and what it says is never much.
-      (Ask::Output { chat, task: 1, from: 0 }, false),
+      (
+        Ask::Output {
+          chat,
+          task: 1,
+          begun: None,
+          from: 0,
+        },
+        false,
+      ),
       (say(), false),
       (Ask::Stop(chat), false),
     ] {

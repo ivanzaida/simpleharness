@@ -51,7 +51,16 @@ const NAMES: [(&str, &[&str]); 27] = [
   ("ExitPlanMode", &[]),
   ("EnterWorktree", &[]),
 ];
-const COMMANDS: &[&str] = &["run_command", "task_output", "send_to_task", "list_tasks", "stop_task"];
+/// The terminal is among them: who may run nothing may not type a command there either.
+const COMMANDS: &[&str] = &[
+  "run_command",
+  "task_output",
+  "send_to_task",
+  "list_tasks",
+  "stop_task",
+  "terminal_output",
+  "send_to_terminal",
+];
 const PATCH: (&str, [&str; 2]) = ("apply_patch", ["edit_file", "write_file"]);
 
 #[derive(Clone, Debug)]

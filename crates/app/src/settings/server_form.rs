@@ -1,5 +1,4 @@
 mod failed;
-mod follows;
 mod form;
 mod pairs;
 mod trying;
@@ -24,13 +23,13 @@ use simpleharness_ui::servers::what_it_said;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
-use self::follows::{Followed, Follows, Goes};
 use self::form::{At, Form, Runs, Wrong};
 use self::pairs::One;
 use self::trying::{Stands, Trying};
 use crate::computers::names;
 use crate::desk::Desk;
 use crate::place::Opened;
+use crate::settings::follows::{Followed, Follows, Goes};
 
 type Rows = Vec<(&'static str, Element)>;
 
@@ -231,7 +230,8 @@ impl ServerForm {
 
   fn follows(&self, place: ElementRef, goes: Goes) {
     let times = self.follows.with(|last| last.times) + 1;
-    self.follows.set(Followed { place, goes, times });
+    let places = vec![place];
+    self.follows.set(Followed { places, goes, times });
   }
 
   fn runs(&self, ctx: &mut Ctx, shown: &Shown) -> Element {

@@ -22,12 +22,14 @@ use super::gate::{Gate, Pass, Shut};
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
+use super::terminals::Terminals;
 use super::worktrees::will_have;
 use crate::conversation::{Chat, Cover, since_1970, stopped, title};
 use crate::hidden::Hidden;
 use crate::mcp::Servers;
 use crate::mcp::servers::Hold;
 use crate::secrets::{Covers, Secrets};
+use crate::tasks::NotEnded;
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -61,6 +63,7 @@ fn running(tasks: &[Task]) -> u32 {
 pub struct Rooms {
   parts: Arc<Parts>,
   still: Arc<Standstill>,
+  terminals: Arc<Terminals>,
   gate: Gate,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
   commands: watch::Sender<Commands>,
@@ -143,10 +146,11 @@ enum What {
 }
 
 impl Rooms {
-  pub fn new(parts: Arc<Parts>, still: Arc<Standstill>) -> Self {
+  pub fn new(parts: Arc<Parts>, still: Arc<Standstill>, terminals: Arc<Terminals>) -> Self {
     Self {
       parts,
       still,
+      terminals,
       gate: Gate::default(),
       all: Mutex::default(),
       commands: watch::Sender::default(),
@@ -224,6 +228,30 @@ impl Rooms {
       true => Err(stopped()),
       false => Ok(door),
     }
+  }
+
+  /// Also while nothing of the agents may go on, for the person types there.
+  pub async fn door_of_terminal(self: &Arc<Self>, chat: ChatId) -> Result<AtDoor, Refusal> {
+    let pass = self.gate.enters().ok_or_else(|| refused(told!("update.installs")))?;
+    let door = self.at_door(chat, Some(pass)).await;
+    self.has_project(chat, &door.place).await?;
+    Ok(door)
+  }
+
+  /// For what makes a task of a terminal: it works there as what an agent has begun does, so it has to be found when the project goes.
+  pub async fn enter_from_terminal(
+    self: &Arc<Self>,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    let can = async |_: &Place| Ok(());
+    self
+      .enter_at(&self.door_of_terminal(chat).await?, false, can, work)
+      .await
+  }
+
+  pub fn terminals(&self) -> &Arc<Terminals> {
+    &self.terminals
   }
 
   pub fn gate(&self) -> &Gate {
@@ -437,7 +465,14 @@ impl Rooms {
   pub async fn close(&self, chat: ChatId, end: impl AsyncFnOnce() -> Result<(), Refusal>) -> Result<(), Refusal> {
     let place = self.place(chat);
     let nobody = place.stop(What::Everything).await;
-    let done = end().await;
+    let done = async {
+      if let Some(left) = place.room().and_then(|room| room.tasks().terminals_not_ended()) {
+        return Err(refused(left.told()));
+      }
+      self.terminals.ends_of(chat).await?;
+      end().await
+    };
+    let done = done.await;
     if done.is_ok() {
       self.all().remove(&chat);
     }
@@ -460,6 +495,7 @@ impl Rooms {
       self.clear(*chat, place);
     };
     join_all(places.iter().map(stop)).await;
+    self.terminals.ends_all_in(project).await;
   }
 
   /// Also one that is just about to begin.
@@ -574,11 +610,13 @@ impl Rooms {
   }
 
   pub fn running(&self, chat: ChatId) -> u32 {
-    self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks))
+    let commands = self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks));
+    commands + self.terminals.running(chat)
   }
 
   pub fn running_below(&self, chat: ChatId, folder: &Path) -> u32 {
-    count_below(&self.commands.borrow().of(chat), folder)
+    let commands = count_below(&self.commands.borrow().of(chat), folder);
+    commands + self.terminals.running_below(folder, |other| other == chat)
   }
 
   /// Whichever chat has started them, but for `without`.
@@ -588,7 +626,8 @@ impl Rooms {
     }
     let commands = self.commands.borrow();
     let others = commands.0.iter().filter(|(chat, _)| !without.contains(chat));
-    others.map(|(_, tasks)| count_below(tasks, folder)).sum()
+    let commands: u32 = others.map(|(_, tasks)| count_below(tasks, folder)).sum();
+    commands + self.terminals.running_below(folder, |chat| !without.contains(&chat))
   }
 
   pub fn helper_in(&self, worktree: &Path, without: &[ChatId]) -> Option<(ChatId, u32)> {
@@ -611,17 +650,25 @@ impl Rooms {
 
   pub fn works(&self) -> bool {
     let places = self.places();
-    places.iter().filter_map(|place| place.room()).any(|room| room.works())
+    places.iter().filter_map(|place| place.room()).any(|room| room.works()) || self.terminals.run()
   }
 
-  pub async fn stop_all(&self) {
+  /// For good, and not only what the agents do: with the terminals of the person.
+  pub async fn end_all(&self) {
+    // What does not end is in the log by then.
+    let _ = self.stop_all().await;
+    self.terminals.ends_all().await;
+  }
+
+  /// Refused if a program of a terminal does not end, and everything else has stopped by then.
+  pub async fn stop_all(&self) -> Result<(), Refusal> {
     let places = self.places();
-    join_all(
-      places
-        .iter()
-        .map(async |place| drop(place.stop(What::Everything).await)),
-    )
-    .await;
+    let stop = async |place: &Arc<Place>| {
+      let _nobody = place.stop(What::Everything).await;
+      place.room()?.tasks().terminals_not_ended()
+    };
+    let left: Vec<_> = join_all(places.iter().map(stop)).await.into_iter().flatten().collect();
+    NotEnded::told_of_all(&left).map_or(Ok(()), |told| Err(refused(told)))
   }
 
   fn place(&self, chat: ChatId) -> Arc<Place> {

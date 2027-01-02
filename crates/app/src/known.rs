@@ -7,8 +7,10 @@ pub(crate) mod connection;
 mod for_all;
 mod installs;
 mod looks;
+mod notices;
 mod remembered;
 mod suggesting;
+mod terminals;
 mod usage;
 mod worktrees;
 
@@ -18,6 +20,7 @@ pub use changing::{Held, Is};
 pub use for_all::ForAll;
 pub use installs::{Ended, Installing};
 pub use simpleharness_link::sign_in::SignInTo;
+pub use terminals::Terminals;
 pub use usage::{Room, allowances};
 pub use worktrees::{Again, Choice, makes_worktree};
 
@@ -103,6 +106,7 @@ struct Inner {
   remembered: Remembered,
   owed: for_all::Owed,
   kept_with: KeptWith,
+  terminals: Terminals,
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
@@ -216,6 +220,7 @@ impl Known {
         owed: for_all::Owed::default(),
         kept_with,
         name_here: Mutex::default(),
+        terminals: Terminals::default(),
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
@@ -295,7 +300,7 @@ impl Known {
   }
 
   /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
-  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool + Sync) -> Result<bool, Refusal> {
     connection::stop_all(self, is_wanted).await
   }
 
@@ -326,14 +331,15 @@ impl Known {
     connection::is_one_of_several(self);
   }
 
-  /// Of a chat on another computer, by the runner here.
-  fn shows_notice(&self, chat: ChatId, notice: Option<Notice>) {
+  /// Of a chat on another computer, by the runner here. Without a notice and with 0 as the mark, whichever it shows goes.
+  fn shows_notice(&self, chat: ChatId, notice: Option<Notice>, mark: u64) {
     if let (KeptWith::RunnerHere { here, computer }, Some(name)) = (&self.0.kept_with, self.elsewhere()) {
       here.tells(Ask::ShowNotice {
         computer: computer.to_string(),
         name: name.to_owned(),
         chat,
         notice,
+        mark,
       });
     }
   }
@@ -860,6 +866,8 @@ pub struct OpenParts {
   pub turn: Signal<Option<Turn>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
+  /// The connection whose runner has told `tasks` and still tells what changes. Another one can have given their numbers to others.
+  pub tasks_told_in: Signal<Option<u64>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
@@ -1184,6 +1192,7 @@ impl OpenChat {
       turn: Signal::new(None),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
+      tasks_told_in: Signal::new(None),
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
@@ -1481,6 +1490,10 @@ impl OpenChat {
 
   pub fn try_again(&self) {
     chats::try_again(self);
+  }
+
+  pub(crate) async fn begin_unsaid(&self) -> Result<ChatId, Refusal> {
+    chats::begin_unsaid(self).await
   }
 
   pub fn change_goal(&self, does: OfGoal) {

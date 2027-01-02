@@ -45,6 +45,7 @@ mod settings;
 mod sign_in;
 mod slash;
 mod storage;
+mod terminal;
 mod times;
 mod together;
 mod turn;

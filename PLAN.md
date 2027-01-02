@@ -156,7 +156,8 @@ each does, takes and refuses.
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
   `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one,
-  and `chat_history`, with which an agent looks up what was said earlier in its chat. An agent makes worktrees beside its chat and deletes
+  `chat_history`, with which an agent looks up what was said earlier in its chat, and `terminal_output` and `send_to_terminal`, with which it
+  reads the terminal that you have open and types into it after asking. An agent makes worktrees beside its chat and deletes
   them with `worktree_add` and `worktree_delete`, which a helper does not have either.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
   `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
@@ -870,13 +871,24 @@ What the screens share:
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before
   you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
   Under General you can have only those that need you, or none.
+  - A notice that needs you stays on the screen until you press it or close it, or until it is over: the question is answered or withdrawn,
+    the next turn begins, the chat is deleted or the runner ends. Its button opens the chat, as a press on the notice does, and closing it answers
+    nothing. One that an agent is done goes by itself. On a Mac an app cannot ask for a single notice to stay: there all of them do if you
+    choose so for simpleharness in the system's settings.
+  - A question that came while you had its chat before you brings its notice once you have left the chat for three seconds without an
+    answer, and so each time that you look at it and leave again. If you stay in the chat and do not answer for a minute, the notice comes as
+    well, once for each question, for you may have left the computer.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
   - If the chat is compacted right after a turn, the notice of that turn comes once this is over. An agent that could not do it after your
     `/compact` is one that needs you. If the app wanted it, the notice stays that of the turn.
-  - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
-    the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
+  - A chat has one notice at most, and a newer one takes its place, but what is only done does not push away one that still
+    needs you. It goes as well when the question is answered in any window, when the next turn begins, when a goal that
+    stood still goes on and when the chat is deleted.
+    When the runner ends, a notice that something is done stays there, and one that needs you goes, also that an agent has stopped.
+    If it crashes, they all stay. The next one takes away those that no longer hold: every question, for its turn was broken off. That an
+    agent has stopped still holds, so that notice stays, does not come again, and goes as it would have before.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
     `simpleharness://chat/12`, or `simpleharness://chat/12/on/<id>` for a chat of another computer. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
     an address, it opens a chat and nothing else. If the chat is no longer there, the window stays as it was.
@@ -918,8 +930,10 @@ What the screens share:
   - Its edge is dragged. At first it is 400 wide, and a double click on the edge brings that back. It is never narrower than 320 and leaves
     the chat 440. The width is kept for all chats, the tabs for each one.
   - The cross of the pane and its button in the title bar only put it away: a terminal, a page and what runs in them go on.
-- Terminal: a real one in the side pane, one for each chat, in the folder of the chat. The cross on its tab ends it, and asks first if
-  something still runs. Agents of the chat can read it, which stands above it. Before they type they ask each time, but not in Autopilot. While one
+- Terminal: a real one in the side pane, one for each chat, in the folder of the chat. Opened in a new chat it begins that chat, and what is
+  written stays in the message box. It ends with the window and with the runner, and its tab is not there after a restart; if the window closes
+  and all goes on, what runs in it becomes a background task. The cross on its tab ends it, and asks
+  first if something still runs. Agents of the chat can read it, which stands above it. Before they type they ask each time, but not in Autopilot. While one
   types a line says so, and after "Take over" none does until you give it back.
   - Once something has run for two seconds, "Run in background" above it makes one background task of what runs, and the terminal begins anew in
     the same folder and stays in front; the background tasks get a tab behind it with a blue dot. The question at the cross offers the same with
@@ -1162,7 +1176,8 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   chat. A site can still end a sign-in itself, or give one only until the browser ends.
 - A page has the keyboard only once you have pressed or led it there. What it asks stands in a small box over it, and only the page is
   dimmed; what it opens later by itself, such as a list, it opens only while you are in it. One press anywhere else, and you write there.
-  F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
+  F6 leads from the message box to the page, to its address and back, or to the terminal and back if that is in front, and Ctrl+Enter in the
+  pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
   tab of its own beside it. A page of a new chat stays as it is, with its sign-ins, when the chat goes into another
   project and when it gets its first message.
@@ -1305,7 +1320,10 @@ and its helpers is on the page `Worktrees and Helpers`.
   wrote it. What they write after a command of their own in JavaScript goes to the command as it is, and stands in the chat and its title
   with `[hidden]`; if the secrets cannot be read, or the text still has `[hidden]` in it, the command does not begin and says why.
 - What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
-  of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
+  of these secrets, and is saved so. So do the list of background tasks, all that a command prints, for the agent
+  and on the disk as well, and what a command in JavaScript shows, asks, keeps or sends. An agent makes no file with one of them in its
+  name and moves none there: that is refused before anything is asked. If it changes one that a command has named so, the list of changes shows and keeps that name with `[hidden]`, and going back leaves
+  that file as it is and says so. While an agent writes, the end of its text waits only as long as a secret could begin there. If a secret
   cannot be read, the text is shown without hiding that one, and the log says so.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
@@ -1711,6 +1729,10 @@ that they belong to. The two meet over the relay.
     sent. Its runner keeps them for its window alone, those about the chats of other computers as well.
   - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window. To come at another PC it
     needs the window open there; else it comes at the one where the agent works.
+    One that needs you stays there as well, and goes when it is over or when the runner of either PC ends. While the two are not
+    connected it stays, for nobody knows better. Each time that they come together they compare, and what is over by then goes. For that
+    each notice has a mark of its own, so two computers or two windows never take away each other's. A runner that does not know this yet
+    is asked in vain, and there a notice stays until you close it or open its chat.
 - **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you have seen it and say so.
   The runner there knows these few commands itself, so nothing else can be run this way. If one fails, its output is shown.
 - **Signing in there** opens the page in the browser of the PC at which you sit, and its answer goes on to the computer that waits for it.

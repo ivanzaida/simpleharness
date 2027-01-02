@@ -239,6 +239,26 @@
     "not_in_commit": "`/{{name}}` is not in `{{commit}}`, where the worktree of this chat begins, so it would not have it.",
     "unusable": "`/{{name}}` cannot be used: {{why}}"
   },
+  "terminal": {
+    "not_here": "There is no terminal on this computer yet.",
+    "not_started": "{{shell}} cannot be started from {{program}}: {{why}}.",
+    "no_console": "This computer gives no console for a terminal: {{why}}.",
+    "no_worktree_yet": "The worktree of this chat isn’t there yet. It is made with your first message, and then the terminal can open in it.",
+    "no_output": "What runs in the terminal cannot go to the background, for there is no place to keep what it prints: {{why}}.",
+    "not_ended": "Not everything in the terminal has ended. These programs are still running: {{programs}}.",
+    "not_ended_unknown": "Not everything in the terminal has ended, and which programs are still running is not known.",
+    "not_ended_and_others": "Not everything in the terminal has ended. These programs are still running: {{programs}}, and others that are not known.",
+    "not_ended_partly_unknown": "Not everything in the terminal has ended. These programs are still running: {{programs}}. What is still running is not known in these background tasks: {{tasks}}.",
+    "not_ended_in_tasks": "Not everything has ended in these background tasks: {{tasks}}. Which programs are still running is not known."
+  },
+  "terminal_of_window": {
+    "no_answer": "The runner, which does the work, has not answered for 5 seconds. Press “Close and keep working” again to close the window without waiting for it.",
+    "not_ready": "A terminal is not ready yet, so the window stays. Try again in a moment.",
+    "too_slow": "A terminal has not ended yet, so the window stays. Try again in a moment.",
+    "still_runs": "Something still runs in a terminal, so the window stays.",
+    "typed_for_nothing": "What you have typed meanwhile was not sent, for no new terminal has begun.",
+    "typed_for_nothing_why": "{{why}} What you have typed meanwhile was not sent."
+  },
   "goal": {
     "none": "This chat has no goal.",
     "without_words": "Write behind `/goal` what is to hold.",
@@ -408,6 +428,7 @@
   },
   "notice": {
     "new_chat": "{{agent}} suggests a new chat",
+    "open_chat": "Open chat",
     "chats_wait": "Two chats wait for you",
     "chats_wrote": {
       "one": "It and {{title}} have written {{count}} message to each other without you.",
@@ -456,6 +477,7 @@
     "search_web": "Wants to search the web for {{query}}",
     "start": "Wants to start {{command}} in the background",
     "type": "Wants to type into {{command}}",
+    "type_in_terminal": "Wants to type in the terminal",
     "use": "Wants to use {{tool}}",
     "use_mouse": "Wants to use your mouse and keyboard"
   },
@@ -826,6 +848,7 @@
     "change": "Change {{path}}",
     "run": "Run {{command}}",
     "type": "Type into {{command}}:\n{{text}}",
+    "type_in_terminal": "Type in the terminal:\n{{text}}",
     "close_input": "Then close the input of {{command}}",
     "search_web": "Search the web for {{query}}",
     "open": "Open {{page}}",

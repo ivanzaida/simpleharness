@@ -15,6 +15,21 @@ pub struct Size {
   pub rows: u16,
 }
 
+impl Size {
+  /// More than any screen has. Each of the [`KEPT_LINES`] takes memory for every column.
+  pub const MOST: Self = Self {
+    columns: 1000,
+    rows: 500,
+  };
+
+  pub fn within_a_screen(self) -> Self {
+    Self {
+      columns: self.columns.clamp(1, Self::MOST.columns),
+      rows: self.rows.clamp(1, Self::MOST.rows),
+    }
+  }
+}
+
 /// With the number of a terminal that the chat no longer has, the answer is [`Answer::Gone`] and nothing happens: so a key never
 /// reaches a shell that has come since.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +37,8 @@ pub struct Size {
 pub enum Wish {
   /// Gives the one that the chat has, in this size. If there is none, or its shell has ended or was never started, a new one begins.
   Open(Size),
-  /// Answered with [`Answer::View`] once there is something that is newer than `seen`. What came between is left out.
+  /// Answered with [`Answer::View`] once there is something that is newer than `seen`. What came between is left out. The next one of
+  /// the same window has the one before answered at once.
   Look(Look),
   /// If several windows show it, the last one that has said this counts.
   Resize {
@@ -37,6 +53,8 @@ pub enum Wish {
   /// From the answer on no agent types, also not with a yes that it has already.
   TakeOver(TerminalId),
   GiveBack(TerminalId),
+  /// Answered with [`Answer::Runs`]. What is told by itself can be older than that.
+  SayWhatRuns(TerminalId),
   /// Answered once nothing of it is left.
   Close {
     terminal: TerminalId,
@@ -97,8 +115,16 @@ pub enum Answer {
   View(Box<View>),
   /// The task that it has become. `None` if it is sure that nothing runs in it any more: then all stays as it is, and it was not
   /// closed.
-  InBackground(Option<u32>),
+  InBackground {
+    task: Option<u32>,
+    /// Of this task. A runner of an older version does not say it.
+    #[serde(default)]
+    begun: Option<u64>,
+    /// The one in its place, unless it was to close.
+    begins: Option<Box<Terminal>>,
+  },
   StillRuns(Runs),
+  Runs(Runs),
   Gone,
 }
 
@@ -119,6 +145,16 @@ pub struct Terminal {
   pub folder: String,
   pub shell: Shell,
   pub types: Types,
+}
+
+impl Terminal {
+  pub fn running(&self) -> u32 {
+    match &self.shell {
+      Shell::Works(Runs::Programs(running)) => running.programs,
+      Shell::Works(Runs::Unknown) => 1,
+      _ => 0,
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

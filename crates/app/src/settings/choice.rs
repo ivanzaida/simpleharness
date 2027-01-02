@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use lurq::components::{Column, Row, Text};
 use lurq::core::{Effect, Signal};
+use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::Button;
 use simpleharness_link::messages::{Ask, Refusal};
@@ -229,7 +230,7 @@ pub fn refused(words: &Words, refusal: Option<Refusal>) -> Option<Text> {
   refusal.map(|why| dialog::refused(&words.told(&why.told)))
 }
 
-pub fn with_refusal(section: Column, refused: Option<Text>) -> ComeAndGo {
+pub fn with_refusal(section: Column, refused: Option<impl Into<Element>>) -> ComeAndGo {
   come_and_go("section")
     .gap(Space::Sm)
     .row("section", section)

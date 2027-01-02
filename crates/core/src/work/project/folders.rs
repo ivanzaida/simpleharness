@@ -174,7 +174,7 @@ fn folder_or_link(entry: &DirEntry) -> Option<bool> {
     return None;
   }
   if kind.is_symlink() {
-    let leads = on_this_computer(&entry.path(), &leads_to)?;
+    let leads = on_this_computer(&entry.path(), &leads_to).ok()?;
     // A disk that appears as a folder looks like one.
     return leads.is_dir().then(|| is_link(&entry.path()).unwrap_or(true));
   }

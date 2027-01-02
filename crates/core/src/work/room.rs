@@ -66,6 +66,7 @@ pub(super) mod refusal;
 mod scripts;
 mod suggesting;
 mod system;
+mod terminal;
 mod waking;
 mod worktrees;
 #[cfg(feature = "testing")]
@@ -253,7 +254,10 @@ impl Around for AroundChat {
   fn tasks(&self) -> Vec<(u32, String)> {
     let list = self.tasks.watch();
     let all = list.borrow();
-    let running = all.iter().filter(|task| task.background && !task.state.is_over());
+    // What the person has typed in their terminal goes to a model only when it asks for it.
+    let running = all
+      .iter()
+      .filter(|task| task.background && !task.from_terminal && !task.state.is_over());
     running.map(|task| (task.id, task.command.clone())).collect()
   }
 
@@ -292,6 +296,9 @@ impl Room {
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
     chat.all_saved().await;
+    kit
+      .desk
+      .knows_covered_names(chat.names_with_mark().await.map_err(of_chat)?);
     kit.covers.renew().await;
     chat.hides(kit.covers.clone());
     // Somebody may have changed the mode in there at the last moment.

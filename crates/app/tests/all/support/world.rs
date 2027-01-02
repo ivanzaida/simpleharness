@@ -30,6 +30,7 @@ use simpleharness_link::worktree::{Stage, Worktrees};
 
 use super::conversation::{Conversation, MOST_WAIT, fits, one_line};
 use super::settings::sign_in_of;
+use super::terminals::Terminals;
 use super::worktrees::{BesideGit, Tree};
 
 pub type Answer = Result<Reply, Refusal>;
@@ -84,6 +85,7 @@ pub struct World {
   pub seen: Option<Seen>,
   pub importable: Importable,
   pub saw_import: bool,
+  pub terminals: Terminals,
   pub given: Given,
 }
 
@@ -275,6 +277,7 @@ impl World {
       }
       Ask::ForgetOthers => self.remembered_with.clear(),
       Ask::IsUsed { .. } | Ask::FollowOrigins | Ask::ShowNotice { .. } => {}
+      Ask::NoticesOf(_) | Ask::NoticesOver(_) => return Ok(Reply::Notices(Vec::new())),
 
       Ask::Begin { project, mode, servers }
       | Ask::BeginInWorktree {
@@ -582,6 +585,7 @@ impl World {
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
+      Ask::Terminal { chat, wish } => return self.wishes(*chat, wish, now),
       // Only the connection to the relay asks it.
       Ask::UpdateTo { .. } => return refused("No window asks for this."),
       Ask::LookForUpdate => self.update.looked = Some(now),
@@ -807,6 +811,7 @@ impl World {
 
   pub(super) fn breaks_off(&mut self, now: u64) {
     self.given.crashes += 1;
+    self.terminals.breaks_off();
     // Far above all that a window can have seen and the crash has lost.
     let base = self.given.crashes << 32;
     self.chats.iter_mut().for_each(|chat| chat.breaks_off(base, now));
@@ -1059,11 +1064,15 @@ impl World {
   }
 
   /// The outer `None` says that there is nothing new yet, the inner one that there is no such command.
-  pub(super) fn printed(&self, chat: ChatId, task: u32, from: u64) -> Option<Option<Printed>> {
+  pub(super) fn printed(&self, chat: ChatId, (task, begun): (u32, Option<u64>), from: u64) -> Option<Option<Printed>> {
     let Some(chat) = self.chat(chat) else {
       return Some(None);
     };
-    let Some(own) = chat.tasks.iter().find(|own| own.id == task) else {
+    let Some(own) = chat
+      .tasks
+      .iter()
+      .find(|own| own.id == task && begun.is_none_or(|begun| own.begun == begun))
+    else {
       return Some(None);
     };
     let all = chat.printed.get(&task).map_or("", String::as_str);

@@ -750,6 +750,7 @@ fn short(note: &Note) -> String {
     News::Update(_) => "update".to_owned(),
     News::Storage(_) => "storage".to_owned(),
     News::Crash(_) => "crash".to_owned(),
+    News::Terminal { .. } => "terminal".to_owned(),
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
     News::Held(_) => "held".to_owned(),
@@ -895,7 +896,8 @@ fn stage_answers_before_it_tells() {
   assert_eq!(
     line.asks(Ask::Follow),
     [
-      "answer", "settings", "servers", "held", "not read", "origins", "limits", "usage", "update", "crash", "chats"
+      "answer", "terminal", "settings", "servers", "held", "not read", "origins", "limits", "usage", "update", "crash",
+      "chats"
     ]
   );
   assert_eq!(
@@ -1053,6 +1055,7 @@ fn stage_ends_what_was_open_when_it_crashes() {
   let output = Ask::Output {
     chat: CHAT,
     task: 2,
+    begun: None,
     from: 12,
   };
   assert_eq!(line.asks(output.clone()), [""; 0], "it waits for more");

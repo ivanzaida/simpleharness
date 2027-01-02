@@ -17,6 +17,7 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 | `edit_file`, `write_file`, `apply_patch` | asks | runs | runs |
 | changing [what other programs run by themselves](#what-other-programs-run-by-themselves), such as anything in `.git` or `.vscode` | asks | asks | runs |
 | `run_command`, `send_to_task` to a command | asks | asks | runs |
+| [`send_to_terminal`](terminal.md#send_to_terminal), which types into your terminal | asks each time | asks each time | runs, unless you have taken over |
 | `web_search`, `web_fetch` | asks | asks | runs |
 | `browser` at an address of this computer | asks | runs | runs |
 | `browser` at any other address | asks | asks | runs |
@@ -37,7 +38,7 @@ other tools of step 4 this is decided when they are built. To write a file with 
 asks in "Workspace write".
 
 - A call asks if one part of it asks, and then you see all of it: each file before and after, the command, or what is typed into
-  one and whether its input is closed after that. A program that reads to the end, such as `sort`, begins only then.
+  one and whether its input is closed after that, or each key that would be pressed in your terminal. A program that reads to the end, such as `sort`, begins only then.
 - `browser` asks in the middle of its script, once that comes to the address, and you see both. The script waits for your answer. So does
   `computer` when its script comes to a program.
 - What is too large to be shown is left out, and the question says so. Of a file you then see how large it is before and after,
@@ -148,7 +149,7 @@ beside it has what else fits, for the rest of the chat and for helpers too. Once
   somebody goes back in it to before that.
 - Each offer is enough for the whole call, or it is not there. Only "trust this folder" is offered in any case. In "Workspace read" a
   change in that folder then still asks, like one in the project.
-- All commands at once cannot be allowed, and neither can typing into one: that is what Autopilot is for. Each message that an agent
+- All commands at once cannot be allowed, and neither can typing into one or into your terminal: that is what Autopilot is for. Each message that an agent
   plans is asked for by itself as well.
 - A whole drive and your own user folder are never offered as a folder to trust, nor is a folder around it.
 - A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted

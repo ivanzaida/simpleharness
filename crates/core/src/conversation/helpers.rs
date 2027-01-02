@@ -378,6 +378,7 @@ impl Open {
         account_name: terms.account_name,
         agent_alias: terms.agent_alias,
         accounts: Vec::new(),
+        free: None,
         helper,
         name,
         by,

@@ -68,6 +68,8 @@ mod stage;
 mod storage;
 mod story;
 mod suggesting;
+mod tasks;
+mod terminal;
 mod transcript;
 mod under_box;
 mod under_messages;

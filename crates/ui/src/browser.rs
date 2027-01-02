@@ -8,7 +8,7 @@ mod left_behind;
 mod menus;
 mod new_page;
 mod opened;
-mod small_box;
+pub(crate) mod small_box;
 mod who;
 
 use lurq::components::Row;
@@ -30,11 +30,11 @@ use crate::theme::{Shade, Space, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-fn line() -> Border {
+pub(crate) fn line() -> Border {
   Border::inside(1.0, Shade::Line)
 }
 
-fn strip() -> Row {
+pub(crate) fn strip() -> Row {
   Row::new()
     .width(ALL)
     .flex_shrink(0.0)
