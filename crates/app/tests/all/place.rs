@@ -555,6 +555,21 @@ fn place_of_a_chat_that_is_deleted_is_left() {
     now(&desk.places) == Place::Chat(HEIC)
   });
   stage.settle();
-  let tabs = desk.side.kept().get_untracked();
-  assert!(!tabs.of_chats.contains_key(&CSV), "what its tabs hold goes with it");
+  let has_tabs = |chat| desk.side.kept().get_untracked().of_chats.contains_key(&chat);
+  assert!(!has_tabs(CSV), "what its tabs hold goes with it");
+
+  desk.side.open(file("src/main.rs"));
+  desk.places.go(Place::Settings(Page::General));
+  stage.settle();
+  assert!(has_tabs(HEIC));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != HEIC));
+  stage.until("it is gone", || {
+    let chats = desk.known.chats().get_untracked();
+    chats.iter().all(|shown| shown.chat.id != HEIC)
+  });
+  stage.settle();
+  assert!(!has_tabs(HEIC), "also behind the settings");
+  desk.places.go(Place::Chat(PARSER));
+  stage.settle();
+  assert!(!has_tabs(HEIC), "and with the next chat they do not come back");
 }

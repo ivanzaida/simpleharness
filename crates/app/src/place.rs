@@ -402,6 +402,8 @@ pub struct Proposal {
 
 pub struct Proposes {
   pub chat: u64,
+  /// Before that nothing is asked, although something may be.
+  pub is_read: bool,
   pub open: Vec<u64>,
   pub next: Option<u64>,
   pub decided: Option<u64>,
@@ -504,6 +506,7 @@ struct Stand {
 struct Change {
   shown: Option<ShownChange>,
   kept: Option<(u64, Kept)>,
+  is_being_read: bool,
   turn: Option<u64>,
   closed_in: Option<Option<u64>>,
   put_behind_in: Option<Option<u64>>,
@@ -833,6 +836,10 @@ impl Side {
     self.change(|stand| {
       stand.of_chats.retain(|chat, _| !is_gone(*chat));
       stand.changes_of_chats.retain(|chat, _| !is_gone(*chat));
+      // In the settings the chat that was shown last stays behind them.
+      if stand.chat.and_then(|chat| chat.number).is_some_and(&is_gone) {
+        (stand.own, stand.change, stand.is_large) = Default::default();
+      }
     });
   }
 
@@ -1278,10 +1285,14 @@ impl Stand {
 
   fn turn(&mut self, from: ChatHere, to: ChatHere) {
     let left = mem::take(&mut self.own);
+    let has_any = !left.is_as_if_never_opened();
     *self.of_another(from) = left;
+    if let Some(from) = from.number.filter(|_| !has_any) {
+      self.of_chats.remove(&from);
+    }
     self.own = mem::take(self.of_another(to));
     let left = mem::take(&mut self.change);
-    if let Some(from) = from.number {
+    if let Some(from) = from.number.filter(|_| !left.is_as_if_never_shown()) {
       self.changes_of_chats.insert(from, left);
     }
     let own = to.number.and_then(|to| self.changes_of_chats.remove(&to));
@@ -1291,8 +1302,15 @@ impl Stand {
 }
 
 impl Change {
+  fn is_as_if_never_shown(&self) -> bool {
+    self.shown.is_none() && self.kept.is_none() && self.closed_in.is_none() && self.put_behind_in.is_none()
+  }
+
   fn keeps_only_for_what_it_shows(&mut self) {
     let question = self.shown.map(|shown| shown.question);
+    if question.is_none() && self.is_being_read {
+      return;
+    }
     if self.kept.as_ref().map(|(of, _)| *of) != question {
       self.kept = question.map(|question| (question, Kept::default()));
     }
@@ -1345,6 +1363,7 @@ impl Change {
   /// Whether it has come to the front, for which it needs `came`. One that is seen gives its place to the next.
   fn follows(&mut self, proposes: &Proposes, came: Option<u64>, is_seen: bool) -> bool {
     self.turn = proposes.turn.map(|turn| turn.number);
+    self.is_being_read = !proposes.is_read;
     let is_unwanted = self.closed_in == Some(self.turn);
     let stays_behind = self.put_behind_in == Some(self.turn);
     self.shown = self.shown.and_then(|shown| shown.goes_on(proposes));

@@ -1259,6 +1259,53 @@ fn panes_keep_the_chosen_file_of_a_proposal_that_is_not_in_sight() {
 }
 
 #[test]
+fn panes_keep_the_place_in_a_proposal_when_the_window_has_let_go_of_the_chat() {
+  let lines: String = (1..=400).map(|at| format!("line {at}\n")).collect();
+  let files = ["a.rs", "b.rs"].map(|path| change(path, None, Some(&lines)));
+  let mut world = scene::world_with(asks_to_change(files.into(), &[]));
+  let others = scene::with_many_others(&mut world);
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.until("all of it is shown", |screen| shown(screen).is_some());
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  screen.click("proposed-file-1");
+  screen.settle();
+  screen.scroll("proposed-change", 2000.0);
+  screen.settle();
+  let before = screen.stands_in("proposed-change");
+  assert!(!before.is_empty() && before.iter().all(|(_, text)| text != "line 1"));
+
+  let goes_away_and_back = |screen: &mut Screen<'_>, meanwhile: &dyn Fn()| {
+    let was = screen.desk.known.shown().get_untracked().identity;
+    others.iter().for_each(|id| screen.open(*id));
+    meanwhile();
+    screen.open(CSV);
+    let now = screen.desk.known.shown().get_untracked().identity;
+    assert_ne!(now, was, "the window has let go of it");
+    screen.until("all of it is shown", |screen| shown(screen).is_some());
+    screen.settle();
+  };
+  goes_away_and_back(&mut screen, &|| {});
+  assert!(is_chosen(&mut screen, "proposed-file-1"));
+  assert_eq!(screen.stands_in("proposed-change"), before);
+
+  goes_away_and_back(&mut screen, &|| {
+    stage.chat(CSV, |chat| {
+      let question = asked(chat);
+      let entry = chat.entries.iter_mut().find(|entry| entry.number == question);
+      let other = to_change(vec![change("other.rs", None, Some("another\n"))], &[]);
+      if let What::Asked { question, .. } = &mut entry.expect("it is asked").what {
+        *question = Question::Approval(other);
+      }
+    });
+  });
+  assert!(screen.shows("another") && !screen.is_there("proposed-file-1"));
+  assert_eq!(shown(&screen).map(|shown| shown.lines.added), Some(1));
+}
+
+#[test]
 fn panes_say_that_a_file_is_gone() {
   let stage = Stage::drawn();
   let mut screen = page_of(&stage, &[file("src/error.rs")]);

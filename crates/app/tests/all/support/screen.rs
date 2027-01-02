@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
@@ -184,7 +184,8 @@ impl<'s> Screen<'s> {
 
   #[track_caller]
   fn until_in_a_frame(&mut self, id: &str) {
-    for _ in 0..1000 {
+    let began = Instant::now();
+    while began.elapsed() < PATIENCE {
       if self.is_there(id) {
         return;
       }

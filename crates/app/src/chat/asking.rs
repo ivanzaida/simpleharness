@@ -251,6 +251,7 @@ pub fn follows_what_is_proposed(known: Known, side: Side, pages: Pages) -> Effec
     let next = first(&asked).filter(|asked| can_be_compared(&asked.question));
     let proposes = Proposes {
       chat: chat.identity,
+      is_read: chat.opening.get() == Opening::There,
       open: asked.iter().map(|asked| asked.number).collect(),
       next: next.map(|asked| asked.number),
       decided: decided.as_ref().map(|decided| decided.asked.number),

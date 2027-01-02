@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,6 +31,15 @@ fn number_of(row: impl Hash) -> u64 {
 impl Stood {
   fn heights(&self) -> MutexGuard<'_, Heights> {
     self.heights.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// Only once there are more than rows, so that what grows is not gone through with each piece.
+  fn keeps_only<K: Hash>(&self, rows: impl ExactSizeIterator<Item = K>) {
+    let mut heights = self.heights();
+    if heights.len() > rows.len() {
+      let there: HashSet<u64> = rows.map(number_of).collect();
+      heights.retain(|row, _| there.contains(row));
+    }
   }
 }
 
@@ -83,6 +92,10 @@ impl Reading {
       .flatten()
   }
 
+  pub(crate) fn keeps_only<K: Hash>(&self, rows: impl ExactSizeIterator<Item = K>) {
+    self.stood.keeps_only(rows);
+  }
+
   /// While a change is compared it stands in no room at all, and there each line is as high as it has words.
   pub(crate) fn is_laid_out(&self, row: impl Hash, element: &ElementRef) {
     if element.is_attached() && element.width() > 0.0 {
@@ -125,5 +138,21 @@ impl Reading {
         }
       })
       .on_blur(move || set(&left, false))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{Stood, number_of};
+
+  #[test]
+  fn code_forgets_the_heights_of_rows_that_are_gone() {
+    let stood = Stood::default();
+    for first in 0..100 {
+      stood.heights().insert(number_of(first + 9), 18.0);
+      stood.keeps_only(first..first + 10);
+      assert!(stood.heights().len() <= 10);
+    }
+    assert!(stood.heights().contains_key(&number_of(108)));
   }
 }

@@ -52,10 +52,10 @@ impl Stands {
     }
   }
 
-  pub(crate) fn stood(self, ctx: &mut Ctx, id: &str) -> Stood {
+  pub(crate) fn kept<T: Clone + Default + Send + Sync + 'static>(self, ctx: &mut Ctx, id: &str) -> T {
     match self {
-      Self::InPane => Kept::of(ctx).get(id, Stood::default),
-      Self::InChat => Stood::default(),
+      Self::InPane => Kept::of(ctx).get(id, T::default),
+      Self::InChat => T::default(),
     }
   }
 
@@ -94,7 +94,7 @@ impl Component for FileView {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (id, stands) = (ctx.props::<File>().id.clone(), ctx.props::<File>().stands);
-    let stood = stands.stood(ctx, &id);
+    let stood = stands.kept(ctx, &id);
     Self {
       reading: Reading::provide(ctx, id, stood),
       colours: Colours::of(Built::InView),

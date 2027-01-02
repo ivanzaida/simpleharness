@@ -26,9 +26,12 @@ impl Kept {
       return kept;
     }
     let first = first();
-    let key = (TypeId::of::<T>(), name.into());
-    self.lock().insert(key, Box::new(first.clone()));
+    self.put(name, first.clone());
     first
+  }
+
+  pub fn put<T: Clone + Send + Sync + 'static>(&self, name: &str, now: T) {
+    self.lock().insert((TypeId::of::<T>(), name.into()), Box::new(now));
   }
 
   pub fn find<T: Clone + Send + Sync + 'static>(&self, name: &str) -> Option<T> {

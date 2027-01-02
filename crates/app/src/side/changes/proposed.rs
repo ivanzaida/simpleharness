@@ -14,6 +14,7 @@ use simpleharness_link::chat::Question;
 use simpleharness_link::visible::name_read_back;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::pane::{File, Item, List, NotApplied, Picked, Room, Says, Sum, nothing, pane};
 use simpleharness_ui::signals::set;
 
@@ -184,6 +185,7 @@ impl Watched {
 
 #[derive(Clone)]
 struct Looks {
+  of: Option<Arc<Asked>>,
   preview: Preview,
   parts: Arc<[Part]>,
   all: Signal<Option<All>>,
@@ -191,8 +193,22 @@ struct Looks {
 }
 
 impl Looks {
-  fn at(question: Option<&Question>) -> Self {
-    let (preview, parts): (_, Arc<[Part]>) = match question {
+  /// The same number is not enough: what is allowed here has to be what was compared.
+  fn of(kept: &Kept, asked: Option<Arc<Asked>>) -> Self {
+    let Some(asked) = asked else {
+      return Self::at(None);
+    };
+    let before = kept.find::<Self>("looks");
+    let is_it = |looks: &Self| looks.of.as_ref().is_some_and(|of| of.question == asked.question);
+    before.filter(is_it).unwrap_or_else(|| {
+      let looks = Self::at(Some(asked));
+      kept.put("looks", looks.clone());
+      looks
+    })
+  }
+
+  fn at(asked: Option<Arc<Asked>>) -> Self {
+    let (preview, parts): (_, Arc<[Part]>) = match asked.as_ref().map(|asked| &asked.question) {
       Some(Question::Approval(asks)) => (Preview::Edit, Part::all_of(asks).into()),
       Some(Question::ToRun(request)) => {
         let preview = match request.since {
@@ -212,6 +228,7 @@ impl Looks {
       _ => (Preview::Edit, Arc::default()),
     };
     Self {
+      of: asked,
       preview,
       parts,
       all: Signal::new(None),
@@ -300,17 +317,13 @@ impl Component for Proposed {
       Pane::Proposed { question } => question,
       _ => unreachable!("the other panes have a component of their own"),
     };
-    let looks = match asked_in(&chat, question) {
-      Some(asked) => kept.get("looks", || Looks::at(Some(&asked.question))),
-      // The window can have let go of the chat, and then nobody knows yet what was asked.
-      None => kept.find("looks").unwrap_or_else(|| Looks::at(None)),
-    };
     let Looks {
       preview,
       parts,
       all,
       chosen,
-    } = looks;
+      ..
+    } = Looks::of(&kept, asked_in(&chat, question));
     let proposing = Arc::new(desk.side.proposes());
     // No memo: it stops reading at the first file that is not compared yet, and a memo follows only what its first run has read.
     ctx.on_effect({

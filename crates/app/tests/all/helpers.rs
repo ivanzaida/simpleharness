@@ -804,6 +804,43 @@ fn helpers_and_tasks_are_scrolled_as_before_after_another_chat() {
 }
 
 #[test]
+fn helpers_keep_the_place_in_their_tab_and_not_in_the_chat() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "docs", None)]);
+  chat.as_helper(2, |chat| {
+    (1..=60).for_each(|number| chat.text(&format!("This is thought number {number}.")))
+  });
+  let mut world = scene::world_with(chat);
+  let others = scene::with_many_others(&mut world);
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  opens(&mut screen, helpers(Some(2)));
+  screen.awaits("This is thought number 60.");
+  screen.scroll("lines-of-2", -700.0);
+  screen.settle();
+  let before = screen.stands_in("lines-of-2");
+  let is_at_end = before.iter().any(|(_, text)| text.contains("number 60."));
+  assert!(!before.is_empty() && !is_at_end, "{before:?}");
+
+  let identity = |screen: &Screen<'_>| screen.desk.known.shown().get_untracked().identity;
+  let was = identity(&screen);
+  for id in others {
+    screen.open(id);
+  }
+  screen.open(CSV);
+  assert_ne!(identity(&screen), was, "the window has let go of it");
+  screen.awaits_id("lines-of-2");
+  screen.settle();
+  assert_eq!(screen.stands_in("lines-of-2"), before);
+
+  side.close(&helpers(None));
+  screen.settle();
+  opens(&mut screen, helpers(Some(2)));
+  screen.awaits("This is thought number 60.");
+}
+
+#[test]
 fn helpers_and_tasks_scroll_with_the_wheel_held_down() {
   let mut chat = with_helpers((1..=20).map(|number| (number, "tests", None)));
   chat.as_helper(1, |chat| {

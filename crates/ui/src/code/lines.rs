@@ -205,6 +205,7 @@ pub(crate) fn list<T: Texts>(
   texts: Arc<T>,
   within: impl FnOnce(VirtualizedList<'_, Item>) -> VirtualizedList<'_, Item>,
 ) -> Element {
+  reading.keeps_only(items.iter().map(Item::row));
   let before = reading.clone();
   let about = move |item: &Item| {
     let before = before.height_before(item.row());

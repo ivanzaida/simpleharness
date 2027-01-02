@@ -93,11 +93,12 @@ impl Component for OutputView {
     let Output {
       id, printed, stands, ..
     } = ctx.props::<Output>().clone();
-    let stood = stands.stood(ctx, &id);
+    let stood = stands.kept(ctx, &id);
+    // Read anew, an output whose beginning is gone would have its pages begin at other lines.
+    let reader: Arc<Mutex<Reader>> = stands.kept(ctx, &format!("{id} {}", printed.id()));
     let reading = Reading::provide(ctx, id, stood);
     reading.scroll.set_sticks_to_end(true);
     // A memo is worked out by whoever writes its signal, which is not the window's thread.
-    let reader = Mutex::new(Reader::default());
     let items = ctx.memo(move || {
       let mut reader = reader.lock().unwrap_or_else(PoisonError::into_inner);
       printed.with(|printed| reader.read(printed))
@@ -114,6 +115,7 @@ impl Component for OutputView {
       // By itself lurq stays there neither if everything has fitted before, nor if something above is gone.
       scroll.scroll_to_bottom_pending();
     }
+    self.reading.keeps_only(items.iter().map(Item::key));
     let before = self.reading.clone();
     let about = move |item: &Item| {
       let before = before.height_before(item.key());

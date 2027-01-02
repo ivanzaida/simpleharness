@@ -1241,12 +1241,7 @@ fn approvals_give_the_pane_of_the_person_back_when_the_next_turn_has_begun_elsew
 #[test]
 fn approvals_remember_that_a_change_was_put_away_when_the_window_has_let_go_of_the_chat() {
   let mut world = world_in_a_turn();
-  let others: Vec<_> = (100..112).collect();
-  for id in &others {
-    let mut other = world.chat(PARSER).expect("it is there").clone();
-    other.listed.id = *id;
-    world.chats.push(other);
-  }
+  let others = scene::with_many_others(&mut world);
   let stage = Stage::with(world);
   let mut screen = opened(&stage);
   let first = wants_to_edit(&mut screen, "e1", "src/1.rs");
