@@ -725,6 +725,36 @@ fn terminal_that_cannot_become_a_task_keeps_the_window_open_and_says_why() {
 }
 
 #[test]
+fn terminal_that_cannot_become_a_task_is_named_at_once_if_another_chat_does_not_answer() {
+  for (hangs, refuses) in [(CSV, HEIC), (HEIC, CSV)] {
+    let (stage, window) = (with_nothing_else_running(), Window::new());
+    let mut screen = opened_in(&stage, &window);
+    screen.open(HEIC);
+    opens_it(&mut screen);
+    let now = stage.clock.now();
+    change(&stage, |terminals| {
+      for chat in [CSV, HEIC] {
+        terminals.is(chat, Shell::Works(runs(SERVER, now)));
+      }
+    });
+    screen.settle();
+    closing::ask(&screen.desk);
+    screen.awaits_id("closing");
+    window.asked();
+    let is_of =
+      |wanted: ChatId| move |ask: &Ask| is_move(ask) && matches!(ask, Ask::Terminal { chat, .. } if *chat == wanted);
+    let _hangs = stage.holds(is_of(hangs));
+    stage.refuses(is_of(refuses), "There is no place for its output.");
+    screen.click("closing-keep");
+    screen.awaits("There is no place for its output.");
+    screen.wait(Duration::from_secs(6));
+    screen.settle();
+    assert!(screen.shows("There is no place for its output."));
+    assert_eq!(window.asked(), 0);
+  }
+}
+
+#[test]
 fn terminal_of_a_runner_that_hangs_keeps_the_window_open_only_until_the_second_press() {
   let (stage, window) = (with_nothing_else_running(), Window::new());
   let mut screen = opened_in(&stage, &window);
