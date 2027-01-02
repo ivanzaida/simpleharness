@@ -94,7 +94,9 @@ the words of those that they can use here, and never a value.
   cannot save such a file with the word `[hidden]` in it.
 - **What an agent writes itself has none of your secrets in the chat**, neither those of the project nor those for every project, also if no
   command has had them yet: its text, its thoughts, the task of a helper, what a helper says, a question, a plan, a planned message,
-  what is written between agents, and the answer of a tool that repeats any of it show and keep `[hidden]`. So does the log of the tools.
+  what is written between agents, and the answer of a tool that repeats any of it show and keep `[hidden]`. So does the log of the tools,
+  and so do the background tasks: the command and its description. What a command prints has none of them either, for you and for the agent,
+  and is not on the disk with one.
   Two options of a question that differ only in a secret get a number behind them. While an agent writes, only the end of its text waits,
   and only if a secret could begin there, until the next letters show that it is none. If the value of a secret cannot be read, the text
   comes all the same without that one being hidden, the log of the app says so, and it is tried again after a second. What stood in the
@@ -133,6 +135,10 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
 - What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
   chat keeps no text of a file with a secret of the project or of every project in it, also if no command has had that one, and shows none
   of it in the changes. So when you go back that file stays as it is.
+- No agent makes a file with one of these secrets in its name or moves one there: that is refused. A command can. If an agent then
+  changes that file, the chat has its name with `[hidden]`, and a number behind it if there are two such names. When you go back it
+  stays as it is. Nothing that is saved says which file it was, so a change after the chat was opened anew is another line with another
+  number. After a crash in the middle of such a change a file `.simpleharness-…` can be left beside it.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
 - It takes away too much rather than too little: a value that is also an ordinary word is hidden wherever that word stands. A value of fewer
   than 6 characters is therefore refused.

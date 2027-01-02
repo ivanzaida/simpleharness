@@ -1316,7 +1316,10 @@ and its helpers is on the page `Worktrees and Helpers`.
   wrote it. What they write after a command of their own in JavaScript goes to the command as it is, and stands in the chat and its title
   with `[hidden]`; if the secrets cannot be read, or the text still has `[hidden]` in it, the command does not begin and says why.
 - What an agent or a helper writes itself, its text, its thoughts, a task, a question or a plan, stands in the chat with `[hidden]` for each
-  of these secrets, and is saved so. While it writes, the end of its text waits only as long as a secret could begin there. If a secret
+  of these secrets, and is saved so. So do the list of background tasks, all that a command prints, for the agent
+  and on the disk as well, and what a command in JavaScript shows, asks, keeps or sends. An agent makes no file with one of them in its
+  name and moves none there: that is refused before anything is asked. If it changes one that a command has named so, the list of changes shows and keeps that name with `[hidden]`, and going back leaves
+  that file as it is and says so. While an agent writes, the end of its text waits only as long as a secret could begin there. If a secret
   cannot be read, the text is shown without hiding that one, and the log says so.
 - A secret of the project goes before one of the same name for every project.
 - A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to

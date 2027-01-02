@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::question::Who;
 
-use super::{Count, File, Step, Version};
+use super::{Count, File, Step, Version, WithMark};
 
 pub(super) fn small(path: &str) -> String {
   path.to_lowercase()
@@ -116,6 +116,13 @@ impl Kept {
   pub fn hashes(&self) -> BTreeSet<&str> {
     let wanted = self.by_small_place.values().filter_map(KeptFile::wanted);
     wanted.map(|version| &*version.hash).collect()
+  }
+
+  pub fn with_mark(&self, names: &mut WithMark) {
+    let files = self.by_small_place.values();
+    files
+      .flat_map(KeptFile::versions)
+      .for_each(|version| names.add(version));
   }
 
   pub fn who_changed(&self, place: &str) -> Option<&Who> {

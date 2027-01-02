@@ -109,8 +109,9 @@ uses: {
   has answered, as `chat.send` and `chat.last` give it, `chat.name`, and the paths of `chat.changes`. If the secrets cannot be read, the
   call fails, and a script that may read the chat does not begin.
 - **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
-  question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
-  for the chat keeps the names of files.
+  question, the task and the log show `[hidden]` for it, and so does what the script shows and what `store` keeps. That is so for each of
+  your secrets, also for one that no program was given yet. A file with a value in its name is not changed, for the chat keeps the names of
+  files.
 - **A secret that you type after the command**, as in `/deploy <secret>`, reaches the script as you wrote it, in `args`. Your message, the
   title of the chat and all that is saved have `[hidden]` for it, and so has what the script shows, keeps or sends, as if a program had
   been given the value. If you go back, the box has the text with `[hidden]`, and the command does not begin until you have written the

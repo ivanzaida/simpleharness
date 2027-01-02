@@ -1,9 +1,10 @@
 use simpleharness_link::approval::Part;
+use simpleharness_link::changes::{How, Returns, Stays};
 use simpleharness_link::chat::Message;
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::State;
 use simpleharness_link::helper::MOST_AT_WORK;
-use simpleharness_link::scripts::{Allows, ScriptEnded};
+use simpleharness_link::scripts::{Allows, ScriptEnded, ScriptNews};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::office::Given;
@@ -754,5 +755,220 @@ async fn no_secret_that_a_command_has_made_a_number_of_is_kept_for_another_chat(
     let (told, how) = ends(&mut screen).await;
     assert_eq!(how, ScriptEnded::Done);
     assert_eq!(told, [r#"["[hidden]","[hidden]",471109]"#], "{text}");
+  }
+}
+
+#[tokio::test]
+async fn no_secret_that_no_command_has_had_is_in_the_list_of_tasks_or_in_what_a_command_shows() {
+  let keys = both("one {1}\ntwo {2}\n");
+  let office = Office::new(&[("app/keys.txt", &keys)]).await;
+  let of_agent = scene(async |stage: Stage| {
+    let run = json!({
+      "command": both("echo \"{1}\"; echo \"{2}\""),
+      "description": both("Prints {1}"),
+      "run_in_background": true,
+    });
+    succeeds(stage.uses("run_command", run).await);
+  });
+  office.cast.plays(CLAUDE, of_agent);
+  let program = here("cmd", "sh");
+  let given = here("['/c', 'rem', keys]", "['-c', ':', keys]");
+  let body = format!(
+    "show('made' + '-up/Project.4711');
+    const keys = (await project.read('keys.txt')).trim();
+    show(keys);
+    show({{ markdown: keys }});
+    await project.run('{program}', {given});
+    await store.set('keys', keys);
+    show(await store.get('keys'));
+    throw new Error(keys);"
+  );
+  let uses = format!("project: {{ read: ['keys.txt'], run: ['{program}'] }}");
+  write(&office, "tidy", &script(&uses, &body));
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  // Only now, so that the command is the first to look for them.
+  knows_both(&office).await;
+  starts(&office, &room, "/tidy").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let seen = screen
+    .until(|what| {
+      matches!(
+        what,
+        What::OfScript {
+          what: ScriptNews::Ended(_),
+          ..
+        }
+      )
+    })
+    .await;
+  let seen = format!("{seen:?}");
+  is_hidden(&seen);
+  has(&seen, "Shows(\"[hidden]\")");
+  has(&seen, "one [hidden]\\ntwo [hidden]");
+
+  screen.say(&room, "Run it.", CLAUDE).await;
+  let tasks = room.tasks().watch().borrow().clone();
+  assert_eq!(tasks.len(), 2, "{tasks:?}");
+  is_hidden(&format!("{tasks:?}"));
+  has(&tasks[1].command, "echo \"[hidden]\"; echo \"[hidden]\"");
+  assert_eq!(tasks[1].description.as_deref(), Some("Prints [hidden]"));
+  let (mut printed, mut from) = (String::new(), 0);
+  loop {
+    let piece = in_time(room.tasks().output(tasks[1].id, from)).await.expect("a task");
+    printed.push_str(&piece.text);
+    from = piece.next;
+    if piece.over {
+      break;
+    }
+  }
+  assert_eq!(printed.split_whitespace().collect::<Vec<_>>(), ["[hidden]"; 2]);
+  is_nowhere_saved(&office, &room).await;
+}
+
+#[tokio::test]
+async fn no_secret_is_in_the_name_of_a_file_that_an_agent_makes_or_that_the_chat_keeps() {
+  let (edited, moved) = (both("{1}.txt"), both("{2}.txt"));
+  let files = [
+    (&*format!("app/{edited}"), "one\n"),
+    (&*format!("app/{moved}"), "here\n"),
+    ("app/own.txt", "one\n"),
+  ];
+  let office = Office::new(&files).await;
+  knows_both(&office).await;
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  let (of_edited, of_moved) = (edited.clone(), moved.clone());
+  let works = scene(async move |stage: Stage| {
+    for path in [&*of_edited, &*of_moved, "own.txt"] {
+      succeeds(stage.uses("read_file", json!({"path": path})).await);
+    }
+    let named = "The name of the file has a secret of the user in it";
+    let write = json!({"path": both("new/{1}.md"), "content": "a"});
+    refused(stage.uses("write_file", write).await, named);
+    let patch = |lines: String| json!({"patch": format!("*** Begin Patch\n{lines}\n*** End Patch")});
+    let to_secret = patch(both("*** Update File: own.txt\n*** Move to: {2}.md\n@@\n-one\n+two"));
+    refused(stage.uses("apply_patch", to_secret).await, named);
+    let over_one = patch(format!(
+      "*** Update File: own.txt\n*** Move to: {of_moved}\n@@\n-one\n+two"
+    ));
+    refused(stage.uses("apply_patch", over_one).await, named);
+
+    succeeds(stage.uses("edit_file", edit(&of_edited, "one", "two")).await);
+    succeeds(stage.uses("edit_file", edit("own.txt", "one", "two")).await);
+    let away = patch(format!(
+      "*** Update File: {of_moved}\n*** Move to: moved.txt\n@@\n-here\n+there"
+    ));
+    succeeds(stage.uses("apply_patch", away).await);
+    let as_covered = json!({"path": "[hidden].txt", "content": "a"});
+    refused(
+      stage.uses("write_file", as_covered).await,
+      "The chat shows another file by this name",
+    );
+  });
+  office.cast.plays(CLAUDE, works);
+  room
+    .say(message("Use it."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let seen = screen.until(|what| matches!(what, What::Ended(_))).await;
+  is_hidden(&format!("{seen:?}"));
+  let said = seen.iter().find(|(_, what)| matches!(what, What::Said(_))).unwrap().0;
+  let on_disk = |path: &str| std::fs::read_to_string(office.path(&format!("app/{path}"))).ok();
+  assert!(!office.path("app/new").exists());
+  assert_eq!(on_disk(&both("{2}.md")), None);
+
+  room.chat().refresh_changes();
+  let changed = room.chat().changed_files().borrow().clone();
+  let changed: Vec<_> = changed
+    .iter()
+    .map(|file| (&*file.path, file.from.as_deref(), file.how))
+    .collect();
+  let expected = [
+    ("[hidden].txt", None, How::Changed),
+    ("own.txt", None, How::Changed),
+    ("moved.txt", Some("[hidden].txt (2)"), How::Changed),
+  ];
+  assert_eq!(changed, expected);
+  is_nowhere_saved(&office, &room).await;
+
+  let all = changed.iter().map(|(path, ..)| (*path).to_owned()).collect();
+  let (_, stay) = room.go_back(said, all).await.unwrap();
+  let stay: Vec<_> = stay.iter().map(|file| (&*file.path, &file.what)).collect();
+  let why = &Returns::Stays(Stays::MayHoldKeys);
+  assert_eq!(stay, [("[hidden].txt", why), ("moved.txt", why)]);
+  let now = [&*edited, &*moved, "moved.txt", "own.txt"].map(on_disk);
+  let expected = [Some("two\n"), None, Some("there\n"), Some("one\n")];
+  assert_eq!(now.each_ref().map(Option::as_deref), expected);
+  is_nowhere_saved(&office, &room).await;
+}
+
+#[tokio::test]
+async fn no_secret_in_the_name_of_a_file_is_kept_in_any_spelling_or_taken_for_another_after_a_start() {
+  const IN_FOLDERS: &str = if cfg!(windows) { "alpha\\beta99" } else { "alpha/beta99" };
+  let named = format!("{}.txt", IN_FOLDERS.replace('\\', "/"));
+  let office = Office::new(&[]).await;
+  let app = office.path("app");
+  git(&app, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&app, &[(&named, "one\n")]);
+  let secret = NewSecret {
+    name: "FOLDERS".into(),
+    value: Typed::new(IN_FOLDERS),
+    purpose: String::new(),
+    project: None,
+  };
+  office.change(Change::AddSecret(secret)).await;
+  let edits = |from: &'static str, to: &'static str| {
+    let named = named.clone();
+    scene(async move |stage: Stage| {
+      let new = json!({"path": named.replace("99", "99-new"), "content": "a"});
+      refused(stage.uses("write_file", new).await, "The name of the file has a secret");
+      succeeds(stage.uses("read_file", json!({"path": named})).await);
+      succeeds(stage.uses("edit_file", edit(&named, from, to)).await);
+      if from == "one" {
+        let order = json!({"agent": "Codex", "task": "Change it as well.", "worktree": true});
+        succeeds(stage.uses("delegate", order).await);
+      }
+    })
+  };
+  let of_helper = named.clone();
+  let helps = scene(async move |stage: Stage| {
+    succeeds(stage.uses("read_file", json!({"path": of_helper})).await);
+    succeeds(stage.uses("edit_file", edit(&of_helper, "one", "its")).await);
+  });
+  office.cast.plays(CODEX, helps);
+  office.cast.plays(CLAUDE, edits("one", "two"));
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  screen.say(&room, "Change it.", CLAUDE).await;
+  let id = room.chat().id();
+  let paths = |room: &Room| {
+    let changed = room.chat().changed_files().borrow().clone();
+    changed.iter().map(|file| file.path.clone()).collect::<Vec<_>>()
+  };
+  let before = paths(&room);
+  assert_eq!(before.len(), 2, "{before:?}");
+  assert_eq!(before[0], "[hidden].txt");
+  assert!(
+    before[1].ends_with("[hidden].txt") && before[1] != before[0],
+    "{before:?}"
+  );
+  room.chat().all_saved().await;
+  drop((screen, _goes_on, room));
+
+  let room = office.open(id).await;
+  let mut screen = Screen::of(&room);
+  // It hears all from the beginning again.
+  screen.done().await;
+  office.cast.plays(CLAUDE, edits("two", "three"));
+  screen.say(&room, "Change it again.", CLAUDE).await;
+  let after = paths(&room);
+  assert_eq!(after, [&*before[0], &before[1], "[hidden].txt (2)"]);
+  room.chat().all_saved().await;
+  let in_json = IN_FOLDERS.replace('\\', "\\\\");
+  let in_path = IN_FOLDERS.replace('\\', "/");
+  for file in ["a.db", "a.db-wal"] {
+    let bytes = std::fs::read(office.path(file)).unwrap_or_default();
+    let saved = String::from_utf8_lossy(&bytes);
+    for spelling in [IN_FOLDERS, &in_json, &in_path] {
+      assert!(!saved.contains(spelling), "{file} has {spelling}");
+    }
   }
 }
