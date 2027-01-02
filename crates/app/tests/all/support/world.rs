@@ -1068,7 +1068,11 @@ impl World {
     let Some(chat) = self.chat(chat) else {
       return Some(None);
     };
-    let Some(own) = chat.tasks.iter().find(|own| own.id == task && begun.is_none_or(|begun| own.begun == begun)) else {
+    let Some(own) = chat
+      .tasks
+      .iter()
+      .find(|own| own.id == task && begun.is_none_or(|begun| own.begun == begun))
+    else {
       return Some(None);
     };
     let all = chat.printed.get(&task).map_or("", String::as_str);

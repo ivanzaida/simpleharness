@@ -25,6 +25,7 @@ use self::work::{ChangesOfChat, HelpersOfChat, TasksOfChat};
 use crate::desk::Desk;
 use crate::known::{OpenChat, SignInTo};
 use crate::place::{Dialog, Page, Pane, Place};
+use crate::side::tasks::pane_of;
 use crate::story::Key;
 
 #[derive(Clone, PartialEq)]

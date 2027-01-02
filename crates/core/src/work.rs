@@ -44,7 +44,7 @@ use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
 use crate::storage;
 use crate::store::Store;
-use crate::tasks::{Outputs, TaskError};
+use crate::tasks::{Outputs, TaskError, Tasks};
 use crate::terminal;
 use crate::times::Rule;
 use crate::tools::computer::{self, Computer};

@@ -433,7 +433,9 @@ impl Terminals {
     }
     self.leaves(own, chat, moves, move |terminals, own, answer| match answer {
       Answer::InBackground {
-        task: Some(task), begun, ..
+        task: Some(task),
+        begun,
+        ..
       } if closes => terminals.goes_by_a_press(own, Some(Pane::of_task(task, begun))),
       Answer::InBackground {
         task: Some(task),
@@ -441,7 +443,10 @@ impl Terminals {
         begins: Some(begins),
       } => {
         terminals.gives_what_was_typed(own, chat, &begins);
-        terminals.0.side.has_a_new_task(own.chat.here(), Pane::of_task(task, begun));
+        terminals
+          .0
+          .side
+          .has_a_new_task(own.chat.here(), Pane::of_task(task, begun));
       }
       // Nothing runs in it any more.
       Answer::InBackground { .. } if closes => terminals.ends(own, false),

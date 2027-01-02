@@ -21,13 +21,13 @@ use simpleharness_ui::step::State;
 use simpleharness_ui::waiting::Holds;
 
 use crate::place::Pane;
+use crate::side::tasks::shown::Which;
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::mail::{OfMail, held_by_another};
 use crate::story::steps::programs::Programs;
 use crate::story::steps::ran::{How, Ran};
-use crate::side::tasks::shown::Which;
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, said, script, text};
 use crate::story::{Brought, Goes, InBrowser, Opens, Outcome, Says, Step, Word};

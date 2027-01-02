@@ -33,6 +33,7 @@ use simpleharness_ui::waiting::Holds;
 use simpleharness_ui::words::ByClock;
 
 use crate::place::Pane;
+use crate::side::tasks::shown::Which;
 
 #[derive(Default)]
 pub struct Story(lines::SoFar);

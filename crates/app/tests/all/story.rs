@@ -1632,8 +1632,20 @@ fn story_a_task_belongs_to_the_last_step_with_its_call() {
     [step_says(one), step_says(two)],
     ["Ran `cargo test` (3 s)", "Ran `cargo test` (9 s)"]
   );
-  assert!(matches!(one.opens, Opens::Output { task: Some(Which { number: 1, .. }), .. }));
-  assert!(matches!(two.opens, Opens::Output { task: Some(Which { number: 2, .. }), .. }));
+  assert!(matches!(
+    one.opens,
+    Opens::Output {
+      task: Some(Which { number: 1, .. }),
+      ..
+    }
+  ));
+  assert!(matches!(
+    two.opens,
+    Opens::Output {
+      task: Some(Which { number: 2, .. }),
+      ..
+    }
+  ));
 
   let mut story = Story::default();
   story.tasks(&chat.tasks);
@@ -4900,10 +4912,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
         _ => None,
       })
       .collect::<Vec<_>>();
-    assert_eq!(
-      opens,
-      [opens_task(&chat, 3), opens_task(&chat, 4)]
-    );
+    assert_eq!(opens, [opens_task(&chat, 3), opens_task(&chat, 4)]);
     story.tasks(&[]);
     let shown = story.told();
     let scripts = |told: &Told| {
