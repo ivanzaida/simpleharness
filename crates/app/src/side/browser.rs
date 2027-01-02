@@ -185,7 +185,11 @@ pub struct KeysOfPane {
 }
 
 impl KeysOfPane {
-  pub fn new(desk: &Desk, of: Arc<dyn HasKeyboard>, has_dismissed_the_question: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+  pub fn new(
+    desk: &Desk,
+    of: Arc<dyn HasKeyboard>,
+    has_dismissed_the_question: impl Fn() -> bool + Send + Sync + 'static,
+  ) -> Self {
     Self {
       of,
       has_dismissed_the_question: Arc::new(has_dismissed_the_question),
