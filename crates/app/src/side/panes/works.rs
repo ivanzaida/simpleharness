@@ -5,10 +5,11 @@ use lurq::app::ctx::Ctx;
 use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::pane;
+use simpleharness_ui::pane::{Sum, pane};
 
-use super::{OnePaneProps, Top};
+use super::OnePaneProps;
 use crate::desk::Desk;
+use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::row::Stands;
 use crate::side::helpers::{Helpers, HelpersProps};
@@ -18,7 +19,7 @@ use crate::story::Helper;
 const MOST_COUNTS: usize = 3;
 
 #[derive(Clone, Default, PartialEq)]
-struct Count {
+pub(super) struct Count {
   wait_for_you: usize,
   wait_for_agent: usize,
   works_for: Arc<str>,
@@ -30,6 +31,13 @@ struct Count {
 }
 
 impl Count {
+  pub(super) fn of_tasks_in(chat: &OpenChat) -> Self {
+    chat.tasks.with(|tasks| {
+      let tasks = tasks.iter().filter(|task| task.background);
+      Self::of_tasks(tasks.map(|task| !task.state.is_over()))
+    })
+  }
+
   fn of_tasks(run: impl Iterator<Item = bool>) -> Self {
     let (running, over): (Vec<bool>, Vec<bool>) = run.partition(|runs| *runs);
     Self {
@@ -48,7 +56,7 @@ impl Count {
     for stands in stand {
       match stands {
         Stands::WaitsForYou => count.wait_for_you += 1,
-        Stands::Works { .. } | Stands::MakesWorktree => count.running += 1,
+        Stands::Works { .. } | Stands::LastSeen { .. } | Stands::MakesWorktree => count.running += 1,
         Stands::WaitsForAgent => count.wait_for_agent += 1,
         Stands::WaitsForPlace => count.not_started += 1,
         Stands::Done { .. } => count.done += 1,
@@ -61,7 +69,7 @@ impl Count {
   }
 
   /// The more urgent ones, for there is little room beside the title.
-  fn says(self, words: &Words) -> Option<Arc<str>> {
+  pub(super) fn says(self, words: &Words) -> Option<Arc<str>> {
     if !self.are_helpers {
       return match (self.running, self.done) {
         (0, 0) => None,
@@ -87,7 +95,6 @@ impl Count {
 }
 
 pub struct Works {
-  top: Top,
   count: Memo<Count>,
 }
 
@@ -95,8 +102,10 @@ impl Component for Works {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, open, .. }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
-    let count = match open.pane {
+    let (desk, props) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    props.provide_kept(ctx, &desk);
+    let OnePaneProps { chat, pane } = props;
+    let count = match pane {
       Pane::Helpers { .. } => {
         let clock = desk.clock.clone();
         ctx.memo(move || {
@@ -108,35 +117,19 @@ impl Component for Works {
           })
         })
       }
-      _ => ctx.memo(move || {
-        chat.tasks.with(|tasks| {
-          let tasks = tasks.iter().filter(|task| task.background);
-          Count::of_tasks(tasks.map(|task| !task.state.is_over()))
-        })
-      }),
+      _ => ctx.memo(move || Count::of_tasks_in(&chat)),
     };
-    Self {
-      top: Top::new(&desk, &open.pane),
-      count,
-    }
+    Self { count }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let props = ctx.props::<OnePaneProps>().clone();
-    let words = Words::of(ctx);
-    let chat = props.chat.clone();
-    let (title, works) = match props.open.pane {
-      Pane::Helpers { helper } => (
-        words.t("panes.helpers"),
-        ctx.mount_keyed::<Helpers>("helpers", HelpersProps { chat, helper }),
-      ),
-      Pane::Tasks { task } => (
-        words.t("panes.background_tasks"),
-        ctx.mount_keyed::<Tasks>("tasks", TasksProps { chat, task }),
-      ),
+    let OnePaneProps { chat, pane: shown } = ctx.props::<OnePaneProps>().clone();
+    let works = match shown {
+      Pane::Helpers { helper } => ctx.mount_keyed::<Helpers>("helpers", HelpersProps { chat, helper }),
+      Pane::Tasks { .. } => ctx.mount_keyed::<Tasks>("tasks", TasksProps { chat }),
       _ => unreachable!("the other panes have a component of their own"),
     };
-    let note = self.count.get().says(&words).map(|says| says.to_string());
-    pane(self.top.heading(&props, &title, note, None)).holds(works)
+    let note = self.count.get().says(&Words::of(ctx));
+    pane(Sum { note, lines: None }).holds(works)
   }
 }

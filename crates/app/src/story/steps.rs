@@ -238,6 +238,9 @@ impl Call {
         return Shown::Nothing;
       }
     }
+    if let Some(wrote) = self.wrote(over) {
+      return Shown::Alone(Says::Wrote(wrote));
+    }
     let stands = self.stands(over);
     let stopped = stands.result.first().cloned();
     if let Some(plan) = self
@@ -250,23 +253,47 @@ impl Call {
     let has_a_place_of_its_own = stands.form == Form::Wants
       || self.asks_in_page().is_some() && goes_on
       || self.is_question()
-      || matches!(&*self.tool, "delegate" | "helpers" | "task_output" | "send_message")
+      || matches!(&*self.tool, "helpers" | "send_message")
+      || (self.is("delegate") && !self.helper_is_done())
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let is_alone_once_done = matches!(
       &*self.tool,
-      "update_plan" | "list_tasks" | "stop_task" | "send_to_task" | "start_chat" | "hold_file" | "chat_history"
+      "update_plan"
+        | "list_tasks"
+        | "stop_task"
+        | "send_to_task"
+        | "send_to_terminal"
+        | "start_chat"
+        | "hold_file"
+        | "chat_history"
     );
     let runs = matches!(stands.state, State::Running { .. });
     let step = self.step(stands);
     match () {
       () if has_a_place_of_its_own => Shown::Alone(Says::Step(step)),
+      () if self.is("delegate") => Shown::Together(step),
       () if runs => Shown::Runs(step),
       () if is_alone_once_done => Shown::Alone(Says::Step(step)),
       () => Shown::Together(Step {
         is_joined: true,
         ..step
       }),
+    }
+  }
+
+  fn helper_is_done(&self) -> bool {
+    match (&self.handed, &self.back) {
+      (Some(handed), _) => matches!(handed.over, Some((_, Ended::Done))),
+      (None, Some((_, back))) => !back.answer.failed && !self.delegates_in_background(),
+      (None, None) => false,
+    }
+  }
+
+  fn delegates_in_background(&self) -> bool {
+    match &self.handed {
+      Some(handed) => handed.in_background,
+      None => self.arguments.get("background") == Some(&Value::Bool(true)),
     }
   }
 
@@ -382,7 +409,7 @@ impl Call {
           Some(command) => Opens::NotRun { command },
           None => Opens::Nothing,
         },
-        Form::Wants if !self.is("send_message") && !self.is("computer") => Opens::Nothing,
+        Form::Wants if !self.is("computer") => Opens::Nothing,
         _ => self.opens(state),
       },
       is_joined: false,
@@ -419,7 +446,7 @@ impl Call {
     if self.asking.as_ref().is_some_and(|asking| asking.is_withdrawn) {
       return Stands::stopped(None, over);
     }
-    if let Some(stands) = self.mail_stands(over) {
+    if let Some(stands) = self.mail_stands() {
       return stands;
     }
     let since = self.since();
@@ -547,8 +574,8 @@ impl Call {
       })
     };
     let sent = || sent_and(self.answer());
-    if let Some(message) = self.message(state) {
-      return Opens::Message(message);
+    if let Some(brief) = self.brief() {
+      return Opens::Brief(brief);
     }
     if matches!(state, State::Failed { .. })
       && let Some((_, back)) = &self.back
@@ -601,7 +628,9 @@ impl Call {
       ("read_file", State::Done { .. }) => {
         text(&self.arguments, "path").map_or_else(sent, |path| Opens::Pane(Pane::File { path: path.to_owned() }))
       }
-      ("web_fetch" | "web_search", State::Done { .. }) => sent_and(self.answer_without_frame()),
+      ("web_fetch" | "web_search" | "terminal_output" | "send_to_terminal", State::Done { .. }) => {
+        sent_and(self.answer_without_frame())
+      }
       (_, State::Running { .. }) if !self.takes_time() || self.is("delegate") => Opens::Nothing,
       _ => sent(),
     }

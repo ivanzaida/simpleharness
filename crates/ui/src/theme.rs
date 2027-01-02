@@ -3,6 +3,7 @@ mod controls;
 mod dialogs;
 mod icon;
 mod menus;
+pub(crate) mod terminal;
 pub(crate) mod text;
 
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use lurq::app::theme::{
   ThemeDefinition, ThemePalette, TypographyStyle,
 };
 use lurq::app::window::Appearance;
+use lurq::components::Text;
 use lurq::layout::text_style::{FontFeature, FontFeatures, FontWeight, GenericFamily, TextStyle};
 use lurq::node::color::Color;
 use lurq::node::padding::Padding;
@@ -21,7 +23,7 @@ use simpleharness_link::settings::Theme;
 
 pub(crate) use self::icon::has_symbol;
 pub use self::icon::{icon, leave_unknown_symbols_empty};
-use crate::{marks, to_the_end};
+use crate::{marks, motion, to_the_end};
 
 const UI: &str = "Inter Variable";
 const CODE: &str = "JetBrains Mono";
@@ -317,6 +319,20 @@ impl Type {
   }
 }
 
+/// For a text that counts: with digits of other widths all behind it would move with each second.
+pub(crate) fn even_digits(text: Text) -> Text {
+  text.font_features(EVEN_DIGITS)
+}
+
+pub(crate) fn with_even_digits(of: Type) -> TextStyle {
+  TextStyle {
+    font_features: FontFeatures::new(EVEN_DIGITS),
+    ..of.style()
+  }
+}
+
+const EVEN_DIGITS: [FontFeature; 1] = [FontFeature::enable(*b"tnum")];
+
 impl From<Type> for TypographyStyle {
   fn from(of: Type) -> Self {
     match of {
@@ -441,6 +457,7 @@ impl From<Radius> for RadiusValue {
 
 const SYMBOL: &[(&str, char)] = &[
   ("archive", '\u{e041}'),
+  ("archive-restore", '\u{e2cd}'),
   ("arrow-down", '\u{e042}'),
   ("arrow-left", '\u{e048}'),
   ("arrow-right", '\u{e049}'),
@@ -475,15 +492,19 @@ const SYMBOL: &[(&str, char)] = &[
   ("file-text", '\u{e0cc}'),
   ("fold-vertical", '\u{e43c}'),
   ("folder", '\u{e0d7}'),
+  ("folder-plus", '\u{e0d9}'),
   ("folders", '\u{e33f}'),
   ("gauge", '\u{e1bf}'),
   ("git-branch", '\u{e0e2}'),
   ("globe", '\u{e0e8}'),
+  ("hard-drive", '\u{e0ed}'),
   ("history", '\u{e1f5}'),
+  ("house", '\u{e0f5}'),
   ("image", '\u{e0f6}'),
   ("image-off", '\u{e1c0}'),
   ("key-round", '\u{e4a3}'),
   ("keyboard", '\u{e284}'),
+  ("layout-list", '\u{e1d9}'),
   ("list-checks", '\u{e1d0}'),
   ("list-filter", '\u{e460}'),
   ("loader-circle", '\u{e10a}'),
@@ -494,13 +515,14 @@ const SYMBOL: &[(&str, char)] = &[
   ("messages-square", '\u{e40d}'),
   ("minimize-2", '\u{e11b}'),
   ("minus", '\u{e11c}'),
+  ("monitor", '\u{e11d}'),
+  ("monitor-off", '\u{e1dc}'),
+  ("monitor-smartphone", '\u{e3a2}'),
   ("move", '\u{e121}'),
   ("panel-left", '\u{e12a}'),
   ("panel-right", '\u{e431}'),
   ("pause", '\u{e12e}'),
   ("pencil", '\u{e1f9}'),
-  ("pin", '\u{e259}'),
-  ("pin-off", '\u{e2b6}'),
   ("plug", '\u{e37f}'),
   ("plus", '\u{e13d}'),
   ("refresh-cw", '\u{e145}'),
@@ -519,6 +541,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("square-terminal", '\u{e20a}'),
   ("sticky-note", '\u{e303}'),
   ("target", '\u{e180}'),
+  ("terminal", '\u{e181}'),
   ("trash-2", '\u{e18e}'),
   ("triangle-alert", '\u{e193}'),
   ("user", '\u{e19f}'),
@@ -603,6 +626,7 @@ pub fn definition() -> ThemeDefinition {
     look.icons.set_svg(*name, IconSvg::colored(*logo));
   }
   look.icons.set_svg(CODEX, codex(Theme::default()));
+  motion::look(&mut look);
   controls::look(&mut look);
   menus::look(&mut look);
   dialogs::look(&mut look);
@@ -619,6 +643,7 @@ fn palette(theme: Theme) -> ThemePalette {
   for shade in Shade::ALL {
     palette.set(shade, shade.value(theme));
   }
+  terminal::look(&mut palette, theme);
   palette.set(pointed_in_pane(), Shade::Raised.value(theme).with_opacity(0.5));
   let same = [
     (PaletteColor::CardForeground, Shade::Text),
@@ -676,6 +701,7 @@ pub fn install(app: &mut App) {
     .into_iter()
     .chain(marks::keyframes())
     .chain([to_the_end::keyframes()])
+    .chain(motion::keyframes())
   {
     app.theme().set_keyframes(keyframes);
   }

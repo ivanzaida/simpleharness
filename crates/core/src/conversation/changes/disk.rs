@@ -273,7 +273,7 @@ async fn check(
           break;
         }
         let file = &files.0[index];
-        if let Some(now) = file.now()
+        if let Some(now) = file.now().filter(|now| !now.is_named_by_a_secret())
           && let Some(Ok(seen)) = unless_it_hangs(&now.full, || files.look(file, now, &read))
           && file.disk != Some(seen)
         {

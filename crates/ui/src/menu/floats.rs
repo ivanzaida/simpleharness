@@ -226,8 +226,23 @@ impl Floats {
     });
     let seconds: Vec<(Handle, Vec<Picked>)> = seconds.collect();
     let (stops, focus) = (menu.stops.clone(), self.focus.clone());
+    let (by_key, handle, keys) = (menu.by_key.clone(), menu.handle.clone(), self.keys.clone());
     move |event: KeyboardEvent| {
       hears.iter().for_each(|hears| hears(&event));
+      let is_for_a_line =
+        event.focus_within && !event.text_input_focused && !event.composing && !event.default_prevented();
+      if is_for_a_line && let Some(line) = by_key.iter().find(|line| line.stroke.is(&event)) {
+        // Else lurq goes to a line that begins with this letter, or writes it into the field that the line leads to.
+        event.stop_propagation();
+        event.prevent_default();
+        if !keys.is_held() && handle.open.get_untracked() {
+          if !line.keeps_open {
+            handle.close();
+          }
+          (line.does)();
+        }
+        return;
+      }
       if stops.is_empty() || event.ctrl || event.alt || event.meta || event.default_prevented() {
         return;
       }
@@ -368,7 +383,7 @@ impl Free {
   }
 }
 
-fn is_same(one: &ElementRef, other: &ElementRef) -> bool {
+pub(crate) fn is_same(one: &ElementRef, other: &ElementRef) -> bool {
   one.focus_signal().id() == other.focus_signal().id()
 }
 

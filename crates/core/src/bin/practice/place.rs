@@ -95,6 +95,11 @@ impl Place {
     self.own("clock")
   }
 
+  /// Put there by a test, for which the shell of the person is another one on each computer.
+  pub fn has_played_shell(&self) -> bool {
+    self.own("played-shell").exists()
+  }
+
   fn signed_in(&self) -> PathBuf {
     self.own("signed-in")
   }

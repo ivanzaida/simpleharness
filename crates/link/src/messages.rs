@@ -10,23 +10,29 @@ use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::crash::Crash;
+use crate::folders::Folders;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::import::Importable;
+use crate::install::{Command, Install, Installed};
 use crate::later::{Times, When};
-use crate::mail::HeldFile;
+use crate::mail::{HeldFile, NotRead};
+use crate::notice::{Notice, ShownNotice};
 use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
-use crate::project::{Folder, Found, Page, Surroundings};
+use crate::project::{Folder, Found, Origin, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
 use crate::scripts::{ForWindow, Script, ScriptFolder};
-use crate::server::ServerStatus;
+use crate::server::{ServerStatus, Switches};
 use crate::settings::{Change, Settings};
+use crate::sign_in::{Handed, SignInTo};
+use crate::storage::{Storage, Target};
 use crate::task::{Printed, Task};
+use crate::terminal::{Answer as OfTerminal, Said, Wish};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
 use crate::update::Update;
-use crate::worktree::{Look, WorktreeId, Worktrees};
+use crate::worktree::{InProject, Kept, Look, Stand, WorktreeId, Worktrees};
 
 pub struct Messages;
 
@@ -111,13 +117,46 @@ pub enum Ask {
   ClaudeLogins,
   SignInWith(String, LoginMethod),
   CancelSignIn(String),
+  /// To the runner on the computer with the browser, for a sign-in on another one. It takes what comes to this port of its
+  /// computer and tells it with [`News::BrowserCameBack`].
+  Receive(u16),
+  StopReceiving(u64),
+  /// `None` if there is none to show.
+  ShowBrowser {
+    visit: u64,
+    page: Option<Handed>,
+  },
+  /// To the runner with the sign-in. The port has to be the one to which the page of a sign-in of this window comes back.
+  BrowserCameBack {
+    port: u16,
+    path: String,
+  },
+  /// What [`Ask::Install`] would run there.
+  HowToInstall(Install),
+  /// Answered only once it is over. It goes on if this window is gone.
+  Install(Install),
 
   Reconnect(String),
   SignInToServer(String),
   CancelSignInToServer(String),
   SignOutOfServer(String),
+  /// For this chat alone. [`Change::SwitchServer`] is for all of them, and takes this back.
+  SwitchServer {
+    chat: ChatId,
+    server: String,
+    on: bool,
+  },
+  /// Those that are on in the chat that the window has not begun yet, so that they are connected. It takes the place of the last
+  /// one, and ends with the window.
+  ServersOfNewChat(Vec<String>),
 
   Folder(String),
+  /// Without a path it begins beside the project that was chosen last.
+  Folders(Option<String>),
+  NewFolder {
+    within: String,
+    name: String,
+  },
   Surroundings(String),
   /// A question has its paths written out: with such a one, a file with a hidden character in its name is not found.
   File {
@@ -154,10 +193,40 @@ pub enum Ask {
   /// Takes the place of all that was there.
   Remember(Value),
   Remembered,
+  /// The same for a window here with the runner of another computer, by the id of that. `None` forgets it.
+  RememberWith {
+    computer: String,
+    value: Option<Value>,
+  },
+  RememberedWith(String),
+  /// Of every other computer.
+  ForgetOthers,
 
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or
   /// goes.
   LooksAt(Option<ChatId>),
+  /// By the person, just now. Notices come where this was heard last. A window on another computer hears them as
+  /// [`News::Notice`] and has its own runner show them; for all others this runner does.
+  IsUsed {
+    is_elsewhere: bool,
+  },
+  /// By a window that shows more than one computer. Nobody looks for them before that.
+  FollowOrigins,
+  /// Of a chat on another computer, by the id and the name of its device. Without a notice, the one that is shown goes, but only
+  /// if it has this mark or this is 0.
+  ShowNotice {
+    computer: String,
+    name: String,
+    chat: ChatId,
+    notice: Option<Notice>,
+    #[serde(default)]
+    mark: u64,
+  },
+  /// Those that this runner shows for the chats of another computer, by the id of its device, and that stay until they are over.
+  NoticesOf(String),
+  /// To the runner of the chats, by a window that has come to it from another computer, with what is shown there. The reply has
+  /// those that are over.
+  NoticesOver(Vec<ShownNotice>),
   /// Nothing comes of it if the runner sees a reason against it.
   Suggest {
     chat: ChatId,
@@ -169,11 +238,15 @@ pub enum Ask {
     project: String,
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// A script opening a draft has made no choice for future chats.
   BeginDraft {
     project: String,
     in_worktree: bool,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   /// If nothing is left of the title on one line, the chat keeps the one it has.
   Rename {
@@ -202,16 +275,28 @@ pub enum Ask {
     mode: Option<Mode>,
     /// A commit, a branch or a tag. Without it, it is where the project is at when the first message makes the worktree.
     from: Option<String>,
+    #[serde(default, skip_serializing_if = "Switches::is_empty")]
+    servers: Switches,
   },
   LookAtWorktree(WorktreeId),
-  /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.
+  /// That of the chat, those of its helpers and those that it has made. Deleting the chat takes all of them that no other chat has.
   WorktreesOfChat(ChatId),
+  /// Those of all projects, the newest first. Answered without a look at the disk.
+  AllWorktrees,
+  /// Those that were made with git as well, and whose folder is gone. Refused if the folder of the project is not there.
+  WorktreesInProject(String),
+  LookAtMadeWithGit {
+    project: String,
+    folder: String,
+  },
   /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
   RemoveWorktree {
     worktree: WorktreeId,
     /// [`Contents::seen`](crate::worktree::Contents::seen).
     seen: String,
   },
+  /// Its folder is gone or replaced, or it is refused. Nothing but the worktree is forgotten: its branch stays.
+  ForgetWorktree(WorktreeId),
   /// Makes it again from its branch, or from a new one if that is in use somewhere else. Nothing happens if it is there.
   RestoreWorktree(WorktreeId),
 
@@ -265,20 +350,25 @@ pub enum Ask {
     waiting: u64,
   },
   /// Gives back what was taken out, to its place and as it was. Not sent is what was not sent before, or was stopped
-  /// meanwhile with all that waits.
+  /// meanwhile with all that waits. A window that has lost the answer asks again with the same `once`, and whatever has become of
+  /// the message since then stays: [`Reply::WentBackBefore`]. One from before there was `once` leaves it out.
   PutBack {
     chat: ChatId,
     waiting: u64,
     message: Message,
     with: With,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    once: Option<u64>,
   },
   /// As [`Ask::PutBack`], of one that the person has changed: then `with` counts as well. It is no more sent by this than it was
-  /// before.
+  /// before. Asked again, it is refused again if it was.
   PutBackChanged {
     chat: ChatId,
     waiting: u64,
     message: Message,
     with: With,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    once: Option<u64>,
   },
   /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
   /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
@@ -391,6 +481,11 @@ pub enum Ask {
     chat: ChatId,
     task: u32,
   },
+  /// The terminal of the chat. Answered with [`Reply::Terminal`].
+  Terminal {
+    chat: ChatId,
+    wish: Wish,
+  },
   /// By [`HeldFile::id`]. The chat that holds it is told, and each one that was refused it goes on. Nothing happens if nobody
   /// holds it any more.
   ReleaseFile(u64),
@@ -458,9 +553,33 @@ pub enum Ask {
     version: String,
     stops_everything: bool,
   },
+  /// For another computer, which has this version already. Looks for it first, and is answered once the windows are told to close, or
+  /// refused with the reason why nothing is installed.
+  UpdateTo {
+    version: String,
+    stops_everything: bool,
+    /// Nobody has pressed anything: then what has failed is not tried again.
+    by_itself: bool,
+  },
   /// Without effect once the windows were told to close.
   DoNotUpdate,
   SawWhatChanged,
+
+  /// Answered at once. What comes of it comes to all windows, as [`News::Storage`].
+  CountData,
+  /// Where the data would lie if a person chose this folder. Refused with the reason if they cannot lie there. Nothing is made.
+  LookAtFolder(String),
+  /// Answered at once. `to` is a [`Target::folder`]. They move as soon as nothing works any more, and asked again it can still stop
+  /// everything.
+  MoveData {
+    to: String,
+    stops_everything: bool,
+  },
+  /// Without effect once the app is about to open on the new folder.
+  DoNotMove,
+  /// Said while they move, by a window that opens no browser until they lie there.
+  LeavesData,
+  SawNotMoved,
 
   /// Reads the files of other programs anew. `at_start` nothing is found once [`Ask::SawImport`] was said, or if there is
   /// nothing that can be imported, and what cannot be read is not told.
@@ -535,6 +654,11 @@ pub enum Reply {
   Imported(Vec<Told>),
   Standing(Checked),
   LoginMethods(Vec<LoginMethod>),
+  /// Its number, by which it is ended.
+  Receives(u64),
+  Handed(Handed),
+  HowToInstall(Command),
+  Installed(Installed),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
@@ -543,6 +667,8 @@ pub enum Reply {
   TookOut(Option<TakenOut>),
   /// Instead of [`Reply::TookOut`].
   AgentHasIt,
+  /// Only to a question with `once`. The message need not wait any more: another window can have taken it since then.
+  WentBackBefore,
   /// `false` if none could go.
   SentFirst(bool),
   /// Those that stay come first.
@@ -559,11 +685,14 @@ pub enum Reply {
   Opened(u64),
   /// `None` if the command is no longer in the list.
   Output(Option<Printed>),
+  Terminal(OfTerminal),
   Picture(Option<Image>),
   ReplyPicture(ReplyPicture),
   /// `None` if the chat has not changed this file, or it is again as it was.
   FileChange(Option<FileChange>),
+  /// Also the answer to [`Ask::NewFolder`].
   Folder(Folder),
+  Folders(Box<Folders>),
   Surroundings(Surroundings),
   File(Page),
   Found(Found),
@@ -574,8 +703,15 @@ pub enum Reply {
   Worktrees(Worktrees),
   Worktree(Box<Look>),
   WorktreesOfChat(Vec<WorktreeOfChat>),
+  AllWorktrees(Vec<Kept>),
+  WorktreesInProject(InProject),
+  /// Since nobody knows where it began, its [`Contents::commits`](crate::worktree::Contents::commits) count from the beginning of
+  /// its branch.
+  MadeWithGit(Box<Stand>),
   /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
   WorktreeRemoved(Vec<String>),
+  Target(Target),
+  Notices(Vec<ShownNotice>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -605,7 +741,16 @@ pub enum News {
   Usage(Vec<AccountUsage>),
   /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
   Held(Vec<HeldFile>),
+  /// Between all chats. All of them whenever one has changed.
+  NotRead(Vec<NotRead>),
+  /// One was made, removed or restored, or goes on with another branch. [`Ask::AllWorktrees`] tells which there are.
+  WorktreesChanged,
+  /// Of the projects in the settings, by their folder. `None` for one that has none, and one that was not looked at yet is not
+  /// in it. All of them whenever one has changed, to a window that has asked with [`Ask::FollowOrigins`].
+  Origins(BTreeMap<String, Option<Origin>>),
   Update(Update),
+  /// Never comes where the data cannot be moved.
+  Storage(Storage),
   Crash(Option<Box<Crash>>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),
@@ -613,7 +758,16 @@ pub enum News {
   /// A window that had it open hears [`News::Lost`] as well, before or after this.
   Gone(ChatId),
 
-  /// This and the next three have the `look` of the [`Ask::Open`] that they belong to.
+  /// Only to a window on another computer, if it was used last. `None` takes back the one with this mark, and is told to all
+  /// windows on other computers, for the one that has shown it can be gone.
+  Notice {
+    chat: ChatId,
+    notice: Option<Notice>,
+    #[serde(default)]
+    mark: u64,
+  },
+
+  /// This, [`News::Tasks`], [`News::Changes`] and [`News::Lost`] have the `look` of the [`Ask::Open`] that they belong to.
   Next {
     chat: ChatId,
     look: u64,
@@ -623,6 +777,11 @@ pub enum News {
     chat: ChatId,
     look: u64,
     tasks: Vec<Task>,
+  },
+  Terminal {
+    /// `None` only for [`Said::Possible`], which is of no chat.
+    chat: Option<ChatId>,
+    said: Said,
   },
   /// Without those that are again as they were. The one that was changed first comes first.
   Changes {
@@ -637,7 +796,16 @@ pub enum News {
     why: Told,
   },
 
-  Show(Url),
+  SignInAt {
+    page: Url,
+    to: SignInTo,
+  },
+  BrowserCameBack {
+    reception: u64,
+    visit: u64,
+    /// With its query, as the browser has asked for it.
+    path: String,
+  },
   /// For the one window that shows the chat, and else for the one that the person used last.
   FromScript {
     chat: ChatId,

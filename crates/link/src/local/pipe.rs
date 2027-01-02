@@ -93,7 +93,7 @@ impl Pipe {
   }
 
   /// It can be dropped and called again without losing a window.
-  pub(super) async fn next(&mut self) -> NamedPipeServer {
+  pub async fn next(&mut self) -> NamedPipeServer {
     loop {
       let came = self.open.connect().await;
       match instance(&self.address, false) {

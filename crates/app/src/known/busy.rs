@@ -14,6 +14,17 @@ impl Known {
     self.0.connection.with(is_away)
   }
 
+  /// The runner does not count among the commands what runs in the terminal of the chat, and it would end as well.
+  pub fn with_its_terminal(&self, shown: &Arc<Shown>) -> Arc<Shown> {
+    match self.terminals().running(shown.chat.id) {
+      0 => shown.clone(),
+      running => Arc::new(Shown {
+        commands: shown.commands.saturating_add(running),
+        ..Shown::clone(shown)
+      }),
+    }
+  }
+
   pub fn mark(&self, shown: &Shown) -> Option<Mark> {
     let chat = &shown.chat;
     // Both are read even where one of them decides nothing: a memo follows only what its first run has read.

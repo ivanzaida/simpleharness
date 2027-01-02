@@ -57,6 +57,10 @@ async fn keep_telling(known: Weak<Inner>, window: WindowHandle, changed: Arc<Not
       && asked.await.is_ok()
     {
       told.1 = looks_at;
+      if let Some((chat, known)) = looks_at.zip(known.upgrade().map(Known)) {
+        // The other computer takes it away as well, but not if the window has been closed since it came.
+        known.shows_notice(chat, None, 0);
+      }
       continue;
     }
     tokio::select! {

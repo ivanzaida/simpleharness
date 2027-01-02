@@ -15,7 +15,7 @@ rule here prevents one of those and says why, so that you can judge a case it do
   runner. The window sends it a request and receives news, both defined in `crates/link`, and either can be gone at any
   moment: nothing in the core waits for a window, and nothing is lost because none is there.
 - What a system does in its own way stays in the `windows.rs` and `mac.rs` of `process`, `clock`, `keys`, `browser/pipe`,
-  `tools/replacement`, `tools/path`, `tools/commands/shell`, `work/room/system` and link's `local`, behind the same functions in both. A
+  `tools/replacement`, `tools/path`, `tools/commands/shell`, `terminal`, `work/room/system` and link's `local`, behind the same functions in both. A
   runner on Linux would need those again and nothing else.
 - Every agent, whichever way it runs, gives the same events: text, tool call, tool result, usage, done, error. What is
   particular to Claude Code, Codex or an API ends in that agent's module. If the window or a tool asks "is this Codex?",
@@ -99,7 +99,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - Each test has its own temporary folder; they run at the same time.
 - All tests of the core are one program, `tests/all/`. In its `support/` are a scripted model, a stand-in for our tool server,
   a door (`door`) and a project with files, log and tools (`project::Project`).
-- A fixed fault gets a test that fails without the fix.
+- A fixed fault gets a test that fails without the fix: a case of the test that holds its rule, if there is one. See "Tests" in
+  `AGENTS.md`.
 
 ## Before you call it done
 

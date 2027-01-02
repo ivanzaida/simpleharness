@@ -1,7 +1,6 @@
 {
   "asks": {
-    "ends_with_page": "{{site}}. {{agent}} sees this page once you are done. The sign-in is forgotten when you close the page.",
-    "kept_for_project": "{{site}}. {{agent}} sees this page once you are done. The sign-in is kept for this project.",
+    "kept_for_chat": "{{site}}. {{agent}} sees this page once you are done. The sign-in is kept for all such pages of this chat, until you delete the chat.",
     "kept_for_you": "{{site}}. {{agent}} sees this page once you are done. You stay signed in there."
   },
   "commands": {

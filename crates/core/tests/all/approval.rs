@@ -8,11 +8,13 @@ use futures_util::FutureExt;
 use serde_json::{Value, json};
 use simpleharness_core::mcp::ServerPlace;
 use simpleharness_core::question::{Asked, Question, Questions};
+use simpleharness_core::terminal::keys::{Key, Strokes};
 use simpleharness_core::tools::apply_patch::ApplyPatch;
 use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request, SetUp};
 use simpleharness_core::tools::change::FileChange;
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
@@ -75,7 +77,7 @@ impl Chat {
     let desk = Desk::open(Setup {
       workspace: folder.path().join("app"),
       trusted: trusted.iter().map(|path| folder.path().join(path)).collect(),
-      data,
+      data: data.map(|data| OwnData::new(data, Vec::new())),
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
       questions,
@@ -210,6 +212,10 @@ impl Tool for Takes {
           command: part(0),
           text: part(1),
           close: what[2] == true,
+        },
+        "terminal" => Need::Terminal {
+          terminal: what[0].as_u64().unwrap(),
+          strokes: Strokes::new(&part(1), vec![Key::Esc]).unwrap(),
         },
         "search" => Need::Search {
           query: one(),
@@ -372,6 +378,7 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": "prod.env"}), true, false),
     (json!({"command": ["dir", "PowerShell", ".", false]}), true, true),
     (json!({"input": ["python", "exit()"]}), true, true),
+    (json!({"terminal": [1, "exit()"]}), true, true),
     (json!({"search": "ferries"}), true, true),
     (json!({"page": "https://example.com/a"}), true, true),
     (json!({"tool": ["github", "create_issue"]}), true, true),

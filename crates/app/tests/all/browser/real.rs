@@ -1,6 +1,7 @@
 mod agents;
 mod keyboard;
 mod moves;
+mod profiles;
 #[cfg(windows)]
 mod still;
 #[cfg_attr(windows, path = "real/windows.rs")]
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
 use simpleharness::web::pages::OfChat;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
 use simpleharness::web::{Page, Web};
 use simpleharness_ui::keys::IS_A_MAC;
@@ -25,6 +27,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use super::site::Site;
+use super::{adds_a_page, presses_the_cross_of_the_page};
 use crate::support::scene::CSV;
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -75,8 +78,10 @@ impl Drop for Folder {
 }
 
 fn browser_in(folder: &Path, stage: &Stage) -> Arc<Browser> {
+  let folder = folder.to_owned();
   Arc::new(Browser::new(
-    folder.to_owned(),
+    move || Some(folder.clone()),
+    THIS_COMPUTER,
     stage.clock.clone(),
     words().clone(),
     stage.runtime(),
@@ -262,7 +267,10 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
-fn processes_in(folder: &Path) -> usize {
+#[cfg(windows)]
+pub use system::processes_in as lines_of_processes_in;
+
+pub fn processes_in(folder: &Path) -> usize {
   system::processes_in(folder).len()
 }
 
@@ -432,7 +440,7 @@ fn browser_real_page_without_a_history_goes_nowhere() {
   window.screen.click("browser-address");
   window.screen.write(&format!("{address}/#today"));
   window.screen.key("Enter");
-  // Of an address with a place in it `lurq_browser` 0.90 does not say on a Mac that the page goes there, so nobody knows whose
+  // Of an address with a place in it `lurq_browser` 0.91 does not say on a Mac that the page goes there, so nobody knows whose
   // failure this is.
   let says = if IS_A_MAC {
     "could not be loaded"
@@ -462,16 +470,16 @@ fn browser_real_page_goes_on_until_its_tab_is_closed() {
   let mut window = Window::on(&stage, &browser);
   window.goes_to(&format!("{}/ticks", site.address()), "Ticks");
   let ticks = || site.asked().iter().filter(|asked| asked.contains("/tick?")).count();
-  window.screen.click("add-browser");
+  adds_a_page(&mut window.screen);
   window.screen.settle();
   window.goes_to(&format!("{}/fares", site.address()), "Fares");
-  window.screen.click("close-browser");
+  window.screen.click("close-panes");
   let before = ticks();
   window.until("it goes on, while nobody sees it", |_| ticks() > before + 1);
 
   window.screen.click("open-browser");
   window.screen.settle();
-  let first = window.screen.ids("browser-close-").remove(0);
+  let first = window.screen.ids("close-page-").remove(0);
   window.screen.click(&first);
   window.rests();
   let last = ticks();
@@ -578,27 +586,39 @@ fn browser_real_crash_after_a_link_in_a_form_result_never_repeats_the_post() {
 
 #[test]
 fn browser_real_loads_again_without_sending_the_form_again() {
-  loads_a_forms_result_again(&[("", false, "")]);
+  loads_a_forms_result_again(&[("", Then::Stays, ""), ("", Then::ComesBack, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.90 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.93 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
-  loads_a_forms_result_again(&[("?in", false, "#in"), ("", true, "#there")]);
+  loads_a_forms_result_again(&[("?in", Then::Stays, "#in"), ("", Then::FollowsALink, "#there")]);
 }
 
-fn loads_a_forms_result_again(cases: &[(&str, bool, &str)]) {
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+  Stays,
+  FollowsALink,
+  ComesBack,
+}
+
+fn loads_a_forms_result_again(cases: &[(&str, Then, &str)]) {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  for &(query, follows_a_link, place) in cases {
+  for &(query, then, place) in cases {
     for way in WAYS {
       window.goes_to(&format!("{}/stays{query}", site.address()), "Not yet");
       window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
         title(screen) == "Welcome, Kim"
       });
-      if follows_a_link {
+      if then == Then::ComesBack {
+        window.goes_to(&format!("{}/fares", site.address()), "Fares");
+        window.screen.click("browser-back");
+        window.is_called("Welcome, Kim");
+      }
+      if then == Then::FollowsALink {
         window.taps_in_this_tab((50.0, 145.0), "the link is followed", |screen| {
           screen.value("browser-address").ends_with(place)
         });
@@ -764,7 +784,7 @@ fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 takes the Enter that ends an address for a press on the page"
+  ignore = "lurq_browser 0.91 takes the Enter that ends an address for a press on the page"
 )]
 #[test]
 fn browser_real_page_opens_no_window_by_itself() {
@@ -772,7 +792,7 @@ fn browser_real_page_opens_no_window_by_itself() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&site.page("/windows"), "Windows");
+  window.goes_to(&site.page("/windows"), "Windows 0");
   window.rests();
   assert_eq!(window.tabs(), 1, "nobody has pressed anything");
   window.ends();
@@ -780,7 +800,7 @@ fn browser_real_page_opens_no_window_by_itself() {
 
 #[cfg_attr(
   target_os = "macos",
-  ignore = "lurq_browser 0.90 has one press open any number of windows"
+  ignore = "lurq_browser 0.91 has one press open any number of windows"
 )]
 #[test]
 fn browser_real_press_opens_one_window() {
@@ -788,13 +808,21 @@ fn browser_real_press_opens_one_window() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&site.page("/windows"), "Windows");
+  window.goes_to(&site.page("/windows"), "Windows 0");
   window.rests();
-  window.presses_once((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");
+  window.presses_once((50.0, 50.0), "the two hear each other", |screen| {
+    title(screen) == "Opened answered"
+  });
   window.rests();
   let opened = site.asked().iter().filter(|asked| asked.contains("/opened")).count();
   assert_eq!((window.tabs(), opened), (2, 1), "one press opens one window");
-  window.presses_once((50.0, 50.0), "it closes itself", |screen| title(screen) == "Windows");
+  window.presses_once((50.0, 50.0), "it closes itself", |screen| {
+    title(screen) == "Windows 1 greeted"
+  });
+  assert_eq!(window.tabs(), 1);
+  window.presses_once((50.0, 350.0), "the page gets nothing and goes on", |screen| {
+    title(screen) == "Windows null"
+  });
   assert_eq!(window.tabs(), 1);
   window.ends();
 }
@@ -1028,10 +1056,7 @@ fn browser_real_ends_a_while_after_its_last_page() {
   window.screen.wait(WITHOUT_PAGES * 2);
   assert!(browser.is_running());
   let closes = |window: &mut Window<'_>| {
-    window.screen.click("browser-more");
-    window.screen.settle();
-    window.screen.click("browser-close-page");
-    window.screen.settle();
+    presses_the_cross_of_the_page(&mut window.screen);
   };
   closes(&mut window);
   window.screen.wait(WITHOUT_PAGES / 2);

@@ -2,18 +2,20 @@ use std::collections::VecDeque;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_util::future::BoxFuture;
 use lurq::app::Tree;
 use lurq::app::window::WindowHandle;
 use lurq::files::DroppedFile;
 use simpleharness::desk::Desk;
+use simpleharness::devices::{Another, Devices};
 use simpleharness::known::{SignInTo, WindowPlace};
 use simpleharness::outside::Outside;
 use simpleharness::web::Web;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News};
+use simpleharness_link::told::Told;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
@@ -22,6 +24,7 @@ use tokio::sync::{oneshot, watch};
 use url::Url;
 
 use super::conversation::Conversation;
+use super::keeper::Keeper;
 use super::runner::{Breaks, Door, Here, Rule};
 use super::scene;
 use super::web::Played;
@@ -33,6 +36,8 @@ pub struct Stage {
   here: Arc<Here>,
   outside: Arc<System>,
   web: Arc<Played>,
+  pub keeper: Keeper,
+  elsewhere: OnceLock<&'static str>,
   pub backstage: Arc<Backstage>,
 }
 
@@ -49,7 +54,10 @@ pub enum Reach {
   Works,
   Waits,
   Fails(String),
+  /// Until the folder that it names is chosen.
+  NoData(Told),
   Older(String),
+  Newer(String),
 }
 
 impl Stage {
@@ -66,13 +74,32 @@ impl Stage {
     let here = Arc::new(Here::new(world, clock.clone()));
     let asked = here.clone();
     let backstage = Backstage::with(clock, move || last_asked(&asked));
+    Self::of(here, Arc::new(backstage))
+  }
+
+  /// Another computer that the same window works with. Its screen is that of the first.
+  pub fn beside(first: &Self, name: &'static str, world: World) -> Self {
+    let here = Arc::new(Here::new(world, first.clock.clone()));
+    let own = Self::of(here, first.backstage.clone());
+    own.is_on(name);
+    own
+  }
+
+  fn of(here: Arc<Here>, backstage: Arc<Backstage>) -> Self {
     backstage.runtime().spawn(here.clone().tells());
     Self {
       here,
       outside: Arc::new(System::new(&backstage)),
       web: Arc::new(Played::new(backstage.clock.clone(), backstage.runtime())),
-      backstage: Arc::new(backstage),
+      keeper: Keeper::new(),
+      elsewhere: OnceLock::new(),
+      backstage,
     }
+  }
+
+  /// Its windows work with the runner of that computer.
+  pub fn is_on(&self, computer: &'static str) {
+    self.elsewhere.set(computer).expect("it is on one computer");
   }
 
   pub fn asked<T>(&self, take: impl Fn(&Ask) -> Option<T>) -> Vec<T> {
@@ -180,7 +207,7 @@ impl Stage {
   }
 
   pub fn line(&self) -> (Link<Messages>, Heard<Messages>) {
-    let door = Door(self.here.clone());
+    let door = self.door();
     self
       .block_on(Link::open(&door))
       .unwrap_or_else(|error| panic!("the runner cannot be reached: {error}"))
@@ -227,16 +254,32 @@ impl Stage {
     self.desk_with(window, self.web.clone())
   }
 
+  pub(super) fn door(&self) -> Door {
+    Door {
+      here: self.here.clone(),
+      elsewhere: self.elsewhere.get().copied(),
+    }
+  }
+
   pub fn desk_with(&self, window: WindowHandle, web: Arc<dyn Web>) -> Desk {
-    let door = Arc::new(Door(self.here.clone()));
+    let is_here = self.elsewhere.get().is_none();
     Desk::new(
-      door,
+      Arc::new(self.door()),
+      is_here.then(|| Devices::new(Arc::new(self.keeper.clone()), self.clock.clone())),
       self.clock.clone(),
       self.outside.clone(),
       web,
       window,
       self.runtime(),
     )
+  }
+
+  pub fn opened_computers(&self) -> Vec<Another> {
+    lock(&self.outside.computers).clone()
+  }
+
+  pub(super) fn own_web(&self) -> Arc<Played> {
+    self.web.clone()
   }
 
   pub fn web(&self) -> &Played {
@@ -288,6 +331,7 @@ pub struct System {
   is_in_front: AtomicBool,
   fronts: AtomicUsize,
   opened: Mutex<Vec<String>>,
+  computers: Mutex<Vec<Another>>,
 }
 
 impl System {
@@ -299,6 +343,7 @@ impl System {
       is_in_front: AtomicBool::new(true),
       fronts: AtomicUsize::new(0),
       opened: Mutex::default(),
+      computers: Mutex::default(),
     }
   }
 
@@ -343,6 +388,10 @@ impl Outside for System {
   }
   fn open_folder(&self, folder: &str) {
     lock(&self.opened).push(folder.to_owned());
+  }
+
+  fn open_computer(&self, another: &Another) {
+    lock(&self.computers).push(another.clone());
   }
 }
 

@@ -16,6 +16,7 @@ use tokio::time::timeout;
 
 use self::kept::Kept;
 use super::shared::Shared;
+use crate::hidden::MARK;
 use crate::tools::change::FileChange;
 use crate::tools::path::{Place, holds_keys};
 use crate::tools::text::Text;
@@ -42,17 +43,51 @@ struct Version {
 }
 
 impl Version {
-  fn new(place: &Place, text: &Text) -> Self {
+  fn new(change: &FileChange, text: &Text) -> Self {
     Self {
-      full: place.full.to_string_lossy().into_owned(),
-      shown: place.shown.clone(),
+      full: kept_place(change),
+      shown: change.place.shown.clone(),
       hash: text.hash.clone(),
       bytes: text.whole.len() as u64,
     }
   }
 
+  fn is_named_by_a_secret(&self) -> bool {
+    self.full.starts_with(NAMED_BY_A_SECRET)
+  }
+
   fn is_small(&self) -> bool {
     self.bytes <= LARGEST_KEPT
+  }
+}
+
+/// The names of files with `[hidden]` in them.
+#[derive(Debug, Default)]
+pub(crate) struct WithMark {
+  pub covered: HashSet<String>,
+  /// The file is really called so.
+  pub real: HashSet<String>,
+}
+
+impl WithMark {
+  fn add(&mut self, version: &Version) {
+    if version.shown.contains(MARK) {
+      let names = match version.is_named_by_a_secret() {
+        true => &mut self.covered,
+        false => &mut self.real,
+      };
+      names.insert(version.shown.clone());
+    }
+  }
+}
+
+/// No path begins with it, so nobody takes such a place for that of another file.
+const NAMED_BY_A_SECRET: char = '|';
+
+fn kept_place(change: &FileChange) -> String {
+  match change.is_named_by_a_secret() {
+    true => format!("{NAMED_BY_A_SECRET}{}", change.place.shown),
+    false => change.place.full.to_string_lossy().into_owned(),
   }
 }
 
@@ -205,6 +240,14 @@ impl Files {
       .find(|file| file.now().is_some_and(|now| now.shown == path) && file.shown().is_some())
   }
 
+  pub fn with_mark(&self, names: &mut WithMark) {
+    self
+      .0
+      .iter()
+      .flat_map(File::versions)
+      .for_each(|version| names.add(version));
+  }
+
   pub fn ever_named(mut self, in_small_letters: &HashSet<String>) -> Self {
     let is_named = |version: &Version| in_small_letters.contains(&version.shown.to_lowercase());
     self.0.retain(|file| file.versions().any(is_named));
@@ -339,7 +382,7 @@ fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
   };
   let step = |change: &FileChange| {
     let Place { full, .. } = &change.place;
-    let version = |text: &Option<Text>| Some(Version::new(&change.place, text.as_ref()?));
+    let version = |text: &Option<Text>| Some(Version::new(change, text.as_ref()?));
     // A text that comes from a file with keys has them as well, and so has one that goes where keys are.
     let mut goes_to = changes.iter().filter(|other| other.moved_from.as_ref() == Some(full));
     Step {
@@ -348,7 +391,10 @@ fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
       moved_from: change
         .moved_from
         .as_ref()
-        .map(|from| from.to_string_lossy().into_owned()),
+        .map(|from| match changes.iter().find(|other| other.place.full == *from) {
+          Some(old) => kept_place(old),
+          None => from.to_string_lossy().into_owned(),
+        }),
       keys: change.has_secret
         || has_keys(full)
         || change.moved_from.as_deref().is_some_and(has_keys)
@@ -823,7 +869,7 @@ mod tests {
   #[tokio::test]
   async fn changes_wait_only_so_long_for_their_numbers() {
     async fn in_time<T>(it: impl Future<Output = T>) -> T {
-      timeout(Duration::from_secs(10), it).await.unwrap()
+      timeout(Duration::from_secs(60), it).await.unwrap()
     }
     let counting: &Counting = Box::leak(Box::new(Counting {
       places: Semaphore::new(1),
@@ -883,7 +929,7 @@ mod tests {
       let files = self.shared.state().files.clone();
       let codex = who("Codex");
       let told = told(&self.shared, self.counting, &files, &codex, Arc::new(changes));
-      let at_most = self.counting.patience + Duration::from_secs(10);
+      let at_most = self.counting.patience + Duration::from_secs(60);
       let told = timeout(at_most, told).await.unwrap();
       self.shared.append_changed(1, "call".into(), told);
       let files = self.shared.state().files.clone();

@@ -6,12 +6,17 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use futures_util::future::BoxFuture;
 use simpleharness::closing;
+use simpleharness::computers::{Computers, Reaches};
 use simpleharness::desk::Desk;
+use simpleharness::devices::{Another, Devices};
 use simpleharness::frame::Frame;
 use simpleharness::start::TEXTS;
 use simpleharness::web::Web;
+use simpleharness::web::profiles::THIS_COMPUTER;
 use simpleharness::web::system::Browser;
+use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n;
 use simpleharness_ui::presses::DOUBLE;
@@ -20,6 +25,7 @@ use tokio::runtime::Handle;
 
 use super::computer::Computer;
 use super::hands::Hands;
+use crate::support::keeper::{Keeper, MINI, connected};
 use crate::support::screen::SIZE;
 use crate::support::stage::System;
 use crate::support::web::Played;
@@ -33,12 +39,16 @@ const PAUSE: Duration = Duration::from_millis(15);
 const SAYS_SOMETHING: Duration = Duration::from_secs(45);
 
 pub struct Window {
+  /// Of this computer.
   pub desk: Desk,
+  computers: Computers,
   pub outside: Arc<System>,
   screen: screen::Screen,
   pub(super) backstage: Arc<Backstage>,
   hands: Hands,
   counted: window::Window,
+  #[cfg(windows)]
+  web: Arc<dyn Web>,
   browsed: usize,
   moved: Instant,
   spoke: Instant,
@@ -49,9 +59,23 @@ impl Window {
     Self::with_pages(computer, hands).0
   }
 
+  /// With the chats of `mini` as well, as if the relay had brought the two together.
+  pub fn beside(computer: &Computer, mini: &Computer, hands: Hands) -> Self {
+    let clock = Self::clock();
+    let mut own = Self::with(computer, Some(mini), hands, clock.clone(), |runtime| {
+      Arc::new(Played::new(clock, runtime))
+    });
+    let computers = own.computers.clone();
+    own.until("the other computer is there", |_| {
+      let others = computers.others().get_untracked();
+      others.iter().any(|desk| desk.known.has_begun().get_untracked())
+    });
+    own
+  }
+
   pub fn with_pages(computer: &Computer, hands: Hands) -> (Self, Arc<Played>) {
     let (clock, mut played) = (Self::clock(), None);
-    let own = Self::with(computer, hands, clock.clone(), |runtime| {
+    let own = Self::with(computer, None, hands, clock.clone(), |runtime| {
       let web = Arc::new(Played::new(clock, runtime));
       played = Some(web.clone());
       web
@@ -61,8 +85,15 @@ impl Window {
 
   pub fn browsing(computer: &Computer, folder: &Path) -> Self {
     let clock = Self::clock();
-    let mut own = Self::with(computer, Hands::Mouse, clock.clone(), |runtime| {
-      Arc::new(Browser::new(folder.to_owned(), clock, words().clone(), runtime))
+    let mut own = Self::with(computer, None, Hands::Mouse, clock.clone(), |runtime| {
+      let folder = folder.to_owned();
+      Arc::new(Browser::new(
+        move || Some(folder.clone()),
+        THIS_COMPUTER,
+        clock,
+        words().clone(),
+        runtime,
+      ))
     });
     // A real browser draws nowhere else.
     own.screen.has_a_window();
@@ -89,7 +120,13 @@ impl Window {
     Clock::standing(now.as_millis().try_into().unwrap(), zone())
   }
 
-  fn with(computer: &Computer, hands: Hands, clock: Clock, web: impl FnOnce(Handle) -> Arc<dyn Web>) -> Self {
+  fn with(
+    computer: &Computer,
+    mini: Option<&Computer>,
+    hands: Hands,
+    clock: Clock,
+    web: impl FnOnce(Handle) -> Arc<dyn Web>,
+  ) -> Self {
     let log = computer.data().join("runner.log");
     let says = move || {
       let log = fs::read_to_string(&log).unwrap_or_default();
@@ -102,22 +139,41 @@ impl Window {
     let runtime = backstage.runtime();
     let counted = window::Window::new();
     let web = web(runtime.clone());
+    let keeper = mini.map(|_| {
+      let keeper = Keeper::new();
+      keeper.change(|stands| {
+        *stands = connected();
+        stands.devices.retain(|device| device.id == MINI);
+      });
+      Devices::new(Arc::new(keeper), clock.clone())
+    });
     let desk = Desk::new(
       computer.runner(),
+      keeper,
       clock,
       outside.clone(),
-      web,
+      web.clone(),
       counted.handle(),
       runtime,
     );
-    screen.show::<Frame>(desk.clone());
+    let computers = match mini {
+      Some(mini) => {
+        let mini = ThroughTheRelay(mini.runner(), web.clone());
+        Computers::with_others(desk.clone(), true, mini)
+      }
+      None => desk.clone().into(),
+    };
+    screen.show::<Frame>(computers.clone());
     let mut own = Self {
       desk,
+      computers,
       outside,
       screen,
       backstage,
       hands,
       counted,
+      #[cfg(windows)]
+      web,
       browsed: 0,
       moved: Instant::now(),
       spoke: Instant::now(),
@@ -144,6 +200,22 @@ impl Window {
   }
 
   #[track_caller]
+  #[cfg(windows)]
+  pub fn closes_for_the_move(self) {
+    self.closes_before_its_browser().ends();
+  }
+
+  /// As a program whose window is gone, while the browser that it has started still runs.
+  #[track_caller]
+  #[cfg(windows)]
+  pub fn closes_before_its_browser(mut self) -> StillRuns {
+    self.until("the window is closed", |own| own.counted.asked() > 0);
+    let web = self.web.clone();
+    self.leaves();
+    StillRuns(web)
+  }
+
+  #[track_caller]
   pub fn closes_without_a_question(self) {
     closing::ask(&self.desk);
     assert!(self.desk.dialogs.all().with_untracked(|open| open.is_empty()));
@@ -152,7 +224,7 @@ impl Window {
   }
 
   fn leaves(self) {
-    let leaves = self.desk.known.leave();
+    let leaves = self.computers.leave();
     self.backstage.block_on(leaves);
   }
 
@@ -199,6 +271,14 @@ impl Window {
       }
       own.focus().as_deref() == Some(id)
     });
+  }
+
+  #[track_caller]
+  pub fn closes_the_file(&mut self) {
+    let crosses = self.ids("close-file-");
+    // What is drawn in it is named after it.
+    let cross = crosses.into_iter().min_by_key(String::len).expect("a file has a tab");
+    self.press(&cross);
   }
 
   #[track_caller]
@@ -274,10 +354,6 @@ impl Window {
   #[track_caller]
   pub fn types(&mut self, id: &str, text: &str) {
     self.awaits_id(id);
-    // A message can be in the chat before the box is unlocked, and what is typed until then is lost.
-    self.until(&format!("`{id}` can be written in"), |own| {
-      own.said(id, "a11y_readonly").as_deref() != Some("true")
-    });
     match self.hands {
       Hands::Mouse => self.click(id),
       Hands::Keys => self.goes_to(id),
@@ -290,7 +366,7 @@ impl Window {
   pub fn says(&mut self, message: &str) {
     self.types("message-text", message);
     self.until("the message can be sent", |own| {
-      own.desk.known.is_there() && own.is_there("message-send") && !own.is_there("message-stop")
+      own.front().known.is_there() && own.is_there("message-send") && !own.is_there("message-stop")
     });
     self.key("Enter");
     self.until("the message is taken", |own| own.value("message-text").is_empty());
@@ -330,11 +406,18 @@ impl Window {
     self.reads("approval");
     let asked = self.asked();
     answers(self);
-    self.until("the question is answered", |own| own.asked() != asked);
+    self.until("the question is answered", |own| {
+      let next = own.asked();
+      next != asked && (next.is_some() || !own.is_there("approval"))
+    });
+  }
+
+  fn front(&self) -> Desk {
+    self.computers.front().get_untracked()
   }
 
   fn asked(&self) -> Option<u64> {
-    let shown = self.desk.known.shown().get_untracked();
+    let shown = self.front().known.shown().get_untracked();
     shown.asked.with_untracked(|asked| Some(asked.first()?.number))
   }
 
@@ -419,6 +502,39 @@ impl Window {
       // Not with `println`, which is kept back until the test is over.
       let _ = writeln!(stdout().lock(), "A test of the whole still waits: {what}");
     }
+  }
+}
+
+#[derive(Clone)]
+struct ThroughTheRelay(Arc<dyn Runner>, Arc<dyn Web>);
+
+impl Reaches for ThroughTheRelay {
+  fn reach(&self, _: &Another) -> (Arc<dyn Runner>, Arc<dyn Web>) {
+    (Arc::new(self.clone()), self.1.clone())
+  }
+}
+
+impl Runner for ThroughTheRelay {
+  fn name(&self) -> &str {
+    "Mini PC"
+  }
+
+  fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
+    self.0.reach()
+  }
+
+  fn is_on_this_computer(&self) -> bool {
+    false
+  }
+}
+
+#[cfg(windows)]
+pub struct StillRuns(Arc<dyn Web>);
+
+#[cfg(windows)]
+impl StillRuns {
+  pub fn ends(self) {
+    self.0.ends();
   }
 }
 

@@ -8,7 +8,7 @@ use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::Printed;
-use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card, what_it_said};
+use simpleharness_ui::servers::{On, Press, ServerDetails, ServerRow, built_in_tools, card, what_it_said};
 use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
@@ -68,7 +68,22 @@ fn draw(ctx: &mut Ctx) -> Element {
       "Below the command of a server that ended",
       what_it_said(&words, "what-it-said", Printed::whole(PRINTED)),
     ),
-    component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools(&words, &BUILT_IN)),
+    component("servers::built_in_tools")
+      .within(
+        COLUMN,
+        "By when they ask",
+        built_in_tools(&words, &On::TheOnlyOne, &BUILT_IN),
+      )
+      .within(
+        COLUMN,
+        "The same on several computers",
+        built_in_tools(&words, &On::Every, &BUILT_IN),
+      )
+      .within(
+        COLUMN,
+        "Others on another computer",
+        built_in_tools(&words, &On::One("This PC".into()), &BUILT_IN),
+      ),
   ])
 }
 

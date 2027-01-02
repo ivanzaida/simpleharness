@@ -76,6 +76,10 @@ impl Component for CompactsLine {
     let agent = [("agent", written_out(&by.agent))];
     let why = match end {
       None => return Element::from(step(id, State::Running { since: *since }, &does)),
+      Some(CompactsEnd::LastSeen { at }) => {
+        let state = State::LastSeen { since: *since, at: *at };
+        return step(id, state, &does).into();
+      }
       Some(CompactsEnd::ForItself { after }) => {
         return step(id, State::Done { after: Some(*after) }, &done).into();
       }

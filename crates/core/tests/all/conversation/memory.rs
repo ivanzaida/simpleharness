@@ -792,6 +792,7 @@ async fn memory_leaves_no_secret_in_what_a_turn_is_told_again() {
       file: "C:/hunter2/SKILL.md".into(),
     }),
     images: Vec::new(),
+    device: None,
   };
   let answerer = |agent: &Arc<Script>| Answerer {
     around: Arc::new(Secrets(Ok(()))),

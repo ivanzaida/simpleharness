@@ -26,6 +26,7 @@ const LONG: [&str; 3] = [
 fn draw(ctx: &mut Ctx) -> Element {
   let mut stands = |id, open: settings_sidebar::Page, names: Vec<String>, are_pages_disabled| {
     let projects = names.into_iter().map(|name| Project {
+      id: format!(r"E:\code\{name}").into(),
       folder: format!(r"E:\code\{name}").into(),
       differs_in: (id == "settings-same").then(|| "client-a".to_owned()),
       name,
@@ -65,6 +66,10 @@ fn draw(ctx: &mut Ctx) -> Element {
     .state(
       "No projects yet",
       stands("settings-none", general.clone(), Vec::new(), false),
+    )
+    .state(
+      "In a window that works with another computer",
+      stands("settings-elsewhere", general.clone(), named(SOME), false),
     )
     .state("Nothing answers", stands("settings-away", general, named(SOME), true));
   all([sidebars])
@@ -111,6 +116,7 @@ impl Component for Stands {
       id: id.into(),
       open: self.open.get(),
       projects,
+      has_devices: id != "settings-elsewhere",
       are_pages_disabled,
       open_entry: self.entry.clone(),
       on_open: self.on_open.clone(),

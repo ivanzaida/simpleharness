@@ -212,6 +212,7 @@ fn command(id: u32, command: &str, ago: u64, state: TaskState) -> Task {
     background: true,
     begun: scene::now() - ago,
     state,
+    from_terminal: false,
   }
 }
 
@@ -242,7 +243,7 @@ impl Component for Own {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Shown { title, says, desk } = ctx.props::<Shown>().clone();
     let chat = desk.known.shown().get();
-    let details = ctx.mount_keyed::<Details>(&chat.identity.to_string(), DetailsProps { chat });
+    let details = ctx.mount_keyed::<Details>(&chat.identity.to_string(), DetailsProps { chat, lie_over: false });
     Column::new()
       .width(WIDE)
       .height(Dimension::Pct(100.0))

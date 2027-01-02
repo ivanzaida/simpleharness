@@ -11,6 +11,7 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::worktrees::table::{Row, Stage};
 use simpleharness_core::worktrees::{WorktreeError, Worktrees};
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::server::Switches;
 use simpleharness_link::worktree::{Contents, Stand, WorktreeId};
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
@@ -139,7 +140,12 @@ impl Desk {
 
   pub async fn wanted_from(&self, project: &str, from: Option<&str>) -> Result<(WorktreeId, ChatId), WorktreeError> {
     let row = self.worktrees.wanted(project, from).await?;
-    let chat = self.chats.begin_in(project, Mode::Write, Some(row)).await.unwrap().id();
+    let chat = self
+      .chats
+      .begin_in(project, Mode::Write, Some(row), Switches::new())
+      .await
+      .unwrap()
+      .id();
     let listed = self.chats.listed(chat).await.unwrap();
     Ok((listed.worktree.unwrap().id, chat))
   }

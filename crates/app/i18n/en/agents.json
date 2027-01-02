@@ -51,8 +51,24 @@
   "signed_in": "Signed in",
   "signed_in_with_chatgpt": "Signed in with ChatGPT",
   "signed_out": "Signed out",
+  "shown_once_back": "Its accounts will show here once it’s back. It connects by itself.",
   "title": "Agents",
   "version": "version {{version}}",
   "version_breaks": "version {{version}}. {{what}}",
-  "version_not_tried": "version {{version}}, not tried with simpleharness yet"
+  "version_not_tried": "version {{version}}, not tried with simpleharness yet",
+  "installing": "Installing…",
+  "updating": "Updating…",
+  "there": {
+    "command": "Command",
+    "failed": "{{agent}} could not be installed on {{computer}}.",
+    "goes_on": "This can take a few minutes. It goes on if you close this.",
+    "install": "Install {{agent}} on {{computer}}?",
+    "install_note": "This runs on {{computer}}, in {{shell}}. It is the command that {{maker}} gives. When it is done, sign in to {{agent}} here.",
+    "installs_on": "Install on {{computer}}",
+    "is_late": "The command was stopped on {{computer}}, for it did not end within 15 minutes.",
+    "printed": "What the command has said",
+    "update": "Update {{agent}} on {{computer}}?",
+    "update_note": "This runs on {{computer}}, in {{shell}}. It is the command that {{maker}} gives.",
+    "updates_on": "Update on {{computer}}"
+  }
 }

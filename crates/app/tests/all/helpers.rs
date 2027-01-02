@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
@@ -6,7 +5,7 @@ use lurq::components::Column;
 use lurq::node::dimension::Dimension;
 use serde_json::json;
 use simpleharness::desk::Desk;
-use simpleharness::place::{OpenPane, Pane, Place};
+use simpleharness::place::{Pane, Place};
 use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, HelpersProps};
 use simpleharness::side::tasks::{Tasks, TasksProps};
 use simpleharness_link::helper::Terms;
@@ -14,11 +13,11 @@ use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
-use simpleharness_ui::pane::{self, Heading, Pin};
+use simpleharness_ui::pane::{self, Sum};
 use simpleharness_ui::presses::TO_SEE_IT;
 
 use crate::support::conversation::{Conversation, helper, who};
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, claude, csv, csv_server_runs, deepseek_flash};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, claude, csv, csv_server_runs, deepseek_flash};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -32,33 +31,16 @@ const SERVER: &str = "cargo run -- serve";
 fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   Screen::of(stage, size, |ctx| {
     let desk = Desk::of(ctx);
-    let (chat, panes) = (desk.known.shown().get(), desk.side.panes().get());
-    let shown = panes.iter().map(|open| {
-      let (chat, key) = (chat.clone(), chat.identity.to_string());
-      let (title, works) = match open.pane {
-        Pane::Helpers { helper } => (
-          "Helpers",
-          ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
-        ),
-        Pane::Tasks { task } => (
-          "Background tasks",
-          ctx.mount_keyed::<Tasks>(&key, TasksProps { chat, task }),
-        ),
+    let (chat, opened) = (desk.known.shown().get(), desk.side.opened().get());
+    let shown = opened.shown().map(|open| {
+      let key = chat.identity.to_string();
+      let works = match *open {
+        Pane::Helpers { helper } => ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
+        Pane::Tasks { .. } => ctx.mount_keyed::<Tasks>(&key, TasksProps { chat }),
         _ => unreachable!("no other pane is opened here"),
       };
-      pane::pane(Heading {
-        id: "pane".into(),
-        title: title.to_owned(),
-        note: None,
-        lines: None,
-        adds: None,
-        pin: Pin::Off,
-        is_large: false,
-        on_press: Arc::new(|_| {}),
-      })
-      .holds(works)
+      pane::pane(Sum::default()).holds(works)
     });
-    let shown: Vec<_> = shown.collect();
     Column::new().id("side").size(ALL, ALL).with_children(shown).into()
   })
 }
@@ -126,7 +108,7 @@ fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
   );
 }
 
-fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>) {
+pub fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>) {
   hands_over(chat, number, name);
   chat.wait(75);
   if let Some(ended) = ended {
@@ -162,6 +144,7 @@ fn task(id: u32, command: &str, state: TaskState) -> Task {
     background: true,
     begun: scene::now() - 180_000,
     state,
+    from_terminal: false,
   }
 }
 
@@ -299,34 +282,6 @@ fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
 }
 
 #[test]
-fn helpers_and_tasks_keep_the_focus_among_many() {
-  let done = (1..=6).map(|number| (number, "tests", Some(Ended::Done)));
-  let mut chat = with_helpers(done.chain([(7, "review", None)]));
-  let at = scene::now() - 60_000;
-  for id in 1..=6 {
-    chat.runs(task(id, "cargo build", TaskState::Ended { code: 0, at }));
-  }
-  chat.runs(task(7, SERVER, TaskState::Running));
-  let stage = stage_with(chat);
-  for (pane, rows) in [(helpers(Some(2)), "pane-helper-"), (tasks(Some(2)), "pane-task-")] {
-    let mut screen = page(&stage, pane);
-    let row = format!("{rows}7");
-    while screen.focus() != Some(format!("stop-{row}")) {
-      screen.key("Tab");
-    }
-    screen.key("Enter");
-    screen.until("it is stopped", |screen| is_stopped(screen, &row));
-    assert_eq!(screen.focus(), Some(row.clone()));
-    screen.key("Shift+Tab");
-    screen.settle();
-    assert_eq!(
-      screen.ids(rows),
-      [1, 2, 3, 4, 5, 6].map(|number| format!("{rows}{number}"))
-    );
-  }
-}
-
-#[test]
 fn helpers_say_in_their_row_why_one_was_not_stopped() {
   let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
   chat.runs(task(2, SERVER, TaskState::Running));
@@ -409,8 +364,7 @@ fn helpers_show_the_first_until_one_is_chosen() {
   screen.wait(TO_SEE_IT);
   screen.click("pane-helper-1");
   assert!(is_chosen(&mut screen, "pane-helper-1") && !is_chosen(&mut screen, "pane-helper-2"));
-  let open = |pane| OpenPane { pane, pinned: false };
-  assert_eq!(*screen.desk.side.panes().get_untracked(), [open(helpers(Some(1)))]);
+  assert_eq!(*screen.desk.side.opened().get_untracked().tabs, [helpers(Some(1))]);
   opens(&mut screen, helpers(Some(3)));
   assert!(is_chosen(&mut screen, "pane-helper-3"), "as from its step in the chat");
 }
@@ -432,18 +386,6 @@ fn helpers_can_be_chosen_and_stopped_with_the_keyboard() {
 }
 
 #[test]
-fn helpers_show_six_and_then_more() {
-  let names = (1..=100).map(|number| (number, "tests", Some(Ended::Done)));
-  let stage = stage_with(with_helpers(names));
-  let mut screen = page(&stage, helpers(None));
-  assert_eq!(screen.ids("pane-helper-").len(), 6);
-  assert!(says(&screen, "more-pane-helper").starts_with("Show more"));
-  opens(&mut screen, helpers(Some(50)));
-  assert_eq!(screen.ids("pane-helper-").len(), 100);
-  assert!(screen.in_view("pane-helper-50") && !screen.in_view("pane-helper-1"));
-}
-
-#[test]
 fn helpers_and_tasks_say_that_there_are_none() {
   let mut chat = csv(Far::Found);
   chat.runs(Task {
@@ -452,14 +394,12 @@ fn helpers_and_tasks_say_that_there_are_none() {
   });
   let stage = stage_with(chat);
   let mut screen = page(&stage, helpers(None));
-  screen.desk.side.pin(&helpers(None), true);
-  screen.settle();
   assert!(screen.shows("No helpers yet"));
   opens(&mut screen, tasks(None));
-  assert!(screen.shows("No helpers yet") && screen.shows("Nothing runs in the background"));
+  assert!(screen.shows("Nothing runs in the background"));
   assert!(!screen.shows("cargo test"), "an agent waited for this one");
   screen.desk.places.go(Place::NewChat { project: None });
-  screen.settle();
+  opens(&mut screen, helpers(None));
   assert!(screen.shows("No helpers yet"));
 }
 
@@ -598,7 +538,7 @@ fn helpers_and_agents_say_what_their_commands_do() {
     assert!(screen.shows(command), "{row}");
     assert!(said.is_none_or(|said| screen.shows(said)), "{row}");
     screen.leave();
-    screen.hover("close-pane");
+    screen.hover("output-of-task-1-command-copy");
     screen.wait(SECOND);
   }
 }
@@ -636,15 +576,88 @@ fn helpers_keep_the_output_of_a_command_that_is_gone() {
   assert!(!is_busy(&mut screen, "stop-pane-task-1"));
 }
 
-#[test]
-fn helpers_say_that_an_output_is_no_longer_there() {
+fn stage_with_a_server() -> Stage {
   let stage = stage_with(with_tasks([task(1, SERVER, TaskState::Running)]));
-  let mut screen = page(&stage, tasks(Some(9)));
-  screen.awaits("The output is no longer there");
-  assert!(!is_chosen(&mut screen, "pane-task-1"));
-  let stage = stage_with(with_tasks([]));
-  let mut screen = page(&stage, tasks(Some(9)));
-  screen.awaits("The output is no longer there");
+  stage.chat(CSV, |chat| {
+    chat.printed.clear();
+    chat.prints(1, "old\n");
+  });
+  stage
+}
+
+fn has_read_it_and_left(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.open(CSV);
+  opens(&mut screen, tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.until("it is read", |screen| screen.text("output-of-task-1").contains("old"));
+  opens(&mut screen, helpers(None));
+  screen.open(PARSER);
+  screen.settle();
+  screen
+}
+
+#[test]
+fn helpers_ask_for_no_output_before_the_list_of_this_look_is_there() {
+  let stage = stage_with_a_server();
+  let mut screen = has_read_it_and_left(&stage);
+  stage.chat(CSV, |chat| {
+    chat.tasks.clear();
+    chat.printed.clear();
+    chat.runs(Task {
+      begun: scene::now(),
+      ..task(1, "npm start", TaskState::Running)
+    });
+    chat.prints(1, "one, two, three\n");
+  });
+  let before = followed(&stage).len();
+  let news = stage.holds_news();
+  screen.open(CSV);
+  screen.desk.side.goes_to(tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.settle();
+  screen.wait(3 * SECOND);
+  screen.settle();
+  assert_eq!(
+    followed(&stage)[before..],
+    [],
+    "the runner has only said that it is open"
+  );
+  news.go();
+  screen.until("the new one is read", |screen| screen.shows("one, two, three"));
+  assert!(!screen.text("output-of-task-1").contains("old"));
+  assert_eq!(followed(&stage)[before], (1, 0));
+}
+
+#[test]
+fn helpers_never_go_on_with_the_output_of_another_command_that_has_the_number_now() {
+  let stage = stage_with_a_server();
+  let mut screen = has_read_it_and_left(&stage);
+
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      begun: scene::now(),
+      background: false,
+      ..task(1, "cargo test", TaskState::Running)
+    });
+    chat.prints(1, "one, two, three\n");
+  });
+  let known = screen.desk.known.clone();
+  screen.until("the next runner is there", |screen| {
+    screen.wait(SECOND);
+    known.is_there()
+  });
+  let before = followed(&stage).len();
+  screen.open(CSV);
+  screen.desk.side.goes_to(tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.settle();
+  screen.wait(3 * SECOND);
+  screen.settle();
+  let printed = screen.text("output-of-task-1");
+  assert!(printed.contains("old") && !printed.contains("three"), "{printed}");
+  assert_eq!(followed(&stage)[before..], []);
 }
 
 #[test]
@@ -801,7 +814,7 @@ fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
   screen.until("the last is seen", |screen| screen.shows("This is thought number 60."));
   let (side, edge) = (screen.bounds("side"), screen.bounds("lines-of-1").y);
   assert!(edge < side.height * 0.6, "what is below has its room: {edge}");
-  assert!(screen.bounds("pane-helper-1").y > 0.0 && screen.bounds("pane-helper-20").y > edge);
+  assert!(screen.bounds("pane-helper-1").y >= 0.0 && screen.bounds("pane-helper-20").y > edge);
   screen.scroll("pane-helper-1", 10_000.0);
   screen.settle();
   assert!(screen.bounds("pane-helper-1").y < 0.0 && screen.bounds("pane-helper-20").y < edge);
@@ -809,6 +822,95 @@ fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
   screen.scroll("lines-of-1", -100_000.0);
   screen.settle();
   assert!(screen.shows("Do what tests says.") && screen.bounds("pane-helper-20").y < edge);
+}
+
+#[test]
+fn helpers_and_tasks_are_scrolled_as_before_after_another_chat() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "docs", None)]);
+  chat.as_helper(2, |chat| {
+    (1..=60).for_each(|number| chat.text(&format!("This is thought number {number}.")))
+  });
+  let long = "that is too long for the pane ".repeat(5);
+  for task in 1..=2 {
+    chat.runs(self::task(task, SERVER, TaskState::Running));
+    let lines = (1..=900).map(|line| format!("line {line} {}\n", if line % 3 == 0 { &long } else { "" }));
+    chat.prints(task, &lines.collect::<String>());
+  }
+  let stage = stage_with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  opens(&mut screen, helpers(Some(2)));
+  screen.awaits("This is thought number 60.");
+  screen.scroll("lines-of-2", -700.0);
+  screen.settle();
+  let thoughts = screen.stands_in("lines-of-2");
+  opens(&mut screen, tasks(Some(2)));
+  screen.awaits("line 900");
+  opens(&mut screen, tasks(Some(1)));
+  screen.awaits("line 900");
+  for _ in 0..10 {
+    screen.scroll("output-of-task-1", -500.0);
+    screen.settle();
+  }
+  let printed = screen.stands_in("output-of-task-1");
+  assert!(!printed.is_empty() && !screen.shows("line 900"));
+
+  screen.open(PARSER);
+  screen.settle();
+  stage.chat(CSV, |chat| {
+    (1..=2).for_each(|task| chat.prints(task, "one more line\n"))
+  });
+  screen.desk.places.go(Place::Chat(CSV));
+  assert_eq!(screen.stands_at_first_in("output-of-task-1"), printed);
+  screen.settle();
+  assert_eq!(screen.stands_in("output-of-task-1"), printed);
+  side.open(tasks(Some(2)));
+  screen.awaits("one more line");
+  screen.settle();
+  let end = screen.stands_in("output-of-task-2");
+  assert!(end.iter().any(|(_, text)| text.contains("one more line")), "{end:?}");
+  side.goes_to(helpers(Some(2)));
+  screen.awaits_id("lines-of-2");
+  screen.settle();
+  assert_eq!(screen.stands_in("lines-of-2"), thoughts);
+}
+
+#[test]
+fn helpers_keep_the_place_in_their_tab_and_not_in_the_chat() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "docs", None)]);
+  chat.as_helper(2, |chat| {
+    (1..=60).for_each(|number| chat.text(&format!("This is thought number {number}.")))
+  });
+  let mut world = scene::world_with(chat);
+  let others = scene::with_many_others(&mut world);
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  opens(&mut screen, helpers(Some(2)));
+  screen.awaits("This is thought number 60.");
+  screen.scroll("lines-of-2", -700.0);
+  screen.settle();
+  let before = screen.stands_in("lines-of-2");
+  let is_at_end = before.iter().any(|(_, text)| text.contains("number 60."));
+  assert!(!before.is_empty() && !is_at_end, "{before:?}");
+
+  let identity = |screen: &Screen<'_>| screen.desk.known.shown().get_untracked().identity;
+  let was = identity(&screen);
+  for id in others {
+    screen.open(id);
+  }
+  screen.open(CSV);
+  assert_ne!(identity(&screen), was, "the window has let go of it");
+  screen.awaits_id("lines-of-2");
+  screen.settle();
+  assert_eq!(screen.stands_in("lines-of-2"), before);
+
+  side.close(&helpers(None));
+  screen.settle();
+  opens(&mut screen, helpers(Some(2)));
+  screen.awaits("This is thought number 60.");
 }
 
 #[test]

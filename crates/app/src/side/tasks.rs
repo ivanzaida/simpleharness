@@ -1,9 +1,12 @@
+pub mod shown;
+
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Ref};
+use lurq::core::{Memo, Ref, Signal};
+use lurq::layout::layout_kind::ScrollState;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
@@ -13,26 +16,31 @@ use simpleharness_link::task;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::scroll;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
 use simpleharness_ui::sent;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::step::State;
+use simpleharness_ui::terminal::AboveTask;
 use simpleharness_ui::theme::Space;
 
-use super::details::work::{of_task, place};
-use super::stops::{Rows, Stops, Work, asks, chosen};
+use self::shown::{Listed, Shown, Which, decide};
+use super::details::work::{of_task, place, with_you};
+use super::stops::{Rows, Stops, Work, asks};
 use crate::desk::Desk;
+use crate::known::connection::last_seen;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
-use crate::printed::Following;
+use crate::printed::{Following, ReadSoFar};
 
+const READ: &str = "read";
 const ALL: Dimension = Dimension::Pct(100.0);
 const MOST_OF_COMMAND: Dimension = Dimension::Px(240.0);
 
 #[derive(Clone, PartialEq)]
 pub struct TasksProps {
   pub chat: OpenChat,
-  pub task: Option<u32>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -40,16 +48,14 @@ struct Row {
   task: Task,
   who: Who,
   begun: u64,
-  has_shell: bool,
+  shows_its_command: bool,
+  can_go_to_terminal: bool,
 }
 
 pub struct Tasks {
   desk: Desk,
   rows: Memo<Rows<Row>>,
-  first: Ref<Option<u32>>,
-  /// A runner that has begun anew counts from 1 again, so the number alone does not tell whose output it is. It stays when
-  /// the task is gone, and with it what is printed.
-  follows: Ref<Option<(u32, u64)>>,
+  shown: Signal<Shown>,
   on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
 }
 
@@ -59,9 +65,32 @@ impl Component for Tasks {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<TasksProps>().chat.clone());
     let rows = {
-      let (tasks, stops) = (chat.tasks.clone(), Stops::of(&chat));
-      ctx.memo(move || stops.with(|stops| tasks.with(|tasks| rows(tasks, stops))))
+      let (tasks, stops, known) = (chat.tasks.clone(), Stops::of(&chat), desk.known.clone());
+      ctx.memo(move || {
+        let last_seen = last_seen(&known);
+        stops.with(|stops| tasks.with(|tasks| rows(tasks, stops, last_seen)))
+      })
     };
+    let shown = Signal::new(Shown::NotReadYet);
+    {
+      let (kept, side, rows, here) = (Kept::of(ctx), desk.side.clone(), rows.clone(), chat.clone());
+      ctx.provide(kept.clone());
+      let (before, shown) = (kept.get("before", || Ref::new(None)), shown.clone());
+      // No memo, for a choice that is not kept any more is taken back, and what is listed can change twice before a render.
+      ctx.on_effect(move || {
+        let listed: Vec<_> = rows.with(|rows| rows.shown.iter().map(Row::listed).collect());
+        let is_read = here.opening.get() == Opening::There;
+        let Some(chosen) = side.task_chosen_in(here.here()) else {
+          return;
+        };
+        let now = decide(&listed, is_read, chosen, before.get(), |task| has_output(&kept, task));
+        before.set(now.before);
+        set(&shown, now.shown);
+        if let Some(lost) = chosen.filter(|_| now.forgets_the_choice) {
+          side.forgets_the_task(here.here(), lost);
+        }
+      });
+    }
     let on_press = {
       let desk = desk.clone();
       move |picked| match picked {
@@ -70,7 +99,7 @@ impl Component for Tasks {
           let tasks = chat.tasks.get_untracked();
           if let Some(task) = tasks.iter().find(|task| task.id == id) {
             let ask = |chat| Ask::StopTask { chat, task: id };
-            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task)), ask);
+            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task, None)), ask);
           }
         }
       }
@@ -78,40 +107,41 @@ impl Component for Tasks {
     Self {
       desk,
       rows,
-      first: ctx.create_ref(None),
-      follows: ctx.create_ref(None),
+      shown,
       on_press: Arc::new(on_press),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let TasksProps { chat, task } = ctx.props::<TasksProps>().clone();
+    let chat = ctx.props::<TasksProps>().chat.clone();
     let words = Words::of(ctx);
-    let (rows, is_read) = (self.rows.get(), chat.opening.get() == Opening::There);
-    let chosen = chosen(&self.first, task, rows.shown.first().map(|row| row.task.id));
-    let Some((task, chat)) = chosen.zip(chat.number.get()) else {
-      return match is_read {
-        true => nothing(&words.t("helpers.no_tasks")),
-        false => Column::new().into(),
+    let (rows, shown) = (self.rows.get(), self.shown.get());
+    let (Shown::Row(which) | Shown::Output(which)) = shown else {
+      return match shown {
+        Shown::Nothing => nothing(&words.t("helpers.no_tasks")),
+        _ => Column::new().into(),
       };
     };
-    let now = rows.shown.iter().find(|row| row.task.id == task);
-    let now = now.map(|row| (task, row.begun));
-    let before = || self.follows.get().filter(|(id, _)| *id == task);
-    let Some(follows) = now.or_else(before).or(is_read.then_some((task, 0))) else {
+    let Some(number) = chat.number.get() else {
       return Column::new().into();
     };
-    self.follows.set(Some(follows));
     let label = words.t("helpers.output");
-    let shown = rows.shown.iter().find(|row| row.task.id == task);
-    let command = shown.filter(|row| row.has_shell).map(|row| row.task.command.clone());
+    let row = match shown {
+      Shown::Row(which) => rows.shown.iter().find(|row| row.which() == which),
+      _ => None,
+    };
+    let command = row
+      .filter(|row| row.shows_its_command)
+      .map(|row| row.task.command.clone());
     let props = OutputProps {
       chat,
-      task,
+      number,
+      which,
       label,
       command,
+      can_go_to_terminal: row.is_some_and(|row| row.can_go_to_terminal) && !self.desk.known.is_away(),
     };
-    let below = ctx.mount_keyed::<OutputOfTask>(&format!("{}-{}", follows.0, follows.1), props);
+    let below = ctx.mount_keyed::<OutputOfTask>(&format!("{}-{}", which.number, which.begun), props);
     if rows.shown.is_empty() {
       return below;
     }
@@ -119,7 +149,7 @@ impl Component for Tasks {
       id: "pane-task".into(),
       label: words.t("helpers.commands"),
       items: rows.shown.iter().map(|row| row.says(&words)).collect(),
-      chosen: Some(task),
+      chosen: row.map(|row| row.task.id),
       is_whole: false,
       on_press: self.on_press.clone(),
     };
@@ -130,9 +160,18 @@ impl Component for Tasks {
   }
 }
 
-fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
+fn has_output(kept: &Kept, task: Which) -> bool {
+  let read = of_output(kept, task).find::<ReadSoFar>(READ);
+  read.is_some_and(|read| read.has_something())
+}
+
+fn of_output(kept: &Kept, Which { number, begun }: Which) -> Kept {
+  kept.within(&format!("{number}-{begun}"))
+}
+
+fn rows(tasks: &[Arc<task::Task>], stops: &Stops, last_seen: Option<u64>) -> Rows<Row> {
   let in_background = tasks.iter().filter(|task| task.background);
-  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops)).collect();
+  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops, last_seen)).collect();
   rows.sort_by_key(|row| place(row.task.state));
   let refused = rows.iter().filter_map(|Row { task, .. }| {
     let why = stops.refused(Work::StopTask(task.id), runs_since(task))?;
@@ -147,17 +186,19 @@ fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
 fn runs_since(task: &Task) -> Option<u64> {
   match task.state {
     State::Running { since } => Some(since),
-    State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
+    State::LastSeen { .. } | State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
   }
 }
 
 impl Row {
-  fn of(task: &task::Task, stops: &Stops) -> Self {
-    let shown = of_task(task);
+  fn of(task: &task::Task, stops: &Stops, last_seen: Option<u64>) -> Self {
+    let shown = of_task(task, last_seen);
     Self {
       who: task.who.clone(),
       begun: task.begun,
-      has_shell: !task.shell.is_empty(),
+      // What came from the terminal has printed it.
+      shows_its_command: !task.shell.is_empty() && !task.from_terminal,
+      can_go_to_terminal: task.can_go_to_terminal(),
       task: Task {
         is_stopping: stops.is_on_its_way(Work::StopTask(task.id), runs_since(&shown)),
         ..shown
@@ -165,8 +206,22 @@ impl Row {
     }
   }
 
+  fn which(&self) -> Which {
+    Which {
+      number: self.task.id,
+      begun: self.begun,
+    }
+  }
+
+  fn listed(&self) -> Listed {
+    Listed {
+      which: self.which(),
+      can_go_to_terminal: self.can_go_to_terminal,
+    }
+  }
+
   fn says(&self, words: &Words) -> Task {
-    let task = self.task.clone();
+    let task = with_you(words, self.task.clone());
     Task {
       agent: words.asked_by(&self.who).unwrap_or(task.agent),
       ..task
@@ -176,41 +231,57 @@ impl Row {
 
 #[derive(Clone, PartialEq)]
 struct OutputProps {
-  chat: ChatId,
-  task: u32,
+  chat: OpenChat,
+  number: ChatId,
+  which: Which,
   label: Arc<str>,
   command: Option<Arc<str>>,
+  can_go_to_terminal: bool,
 }
 
 struct OutputOfTask {
   following: Following,
+  scroll_of_command: ScrollState,
+  brings_back: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for OutputOfTask {
   type Props = OutputProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OutputProps { chat, task, .. }) = (Desk::of(ctx), ctx.props::<OutputProps>().clone());
+    let desk = Desk::of(ctx);
+    let OutputProps {
+      chat, number, which, ..
+    } = ctx.props::<OutputProps>().clone();
+    let kept = of_output(&Kept::of(ctx), which);
+    ctx.provide(kept.clone());
     Self {
-      following: Following::begin(&desk, chat, task),
+      following: Following::goes_on(&desk, &chat, number, which, kept.get(READ, ReadSoFar::default)),
+      scroll_of_command: kept.get("command", ScrollState::new),
+      brings_back: Arc::new(move || desk.terminals.brings_back(&chat, which.number)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let OutputProps {
-      task, label, command, ..
+      which,
+      label,
+      command,
+      can_go_to_terminal,
+      ..
     } = ctx.props::<OutputProps>().clone();
-    let id = format!("output-of-task-{task}");
+    let id = format!("output-of-task-{}", which.number);
     let command = command.map(|command| {
       let command = Column::new()
         .width(ALL)
         .padding_horizontal(Space::Lg)
         .padding_top(Space::Md)
         .child(sent::command(&format!("{id}-command"), &command));
-      Column::new()
-        .width(ALL)
-        .flex_shrink(0.0)
-        .child(scroll(command).max_height(MOST_OF_COMMAND))
+      Column::new().width(ALL).flex_shrink(0.0).child(
+        scroll(command)
+          .max_height(MOST_OF_COMMAND)
+          .scroll_state(self.scroll_of_command.clone()),
+      )
     });
     let output = Output {
       id: id.into(),
@@ -220,6 +291,15 @@ impl Component for OutputOfTask {
       stands: Stands::InPane,
     };
     let output = Column::new().width(ALL).flex(1.0).min_height(0.0).child(output);
-    Column::new().size(ALL, ALL).with_children(command).child(output)
+    let above = can_go_to_terminal.then(|| {
+      Element::from(AboveTask {
+        on_press: self.brings_back.clone(),
+      })
+    });
+    Column::new()
+      .size(ALL, ALL)
+      .with_children(above)
+      .with_children(command)
+      .child(output)
   }
 }
