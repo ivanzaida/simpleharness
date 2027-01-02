@@ -617,7 +617,7 @@ fn under_box_switches_servers_on_and_off() {
     says(&screen, "switch-server-Playwright"),
     format!("P Playwright · {tools}")
   );
-  assert_eq!(says(&screen, "under-box-tools"), format!("{} tools on", 56 + tools));
+  assert_eq!(says(&screen, "under-box-tools"), format!("{} tools on", 58 + tools));
 
   for _ in 0..2 {
     let was = is_checked(&mut screen, "switch-server-GitHub");
@@ -1242,7 +1242,7 @@ fn under_box_switches_servers_of_a_chat_before_it_begins() {
   stage.change(|world| world.connects("Playwright"));
   screen.settle();
   let tools = stage.world(|world| world.tools["Playwright"].len());
-  let own = format!("{} tools on", 38 + tools);
+  let own = format!("{} tools on", 40 + tools);
   assert_eq!(says(&screen, "under-box-tools"), own);
 
   screen.open(CSV);
