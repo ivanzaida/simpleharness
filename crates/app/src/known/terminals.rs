@@ -51,7 +51,6 @@ impl Terminals {
     &self.times_told_anew
   }
 
-  /// What runs in the one of this chat, as the runner counts it.
   pub fn running(&self, chat: ChatId) -> u32 {
     self
       .all

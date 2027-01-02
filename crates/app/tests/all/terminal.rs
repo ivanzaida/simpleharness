@@ -124,6 +124,7 @@ fn terminal_opens_from_the_plus_and_from_the_empty_pane_and_has_one_tab() {
   assert_eq!(shown(&screen), Some(Pane::Terminal));
   assert_eq!(screen.focus().as_deref(), Some(SCREEN));
   assert!(screen.shows(FERRY_TIMES));
+  screen.picture("terminal-tab");
   screen.key("l");
   screen.until("it is typed", |_| typed(&stage) == [Input::Typed("l".into())]);
 
@@ -201,6 +202,7 @@ fn terminal_asks_before_it_ends_what_runs() {
   assert_eq!(shown(&screen), Some(Pane::Terminal), "one sees what is asked about");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("terminal-close-to-background"));
+  screen.picture("terminal-closes-while-it-runs");
 
   screen.click("terminal-keep-open");
   screen.settle();
@@ -253,6 +255,7 @@ fn terminal_goes_to_the_background_by_its_button_and_begins_anew() {
   screen.settle();
   assert_eq!(shown(&screen), Some(Pane::Terminal));
   assert_eq!(screen.dot("tab-tasks").as_deref(), Some("New"));
+  screen.picture("terminal-with-a-new-task-behind");
   assert!(is_there(&stage, CSV) && stage.world(|world| world.terminals.in_background()) == 1);
 
   screen.click("tab-tasks");
@@ -281,6 +284,7 @@ fn terminal_goes_to_the_background_by_its_question_and_comes_back() {
   let says = |id: &str| screen.text(&format!("pane-task-{id}"));
   assert!(says("3").contains(SERVER) && says("3").contains("You"), "{ids:?}");
   assert!(says("2").contains("Codex"));
+  screen.picture("terminal-in-background");
 
   screen.click("terminal-of-task-button");
   screen.awaits_id(SCREEN);

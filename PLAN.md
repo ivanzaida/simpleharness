@@ -1174,7 +1174,8 @@ system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `S
   chat. A site can still end a sign-in itself, or give one only until the browser ends.
 - A page has the keyboard only once you have pressed or led it there. What it asks stands in a small box over it, and only the page is
   dimmed; what it opens later by itself, such as a list, it opens only while you are in it. One press anywhere else, and you write there.
-  F6 leads from the message box to the page, to its address and back, or to the terminal and back if that is in front, and Ctrl+Enter in the pane allows nothing in the chat.
+  F6 leads from the message box to the page, to its address and back, or to the terminal and back if that is in front, and Ctrl+Enter in the
+  pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
   tab of its own beside it. A page of a new chat stays as it is, with its sign-ins, when the chat goes into another
   project and when it gets its first message.

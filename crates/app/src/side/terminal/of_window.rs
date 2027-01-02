@@ -25,7 +25,6 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// Until the tab was there once nobody knows how much room it has.
 const USUAL: Size = Size { columns: 80, rows: 24 };
 
-/// The runner has the terminals. Here is what the window adds: their tabs, how far each was scrolled, and who has the keyboard.
 #[derive(Clone)]
 pub struct Terminals(Arc<Inner>);
 
@@ -46,6 +45,8 @@ pub struct OfChat {
   screen: Signal<Screen>,
   refused: Signal<Option<Told>>,
   closing: Signal<Option<Runs>>,
+  /// The answer that something runs can be here before the news of it, and what was told earlier says nothing against it.
+  has_told_that_it_runs: AtomicBool,
   size: Mutex<Option<Size>>,
   tab: Mutex<Tab>,
   is_starting: AtomicBool,
@@ -94,6 +95,7 @@ impl OfChat {
       screen: Signal::new(Screen::default()),
       refused: Signal::new(None),
       closing: Signal::new(None),
+      has_told_that_it_runs: AtomicBool::new(false),
       size: Mutex::default(),
       tab: Mutex::default(),
       is_starting: AtomicBool::new(false),
@@ -111,12 +113,10 @@ impl OfChat {
     &self.screen
   }
 
-  /// Why the runner has not even tried to start one.
   pub fn refused(&self) -> &Signal<Option<Told>> {
     &self.refused
   }
 
-  /// What runs in the one about which the person is asked whether it closes.
   pub fn closing(&self) -> &Signal<Option<Runs>> {
     &self.closing
   }
@@ -251,7 +251,6 @@ impl Terminals {
       .with_untracked(|all| all.get(&number).cloned())
   }
 
-  /// The tab comes to the front with the same press.
   pub fn opens(&self, chat: &OpenChat) {
     let own = self.of(chat);
     own.opens_a_tab();
@@ -353,7 +352,6 @@ impl Terminals {
     });
   }
 
-  /// Ends it, and first asks the person if something runs in it.
   pub fn closes(&self, chat: &OpenChat) {
     self.ends(&self.of(chat), false);
   }
@@ -421,11 +419,11 @@ impl Terminals {
   fn asks_before(&self, own: &OfChat, runs: Runs) {
     if self.0.side.is_of(own.chat.here()) {
       self.0.side.goes_to(Pane::Terminal);
+      own.has_told_that_it_runs.store(false, Ordering::Relaxed);
       own.closing.set(Some(runs));
     }
   }
 
-  /// In its place comes the task that it has become.
   fn goes_by_a_press(&self, own: &OfChat, task: Option<u32>) {
     if self.has_the_keys(&own.chat) {
       self.0.keys.have_lost_what_they_were_for();
@@ -484,7 +482,11 @@ impl Terminals {
     };
     if own.closing.with_untracked(Option::is_some) {
       match &there.shell {
-        Shell::Works(runs) if *runs != Runs::Nothing => set(&own.closing, Some(runs.clone())),
+        Shell::Works(runs) if *runs != Runs::Nothing => {
+          own.has_told_that_it_runs.store(true, Ordering::Relaxed);
+          set(&own.closing, Some(runs.clone()));
+        }
+        Shell::Works(_) if !own.has_told_that_it_runs.load(Ordering::Relaxed) => {}
         _ => {
           let had_the_keys = self.has_the_keys(&own.chat);
           if had_the_keys {
