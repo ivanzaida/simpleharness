@@ -600,8 +600,10 @@ fn terminal_task_ends_with_its_program_and_has_all_of_its_output() {
     assert!(stopped.contains("Ask them to stop it"), "{stopped}");
 
     stage.kill(started(stage, 1).await);
+    // A Mac tells the code of a program only to its starter.
+    let ended_with = i32::from(cfg!(windows));
     set
-      .until_tasks(|tasks| matches!(tasks[0].state, TaskState::Ended { code: 1, .. }))
+      .until_tasks(|tasks| matches!(tasks[0].state, TaskState::Ended { code, .. } if code == ended_with))
       .await;
     stage.ended(started(stage, 0).await).await;
     let output = set.output(task, "nothing of this").await;
@@ -783,6 +785,66 @@ fn terminal_is_told_only_if_each_secret_in_it_can_be_hidden() {
 }
 
 #[test]
+fn terminal_in_the_background_is_told_only_if_each_secret_in_it_can_be_hidden() {
+  let keys = Arc::new(MemoryKeys::default());
+  with_shell_and(keys.clone(), async |near, _| {
+    let looks = || {
+      [
+        Say::call("task_output", json!({"task": 1})),
+        Say::call("list_tasks", json!({})),
+        Say::text("Done."),
+      ]
+    };
+    let mut set = Set::up(near, [looks(), looks(), looks()].concat()).await;
+    let folder = Path::new(&set.project).file_name().unwrap().to_str().unwrap();
+    let folder = folder.to_owned();
+    set.has_secret(&folder).await;
+    keys.lock(true);
+    let id = set.opens().await.id;
+    set.types(id, &format!("say in {folder}\r")).await;
+    set.types(id, "start waits\r").await;
+    set.says(id, "waits is here").await;
+    set.until_runs().await;
+    let task = set.to_background(id, true).await;
+    set.output(task, "waits is here").await;
+    set.turn(1).await;
+    let [read, listed] = &set.answers()[..] else { panic!() };
+    assert!(
+      read.failed && read.text.contains("cannot be read now") && read.text.contains("it is locked"),
+      "{read:?}"
+    );
+    assert!(
+      !listed.failed && listed.text.contains("Task 1 is running") && listed.text.contains("cannot be told now"),
+      "{listed:?}"
+    );
+    for answer in [read, listed] {
+      assert!(!answer.text.contains(&folder), "{answer:?}");
+    }
+
+    keys.lock(false);
+    set.turn(2).await;
+    let [read, listed] = &set.answers()[2..] else { panic!() };
+    assert!(
+      read.text.contains("in [hidden]") && !read.text.contains(&folder),
+      "{read:?}"
+    );
+    assert!(
+      listed.text.contains("[hidden]`, started by the user") && !listed.text.contains(&folder),
+      "{listed:?}"
+    );
+
+    // It stands in the command line, which was taken down before anybody called it a secret.
+    set.has_secret("terminal_helper_that_plays").await;
+    set.turn(3).await;
+    let listed = &set.answers()[5].text;
+    assert!(
+      listed.contains("[hidden]") && !listed.contains("helper_that_plays"),
+      "{listed}"
+    );
+  });
+}
+
+#[test]
 fn terminal_that_came_back_says_as_long_that_an_agent_types() {
   with_shell(async |near, _| {
     let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
@@ -913,7 +975,11 @@ fn terminal_tasks_that_do_not_end_are_all_named_and_keep_their_chat() {
     let [(task, first), (_, second)] = stay[..] else {
       panic!()
     };
-    for (ask, names_both) in [(Ask::StopTask { chat, task }, false), (Ask::Delete(chat), true)] {
+    for (ask, names_both) in [
+      (Ask::StopTask { chat, task }, false),
+      (Ask::Delete(chat), true),
+      (Ask::StopAll, true),
+    ] {
       let why = set.screen.refused(ask).await.told.sentence;
       assert!(why.contains(&format!("({first})")), "{why}");
       assert_eq!(why.contains(&format!("({second})")), names_both, "{why}");
@@ -926,6 +992,8 @@ fn terminal_tasks_that_do_not_end_are_all_named_and_keep_their_chat() {
     set
       .until_tasks(|tasks| tasks.len() == 2 && tasks.iter().all(|task| task.state.is_over()))
       .await;
-    set.screen.done(Ask::Delete(chat)).await;
+    for ask in [Ask::StopAll, Ask::Delete(chat)] {
+      set.screen.done(ask).await;
+    }
   });
 }

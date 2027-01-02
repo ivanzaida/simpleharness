@@ -3,7 +3,12 @@ use super::hands::with_both_hands;
 use super::window::Window;
 
 /// What is printed stands in no line that is typed.
-const WAITS: &str = r#"cmd /c "echo re^ady & pause > nul & echo go^ne""#;
+const WAITS: &str = if cfg!(windows) {
+  r#"cmd /c "echo re^ady & pause > nul & echo go^ne""#
+} else {
+  r#"sh -c 'echo re""ady; read key; echo go""ne'"#
+};
+const END_OF_PROMPT: &str = if cfg!(windows) { ">" } else { "%" };
 
 #[test]
 fn whole_terminal_goes_to_the_background_comes_back_and_ends() {
@@ -72,5 +77,5 @@ fn opens_the_terminal(window: &mut Window) {
   window.desk.side.bring_back();
   window.awaits_id("choice-terminal");
   window.press("choice-terminal");
-  window.awaits_in("terminal-screen", ">");
+  window.awaits_in("terminal-screen", END_OF_PROMPT);
 }

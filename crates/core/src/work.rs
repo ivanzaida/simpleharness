@@ -374,7 +374,7 @@ impl Work {
     })
   }
 
-  async fn stop_everything(&self, window: &Window<Messages>) {
+  async fn stop_everything(&self, window: &Window<Messages>) -> Result<(), Refusal> {
     self.still.begins(self.windows.number(window));
     let stand_still = || {
       self.still.while_it_lasts(|| {
@@ -383,9 +383,10 @@ impl Work {
       })
     };
     stand_still();
-    tokio::join!(self.rooms.stop_all(), self.still.save());
+    let (stopped, ()) = tokio::join!(self.rooms.stop_all(), self.still.save());
     // Who had looked at the clock before this can have let one go in the meantime.
     stand_still();
+    stopped
   }
 
   async fn send_now(&self, door: AtDoor, chat: ChatId, which: Which) -> Result<bool, Refusal> {
@@ -1044,7 +1045,7 @@ impl Work {
 
       Ask::StopAll => {
         self.pictures.stop(None);
-        self.stop_everything(window).await;
+        self.stop_everything(window).await?;
       }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
 

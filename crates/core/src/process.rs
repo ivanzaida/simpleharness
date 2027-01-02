@@ -16,7 +16,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 #[cfg_attr(windows, path = "process/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "process/mac.rs")]
-mod system;
+pub(crate) mod system;
 
 #[cfg(target_os = "macos")]
 pub mod path_of_shell;
@@ -24,8 +24,6 @@ pub mod path_of_shell;
 use system::file_of;
 #[cfg(windows)]
 pub use system::let_children_outlive_this_program;
-#[cfg(windows)]
-pub(crate) use system::outside_our_job;
 pub(crate) use system::{
   allow_to_run, end_as_one, let_others_go_first, limit_this_program, names_a_file, program_at, too_deep,
 };

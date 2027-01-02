@@ -26,6 +26,8 @@ const MOST_KEYS: usize = 50;
 const TAKEN_OVER: &str = "The user has taken over the terminal: no agent can type there until they give it back, whatever they have \
                           allowed before. Do not try it again and do not look for another way. Go on without it, or tell them what \
                           you need.";
+const MOVED: &str = "The user has put what runs there in the background, where no agent can type. Look with `terminal_output` what the chat has \
+                     now before you type anything more.";
 const GONE: &str =
   "Nothing was typed: that terminal is no longer there. Look with `terminal_output` what the chat has now.";
 const ENDED: &str =
@@ -51,6 +53,7 @@ impl NotTyped {
       Self::Ended => return ENDED.into(),
       Self::TakenOver(Reached::Nothing) => return TAKEN_OVER.into(),
       Self::TakenOver(reached) => (reached, TAKEN_OVER),
+      Self::Moved(reached) => (reached, MOVED),
       Self::NotTaken(reached) => (
         reached,
         "The terminal does not take what is typed, maybe because a program there does not read it. Look with `terminal_output` what \
@@ -283,7 +286,7 @@ mod tests {
       let told = NotTyped::TakenOver(reached).told();
       assert!(told.contains(TAKEN_OVER), "{told}");
     }
-    for told in [NotTyped::TakenOver, NotTyped::NotTaken] {
+    for told in [NotTyped::TakenOver, NotTyped::Moved, NotTyped::NotTaken] {
       let told = told(Reached::MaybeAll).told();
       assert!(told.contains("do not type it a second time"), "{told}");
     }

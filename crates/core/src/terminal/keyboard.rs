@@ -1,6 +1,5 @@
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
 use tokio::sync::oneshot;
@@ -11,6 +10,8 @@ pub enum NotTyped {
   Gone,
   Ended,
   TakenOver(Reached),
+  /// To the background, where no agent types.
+  Moved(Reached),
   NotTaken(Reached),
 }
 
@@ -29,10 +30,23 @@ enum Typed {
 
 struct Call {
   codes: Vec<String>,
-  /// How often the person had taken over when it was typed.
-  before: u64,
-  taken_over: Arc<AtomicU64>,
+  /// How it was when it was typed.
+  before: Withdrawn,
+  agents: Arc<Mutex<Agents>>,
   passes: Mutex<Passes>,
+}
+
+/// How often. What an agent has typed before the last time is not typed any more, also once the person lets agents type again.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Withdrawn {
+  taken_over: u64,
+  moved: u64,
+}
+
+#[derive(Default)]
+struct Agents {
+  withdrawn: Withdrawn,
+  is_in_background: bool,
 }
 
 #[derive(Default)]
@@ -50,8 +64,7 @@ pub struct Arrives {
 
 pub(super) struct Keyboard {
   typed: mpsc::Sender<Typed>,
-  /// How often. What an agent has typed before the last time is not typed any more, also once it was given back.
-  taken_over: Arc<AtomicU64>,
+  agents: Arc<Mutex<Agents>>,
 }
 
 pub(super) struct Writes(mpsc::Receiver<Typed>);
@@ -60,7 +73,7 @@ pub(super) fn keyboard() -> (Keyboard, Writes) {
   let (sends, typed) = mpsc::channel();
   let keyboard = Keyboard {
     typed: sends,
-    taken_over: Arc::default(),
+    agents: Arc::default(),
   };
   (keyboard, Writes(typed))
 }
@@ -71,30 +84,47 @@ impl Keyboard {
     let _ = self.typed.send(Typed::Bytes(text.into_bytes()));
   }
 
-  pub fn types_for_agent(&self, codes: Vec<String>) -> Arrives {
+  pub fn types_for_agent(&self, codes: Vec<String>) -> Result<Arrives, NotTyped> {
+    let before = {
+      let agents = locked(&self.agents);
+      if agents.is_in_background {
+        return Err(NotTyped::Moved(Reached::Nothing));
+      }
+      agents.withdrawn
+    };
     let call = Arc::new(Call {
       codes,
-      before: self.taken_over.load(Ordering::SeqCst),
-      taken_over: self.taken_over.clone(),
+      before,
+      agents: self.agents.clone(),
       passes: Mutex::default(),
     });
     let (arrives, arrived) = oneshot::channel();
     let _ = self.typed.send(Typed::ByAgent(call.clone(), arrives));
-    Arrives { call, arrived }
+    Ok(Arrives { call, arrived })
   }
 
   pub fn is_taken_over(&self) {
-    self.taken_over.fetch_add(1, Ordering::SeqCst);
+    locked(&self.agents).withdrawn.taken_over += 1;
+  }
+
+  pub fn goes_to_background(&self) {
+    let mut agents = locked(&self.agents);
+    agents.is_in_background = true;
+    agents.withdrawn.moved += 1;
+  }
+
+  pub fn is_back(&self) {
+    locked(&self.agents).is_in_background = false;
   }
 }
 
 impl Call {
-  fn is_taken_over(&self) -> bool {
-    self.taken_over.load(Ordering::SeqCst) != self.before
+  fn withdrawn(&self) -> Withdrawn {
+    locked(&self.agents).withdrawn
   }
 
   fn passes<T>(&self, does: impl FnOnce(&mut Passes) -> T) -> T {
-    does(&mut self.passes.lock().unwrap_or_else(PoisonError::into_inner))
+    does(&mut locked(&self.passes))
   }
 
   /// Nothing more of it is typed after this.
@@ -108,9 +138,13 @@ impl Call {
       given if given < self.codes.len() => Reached::Beginning,
       _ => Reached::MaybeAll,
     };
-    match self.is_taken_over() {
-      true => NotTyped::TakenOver(reached),
-      false => NotTyped::NotTaken(reached),
+    let now = self.withdrawn();
+    if now.taken_over != self.before.taken_over {
+      NotTyped::TakenOver(reached)
+    } else if now.moved != self.before.moved {
+      NotTyped::Moved(reached)
+    } else {
+      NotTyped::NotTaken(reached)
     }
   }
 
@@ -118,7 +152,7 @@ impl Call {
   fn write(&self, input: &mut impl Write) -> io::Result<Result<(), NotTyped>> {
     for code in &self.codes {
       let may_go = self.passes(|passes| {
-        let may_go = !passes.is_taken_back && !self.is_taken_over();
+        let may_go = !passes.is_taken_back && self.withdrawn() == self.before;
         passes.given += usize::from(may_go);
         may_go
       });
@@ -170,6 +204,10 @@ impl Writes {
       }
     }
   }
+}
+
+fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+  what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -235,7 +273,8 @@ mod tests {
     }
 
     fn agent(&self, text: &str) -> Arrives {
-      self.keyboard.types_for_agent(text.chars().map(String::from).collect())
+      let typed = self.keyboard.types_for_agent(text.chars().map(String::from).collect());
+      typed.ok().unwrap()
     }
 
     /// The next one is waiting after it.
@@ -244,7 +283,6 @@ mod tests {
       self.is_waiting.recv().unwrap();
     }
 
-    /// All that was typed until now.
     fn written(&self) -> String {
       self.keyboard.types("|".into());
       self.takes_one();
@@ -285,9 +323,11 @@ mod tests {
 
   #[tokio::test]
   async fn terminal_that_takes_no_keys_says_what_can_have_reached_it() {
-    for (is_taken_over, told) in [
-      (false, NotTyped::NotTaken as fn(Reached) -> NotTyped),
-      (true, NotTyped::TakenOver),
+    let nothing: fn(&Keyboard) = |_| {};
+    for (happens, told) in [
+      (nothing, NotTyped::NotTaken as fn(Reached) -> NotTyped),
+      (Keyboard::is_taken_over, NotTyped::TakenOver),
+      (Keyboard::goes_to_background, NotTyped::Moved),
     ] {
       for (taken, reached, written) in [
         (None, Reached::Nothing, "-|"),
@@ -300,12 +340,31 @@ mod tests {
         if let Some(taken) = taken {
           (0..=taken).for_each(|_| stalled.takes_one());
         }
-        if is_taken_over {
-          stalled.keyboard.is_taken_over();
-        }
+        happens(&stalled.keyboard);
         assert_eq!(arrives.within(SHORT).await, Err(told(reached)));
         assert_eq!(stalled.written(), written, "{reached:?}");
       }
     }
+  }
+
+  #[tokio::test]
+  async fn terminal_takes_no_key_of_an_agent_to_the_background() {
+    let stalled = Stalled::new();
+    stalled.pastes();
+    let waiting = stalled.agent("no\r");
+    stalled.keyboard.goes_to_background();
+    let refused = stalled.keyboard.types_for_agent(vec!["\r".into()]).err();
+    assert_eq!(refused, Some(NotTyped::Moved(Reached::Nothing)));
+    stalled.keyboard.types("m".into());
+    stalled.keyboard.is_back();
+    // Only what is typed from now on.
+    let again = stalled.agent("!");
+    stalled.takes_one();
+    assert_eq!(waiting.within(LONG).await, Err(NotTyped::Moved(Reached::Nothing)));
+    stalled.takes_one();
+    stalled.goes.send(()).unwrap();
+    assert_eq!(again.within(LONG).await, Ok(()));
+    stalled.pastes();
+    assert_eq!(stalled.written(), "-m!-|");
   }
 }

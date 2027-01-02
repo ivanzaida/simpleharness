@@ -382,6 +382,7 @@ impl Terminals {
       }
     }
     tasks.gives_back(task);
+    comes.is_back();
     self.takes(chat, &project, comes.clone());
     comes.resize(size).await;
     let terminal = self.shown(chat).ok_or_else(fault)?;
@@ -535,7 +536,7 @@ impl Terminals {
         return Err(NotTyped::Ended);
       }
       let changes = live.changes();
-      let arrives = live.presses(strokes);
+      let arrives = live.presses(strokes)?;
       self.agent_types(chat, slot, who.clone());
       (live, changes, arrives)
     };
@@ -615,8 +616,11 @@ impl Terminals {
 }
 
 async fn moves_to(tasks: &Tasks, live: &Arc<Live>, runs: &Runs) -> Result<u32, Refusal> {
-  let task = tasks.takes_in(live.clone(), runs).await;
-  task.map_err(|why| refused(told!("terminal.no_output", why = &why)))
+  live.goes_to_background();
+  tasks.takes_in(live.clone(), runs).await.map_err(|why| {
+    live.is_back();
+    refused(told!("terminal.no_output", why = &why))
+  })
 }
 
 fn opened(terminal: Terminal) -> Answer {
