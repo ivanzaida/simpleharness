@@ -964,6 +964,48 @@ fn transcript_says_that_an_output_went_with_its_runner() {
 }
 
 #[test]
+fn transcript_never_goes_on_with_the_output_of_another_command_that_has_the_number_now() {
+  let mut chat = begun("Check it.");
+  runs(&mut chat, 1, "cargo test");
+  chat.prints(1, "line 1.\n");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let running = step(&mut screen, "cargo test");
+  screen.click(&running);
+  screen.awaits("line 1.");
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Open { .. }));
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      id: 1,
+      call: "another".to_owned(),
+      who: who("Codex"),
+      command: "npm start".to_owned(),
+      shell: "PowerShell".to_owned(),
+      folder: FERRY_TIMES.to_owned(),
+      description: None,
+      background: true,
+      begun: chat.at,
+      state: TaskState::Running,
+      from_terminal: false,
+    });
+    chat.prints(1, "Compiled\nListening on port 80\n");
+  });
+  stage.forget_asked();
+  screen.until("the next runner is asked", |screen| {
+    screen.wait(Duration::from_secs(1));
+    !outputs(&stage).is_empty()
+  });
+  screen.settle();
+  assert!(!screen.shows("port 80"), "{:?}", outputs(&stage));
+  held.go();
+  screen.settle();
+  assert!(!screen.shows("port 80"));
+}
+
+#[test]
 fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
   let mut chat = begun("Start the server.");
   runs(&mut chat, 4, "npm run dev");
@@ -978,7 +1020,8 @@ fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
   let started = step(&mut screen, "Started npm run dev");
   screen.click(&started);
   screen.settle();
-  let is_open = |screen: &Screen<'_>| screen.desk.side.shows(&Pane::Tasks { task: Some(4) });
+  let begun = stage.world(|world| world.chat(CSV).unwrap().tasks[0].begun);
+  let is_open = |screen: &Screen<'_>| screen.desk.side.shows(&Pane::of_task(4, Some(begun)));
   assert!(is_open(&screen), "as long as the runner knows it");
 
   stage.chat(CSV, |chat| chat.tasks.clear());

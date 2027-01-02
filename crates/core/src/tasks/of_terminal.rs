@@ -23,7 +23,7 @@ const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
 impl Tasks {
   /// Whoever calls it has seen to it that the terminal does not end meanwhile. Has to be called inside tokio.
-  pub(crate) async fn takes_in(&self, live: Arc<Live>, runs: &Runs) -> io::Result<u32> {
+  pub(crate) async fn takes_in(&self, live: Arc<Live>, runs: &Runs) -> io::Result<Task> {
     self.0.covers.renew().await;
     let output = Arc::new(Output::new(self.0.covers.clone())?);
     let begins = {
@@ -58,7 +58,7 @@ impl Tasks {
       state: TaskState::Running,
       from_terminal: true,
     };
-    self.0.list.send_modify(|list| list.push(task));
+    self.0.list.send_modify(|list| list.push(task.clone()));
     let stop = CancellationToken::new();
     let keeper = Keeper {
       id,
@@ -83,7 +83,7 @@ impl Tasks {
         _keeper: AbortOnDropHandle::new(tokio::spawn(keeper.keep())),
       },
     );
-    Ok(id)
+    Ok(task)
   }
 
   /// `None` also for a task that did not come from there, and once it is over.

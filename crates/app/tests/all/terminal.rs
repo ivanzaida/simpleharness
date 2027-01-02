@@ -73,6 +73,14 @@ fn change<T>(stage: &Stage, change: impl FnOnce(&mut terminals::Terminals) -> T)
   stage.change(|world| change(&mut world.terminals))
 }
 
+fn task_of(stage: &Stage, number: u32) -> Pane {
+  let begun = stage.world(|world| {
+    let tasks = &world.chat(CSV).unwrap().tasks;
+    tasks.iter().find(|task| task.id == number).map(|task| task.begun)
+  });
+  Pane::of_task(number, Some(begun.expect("it is listed")))
+}
+
 fn something_runs(stage: &Stage) {
   let now = stage.clock.now();
   change(stage, |terminals| terminals.is(CSV, Shell::Works(runs(SERVER, now))));
@@ -300,7 +308,7 @@ fn terminal_goes_to_the_background_by_its_question_and_comes_back() {
   screen.awaits_id("terminal-closing");
   screen.click("terminal-close-to-background");
   screen.until("its tab is gone", |screen| !has_tab(screen));
-  assert_eq!(shown(&screen), Some(Pane::Tasks { task: Some(3) }));
+  assert_eq!(shown(&screen), Some(task_of(&stage, 3)));
   assert!(!is_there(&stage, CSV));
   screen.awaits("48 of 128 rows");
   let ids = screen.ids("pane-task-");
@@ -322,7 +330,7 @@ fn terminal_goes_to_the_background_by_its_question_and_comes_back() {
 fn terminal_that_goes_to_the_background_is_chosen_there_also_if_its_row_comes_later() {
   let stage = stage();
   let mut screen = screen_on(&stage);
-  screen.desk.side.open(Pane::Tasks { task: Some(2) });
+  screen.desk.side.open(task_of(&stage, 2));
   screen.awaits_id("output-of-task-2");
   adds(&mut screen, "terminal");
   screen.awaits_id(SCREEN);
@@ -375,17 +383,17 @@ fn terminal_changes_places_with_a_task_and_a_task_that_is_over_has_no_strip() {
   });
   screen.click("tab-tasks");
   screen.settle();
-  screen.desk.side.open(Pane::Tasks { task: Some(3) });
+  screen.desk.side.open(task_of(&stage, 3));
   goes_to_the_terminal(&stage, &mut screen, SERVER);
   assert_eq!(shown(&screen), Some(Pane::Terminal));
 
   let task = stage.world(|world| world.chat(CSV).unwrap().tasks.last().unwrap().clone());
   assert_eq!(task.command, "vim notes.md");
-  screen.desk.side.open(Pane::Tasks { task: Some(task.id) });
+  screen.desk.side.open(task_of(&stage, task.id));
   screen.awaits_id("terminal-of-task");
   stage.chat(CSV, |chat| chat.is_over(task.id, 0));
   screen.until("the strip is gone", |screen| !screen.is_there("terminal-of-task"));
-  screen.desk.side.open(Pane::Tasks { task: Some(2) });
+  screen.desk.side.open(task_of(&stage, 2));
   screen.settle();
   assert!(!screen.is_there("terminal-of-task"), "an agent has started it");
 }
@@ -446,7 +454,7 @@ fn terminal_that_takes_the_only_task_back_from_another_window_leaves_nothing_of_
   chat.prints(1, "48 of 128 rows\n");
   let stage = Stage::with(world);
   let mut screen = screen_on(&stage);
-  screen.desk.side.open(Pane::Tasks { task: Some(1) });
+  screen.desk.side.open(task_of(&stage, 1));
   screen.awaits("48 of 128 rows");
   let was = screen.desk.known.shown().get_untracked().identity;
   for other in others {
@@ -458,7 +466,7 @@ fn terminal_that_takes_the_only_task_back_from_another_window_leaves_nothing_of_
   assert_ne!(is, was, "the window has let go of it");
   screen.awaits("Nothing runs in the background");
   assert!(!screen.shows("48 of 128 rows"));
-  assert_eq!(shown(&screen), Some(Pane::Tasks { task: None }));
+  assert_eq!(shown(&screen), Some(Pane::TASKS));
 }
 
 #[test]

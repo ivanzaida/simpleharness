@@ -25,6 +25,7 @@ use self::work::{ChangesOfChat, HelpersOfChat, TasksOfChat};
 use crate::desk::Desk;
 use crate::known::{OpenChat, SignInTo};
 use crate::place::{Dialog, Page, Pane, Place};
+use crate::side::tasks::pane_of;
 use crate::story::Key;
 
 #[derive(Clone, PartialEq)]
@@ -158,8 +159,8 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press, at: &ElementR
     Press::Usage => desk.places.go(Place::Settings(Page::Usage)),
     Press::Helpers => opens(Pane::Helpers { helper: None }),
     Press::Helper(number) => opens(Pane::Helpers { helper: Some(number) }),
-    Press::Tasks => opens(Pane::Tasks { task: None }),
-    Press::Task(id) => opens(Pane::Tasks { task: Some(id) }),
+    Press::Tasks => opens(Pane::TASKS),
+    Press::Task(id) => opens(pane_of(chat, id)),
     Press::Held(file) => desk.dialogs.open(Dialog::ReleaseFile { file }),
     Press::Servers => desk.places.go(Place::Settings(Page::Servers)),
     Press::SignIn(name) => Kept::with(chat).helped.signs_in(desk, &name),

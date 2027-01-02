@@ -63,7 +63,7 @@ fn helpers(helper: Option<u32>) -> Pane {
 }
 
 fn tasks(task: Option<u32>) -> Pane {
-  Pane::Tasks { task }
+  Pane::Tasks { task, begun: None }
 }
 
 fn stage_with(chat: Conversation) -> Stage {
@@ -574,6 +574,38 @@ fn helpers_keep_the_output_of_a_command_that_is_gone() {
   screen.awaits("Compiled");
   assert!(!screen.shows("Listening"), "a new runner counts from 1 again");
   assert!(!is_busy(&mut screen, "stop-pane-task-1"));
+}
+
+#[test]
+fn helpers_do_not_take_another_command_for_the_chosen_one_that_had_its_number() {
+  let mut chat = with_tasks([
+    task(1, "cargo doc", TaskState::Running),
+    task(2, SERVER, TaskState::Running),
+  ]);
+  chat.prints(2, "Listening\n");
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, tasks(None));
+  screen.click("pane-task-2");
+  screen.awaits("Listening");
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      begun: scene::now(),
+      ..task(2, "npm start", TaskState::Running)
+    });
+    chat.prints(2, "Compiled by the next one\n");
+  });
+  screen.until("the next runner has told its tasks", |screen| {
+    screen.wait(SECOND);
+    screen.is_there("pane-task-2") && screen.text("pane-task-2").contains("npm start")
+  });
+  screen.settle();
+  assert!(screen.shows("Listening") && !screen.shows("Compiled"));
+  assert!(!is_chosen(&mut screen, "pane-task-2"));
+  screen.wait(TO_SEE_IT);
+  screen.click("pane-task-2");
+  screen.awaits("Compiled");
+  assert!(!screen.shows("Listening") && is_chosen(&mut screen, "pane-task-2"));
 }
 
 fn stage_with_a_server() -> Stage {

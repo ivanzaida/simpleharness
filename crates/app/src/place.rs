@@ -247,6 +247,9 @@ pub enum Pane {
   },
   Tasks {
     task: Option<u32>,
+    /// Of this task, for the next runner gives its number to another one. An older version has not kept it.
+    #[serde(default)]
+    begun: Option<u64>,
   },
   /// Of all pages, each of which has a tab. The runner remembers this, so it says nothing of them.
   Browser,
@@ -254,6 +257,18 @@ pub enum Pane {
 }
 
 impl Pane {
+  pub const TASKS: Self = Self::Tasks {
+    task: None,
+    begun: None,
+  };
+
+  pub fn of_task(number: u32, begun: Option<u64>) -> Self {
+    Self::Tasks {
+      task: Some(number),
+      begun,
+    }
+  }
+
   /// Each file has a tab of its own. Of all others there is one of a kind, whatever is chosen in it.
   pub fn is_like(&self, other: &Self) -> bool {
     match (self, other) {
@@ -297,16 +312,15 @@ impl Tab {
 
   fn chosen_task(&self) -> Option<Choice> {
     match self.pane {
-      Pane::Tasks { task } => task.map(|number| Choice {
+      Pane::Tasks { task, begun } => task.map(|number| Choice {
         number,
+        begun,
         awaits_its_row: self.awaits_its_row,
       }),
       _ => None,
     }
   }
 }
-
-const TASKS: Pane = Pane::Tasks { task: None };
 
 /// Before all that have been in front, which begin with 1.
 const BEHIND: u64 = 0;
@@ -778,16 +792,15 @@ impl Side {
     }
   }
 
-  pub(crate) fn opens_new_task_in(&self, chat: ChatHere, task: u32) {
-    let pane = Pane::Tasks { task: Some(task) };
+  pub(crate) fn opens_new_task_in(&self, chat: ChatHere, pane: Pane) {
     let is_here = self.is_of(chat);
     if is_here {
       self.is_turned_to(&pane);
     }
     // At once, for a choice that neither is listed nor awaits its row is forgotten.
     self.change(|stand| {
-      stand.opens_in(chat, pane);
-      stand.awaits_the_row_of(chat, task);
+      stand.opens_in(chat, pane.clone());
+      stand.awaits_the_row_of(chat, &pane);
     });
     if is_here {
       self.0.asks.update(|asks| *asks += 1);
@@ -798,10 +811,10 @@ impl Side {
     self.change(|stand| stand.closes_in(chat, pane));
   }
 
-  pub(crate) fn has_a_new_task(&self, chat: ChatHere, task: u32) {
+  pub(crate) fn has_a_new_task(&self, chat: ChatHere, pane: Pane) {
     self.change(|stand| {
-      stand.has_a_new_task(chat, task);
-      stand.awaits_the_row_of(chat, task);
+      stand.has_a_new_task(chat, pane.clone());
+      stand.awaits_the_row_of(chat, &pane);
     });
   }
 
@@ -811,15 +824,15 @@ impl Side {
     self
       .0
       .stand
-      .look(|stand| stand.tab_of(chat, &TASKS).map(Tab::chosen_task))
+      .look(|stand| stand.tab_of(chat, &Pane::TASKS).map(Tab::chosen_task))
   }
 
   /// Another thread can have chosen another one since then, and that one stays.
   pub(crate) fn forgets_the_task(&self, chat: ChatHere, lost: Choice) {
     self.change(|stand| {
-      let tab = stand.tabs_of(chat).find(&TASKS);
+      let tab = stand.tabs_of(chat).find(&Pane::TASKS);
       if let Some(tab) = tab.filter(|tab| tab.chosen_task() == Some(lost)) {
-        tab.pane = TASKS;
+        tab.pane = Pane::TASKS;
       }
     });
   }
@@ -1116,9 +1129,8 @@ impl Stand {
     tabs.comes(pane, came);
   }
 
-  fn has_a_new_task(&mut self, chat: ChatHere, task: u32) {
+  fn has_a_new_task(&mut self, chat: ChatHere, pane: Pane) {
     let tabs = self.tabs_of(chat);
-    let pane = Pane::Tasks { task: Some(task) };
     match tabs.find(&pane) {
       Some(tab) => tab.pane = pane,
       None => tabs.all.push(Tab::new(pane, BEHIND)),
@@ -1126,9 +1138,8 @@ impl Stand {
     tabs.has_a_new_task = true;
   }
 
-  fn awaits_the_row_of(&mut self, chat: ChatHere, task: u32) {
-    let pane = Pane::Tasks { task: Some(task) };
-    if let Some(tab) = self.tabs_of(chat).find(&TASKS).filter(|tab| tab.pane == pane) {
+  fn awaits_the_row_of(&mut self, chat: ChatHere, pane: &Pane) {
+    if let Some(tab) = self.tabs_of(chat).find(pane).filter(|tab| tab.pane == *pane) {
       tab.awaits_its_row = true;
     }
   }

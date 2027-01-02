@@ -155,14 +155,19 @@ impl Set {
   }
 
   async fn to_background(&self, terminal: TerminalId, closes: bool) -> u32 {
+    self.to_background_since(terminal, closes).await.0
+  }
+
+  async fn to_background_since(&self, terminal: TerminalId, closes: bool) -> (u32, u64) {
     match self.wishes(Wish::ToBackground { terminal, closes }).await {
       Answer::InBackground {
         task: Some(task),
+        begun: Some(begun),
         begins,
       } => {
         assert_eq!(begins.is_none(), closes, "{begins:?}");
         assert_ne!(begins.map(|begins| begins.id), Some(terminal));
-        task
+        (task, begun)
       }
       other => panic!("{other:?}"),
     }
@@ -186,7 +191,16 @@ impl Set {
     let (mut all, mut from) = (String::new(), 0);
     loop {
       let chat = self.chat;
-      match self.screen.ask(Ask::Output { chat, task, from }).await {
+      match self
+        .screen
+        .ask(Ask::Output {
+          chat,
+          task,
+          begun: None,
+          from,
+        })
+        .await
+      {
         Ok(Reply::Output(Some(printed))) => {
           all.push_str(&printed.text);
           from = printed.next;
@@ -488,6 +502,7 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
     set.until_shell(|shell| *shell == Shell::Works(Runs::Nothing)).await;
     let stays = Answer::InBackground {
       task: None,
+      begun: None,
       begins: None,
     };
     assert_eq!(set.wishes(nothing).await, stays);
@@ -495,11 +510,12 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
     set.types(first, "run hears\r").await;
     set.says(first, "hears is here").await;
     set.wishes(Wish::TakeOver(first)).await;
-    let task = set.to_background(first, false).await;
+    let (task, begun) = set.to_background_since(first, false).await;
     set
       .until_tasks(|tasks| tasks.len() == 1 && tasks[0].from_terminal)
       .await;
     let shown = set.tasks().remove(0);
+    assert_eq!((shown.id, shown.begun), (task, begun));
     assert!(
       shown.command.ends_with("hears") && shown.can_go_to_terminal(),
       "{shown:?}"
@@ -519,6 +535,7 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
     let more = Ask::Output {
       chat,
       task,
+      begun: Some(begun),
       from: printed.len() as u64,
     };
     let (back, more) = soon(async { tokio::join!(set.back(task), set.screen.ask(more)) }).await;

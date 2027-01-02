@@ -94,7 +94,7 @@ impl Component for Tasks {
     let on_press = {
       let desk = desk.clone();
       move |picked| match picked {
-        Picked::Chosen(task) => desk.side.open(Pane::Tasks { task: Some(task) }),
+        Picked::Chosen(task) => desk.side.open(pane_of(&chat, task)),
         Picked::Stop(id) | Picked::GoOn(id) => {
           let tasks = chat.tasks.get_untracked();
           if let Some(task) = tasks.iter().find(|task| task.id == id) {
@@ -158,6 +158,13 @@ impl Component for Tasks {
       Some(below),
     )
   }
+}
+
+/// Of none if it has gone out of the list just now.
+pub(super) fn pane_of(chat: &OpenChat, task: u32) -> Pane {
+  let tasks = chat.tasks.get_untracked();
+  let listed = tasks.iter().find(|listed| listed.id == task);
+  listed.map_or(Pane::TASKS, |task| Pane::of_task(task.id, Some(task.begun)))
 }
 
 fn has_output(kept: &Kept, task: Which) -> bool {

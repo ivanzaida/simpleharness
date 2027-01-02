@@ -1,8 +1,19 @@
+use simpleharness_link::task::Task;
+
 /// A runner that has begun anew counts from 1 again, so the number alone does not tell whose output it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Which {
   pub number: u32,
   pub begun: u64,
+}
+
+impl Which {
+  pub fn of(task: &Task) -> Self {
+    Self {
+      number: task.id,
+      begun: task.begun,
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,8 +25,16 @@ pub struct Listed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
   pub number: u32,
+  /// `None` if an older version has kept or told it. Then it is whichever has the number.
+  pub begun: Option<u64>,
   /// The answer of the runner that names a new task can come before the list that has it.
   pub awaits_its_row: bool,
+}
+
+impl Choice {
+  fn is(self, task: Which) -> bool {
+    self.number == task.number && self.begun.is_none_or(|begun| begun == task.begun)
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,24 +68,23 @@ pub fn decide(
   has_output: impl Fn(Which) -> bool,
 ) -> Decided {
   let before = before.filter(|before| chosen.is_some() || !before.was_chosen);
-  let number_before = before.map(|before| before.task.which.number);
-  let is_lost = |choice: Choice| !choice.awaits_its_row || Some(choice.number) == number_before;
-  let is_lost = is_read && chosen.is_some_and(is_lost);
-  let chosen = chosen.map(|choice| choice.number);
-  // By the number alone, for the runner is asked by it: whoever has it now takes the place of the one before.
-  let listed = |number: Option<u32>| rows.iter().find(|row| Some(row.which.number) == number);
+  let which_before = before.map(|before| before.task.which);
+  let was_before = |choice: Choice| which_before.is_some_and(|before| choice.is(before));
+  let is_lost = is_read && chosen.is_some_and(|choice| !choice.awaits_its_row || was_before(choice));
+  let is_chosen = |row: &Listed| chosen.is_some_and(|choice| choice.is(row.which));
   let row = |row: &Listed| Decided {
     shown: Shown::Row(row.which),
     before: Some(Before {
       task: *row,
-      was_chosen: chosen == Some(row.which.number),
+      was_chosen: is_chosen(row),
     }),
-    forgets_the_choice: is_lost && chosen != Some(row.which.number),
+    forgets_the_choice: is_lost && !is_chosen(row),
   };
-  if let Some(stays) = listed(chosen).or_else(|| listed(number_before)) {
+  let listed_before = || rows.iter().find(|row| Some(row.which) == which_before);
+  if let Some(stays) = rows.iter().find(|row| is_chosen(row)).or_else(listed_before) {
     return row(stays);
   }
-  let gone = before.filter(|_| chosen.is_none() || chosen == number_before);
+  let gone = before.filter(|_| chosen.is_none_or(was_before));
   let gone = gone.map(|before| before.task);
   let as_before = |shown| Decided {
     shown,

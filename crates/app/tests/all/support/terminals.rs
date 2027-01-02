@@ -287,9 +287,12 @@ impl World {
         if task.is_some() && !closes {
           self.terminals.begins(chat, folder, size);
         }
+        let begun = self.chat_mut(chat)?.tasks.iter().find(|own| Some(own.id) == task);
+        let begun = begun.map(|own| own.begun);
         let begins = self.terminals.of(chat).filter(|_| task.is_some());
         Answer::InBackground {
           task,
+          begun,
           begins: begins.map(|open| open.terminal.clone().into()),
         }
       }

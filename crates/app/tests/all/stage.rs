@@ -1054,6 +1054,7 @@ fn stage_ends_what_was_open_when_it_crashes() {
   let output = Ask::Output {
     chat: CHAT,
     task: 2,
+    begun: None,
     from: 12,
   };
   assert_eq!(line.asks(output.clone()), [""; 0], "it waits for more");

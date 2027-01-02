@@ -117,6 +117,9 @@ pub enum Answer {
   /// closed.
   InBackground {
     task: Option<u32>,
+    /// Of this task. A runner of an older version does not say it.
+    #[serde(default)]
+    begun: Option<u64>,
     /// The one in its place, unless it was to close.
     begins: Option<Box<Terminal>>,
   },

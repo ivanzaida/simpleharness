@@ -21,6 +21,7 @@ use simpleharness_ui::step::State;
 use simpleharness_ui::waiting::Holds;
 
 use crate::place::Pane;
+use crate::side::tasks::shown::Which;
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
@@ -30,9 +31,6 @@ use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, said, script, text};
 use crate::story::{Brought, Goes, InBrowser, Opens, Outcome, Says, Step, Word};
-
-/// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
-const FORGOTTEN: u32 = 0;
 
 pub struct Call {
   pub agent: String,
@@ -654,10 +652,10 @@ impl Call {
     let has_failed = matches!(state, State::Failed { .. });
     match &self.task {
       Some(task) if task.background && !has_failed && (goes_on || answer.is_none()) => {
-        Opens::Pane(Pane::Tasks { task: Some(task.id) })
+        Opens::Pane(Pane::of_task(task.id, Some(task.begun)))
       }
       Some(task) => Opens::Output {
-        task: task.id,
+        task: Some(Which::of(task)),
         answer,
         command: self.command(),
       },
@@ -666,7 +664,7 @@ impl Call {
         command: self.command(),
       },
       None => Opens::Output {
-        task: FORGOTTEN,
+        task: None,
         answer,
         command: self.command(),
       },

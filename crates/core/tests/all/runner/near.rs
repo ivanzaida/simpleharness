@@ -814,7 +814,13 @@ fn runner_counts_the_commands_of_every_chat() {
     late.until(|late| late.open[&chat].tasks.is_some()).await;
     assert_eq!(late.open[&chat].tasks, one.open[&chat].tasks);
 
-    let output = |task, from| Ask::Output { chat, task, from };
+    let begun = Some(one.open[&chat].tasks.as_ref().unwrap()[0].begun);
+    let output = |task, from| Ask::Output {
+      chat,
+      task,
+      begun,
+      from,
+    };
     let mut printed = String::new();
     let mut from = 0;
     while !printed.contains("ready") {
@@ -825,6 +831,16 @@ fn runner_counts_the_commands_of_every_chat() {
       from = piece.next;
     }
     assert_eq!(one.ask(output(task + 1, 0)).await, Ok(Reply::Output(None)));
+    let of = |begun| Ask::Output {
+      chat,
+      task,
+      begun,
+      from: 0,
+    };
+    let of_an_earlier_runner = of(begun.map(|begun| begun - 1));
+    assert_eq!(one.ask(of_an_earlier_runner).await, Ok(Reply::Output(None)));
+    let for_an_older_window = one.ask(of(None)).await;
+    assert!(matches!(for_an_older_window, Ok(Reply::Output(Some(_)))));
 
     let waits = asks(&late, output(task, from));
     let windows = Arc::strong_count(&near.work);

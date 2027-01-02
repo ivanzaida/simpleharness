@@ -54,7 +54,7 @@ impl CanOpen {
       )
     });
     let tasks = self.tasks.says(words).map(|says| {
-      let pane = Pane::Tasks { task: None };
+      let pane = Pane::TASKS;
       choice(pane, "square-terminal", "panes.background_tasks", Some(says))
     });
     let all = [terminal, changes, Some(browser), helpers, tasks];
@@ -68,7 +68,7 @@ pub fn pane_of(key: &str) -> Option<Pane> {
     Pane::Changes { file: None },
     Pane::Browser,
     Pane::Helpers { helper: None },
-    Pane::Tasks { task: None },
+    Pane::TASKS,
   ];
   all.into_iter().find(|pane| &*pane.key() == key)
 }

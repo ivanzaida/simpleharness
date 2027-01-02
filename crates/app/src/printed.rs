@@ -49,8 +49,8 @@ pub struct Following {
 }
 
 impl Following {
-  pub fn begin(desk: &Desk, chat: ChatId, task: u32) -> Self {
-    Self::with(desk, chat, Of::Number(task), ReadSoFar::default())
+  pub fn begin(desk: &Desk, chat: ChatId, task: Which) -> Self {
+    Self::with(desk, chat, Of::Step(task), ReadSoFar::default())
   }
 
   pub fn goes_on(desk: &Desk, of: &OpenChat, chat: ChatId, which: Which, read: ReadSoFar) -> Self {
@@ -67,38 +67,33 @@ impl Following {
 }
 
 enum Of {
-  Number(u32),
-  /// The runner is asked by the number alone, and after a restart that can be another task, whose output would go on with this one.
+  Step(Which),
+  /// A runner of an older version goes by the number alone. After a restart that can be another task, whose output would go on with
+  /// this one.
   Listed(OpenChat, Which),
 }
 
 impl Of {
   /// `None` if it is not there any more.
   async fn asks(&self, desk: &Desk, chat: ChatId, from: u64) -> Option<Result<Reply, No>> {
-    let (of, which) = match self {
-      Self::Number(task) => {
-        let ask = Ask::Output {
-          chat,
-          task: *task,
-          from,
-        };
-        return Some(connection::asking(&desk.known, ask).await);
-      }
-      Self::Listed(of, which) => (of, *which),
+    let (Self::Step(which) | Self::Listed(_, which)) = *self;
+    let ask = || Ask::Output {
+      chat,
+      task: which.number,
+      begun: Some(which.begun),
+      from,
+    };
+    let Self::Listed(of, _) = self else {
+      return Some(connection::asking(&desk.known, ask()).await);
     };
     loop {
       let told_in = of.tasks_told_in.get_untracked();
       if let Some(connection) = told_in.filter(|told_in| connection::number(&desk.known) == Some(*told_in)) {
-        let is_it = |task: &Arc<Task>| (task.id, task.begun) == (which.number, which.begun);
+        let is_it = |task: &Arc<Task>| Which::of(task) == which;
         if !of.tasks.with_untracked(|tasks| tasks.iter().any(is_it)) {
           return None;
         }
-        let ask = Ask::Output {
-          chat,
-          task: which.number,
-          from,
-        };
-        if let Some(asked) = connection::asking_in(&desk.known, connection, ask) {
+        if let Some(asked) = connection::asking_in(&desk.known, connection, ask()) {
           return Some(asked.await);
         }
       }

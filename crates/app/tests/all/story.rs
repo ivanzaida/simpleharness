@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use lurq::app::App;
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
+use simpleharness::side::tasks::shown::Which;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
@@ -468,7 +469,12 @@ fn story_of_the_drawn_chat() {
   assert_eq!(issue[issue.len() - 2], "Used `GitHub create_issue` (1 s)");
   let server = told_step(&scene::csv_server_runs(), 2);
   assert_eq!(step_says(&server), "Starts the server (in the background)");
-  assert_eq!(server.opens, Opens::Pane(Pane::Tasks { task: Some(2) }));
+  assert_eq!(server.opens, opens_task(&scene::csv_server_runs(), 2));
+}
+
+fn opens_task(chat: &Conversation, number: u32) -> Opens {
+  let task = chat.tasks.iter().find(|task| task.id == number).unwrap();
+  Opens::Pane(Pane::of_task(number, Some(task.begun)))
 }
 
 fn times(told: &Told) -> Vec<Option<u64>> {
@@ -1315,17 +1321,17 @@ fn story_a_command_says_how_it_ended() {
     }))
   };
   let text = "Exit code 0 after 74.0 s.\n\nFine.";
-  let opens = |task: u32| Opens::Output {
+  let opens = |task: Option<Which>| Opens::Output {
     task,
     answer: answer(text, false),
     command: Some("cd x\n  cargo test".into()),
   };
-  assert_eq!(step.opens, opens(1));
+  assert_eq!(step.opens, opens(Some(Which::of(&chat.tasks[0]))));
   // Another runner knows none of the commands of before, and gives their numbers once more.
   chat.tasks.clear();
   let step = last_step(&chat);
   assert_eq!(step_says(&step), "Ran `cd x\n  cargo test` (1 min 14 s)");
-  assert_eq!(step.opens, opens(0));
+  assert_eq!(step.opens, opens(None));
 
   let failing = last_step(&finished(101, 4, "error: no such file"));
   assert_eq!(
@@ -1468,7 +1474,7 @@ fn story_a_command_goes_on_in_the_background() {
   );
   let step = last_step(&chat);
   assert_eq!(step_says(&step), "Started `cargo watch` (goes on in the background)");
-  assert_eq!(step.opens, Opens::Pane(Pane::Tasks { task: Some(3) }));
+  assert_eq!(step.opens, opens_task(&chat, 3));
 
   chat.calls(
     "b",
@@ -1572,7 +1578,7 @@ fn story_a_command_can_leave_something_running() {
   let said = "Ran `npm run dev &` (something goes on in the background, 3 s)";
   let step = last_step(&chat);
   assert_eq!(step_says(&step), said);
-  assert_eq!(step.opens, Opens::Pane(Pane::Tasks { task: Some(5) }));
+  assert_eq!(step.opens, opens_task(&chat, 5));
 
   chat.uses("b", "task_output", json!({"task": 5}), "Task 5 is running.");
   assert_eq!(step_says(&last_step(&chat)), "Read the output of `npm run dev &` (1 s)");
@@ -1589,7 +1595,7 @@ fn story_a_command_can_leave_something_running() {
     "failed: Ran `npm run dev &` (exit code 1, something goes on in the background, 3 s)"
   );
   let Opens::Output {
-    task: 5,
+    task: Some(Which { number: 5, .. }),
     answer: Some(kept),
     ..
   } = &failing.opens
@@ -1626,8 +1632,20 @@ fn story_a_task_belongs_to_the_last_step_with_its_call() {
     [step_says(one), step_says(two)],
     ["Ran `cargo test` (3 s)", "Ran `cargo test` (9 s)"]
   );
-  assert!(matches!(one.opens, Opens::Output { task: 1, .. }));
-  assert!(matches!(two.opens, Opens::Output { task: 2, .. }));
+  assert!(matches!(
+    one.opens,
+    Opens::Output {
+      task: Some(Which { number: 1, .. }),
+      ..
+    }
+  ));
+  assert!(matches!(
+    two.opens,
+    Opens::Output {
+      task: Some(Which { number: 2, .. }),
+      ..
+    }
+  ));
 
   let mut story = Story::default();
   story.tasks(&chat.tasks);
@@ -2303,7 +2321,7 @@ fn story_a_command_of_a_helper_has_its_task() {
   assert_eq!(
     step_of(its.last().unwrap()).opens,
     Opens::Output {
-      task: 8,
+      task: chat.tasks.last().map(Which::of),
       answer: None,
       command: Some("its".into()),
     }
@@ -4894,13 +4912,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
         _ => None,
       })
       .collect::<Vec<_>>();
-    assert_eq!(
-      opens,
-      [
-        Opens::Pane(Pane::Tasks { task: Some(3) }),
-        Opens::Pane(Pane::Tasks { task: Some(4) })
-      ]
-    );
+    assert_eq!(opens, [opens_task(&chat, 3), opens_task(&chat, 4)]);
     story.tasks(&[]);
     let shown = story.told();
     let scripts = |told: &Told| {
@@ -4920,7 +4932,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     let with = scripts(&restored);
     assert!(Arc::ptr_eq(&without[0], &with[0]));
     let Says::Script(run) = &with[1].says else { panic!() };
-    assert_eq!(step_of(&run.steps[0]).opens, Opens::Pane(Pane::Tasks { task: Some(4) }));
+    assert_eq!(step_of(&run.steps[0]).opens, opens_task(&chat, 4));
   }
 }
 

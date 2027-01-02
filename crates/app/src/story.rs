@@ -33,6 +33,7 @@ use simpleharness_ui::waiting::Holds;
 use simpleharness_ui::words::ByClock;
 
 use crate::place::Pane;
+use crate::side::tasks::shown::Which;
 
 #[derive(Default)]
 pub struct Story(lines::SoFar);
@@ -420,7 +421,8 @@ pub enum Outcome {
 pub enum Opens {
   Nothing,
   Output {
-    task: u32,
+    /// `None` if the runner does not know it any more.
+    task: Option<Which>,
     /// For when the runner has the output no longer.
     answer: Option<Arc<ToolAnswer>>,
     command: Option<Arc<str>>,

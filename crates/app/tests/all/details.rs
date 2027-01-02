@@ -229,6 +229,11 @@ fn details_have_a_card_only_for_what_there_is() {
 fn details_open_what_stands_in_them() {
   let stage = Stage::with(scene::world_with(csv_server_runs()));
   let mut screen = page(&stage);
+  let begun = stage.world(|world| {
+    let tasks = &world.chat(CSV).unwrap().tasks;
+    tasks.iter().find(|task| task.id == 2).map(|task| task.begun)
+  });
+  assert!(begun.is_some());
   for (id, pane) in [
     (
       "instructions",
@@ -239,8 +244,8 @@ fn details_open_what_stands_in_them() {
     ("changes", Pane::Changes { file: None }),
     ("helpers", Pane::Helpers { helper: None }),
     ("helper-1", Pane::Helpers { helper: Some(1) }),
-    ("tasks", Pane::Tasks { task: None }),
-    ("task-2", Pane::Tasks { task: Some(2) }),
+    ("tasks", Pane::TASKS),
+    ("task-2", Pane::of_task(2, begun)),
   ] {
     screen.wait(TO_SEE_IT);
     screen.click(id);
