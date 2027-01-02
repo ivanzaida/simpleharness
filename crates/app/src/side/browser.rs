@@ -181,12 +181,15 @@ pub struct KeysOfPane {
   places: Places,
   keys: Keys,
   is_in: Arc<AtomicBool>,
+  dismisses: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl KeysOfPane {
-  pub fn new(desk: &Desk, of: Arc<dyn HasKeyboard>) -> Self {
+  /// `dismisses` is for the question before closing, and says whether it was there.
+  pub fn new(desk: &Desk, of: Arc<dyn HasKeyboard>, dismisses: impl Fn() -> bool + Send + Sync + 'static) -> Self {
     Self {
       of,
+      dismisses: Arc::new(dismisses),
       places: desk.places.clone(),
       keys: desk.keys.clone(),
       is_in: Arc::default(),
@@ -195,13 +198,20 @@ impl KeysOfPane {
 
   pub fn on(&self, pane: Column) -> Column {
     let (hears, is_in) = (self.of.clone(), self.is_in.clone());
-    let (places, keys) = (self.places.clone(), self.keys.clone());
+    let (places, keys, dismisses) = (self.places.clone(), self.keys.clone(), self.dismisses.clone());
     let begins = move |event: KeyboardEvent| {
       let keyboard = hears.keyboard();
       if event.focus_within {
         keyboard.comes_into_the_pane();
       }
       is_in.store(keyboard.was_last_in_the_pane(), Ordering::Relaxed);
+      let can_act = event.focus_within && is_plain(&event) && !event.composing && !keys.is_held();
+      // Before the address and whatever else in the pane has a use for it.
+      if can_act && event.key == "Escape" && dismisses() {
+        event.stop_propagation();
+        event.prevent_default();
+        return;
+      }
       let is_ours = event.focus_within && !keyboard.is_in_any_part();
       if is_ours && event.key == "F6" && is_plain(&event) && !keys.is_held() {
         event.stop_propagation();
