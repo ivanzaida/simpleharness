@@ -308,7 +308,7 @@ impl From<AgentError> for NotGiven {
 
 impl NotGiven {
   fn is_of_a_limit(&self) -> bool {
-    ["agent.at_limit", "agent.model_at_limit"].contains(&&*self.to_person.key)
+    ["agent.at_limit", "agent.model_at_limit", "agent.out_of_money"].contains(&&*self.to_person.key)
   }
 
   fn cancelled() -> Self {
@@ -1274,7 +1274,7 @@ impl Helpers {
         .as_ref()
         .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
-      if why.is_of_a_limit() && seat.account_name.is_some() {
+      if why.is_of_a_limit() {
         let never = CancellationToken::new();
         why.to_agent += &words::free(&self.free_beside(&seat.account, order, with, &never).await);
       }
