@@ -297,6 +297,29 @@ fn terminal_goes_to_the_background_by_its_question_and_comes_back() {
   assert_eq!(stage.world(|world| world.terminals.in_background()), 0);
 }
 
+#[test]
+fn terminal_that_goes_to_the_background_is_chosen_there_also_if_its_row_comes_later() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  screen.desk.side.open(Pane::Tasks { task: Some(2) });
+  screen.awaits_id("output-of-task-2");
+  adds(&mut screen, "terminal");
+  screen.awaits_id(SCREEN);
+  something_runs(&stage);
+  presses_the_cross(&mut screen);
+  screen.awaits_id("terminal-closing");
+  let news = stage.holds_news();
+  screen.click("terminal-close-to-background");
+  screen.until("its tab is gone", |screen| !has_tab(screen));
+  screen.settle();
+  screen.click("tab-tasks");
+  screen.settle();
+  assert!(!screen.is_there("pane-task-3"));
+  news.go();
+  screen.awaits_id("output-of-task-3");
+  assert_eq!(screen.said("pane-task-3", "a11y_selected").as_deref(), Some("true"));
+}
+
 fn goes_to_the_terminal(stage: &Stage, screen: &mut Screen<'_>, command: &str) {
   screen.awaits_id("terminal-of-task-button");
   screen.click("terminal-of-task-button");

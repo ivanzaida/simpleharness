@@ -337,7 +337,10 @@ impl Tabs {
 
   fn comes(&mut self, pane: Pane, came: u64) {
     match self.find(&pane) {
-      Some(tab) => (tab.pane, tab.came, tab.awaits_its_row) = (pane, came, false),
+      Some(tab) => {
+        tab.awaits_its_row &= tab.pane == pane;
+        (tab.pane, tab.came) = (pane, came);
+      }
       None => self.all.push(Tab::new(pane, came)),
     }
   }
@@ -776,8 +779,19 @@ impl Side {
   }
 
   pub(crate) fn opens_new_task_in(&self, chat: ChatHere, task: u32) {
-    self.opens_in(chat, Pane::Tasks { task: Some(task) });
-    self.change(|stand| stand.awaits_the_row_of(chat, task));
+    let pane = Pane::Tasks { task: Some(task) };
+    let is_here = self.is_of(chat);
+    if is_here {
+      self.is_turned_to(&pane);
+    }
+    // At once, for a choice that neither is listed nor awaits its row is forgotten.
+    self.change(|stand| {
+      stand.opens_in(chat, pane);
+      stand.awaits_the_row_of(chat, task);
+    });
+    if is_here {
+      self.0.asks.update(|asks| *asks += 1);
+    }
   }
 
   pub(crate) fn closes_in(&self, chat: ChatHere, pane: &Pane) {
