@@ -63,7 +63,6 @@ pub struct OfChat {
   told_anew: AtomicU64,
 }
 
-/// What is typed before its shell is there, which then gets it in the same order.
 #[derive(Default)]
 struct Early {
   waits_for: Option<Next>,
