@@ -555,25 +555,33 @@ fn terminal_in_the_background_is_named_to_no_model_that_did_not_ask() {
 /// Only here one of our own programs can forbid us to end it.
 #[cfg(windows)]
 #[test]
-fn terminal_task_that_does_not_end_is_named_and_keeps_its_chat() {
+fn terminal_tasks_that_do_not_end_are_all_named_and_keep_their_chat() {
   with_shell(async |near, stage| {
     let mut set = Set::up(near, []).await;
     let chat = set.chat;
-    let id = set.opens().await.id;
-    set.types(id, "start stays\r").await;
-    set.says(id, "stays is here").await;
-    let task = set.to_background(id, true).await;
-    let stays = started(stage, 1).await;
-    for ask in [Ask::StopTask { chat, task }, Ask::Delete(chat)] {
+    let mut stay = Vec::new();
+    for place in [1, 3] {
+      let id = set.opens().await.id;
+      set.types(id, "start stays\r").await;
+      set.says(id, "stays is here").await;
+      let task = set.to_background(id, true).await;
+      stay.push((task, started(stage, place).await));
+    }
+    let [(task, first), (_, second)] = stay[..] else {
+      panic!()
+    };
+    for (ask, names_both) in [(Ask::StopTask { chat, task }, false), (Ask::Delete(chat), true)] {
       let why = set.screen.refused(ask).await.told.sentence;
-      assert!(why.contains(&format!("({stays})")), "{why}");
+      assert!(why.contains(&format!("({first})")), "{why}");
+      assert_eq!(why.contains(&format!("({second})")), names_both, "{why}");
     }
     set
-      .until_tasks(|tasks| matches!(tasks, [one] if one.state == TaskState::Running))
+      .until_tasks(|tasks| tasks.len() == 2 && tasks.iter().all(|task| task.state == TaskState::Running))
       .await;
-    stage.kill(stays);
+    stage.kill(first);
+    stage.kill(second);
     set
-      .until_tasks(|tasks| matches!(tasks, [one] if one.state.is_over()))
+      .until_tasks(|tasks| tasks.len() == 2 && tasks.iter().all(|task| task.state.is_over()))
       .await;
     set.screen.done(Ask::Delete(chat)).await;
   });

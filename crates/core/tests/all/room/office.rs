@@ -172,6 +172,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 #[derive(Default)]
 struct Script {
   signed_out: Option<String>,
+  tells_balance: Option<String>,
   refused: HashMap<String, AgentError>,
   unreachable: Option<String>,
   unread: HashMap<String, fn() -> AgentError>,
@@ -204,6 +205,11 @@ impl Cast {
 
   pub fn sign_out(&self, account: &str) {
     self.0.lock().unwrap().signed_out = Some(account.into());
+  }
+
+  /// With a balance that is enough, so that each look at the account takes back a limit without an end.
+  pub fn tells_balance(&self, account: &str) {
+    self.0.lock().unwrap().tells_balance = Some(account.into());
   }
 
   pub fn hold_next_list(&self, account: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
@@ -274,6 +280,10 @@ impl Player {
 impl Agent for Player {
   fn takes_messages(&self) -> bool {
     true
+  }
+
+  fn standing_knows_the_balance(&self) -> bool {
+    self.cast.0.lock().unwrap().tells_balance.as_ref() == Some(&self.account)
   }
 
   fn source_of_usage(&self) -> Source {
