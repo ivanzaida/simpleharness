@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use simpleharness_core::keys::Keys;
 use simpleharness_core::question::{Question, Questions};
-use simpleharness_core::secrets::Secrets;
+use simpleharness_core::secrets::{Covers, Secrets};
 use simpleharness_core::settings::{Change, NewSecret, SettingsStore, Typed};
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::{Outputs, Tasks};
@@ -69,8 +69,9 @@ impl Chat {
       changes: no_chat(),
     });
     let desk = desk.unwrap();
-    let tasks = Tasks::hiding(&Outputs::default(), desk.hidden().clone());
     let secrets = Secrets::new(settings.clone(), &project, desk.hidden().clone());
+    let covers = Covers::of(secrets.clone());
+    let tasks = Tasks::hiding(&Outputs::default(), desk.hidden().clone(), covers);
     let tools: Vec<Arc<dyn Tool>> = vec![
       Arc::new(RunCommand::new(tasks.clone(), Shells::find(), secrets)),
       Arc::new(TaskOutput(tasks.clone())),

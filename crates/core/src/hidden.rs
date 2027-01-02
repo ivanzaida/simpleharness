@@ -799,10 +799,15 @@ pub struct Covered {
 
 impl Covered {
   pub fn new(hidden: Hidden) -> Self {
+    Self::behind(hidden, Vec::new())
+  }
+
+  /// `last` is what came right before, and is not given back.
+  pub fn behind(hidden: Hidden, last: Vec<u8>) -> Self {
     Self {
       hidden,
       waiting: Vec::new(),
-      last: Vec::new(),
+      last,
     }
   }
 

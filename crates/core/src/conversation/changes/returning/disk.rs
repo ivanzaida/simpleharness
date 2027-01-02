@@ -51,6 +51,9 @@ impl Disk {
 
   pub fn stand(&self, at: &str, file: &KeptFile, is_kept: bool) -> Stand {
     let now = file.is.as_ref().or(file.was.as_ref());
+    if now.is_some_and(Version::is_named_by_a_secret) {
+      return Stand::Stays(Stays::MayHoldKeys);
+    }
     let Some(place) = now.and_then(|now| self.reach(at, &now.full)) else {
       return Stand::Stays(Stays::OutOfReach);
     };

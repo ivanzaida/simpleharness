@@ -21,6 +21,8 @@ const MOST_FOR_A_SCRIPT: usize = 1024 * 1024;
 /// Colours and progress bars take much of what is not told.
 const LOOKED_AT_FOR_EACH: usize = 8;
 const PIECE: usize = 64 * 1024;
+/// So much tells whether a secret is shortened in front, `...4711`.
+const BEFORE: u64 = 3;
 
 pub struct Output {
   /// Nothing gets into the file but through this, so whoever reads it reads no secret.
@@ -187,25 +189,46 @@ impl Output {
     })
   }
 
-  pub async fn next(self: &Arc<Self>, from: u64) -> io::Result<Printed> {
-    let mut after = from;
+  pub async fn next(self: &Arc<Self>, from: u64, hidden: &Hidden) -> io::Result<Printed> {
+    let (mut after, mut most) = (from, PIECE);
     loop {
       self.more(after).await;
-      let output = self.clone();
-      let read = tokio::task::spawn_blocking(move || output.read(from, PIECE));
-      let part = read.await.map_err(io::Error::other)??.of_whole_characters();
-      if part.is_last() || !part.bytes.is_empty() {
-        return Ok(Printed {
-          from: part.from,
-          text: part.text(),
-          next: part.end(),
-          total: part.progress.printed,
-          over: part.is_last(),
-        });
+      let (output, hidden) = (self.clone(), hidden.clone());
+      let read = tokio::task::spawn_blocking(move || output.shown(from, most, hidden));
+      let printed = read.await.map_err(io::Error::other)??;
+      if printed.over || printed.next > printed.from {
+        return Ok(printed);
       }
-      // There is only the beginning of a character.
-      after = part.progress.printed;
+      // There is only the beginning of a character or of a secret, and that can be longer than a piece.
+      match printed.from + (most as u64) < printed.total {
+        true => most *= 2,
+        false => after = printed.total,
+      }
     }
+  }
+
+  /// Ends before what could be the beginning of a secret, which is read again with what follows.
+  fn shown(&self, from: u64, most: usize, hidden: Hidden) -> io::Result<Printed> {
+    let part = self.read(from, most)?;
+    let before = self.read(part.from.saturating_sub(BEFORE), part.from.min(BEFORE) as usize)?;
+    let before = if before.end() == part.from { before.bytes } else { Vec::new() };
+    let mut covered = Covered::behind(hidden, before);
+    let mut text = covered.add(&part.bytes);
+    let mut next = part.end();
+    if part.is_last() || part.before_gap {
+      text.extend(covered.end());
+    } else {
+      let cut = text.len() - whole(&text);
+      text.truncate(text.len() - cut);
+      next -= (covered.waiting().len() + cut) as u64;
+    }
+    Ok(Printed {
+      from: part.from,
+      text: String::from_utf8_lossy(&text).into_owned(),
+      next,
+      total: part.progress.printed,
+      over: part.is_last(),
+    })
   }
 
   fn place(&self, at: u64) -> (u64, u64) {
@@ -347,6 +370,7 @@ mod tests {
   use std::time::Duration;
 
   use super::*;
+  use crate::secret::Secret;
 
   #[test]
   fn commands_output_is_kept_at_both_ends() {
@@ -376,10 +400,11 @@ mod tests {
   #[tokio::test]
   async fn commands_output_is_followed_over_what_is_gone() {
     let output = Arc::new(Output::with_room(10, 21, Hidden::default()).unwrap());
+    let hidden = Hidden::default();
     let follow = async |mut from: u64, end: u64| {
       let mut pieces = Vec::new();
       while from < end || end == u64::MAX {
-        let next = tokio::time::timeout(Duration::from_secs(60), output.next(from));
+        let next = tokio::time::timeout(Duration::from_secs(60), output.next(from, &hidden));
         let piece = next.await.expect("the next piece").unwrap();
         from = piece.next;
         pieces.push((piece.from, piece.text));
@@ -407,6 +432,36 @@ mod tests {
     let after = (99, "€".repeat(7));
     assert_eq!(follow(0, u64::MAX).await, [before, after.clone()]);
     assert_eq!(follow(9, u64::MAX).await, [(9, "\u{fffd}".into()), after]);
+  }
+
+  #[tokio::test]
+  async fn commands_output_is_followed_without_a_secret_that_no_command_has_had() {
+    let hidden = Hidden::default();
+    let longer_than_a_piece: String = (0..15_000).map(|number| format!("{number}-")).collect();
+    assert!(longer_than_a_piece.len() > PIECE);
+    for secret in ["made-up/T\u{f6}ken.4711", &longer_than_a_piece] {
+      hidden.add_any(&Secret::new(secret));
+    }
+    let output = Arc::new(Output::new(Hidden::default()).unwrap());
+    let next = async |from: u64| {
+      let next = tokio::time::timeout(Duration::from_secs(60), output.next(from, &hidden));
+      let piece = next.await.expect("the next piece").unwrap();
+      (piece.text, piece.next)
+    };
+    output.add("got made-up/T\u{f6}".as_bytes());
+    assert_eq!(next(0).await, ("got ".into(), 4));
+    output.add(b"ken.4711 ...");
+    let (text, dots) = next(4).await;
+    assert_eq!(text, "[hidden] ...");
+    output.add(b"ken.4711, ");
+    let (text, long) = next(dots).await;
+    assert_eq!(text, "[hidden], ");
+    output.add(longer_than_a_piece.as_bytes());
+    output.add(b" and made-up/T");
+    let (text, last) = next(long).await;
+    assert_eq!(text, "[hidden] and ");
+    output.close();
+    assert_eq!(next(last).await.0, "made-up/T");
   }
 
   #[test]

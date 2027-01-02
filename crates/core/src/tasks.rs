@@ -19,6 +19,7 @@ use self::wake::{Listener, Pace, Wake, Waker};
 use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
+use crate::secrets::Covers;
 use crate::terminal::live::Live;
 use crate::tools::steered::Steered;
 
@@ -85,6 +86,7 @@ struct Inner {
   known: Mutex<Known>,
   outputs: Outputs,
   hidden: Hidden,
+  covers: Option<Arc<Covers>>,
   listener: OnceLock<Arc<dyn Listener>>,
   on_end: OnceLock<Arc<Notify>>,
 }
@@ -92,6 +94,17 @@ struct Inner {
 impl Inner {
   fn known(&self) -> MutexGuard<'_, Known> {
     self.known.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// For the person, who sees less than an agent, from which only the secrets of its commands are hidden.
+  fn whole_mask(&self) -> &Hidden {
+    self.covers.as_ref().map_or(&self.hidden, |covers| covers.whole())
+  }
+
+  async fn knows_secrets(&self) {
+    if let Some(covers) = &self.covers {
+      covers.renew().await;
+    }
   }
 
   fn forget(&self, tasks: &[u32]) {
@@ -178,15 +191,18 @@ impl Tasks {
   }
 
   pub fn keeping_in(outputs: &Outputs) -> Self {
-    Self::hiding(outputs, Hidden::default())
+    Self(Arc::new(Inner {
+      outputs: outputs.clone(),
+      ..Inner::default()
+    }))
   }
 
   /// Also what is added to `hidden` later, when a command runs already.
-  pub fn hiding(outputs: &Outputs, hidden: Hidden) -> Self {
-    let outputs = outputs.clone();
+  pub fn hiding(outputs: &Outputs, hidden: Hidden, covers: Arc<Covers>) -> Self {
     Self(Arc::new(Inner {
-      outputs,
+      outputs: outputs.clone(),
       hidden,
+      covers: Some(covers),
       ..Inner::default()
     }))
   }
@@ -278,7 +294,8 @@ impl Tasks {
   pub async fn output(&self, id: u32, from: u64) -> Option<Printed> {
     // Only this and nothing else, or whoever follows a server would keep it running once the chat is gone.
     let output = self.known().entries.get(&id)?.output.clone();
-    let piece = output.next(from).await;
+    self.0.knows_secrets().await;
+    let piece = output.next(from, self.0.whole_mask()).await;
     piece
       .inspect_err(|error| tracing::error!(%error, "the output of a command cannot be read"))
       .ok()
@@ -346,7 +363,7 @@ impl Tasks {
     let mut known = self.known();
     known.last += 1;
     let id = known.last;
-    let covered = |text| self.0.hidden.text(text);
+    let covered = |text| self.0.whole_mask().text(text);
     let task = Task {
       id,
       who: order.who,

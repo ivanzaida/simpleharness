@@ -309,18 +309,22 @@ impl Desk {
 
   /// In the list of the chat a path from another folder would be taken for that of its own.
   fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
+    let mask = self.whole_mask();
     let has_secret = |change: &FileChange| {
-      let mut texts = change.before.iter().chain(&change.after);
-      texts.any(|text| self.whole_mask().finds_something(&text.whole))
+      let texts = change.before.iter().chain(&change.after).map(|text| &text.whole);
+      let mut all = texts.chain([&change.place.shown]);
+      all.any(|text| mask.finds_something(text))
     };
     if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
     }
     let named = changes.iter().map(|change| FileChange {
       place: Place {
-        shown: match self.is_of_a_helper {
-          true => plain(&change.place.full),
-          false => change.place.shown.clone(),
+        shown: match mask.text(change.place.shown.clone()) {
+          // The mask knows a secret with a `/` in it only as it stands in `shown`.
+          covered if self.is_of_a_helper && covered != change.place.shown => plain(&self.workspace.root().join(covered)),
+          _ if self.is_of_a_helper => plain(&change.place.full),
+          covered => covered,
         },
         ..change.place.clone()
       },
@@ -759,7 +763,7 @@ impl Visit {
         .iter_mut()
         .for_each(|need| need.newly_trusted_is_outside(workspace));
     }
-    if uses.is_some() && changes.iter().any(|change| self.is_named_by_a_secret(change)) {
+    if changes.iter().any(|change| self.is_named_by_a_secret(change)) {
       return Next::Answered(self.refuse(&about, NAMED_BY_A_SECRET.into()));
     }
     if self.door.script.is_none() && changes.iter().any(|change| self.would_lose_a_secret(change)) {
@@ -852,9 +856,10 @@ impl Visit {
     (!place.outside && (changes_files || uses.may_read(&place.shown))).then_some(place)
   }
 
-  /// A command in JavaScript can have read a value. To go back the chat keeps the names of files as they are.
+  /// An agent may change one that is there already: a command has named it, and the chat keeps that name covered.
   fn is_named_by_a_secret(&self, change: &FileChange) -> bool {
-    self.door.desk.hidden.finds_something(&change.place.shown)
+    let is_new = change.before.is_none() && change.after.is_some();
+    (is_new || self.door.script.is_some()) && self.door.desk.whole_mask().finds_something(&change.place.shown)
   }
 
   /// An agent that writes a whole file writes what it has read.
@@ -890,7 +895,7 @@ impl Visit {
   }
 
   fn refuse_not_named(&self, about: &About, not_named: NotNamed) -> ToolAnswer {
-    let not_named = named::covered(not_named, &self.door.desk.hidden);
+    let not_named = named::covered(not_named, self.door.desk.whole_mask());
     let refusal = named::in_words(&not_named);
     self.aside().why_not = Some(WhyNot::NotNamed(not_named));
     self.refuse(about, refusal)
