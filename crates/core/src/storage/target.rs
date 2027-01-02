@@ -30,7 +30,7 @@ impl WorkedIn {
 
 /// Where the data would lie if somebody chose this folder.
 pub fn look(from: &Path, chosen: &Path, worked_in: &[WorkedIn], size: u64) -> Result<Target, Told> {
-  let real = real_folder(chosen).map_err(|why| match why {
+  let real = real_folder(chosen, &leads_to, &is_dir).map_err(|why| match why {
     NoPlace::OnTheNetwork => told!("storage.network", folder = shown(chosen)),
     _ => told!("storage.not_a_folder", folder = shown(chosen)),
   })?;
@@ -49,18 +49,23 @@ pub fn look(from: &Path, chosen: &Path, worked_in: &[WorkedIn], size: u64) -> Re
 }
 
 /// A short name, a link or a drive made of a folder can lead into the present one, or to a share, which is not asked.
-fn real_folder(chosen: &Path) -> Result<PathBuf, NoPlace> {
-  if is_a_share(chosen) {
-    return Err(NoPlace::OnTheNetwork);
-  }
+fn real_folder(
+  chosen: &Path,
+  leads_to: &dyn Fn(&Path) -> io::Result<Option<PathBuf>>,
+  is_dir: &dyn Fn(&Path) -> bool,
+) -> Result<PathBuf, NoPlace> {
   // Without the dots and spaces at the end of a name, which Windows drops.
   let whole = std::path::absolute(chosen).ok().filter(|_| chosen.is_absolute());
-  let real = on_this_computer(&whole.ok_or(NoPlace::ABadLink)?, &leads_to)?;
-  // Of what could not be read nobody knows whether it is a link to a server.
-  match leads_there(&real, &is_link).is_ok() && real.is_dir() {
+  let real = on_this_computer(&whole.ok_or(NoPlace::ABadLink)?, leads_to)?;
+  match is_dir(&real) {
     true => Ok(real),
     false => Err(NoPlace::ABadLink),
   }
+}
+
+/// Of what could not be read nobody knows whether it is a link to a server.
+fn is_dir(real: &Path) -> bool {
+  leads_there(real, &is_link).is_ok() && real.is_dir()
 }
 
 fn free_below(from: &Path, chosen: &Path) -> Result<PathBuf, Told> {
@@ -190,14 +195,17 @@ mod tests {
 
   #[cfg(windows)]
   #[test]
-  fn target_never_asks_a_share_that_a_trusted_folder_leads_to() {
+  fn target_never_asks_a_share_that_a_folder_leads_to() {
     let links = [
       (r"\\?\C:\none\moved", r"\\server.invalid\team"),
       (r"\\?\C:\none\twice", r"moved\maps"),
       (r"\\?\C:\none\here", r"C:\none\other\..\near"),
     ];
     let leads_to = |path: &Path| {
-      assert!(!is_a_share(path), "{} is looked at", path.display());
+      let is_behind = links
+        .iter()
+        .any(|(link, _)| path != Path::new(link) && path.starts_with(link));
+      assert!(!is_a_share(path) && !is_behind, "{} is looked at", path.display());
       let found = links.iter().find(|(link, _)| path == Path::new(link));
       Ok(found.map(|(_, target)| PathBuf::from(target)))
     };
@@ -211,6 +219,11 @@ mod tests {
       let found = on_this_computer(Path::new(folder), &leads_to);
       let real = real.map(PathBuf::from).ok_or(NoPlace::OnTheNetwork);
       assert_eq!(found, real, "{folder}");
+      let is_dir = |path: &Path| {
+        assert_eq!(Ok(path), real.as_deref(), "{folder}");
+        true
+      };
+      assert_eq!(real_folder(Path::new(folder), &leads_to, &is_dir), real, "{folder}");
     }
     let unreadable = |path: &Path| match path.ends_with("moved") {
       true => Err(io::ErrorKind::PermissionDenied.into()),

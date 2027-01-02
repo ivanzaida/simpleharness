@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 use std::cell::{Cell, RefCell};
-use std::fs;
+use std::fs::{self, File};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,6 +11,8 @@ use simpleharness_link::data_folder::{DATABASE, FILE, Home, rights};
 use tempfile::TempDir;
 
 use crate::paths::raw_junction;
+use crate::support::files::link_to_folder;
+use crate::support::share::Share;
 
 mod browsers;
 
@@ -664,6 +666,36 @@ fn storage_chosen_by_a_link_to_a_share_is_refused_without_following_it() {
     let why = look(&pc.old, &all.join(chosen), &[], 0).unwrap_err();
     assert_eq!(why.key, "storage.network", "{chosen}");
     assert!(why.sentence.contains(&path(chosen)), "{}", why.sentence);
+  }
+}
+
+#[tokio::test]
+async fn storage_chosen_on_a_share_asks_no_server() {
+  let pc = Pc::new();
+  let all = pc.all.path();
+  let share = Share::open().await;
+  let on_it = PathBuf::from(&share.path);
+  let mut chosen = vec![on_it.clone(), on_it.join("git")];
+  // Windows 11 follows no junction to a share, so only this would show that somebody goes there.
+  match link_to_folder(&all.join("link"), &on_it) {
+    // ERROR_PRIVILEGE_NOT_HELD
+    Err(error) if error.raw_os_error() == Some(1314) => {
+      eprintln!("skipped: Windows does not let this account make symbolic links");
+    }
+    made => {
+      made.unwrap();
+      raw_junction(all.join("around").to_str().unwrap(), &format!(r"\??\{}", all.display()));
+      chosen.extend(["link", r"link\git", r"around\link\git"].map(|name| all.join(name)));
+    }
+  }
+  for chosen in chosen {
+    let why = look(&pc.old, &chosen, &[], 0).unwrap_err();
+    assert_eq!(why.key, "storage.network", "{chosen:?}");
+  }
+  // A pipe lets in only one until its server listens again, and that has had no turn since.
+  for file in [on_it.join("git"), on_it] {
+    let opened = File::open(&file);
+    assert!(opened.is_ok(), "somebody was at {file:?} before: {opened:?}");
   }
 }
 
