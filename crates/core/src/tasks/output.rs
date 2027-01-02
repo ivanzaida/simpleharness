@@ -10,7 +10,8 @@ use simpleharness_link::task::Printed;
 use tokio::sync::watch;
 
 use super::terminal::clean;
-use crate::hidden::{Covered, Hidden};
+use crate::hidden::Covered;
+use crate::secrets::Covers;
 
 /// What is printed between the beginning and what came last is overwritten once there is more.
 const BEGINNING: u64 = 1024 * 1024;
@@ -27,7 +28,7 @@ const BEFORE: u64 = 3;
 pub struct Output {
   /// Nothing gets into the file but through this, so whoever reads it reads no secret.
   covered: Mutex<Covered>,
-  hidden: Hidden,
+  covers: Arc<Covers>,
   file: Mutex<File>,
   /// `printed` grows only while the file is locked.
   progress: watch::Sender<Progress>,
@@ -86,14 +87,14 @@ fn read_at(file: &File, bytes: &mut [u8], place: u64) -> io::Result<usize> {
 }
 
 impl Output {
-  pub fn new(hidden: Hidden) -> io::Result<Self> {
-    Self::with_room(BEGINNING, RECENT, hidden)
+  pub fn new(covers: Arc<Covers>) -> io::Result<Self> {
+    Self::with_room(BEGINNING, RECENT, covers)
   }
 
-  fn with_room(beginning: u64, recent: u64, hidden: Hidden) -> io::Result<Self> {
+  fn with_room(beginning: u64, recent: u64, covers: Arc<Covers>) -> io::Result<Self> {
     Ok(Self {
-      covered: Mutex::new(Covered::new(hidden.clone())),
-      hidden,
+      covered: Mutex::new(Covered::new(covers.whole().clone())),
+      covers,
       file: Mutex::new(tempfile::tempfile()?),
       progress: watch::Sender::new(Progress::default()),
       beginning,
@@ -124,7 +125,9 @@ impl Output {
     self.progress.send_modify(|progress| progress.closed = true);
   }
 
+  /// It blocks.
   pub(super) fn add(&self, bytes: &[u8]) {
+    self.covers.renew_here();
     let mut covered = self.covered();
     self.write(&covered.add(bytes));
   }
@@ -189,16 +192,16 @@ impl Output {
     })
   }
 
-  pub async fn next(self: &Arc<Self>, from: u64, hidden: &Hidden) -> io::Result<Printed> {
-    self.next_piece(from, PIECE, hidden).await
+  pub async fn next(self: &Arc<Self>, from: u64) -> io::Result<Printed> {
+    self.next_piece(from, PIECE).await
   }
 
-  async fn next_piece(self: &Arc<Self>, from: u64, mut most: usize, hidden: &Hidden) -> io::Result<Printed> {
+  async fn next_piece(self: &Arc<Self>, from: u64, mut most: usize) -> io::Result<Printed> {
     let mut after = from;
     loop {
       self.more(after).await;
-      let (output, hidden) = (self.clone(), hidden.clone());
-      let read = tokio::task::spawn_blocking(move || output.shown(from, most, hidden));
+      let output = self.clone();
+      let read = tokio::task::spawn_blocking(move || output.shown(from, most));
       let printed = read.await.map_err(io::Error::other)??;
       if printed.over || printed.next > printed.from {
         return Ok(printed);
@@ -212,7 +215,9 @@ impl Output {
   }
 
   /// Ends before what could be the beginning of a secret, which is read again with what follows.
-  fn shown(&self, from: u64, most: usize, hidden: Hidden) -> io::Result<Printed> {
+  fn shown(&self, from: u64, most: usize) -> io::Result<Printed> {
+    // Only here, for whoever follows a quiet program can have waited for hours.
+    self.covers.renew_here();
     let part = self.read(from, most)?;
     let before = self.read(part.from.saturating_sub(BEFORE), part.from.min(BEFORE) as usize)?;
     let before = if before.end() == part.from {
@@ -220,7 +225,7 @@ impl Output {
     } else {
       Vec::new()
     };
-    let mut covered = Covered::behind(hidden, before);
+    let mut covered = Covered::behind(self.covers.whole().clone(), before);
     let mut text = covered.add(&part.bytes);
     let mut next = part.end();
     if part.is_last() || part.before_gap {
@@ -255,7 +260,7 @@ impl Output {
 
   /// What a program has written over and over can be a value only now.
   pub(super) fn clean(&self, text: &str) -> String {
-    self.hidden.text(clean(text))
+    self.covers.whole().text(clean(text))
   }
 
   fn file(&self) -> MutexGuard<'_, File> {
@@ -382,7 +387,7 @@ mod tests {
 
   #[test]
   fn commands_output_is_kept_at_both_ends() {
-    let output = Output::with_room(10, 20, Hidden::default()).unwrap();
+    let output = Output::with_room(10, 20, Arc::default()).unwrap();
     let letters: Vec<u8> = (b'a'..=b'z').cycle().take(97).collect();
     for part in letters[..25].chunks(7) {
       output.add(part);
@@ -407,12 +412,11 @@ mod tests {
 
   #[tokio::test]
   async fn commands_output_is_followed_over_what_is_gone() {
-    let output = Arc::new(Output::with_room(10, 21, Hidden::default()).unwrap());
-    let hidden = Hidden::default();
+    let output = Arc::new(Output::with_room(10, 21, Arc::default()).unwrap());
     let follow = async |mut from: u64, end: u64| {
       let mut pieces = Vec::new();
       while from < end || end == u64::MAX {
-        let next = tokio::time::timeout(Duration::from_secs(60), output.next(from, &hidden));
+        let next = tokio::time::timeout(Duration::from_secs(60), output.next(from));
         let piece = next.await.expect("the next piece").unwrap();
         from = piece.next;
         pieces.push((piece.from, piece.text));
@@ -443,15 +447,14 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn commands_output_is_followed_without_a_secret_that_no_command_has_had() {
+  async fn commands_output_keeps_no_secret_that_no_command_has_had() {
     const PIECE: usize = 8;
-    let hidden = Hidden::default();
-    hidden.add_any(&Secret::new("made-up/T\u{f6}ken.4711"));
-    let output = Arc::new(Output::new(Hidden::default()).unwrap());
+    let covers = Arc::<Covers>::default();
+    let output = Arc::new(Output::new(covers.clone()).unwrap());
     let reads = async |mut from: u64, expected: &str| {
       let mut text = String::new();
       while text != expected {
-        let next = tokio::time::timeout(Duration::from_secs(60), output.next_piece(from, PIECE, &hidden));
+        let next = tokio::time::timeout(Duration::from_secs(60), output.next_piece(from, PIECE));
         let piece = next.await.expect("the next piece").unwrap();
         text.push_str(&piece.text);
         assert!(expected.starts_with(&text), "{text}");
@@ -459,21 +462,24 @@ mod tests {
       }
       from
     };
-    output.add("got made-up/T\u{f6}".as_bytes());
-    let from = reads(0, "got ").await;
-    output.add(b"ken.4711 ...");
-    let from = reads(from, "[hidden] ...").await;
-    output.add(b"ken.4711, made-up/T");
-    let from = reads(from, "[hidden], ").await;
-    output.add(b"ree made-up/T");
-    let from = reads(from, "made-up/Tree ").await;
+    // Printed before anybody knew that it is one.
+    output.add("got made-up/T\u{f6}ken.4711 ...ken.4711, made-up/T".as_bytes());
+    covers.whole().add_any(&Secret::new("made-up/T\u{f6}ken.4711"));
+    let from = reads(0, "got [hidden] ...[hidden], ").await;
+    output.add(b"ree, ");
+    let from = reads(from, "made-up/Tree, ").await;
+
+    output.add("made-up/T\u{f6}".as_bytes());
+    output.add(b"ken.4711 and made-up/T");
     output.close();
-    reads(from, "[hidden]").await;
+    reads(from, "[hidden] and [hidden]").await;
+    let kept = output.read(from, 100).unwrap().text();
+    assert_eq!(kept, "[hidden] and [hidden]");
   }
 
   #[test]
   fn commands_output_is_told_from_both_ends() {
-    let output = Output::new(Hidden::default()).unwrap();
+    let output = Output::new(Arc::default()).unwrap();
     let line = |number: u32| format!("line {number}\n");
     let add = |from: u32, to: u32| output.add((from..to).map(line).collect::<String>().as_bytes());
     let check = |told: &str, first: u32, last: u32| {
@@ -513,7 +519,7 @@ mod tests {
     ] {
       assert_eq!(whole(bytes), complete, "{bytes:?}");
     }
-    let output = Output::new(Hidden::default()).unwrap();
+    let output = Output::new(Arc::default()).unwrap();
     output.add(b"a\xe2\x82");
     assert_eq!(output.told(0).unwrap(), ("a".into(), 1));
     output.add(b"\xac");

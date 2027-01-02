@@ -27,6 +27,7 @@ use super::steered::Steered;
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
+use crate::conversation::WithMark;
 use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
@@ -39,6 +40,8 @@ const IS_BEING_DELETED: &str = "Somebody is just deleting the worktree in which 
                                 Nothing was done. Try it again if you still need it: if it is gone by then, the answer says so.";
 const NAMED_BY_A_SECRET: &str = "The name of the file has a secret of the user in it, and the chat would keep that name. Nothing was done; take \
                                  another name.";
+const NAMED_AS_A_COVERED_ONE: &str = "The chat shows another file by this name already, for that one has a secret of the user in its own. Nothing was done; \
+                                      take another name.";
 const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
                               place. Nothing was done; change only the other parts of the file, with `edit_file`.";
 
@@ -75,12 +78,41 @@ pub struct Desk {
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
   covers: Arc<OnceLock<Arc<Covers>>>,
-  /// By their covered name, in the order in which the chat got to know them.
-  named_by_secrets: Arc<Mutex<HashMap<String, Vec<PathBuf>>>>,
+  covered_names: Arc<Mutex<CoveredNames>>,
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
   steered: OnceLock<Steered>,
   is_of_a_helper: bool,
+}
+
+/// By these the chat tells the files apart that are named by a secret, both from one another and from a file that is really called
+/// `[hidden].txt`. Nothing that is saved says which file it was, so after a new start it gets another one.
+#[derive(Default)]
+struct CoveredNames {
+  by_file: HashMap<(String, PathBuf), String>,
+  /// In small letters, as the next.
+  covered: HashSet<String>,
+  real: HashSet<String>,
+}
+
+impl CoveredNames {
+  fn of(&mut self, covered: String, full: &Path, root: &Path) -> String {
+    let file = (covered, full.to_owned());
+    if let Some(name) = self.by_file.get(&file) {
+      return name.clone();
+    }
+    let numbered = (2..).map(|number| format!("{} ({number})", file.0));
+    let is_free = |name: &String| {
+      let small = name.to_lowercase();
+      let is_known = self.covered.contains(&small) || self.real.contains(&small);
+      !is_known && root.join(name).symlink_metadata().is_err()
+    };
+    let name = [file.0.clone()].into_iter().chain(numbered).find(is_free);
+    let name = name.expect("there is always a next number");
+    self.covered.insert(name.to_lowercase());
+    self.by_file.insert(file, name.clone());
+    name
+  }
 }
 
 /// The text is the refusal.
@@ -108,7 +140,7 @@ impl Desk {
       changes: setup.changes,
       hidden: Hidden::default(),
       covers: Arc::default(),
-      named_by_secrets: Arc::default(),
+      covered_names: Arc::default(),
       writer: Writer::default(),
       held_by_others: Arc::default(),
       steered: OnceLock::new(),
@@ -131,7 +163,7 @@ impl Desk {
       changes: self.changes.clone(),
       hidden: self.hidden.clone(),
       covers: self.covers.clone(),
-      named_by_secrets: self.named_by_secrets.clone(),
+      covered_names: self.covered_names.clone(),
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
       steered: OnceLock::new(),
@@ -316,8 +348,8 @@ impl Desk {
     let mask = self.whole_mask();
     let has_secret = |change: &FileChange| {
       let texts = change.before.iter().chain(&change.after).map(|text| &text.whole);
-      let mut all = texts.chain([&change.place.shown]);
-      all.any(|text| mask.finds_something(text))
+      let mut texts = texts.map(|text| mask.finds_something(text));
+      mask.path(&change.place.shown).is_some() || texts.any(|has| has)
     };
     if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
@@ -334,32 +366,31 @@ impl Desk {
   }
 
   fn shown_in_the_chat(&self, place: &Place) -> String {
-    // A secret with a `/` in it is found only in what is shown, for Windows has a `\` there in the whole path.
-    let covered = self.whole_mask().text(place.shown.clone());
-    let is_covered = covered != place.shown;
-    let shown = match self.is_of_a_helper {
-      true if is_covered => plain(&self.workspace.root().join(covered)),
-      true => plain(&place.full),
-      false => covered,
+    let covered = self.whole_mask().path(&place.shown);
+    let shown = |inside: Option<&str>| match (self.is_of_a_helper, inside) {
+      (true, Some(inside)) => plain(&self.workspace.root().join(inside)),
+      (true, None) => plain(&place.full),
+      (false, inside) => inside.unwrap_or(&place.shown).to_owned(),
     };
-    match is_covered {
-      true => self.told_apart(shown, &place.full),
-      false => shown,
+    match &covered {
+      Some(covered) => self
+        .covered_names()
+        .of(shown(Some(covered)), &place.full, self.workspace.root()),
+      None => shown(None),
     }
   }
 
-  /// Or else the chat would take two files whose names differ only in the secret for one.
-  fn told_apart(&self, covered: String, full: &Path) -> String {
-    let mut named = self.named_by_secrets.lock().unwrap_or_else(PoisonError::into_inner);
-    let files = named.entry(covered.clone()).or_default();
-    let at = files.iter().position(|file| file == full).unwrap_or_else(|| {
-      files.push(full.into());
-      files.len() - 1
-    });
-    match at {
-      0 => covered,
-      _ => format!("{covered} ({})", at + 1),
-    }
+  fn covered_names(&self) -> MutexGuard<'_, CoveredNames> {
+    self.covered_names.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// What the chat has in its changes from before this runner, or from before it was closed.
+  pub(crate) fn knows_covered_names(&self, names: WithMark) {
+    let mut known = self.covered_names();
+    known.real.extend(names.real.iter().map(|name| name.to_lowercase()));
+    known
+      .covered
+      .extend(names.covered.iter().map(|name| name.to_lowercase()));
   }
 
   pub(crate) fn record_picture(&self, record: &Record) -> bool {
@@ -794,6 +825,9 @@ impl Visit {
     if changes.iter().any(|change| self.is_named_by_a_secret(change)) {
       return Next::Answered(self.refuse(&about, NAMED_BY_A_SECRET.into()));
     }
+    if changes.iter().any(|change| self.is_named_as_a_covered_one(change)) {
+      return Next::Answered(self.refuse(&about, NAMED_AS_A_COVERED_ONE.into()));
+    }
     if self.door.script.is_none() && changes.iter().any(|change| self.would_lose_a_secret(change)) {
       return Next::Answered(self.refuse(&about, LOSES_A_SECRET.into()));
     }
@@ -886,8 +920,17 @@ impl Visit {
 
   /// An agent may change one that is there already: a command has named it, and the chat keeps that name covered.
   fn is_named_by_a_secret(&self, change: &FileChange) -> bool {
-    let is_new = change.before.is_none() && change.after.is_some();
-    (is_new || self.door.script.is_some()) && self.door.desk.whole_mask().finds_something(&change.place.shown)
+    let mask = self.door.desk.whole_mask();
+    (change.is_newly_named() || self.door.script.is_some()) && mask.path(&change.place.shown).is_some()
+  }
+
+  fn is_named_as_a_covered_one(&self, change: &FileChange) -> bool {
+    let desk = &self.door.desk;
+    let is_marked = change.is_newly_named() && change.place.shown.contains(MARK);
+    is_marked && {
+      let shown = desk.shown_in_the_chat(&change.place).to_lowercase();
+      desk.covered_names().covered.contains(&shown)
+    }
   }
 
   /// An agent that writes a whole file writes what it has read.

@@ -553,6 +553,22 @@ impl Hidden {
     covered.map_or(text, |bytes| String::from_utf8_lossy(&bytes).into_owned())
   }
 
+  /// `None` if there is nothing to cover. Windows takes `/` and `\\` for the same, so a value with either is in a path with the other.
+  pub fn path(&self, path: &str) -> Option<String> {
+    if cfg!(not(windows)) {
+      let covered = self.text(path.to_owned());
+      return (covered != path).then_some(covered);
+    }
+    let slashed = path.replace('\\', "/");
+    let covered = self
+      .text(self.text(slashed.clone()).replace('/', "\\"))
+      .replace('\\', "/");
+    (covered != slashed).then(|| match path.contains('\\') {
+      true => covered.replace('/', "\\"),
+      false => covered,
+    })
+  }
+
   /// As [`Covered`] gives it: the half of a value with which it ends goes too.
   pub fn text_to_its_end(&self, text: &str) -> String {
     let mut covered = Covered::new(self.clone());
@@ -883,6 +899,27 @@ mod tests {
     assert_eq!(covered.add(b"ybe\n"), b"maybe\n");
     assert_eq!((covered.add(b"made-up/Tok"), covered.end()), (Vec::new(), MARK.into()));
     assert_eq!((covered.add(b"mad"), covered.end()), (Vec::new(), b"mad".to_vec()));
+  }
+
+  #[test]
+  fn secrets_are_found_in_a_path_with_either_sign_between_its_folders() {
+    let hidden = hidden(&["alpha\\beta99", "gamma/delta99"]);
+    assert_eq!(hidden.path("src/alpha.txt"), None);
+    assert_eq!(
+      hidden.path("src/gamma/delta99.txt").as_deref(),
+      Some("src/[hidden].txt")
+    );
+    if cfg!(windows) {
+      assert_eq!(hidden.path("src/alpha/beta99.txt").as_deref(), Some("src/[hidden].txt"));
+      assert_eq!(
+        hidden.path("C:\\a\\gamma\\delta99.txt").as_deref(),
+        Some("C:\\a\\[hidden].txt")
+      );
+      assert_eq!(
+        hidden.path("C:\\a\\alpha\\beta99.txt").as_deref(),
+        Some("C:\\a\\[hidden].txt")
+      );
+    }
   }
 
   #[test]

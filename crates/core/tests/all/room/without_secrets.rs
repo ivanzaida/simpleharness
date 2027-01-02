@@ -847,6 +847,10 @@ async fn no_secret_is_in_the_name_of_a_file_that_an_agent_makes_or_that_the_chat
     let patch = |lines: String| json!({"patch": format!("*** Begin Patch\n{lines}\n*** End Patch")});
     let to_secret = patch(both("*** Update File: own.txt\n*** Move to: {2}.md\n@@\n-one\n+two"));
     refused(stage.uses("apply_patch", to_secret).await, named);
+    let over_one = patch(format!(
+      "*** Update File: own.txt\n*** Move to: {of_moved}\n@@\n-one\n+two"
+    ));
+    refused(stage.uses("apply_patch", over_one).await, named);
 
     succeeds(stage.uses("edit_file", edit(&of_edited, "one", "two")).await);
     succeeds(stage.uses("edit_file", edit("own.txt", "one", "two")).await);
@@ -854,6 +858,11 @@ async fn no_secret_is_in_the_name_of_a_file_that_an_agent_makes_or_that_the_chat
       "*** Update File: {of_moved}\n*** Move to: moved.txt\n@@\n-here\n+there"
     ));
     succeeds(stage.uses("apply_patch", away).await);
+    let as_covered = json!({"path": "[hidden].txt", "content": "a"});
+    refused(
+      stage.uses("write_file", as_covered).await,
+      "The chat shows another file by this name",
+    );
   });
   office.cast.plays(CLAUDE, works);
   room
@@ -890,4 +899,71 @@ async fn no_secret_is_in_the_name_of_a_file_that_an_agent_makes_or_that_the_chat
   let expected = [Some("two\n"), None, Some("there\n"), Some("one\n")];
   assert_eq!(now.each_ref().map(Option::as_deref), expected);
   is_nowhere_saved(&office, &room).await;
+}
+
+#[tokio::test]
+async fn no_secret_in_the_name_of_a_file_is_kept_in_any_spelling_or_taken_for_another_after_a_start() {
+  const IN_FOLDERS: &str = if cfg!(windows) { "alpha\\beta99" } else { "alpha/beta99" };
+  let named = format!("{}.txt", IN_FOLDERS.replace('\\', "/"));
+  let office = Office::new(&[]).await;
+  let app = office.path("app");
+  git(&app, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&app, &[(&named, "one\n")]);
+  let secret = NewSecret {
+    name: "FOLDERS".into(),
+    value: Typed::new(IN_FOLDERS),
+    purpose: String::new(),
+    project: None,
+  };
+  office.change(Change::AddSecret(secret)).await;
+  let edits = |from: &'static str, to: &'static str| {
+    let named = named.clone();
+    scene(async move |stage: Stage| {
+      let new = json!({"path": named.replace("99", "99-new"), "content": "a"});
+      refused(stage.uses("write_file", new).await, "The name of the file has a secret");
+      succeeds(stage.uses("read_file", json!({"path": named})).await);
+      succeeds(stage.uses("edit_file", edit(&named, from, to)).await);
+      if from == "one" {
+        let order = json!({"agent": "Codex", "task": "Change it as well.", "worktree": true});
+        succeeds(stage.uses("delegate", order).await);
+      }
+    })
+  };
+  let of_helper = named.clone();
+  let helps = scene(async move |stage: Stage| {
+    succeeds(stage.uses("read_file", json!({"path": of_helper})).await);
+    succeeds(stage.uses("edit_file", edit(&of_helper, "one", "its")).await);
+  });
+  office.cast.plays(CODEX, helps);
+  office.cast.plays(CLAUDE, edits("one", "two"));
+  let (room, mut screen, _goes_on) = begins(&office).await;
+  screen.say(&room, "Change it.", CLAUDE).await;
+  let id = room.chat().id();
+  let paths = |room: &Room| {
+    let changed = room.chat().changed_files().borrow().clone();
+    changed.iter().map(|file| file.path.clone()).collect::<Vec<_>>()
+  };
+  let before = paths(&room);
+  assert_eq!(before.len(), 2, "{before:?}");
+  assert_eq!(before[0], "[hidden].txt");
+  assert!(
+    before[1].ends_with("[hidden].txt") && before[1] != before[0],
+    "{before:?}"
+  );
+  room.chat().all_saved().await;
+  drop((screen, _goes_on, room));
+
+  let room = office.open(id).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(CLAUDE, edits("two", "three"));
+  screen.say(&room, "Change it again.", CLAUDE).await;
+  let after = paths(&room);
+  assert_eq!(after, [&*before[0], &before[1], "[hidden].txt (2)"]);
+  room.chat().all_saved().await;
+  let in_json = IN_FOLDERS.replace('\\', "\\\\");
+  for file in ["a.db", "a.db-wal"] {
+    let bytes = std::fs::read(office.path(file)).unwrap_or_default();
+    let saved = String::from_utf8_lossy(&bytes);
+    assert!(!saved.contains(IN_FOLDERS) && !saved.contains(&in_json), "{file}");
+  }
 }

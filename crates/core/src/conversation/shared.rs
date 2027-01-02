@@ -30,7 +30,7 @@ use super::alone::{Alone, Reason};
 use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
 use super::changes::returning::{self, Put, Reach};
-use super::changes::{Files, Texts, Told};
+use super::changes::{Files, Texts, Told, WithMark};
 use super::database::{self, Batch, Ends, Found, Session};
 use super::goal::Own as OwnGoal;
 use super::kind::Kind;
@@ -39,7 +39,7 @@ use super::list::{Happened, List, Open};
 use super::masks::Masks;
 use super::scripts::Runs;
 use super::suggestion::Own as OwnSuggestion;
-use super::turns::Turn;
+use super::turns::{Turn, with_mark};
 use super::waiting::{self, Letter, Queue};
 use super::woken::News;
 use super::woken::asking::Asks;
@@ -676,6 +676,13 @@ impl Shared {
     if here {
       self.tell_files();
     }
+  }
+
+  pub async fn names_with_mark(&self) -> Result<WithMark, ChatError> {
+    let chat = self.chat;
+    let mut names = self.store.read(move |look| with_mark(look, chat)).await?;
+    self.state().files.with_mark(&mut names);
+    Ok(names)
   }
 
   pub fn refresh_files(&self, before: &Arc<Files>, after: Option<Files>) -> bool {

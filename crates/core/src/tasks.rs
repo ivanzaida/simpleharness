@@ -16,7 +16,6 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
 use self::wake::{Listener, Pace, Wake, Waker};
-use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
 use crate::secrets::Covers;
@@ -85,8 +84,7 @@ struct Inner {
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
   outputs: Outputs,
-  hidden: Hidden,
-  covers: Option<Arc<Covers>>,
+  covers: Arc<Covers>,
   listener: OnceLock<Arc<dyn Listener>>,
   on_end: OnceLock<Arc<Notify>>,
 }
@@ -94,17 +92,6 @@ struct Inner {
 impl Inner {
   fn known(&self) -> MutexGuard<'_, Known> {
     self.known.lock().unwrap_or_else(PoisonError::into_inner)
-  }
-
-  /// For the person, who sees less than an agent, from which only the secrets of its commands are hidden.
-  fn whole_mask(&self) -> &Hidden {
-    self.covers.as_ref().map_or(&self.hidden, |covers| covers.whole())
-  }
-
-  async fn knows_secrets(&self) {
-    if let Some(covers) = &self.covers {
-      covers.renew().await;
-    }
   }
 
   fn forget(&self, tasks: &[u32]) {
@@ -191,18 +178,14 @@ impl Tasks {
   }
 
   pub fn keeping_in(outputs: &Outputs) -> Self {
-    Self(Arc::new(Inner {
-      outputs: outputs.clone(),
-      ..Inner::default()
-    }))
+    Self::hiding(outputs, Arc::default())
   }
 
-  /// Also what is added to `hidden` later, when a command runs already.
-  pub fn hiding(outputs: &Outputs, hidden: Hidden, covers: Arc<Covers>) -> Self {
+  /// Also a secret that is added later, when a command runs already.
+  pub fn hiding(outputs: &Outputs, covers: Arc<Covers>) -> Self {
     Self(Arc::new(Inner {
       outputs: outputs.clone(),
-      hidden,
-      covers: Some(covers),
+      covers,
       ..Inner::default()
     }))
   }
@@ -294,8 +277,7 @@ impl Tasks {
   pub async fn output(&self, id: u32, from: u64) -> Option<Printed> {
     // Only this and nothing else, or whoever follows a server would keep it running once the chat is gone.
     let output = self.known().entries.get(&id)?.output.clone();
-    self.0.knows_secrets().await;
-    let piece = output.next(from, self.0.whole_mask()).await;
+    let piece = output.next(from).await;
     piece
       .inspect_err(|error| tracing::error!(%error, "the output of a command cannot be read"))
       .ok()
@@ -344,7 +326,7 @@ impl Tasks {
 
   /// Has to be called inside tokio.
   pub(crate) fn start(&self, launch: Launch, order: Order) -> Result<Front, TaskError> {
-    let output = Arc::new(Output::new(self.0.hidden.clone()).map_err(TaskError::NoRoom)?);
+    let output = Arc::new(Output::new(self.0.covers.clone()).map_err(TaskError::NoRoom)?);
     let (mut program, pipe) = launch.start_watched(order.background)?;
     let collected = output.clone();
     // A thread of its own: it waits for as long as the command runs.
@@ -363,7 +345,7 @@ impl Tasks {
     let mut known = self.known();
     known.last += 1;
     let id = known.last;
-    let covered = |text| self.0.whole_mask().text(text);
+    let covered = |text| self.0.covers.whole().text(text);
     let task = Task {
       id,
       who: order.who,

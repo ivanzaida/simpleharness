@@ -24,8 +24,8 @@ const TRIES_AGAIN: Duration = Duration::from_secs(1);
 impl Tasks {
   /// Whoever calls it has seen to it that the terminal does not end meanwhile. Has to be called inside tokio.
   pub(crate) async fn takes_in(&self, live: Arc<Live>, runs: &Runs) -> io::Result<u32> {
-    self.0.knows_secrets().await;
-    let output = Arc::new(Output::new(self.0.hidden.clone())?);
+    self.0.covers.renew().await;
+    let output = Arc::new(Output::new(self.0.covers.clone())?);
     let begins = {
       let live = live.clone();
       spawn_blocking(move || live.begins_transcript())
@@ -39,7 +39,7 @@ impl Tasks {
       Runs::Programs(running) => (running.command.clone(), running.since),
       Runs::Nothing | Runs::Unknown => (live.shell.clone(), now()),
     };
-    let covered = |text| self.0.whole_mask().text(text);
+    let covered = |text| self.0.covers.whole().text(text);
     let task = Task {
       id,
       who: Who {

@@ -660,8 +660,8 @@ impl Host {
   }
 
   async fn shows_the_person(&self, text: String) {
-    let (desk, whole) = (self.begins.desk.clone(), text.clone());
-    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole)).await;
+    let (desk, whole, hidden) = (self.begins.desk.clone(), text.clone(), self.hidden().clone());
+    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole, &hidden)).await;
     let parts = parts.unwrap_or_else(|error| {
       tracing::error!(%error, "looking for the files that a command shows broke");
       vec![ScriptNews::Shows(written_out(&text).into_owned())]
@@ -1135,7 +1135,7 @@ impl Host {
   }
 }
 
-fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
+fn with_files_apart(workspace: &Workspace, text: &str, hidden: &Hidden) -> Vec<ScriptNews> {
   let mut looked_at = 0;
   let mut file = |line: &str| {
     let path = line.trim();
@@ -1145,11 +1145,13 @@ fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
     looked_at += 1;
     let place = workspace.picture(path)?;
     let is_of_the_project = !Path::new(&place.shown).is_absolute() && place.full.is_file();
-    (is_of_the_project && written_out(&place.shown) == place.shown).then_some(place.shown)
+    let is_shown = is_of_the_project && written_out(&place.shown) == place.shown;
+    // Only now a secret can stand in it: `a/./b` has become `a/b`.
+    is_shown.then(|| hidden.path(&place.shown).map_or(Ok(place.shown), Err))
   };
   let mut parts = Vec::new();
   let mut lines = Vec::new();
-  let words = |lines: &mut Vec<&str>, parts: &mut Vec<ScriptNews>| {
+  let words = |lines: &mut Vec<String>, parts: &mut Vec<ScriptNews>| {
     let text = std::mem::take(lines).join("\n");
     if !text.trim().is_empty() {
       parts.push(ScriptNews::Shows(written_out(&text).into_owned()));
@@ -1157,15 +1159,16 @@ fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
   };
   for line in text.split('\n') {
     match file(line) {
-      Some(path) => {
+      Some(Err(covered)) => lines.push(covered),
+      Some(Ok(path)) => {
         words(&mut lines, &mut parts);
         parts.push(ScriptNews::ShowsFile(path));
       }
-      None => lines.push(line),
+      None => lines.push(line.to_owned()),
     }
   }
   if parts.is_empty() {
-    return vec![ScriptNews::Shows(written_out(text).into_owned())];
+    return vec![ScriptNews::Shows(written_out(&lines.join("\n")).into_owned())];
   }
   words(&mut lines, &mut parts);
   parts

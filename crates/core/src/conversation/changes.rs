@@ -16,6 +16,7 @@ use tokio::time::timeout;
 
 use self::kept::Kept;
 use super::shared::Shared;
+use crate::hidden::MARK;
 use crate::tools::change::FileChange;
 use crate::tools::path::{Place, holds_keys};
 use crate::tools::text::Text;
@@ -57,6 +58,26 @@ impl Version {
 
   fn is_small(&self) -> bool {
     self.bytes <= LARGEST_KEPT
+  }
+}
+
+/// The names of files with `[hidden]` in them.
+#[derive(Debug, Default)]
+pub(crate) struct WithMark {
+  pub covered: HashSet<String>,
+  /// The file is really called so.
+  pub real: HashSet<String>,
+}
+
+impl WithMark {
+  fn add(&mut self, version: &Version) {
+    if version.shown.contains(MARK) {
+      let names = match version.is_named_by_a_secret() {
+        true => &mut self.covered,
+        false => &mut self.real,
+      };
+      names.insert(version.shown.clone());
+    }
   }
 }
 
@@ -217,6 +238,14 @@ impl Files {
       .0
       .iter()
       .find(|file| file.now().is_some_and(|now| now.shown == path) && file.shown().is_some())
+  }
+
+  pub fn with_mark(&self, names: &mut WithMark) {
+    self
+      .0
+      .iter()
+      .flat_map(File::versions)
+      .for_each(|version| names.add(version));
   }
 
   pub fn ever_named(mut self, in_small_letters: &HashSet<String>) -> Self {

@@ -40,6 +40,11 @@ impl FileChange {
     self.has_secret && self.place.shown.contains(MARK)
   }
 
+  /// It gets a name that it has not had, also where another file has that one.
+  pub fn is_newly_named(&self) -> bool {
+    self.after.is_some() && (self.before.is_none() || self.moved_from.is_some())
+  }
+
   pub fn record(&self) -> Change {
     let hash = |text: &Option<Text>| text.as_ref().map(|text| text.hash.clone());
     Change {
