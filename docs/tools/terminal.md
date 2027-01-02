@@ -45,7 +45,8 @@ that no key types is refused. If a program does not take the keys within three s
 
 - **It asks each time** in "Workspace read" and "Workspace write". There is no offer for the rest of the chat. In Autopilot it runs.
 - **The question shows all that would be typed.** Keys that nobody can see stand in it as marks: Enter, Esc, Ctrl+C. Words that
-  only say "Enter" look different, and on a phone they stand in quotes. A key in the middle of a secret is shown as well. Other characters without a picture are written as their number.
+  only say "Enter" look different, and on a phone they stand in quotes. A key in the middle of a secret
+  is shown as well. Other characters without a picture are written as their number.
 - **What you have allowed is typed exactly so**, and only if the terminal is still the one that the question was about. If you have closed
   it or started it anew meanwhile, nothing is typed and the agent is told.
 - **After [`/plan`](questions.md#a-plan-that-holds-plan), and for a helper that can only read**, it is refused.
@@ -60,5 +61,5 @@ The agent is told in words that you have taken over, and that it is not to look 
 ## What you have sent to the background
 
 "Run in background" makes [a background task](../terminal.md#the-background) of what runs in the terminal. Agents find it in
-`list_tasks`, which says that it is from your terminal, and read it with `task_output`. `send_to_task` and `stop_task` refuse it and say why: you have started it, so you end it. To
-bring it back into the terminal is for you alone, and no tool does it.
+`list_tasks`, which says that it is from your terminal, and read it with `task_output`. `send_to_task` and `stop_task` refuse it and say
+why: you have started it, so you end it. To bring it back into the terminal is for you alone, and no tool does it.
