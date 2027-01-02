@@ -955,15 +955,20 @@ async fn no_secret_in_the_name_of_a_file_is_kept_in_any_spelling_or_taken_for_an
 
   let room = office.open(id).await;
   let mut screen = Screen::of(&room);
+  // It hears all from the beginning again.
+  screen.done().await;
   office.cast.plays(CLAUDE, edits("two", "three"));
   screen.say(&room, "Change it again.", CLAUDE).await;
   let after = paths(&room);
   assert_eq!(after, [&*before[0], &before[1], "[hidden].txt (2)"]);
   room.chat().all_saved().await;
   let in_json = IN_FOLDERS.replace('\\', "\\\\");
+  let in_path = IN_FOLDERS.replace('\\', "/");
   for file in ["a.db", "a.db-wal"] {
     let bytes = std::fs::read(office.path(file)).unwrap_or_default();
     let saved = String::from_utf8_lossy(&bytes);
-    assert!(!saved.contains(IN_FOLDERS) && !saved.contains(&in_json), "{file}");
+    for spelling in [IN_FOLDERS, &in_json, &in_path] {
+      assert!(!saved.contains(spelling), "{file} has {spelling}");
+    }
   }
 }

@@ -553,7 +553,7 @@ impl Hidden {
     covered.map_or(text, |bytes| String::from_utf8_lossy(&bytes).into_owned())
   }
 
-  /// `None` if there is nothing to cover. Windows takes `/` and `\\` for the same, so a value with either is in a path with the other.
+  /// `None` if there is nothing to cover. Unlike [`Self::text`] it finds a value also where both `/` and `\\` stand in it.
   pub fn path(&self, path: &str) -> Option<String> {
     if cfg!(not(windows)) {
       let covered = self.text(path.to_owned());
@@ -705,7 +705,7 @@ fn add_to<'a>(forms: &Forms, values: impl Iterator<Item = &'a str>) {
   let mut forms = forms.write().unwrap_or_else(PoisonError::into_inner);
   for value in values {
     let is_key = value.len() >= KEY;
-    for (text, is_value) in written(value) {
+    for (text, is_value) in spellings(value).iter().flat_map(|value| written(value)) {
       match forms.iter_mut().find(|form| form.text == text) {
         Some(known) => {
           known.is_key |= is_key;
@@ -778,6 +778,16 @@ fn hides_something(value: &str) -> bool {
   let is_mixed =
     value.contains(char::is_alphabetic) && value.contains(|c: char| !c.is_alphabetic() && !c.is_whitespace());
   value.len() >= KEY || value.len() >= SHORTEST && is_mixed
+}
+
+/// Windows takes `/` and `\\` for the same, so a value with one of them can be in a path with the other.
+fn spellings(value: &str) -> Vec<String> {
+  let mut all = vec![value.to_owned()];
+  if cfg!(windows) && value.contains(['/', '\\']) {
+    all.extend([value.replace('\\', "/"), value.replace('/', "\\")]);
+    all.dedup();
+  }
+  all
 }
 
 /// `true` for what a program may escape in its own way.
@@ -919,6 +929,9 @@ mod tests {
         hidden.path("C:\\a\\alpha\\beta99.txt").as_deref(),
         Some("C:\\a\\[hidden].txt")
       );
+      let call = serde_json::json!({"path": "src/alpha/beta99.txt"}).to_string();
+      assert_eq!(hidden.text(call), r#"{"path":"src/[hidden].txt"}"#);
+      assert_eq!(hidden.text("in src\\gamma\\delta99.txt".into()), "in src\\[hidden].txt");
     }
   }
 
