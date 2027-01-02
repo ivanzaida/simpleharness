@@ -30,7 +30,8 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::{Program, Shell, StartError, Started};
-use crate::process::{find, outside_our_job, too_deep};
+use crate::process::system::outside_our_job;
+use crate::process::{find, too_deep};
 
 const PIPE: u32 = 256 * 1024;
 const LONGEST_END: Duration = Duration::from_secs(5);

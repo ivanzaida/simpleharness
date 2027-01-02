@@ -64,4 +64,6 @@ The agent is told in words that you have taken over, also if its keys were still
 
 "Run in background" makes [a background task](../terminal.md#the-background) of what runs in the terminal. Agents find it in
 `list_tasks`, which says that it is from your terminal, and read it with `task_output`. `send_to_task` and `stop_task` refuse it and say
-why: you have started it, so you end it. To bring it back into the terminal is for you alone, and no tool does it.
+why: you have started it, so you end it. What an agent was still typing when you sent it there is dropped, but for the one key on its way.
+Your secrets are hidden in the output and in the list as in the terminal, and while one cannot be read, neither is told. To bring it back
+into the terminal is for you alone, and no tool does it.

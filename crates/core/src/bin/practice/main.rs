@@ -6,12 +6,13 @@ use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::Arc;
 
 use simpleharness_core::browser::Options;
 use simpleharness_core::imports::Others;
 use simpleharness_core::storage;
+use simpleharness_core::terminal::Shell;
 use simpleharness_core::tools::computer;
 use simpleharness_core::tools::computer::Start;
 use simpleharness_core::work::notices::Nobody;
@@ -35,6 +36,9 @@ mod keys;
 mod made_up;
 mod models;
 mod place;
+#[path = "../../../tests/all/support/shell.rs"]
+#[allow(clippy::unwrap_used)]
+mod played_shell;
 mod programs;
 mod project;
 mod scene;
@@ -57,6 +61,8 @@ const BROKEN_SERVER: &str = "--broken-server";
 const HANDS: &str = "--hands";
 /// Before the file into which goes what a screen would show.
 const SCREEN: &str = "--screen";
+/// By itself, or before the program that it is to play.
+const SHELL: &str = "--shell";
 
 fn main() -> ExitCode {
   if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--decode-picture")) {
@@ -78,6 +84,8 @@ fn main() -> ExitCode {
   match given.as_slice() {
     [first] if first == HANDS => programs::hands(),
     [first, file] if first == SCREEN => stand_in(Some(Path::new(file))),
+    [first] if first == SHELL => played_shell::plays_shell(starts_played, |_, _| false),
+    [first, role] if first == SHELL => played_shell::plays(&role.to_string_lossy()),
     _ => {}
   }
   let project = match given.as_slice() {
@@ -136,8 +144,17 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>, storage: Option<sto
     storage,
     others: Others::in_home(&place.home()),
     reports: None,
-    shell: None,
+    shell: place.has_played_shell().then(|| Shell {
+      program: own_program(),
+      arguments: vec![SHELL.into()],
+      name: "Ferry shell".into(),
+    }),
   }
+}
+
+fn starts_played(role: &str) -> Child {
+  let started = Command::new(own_program()).args([SHELL, role]).spawn();
+  started.expect("it is the program that runs already")
 }
 
 /// No program of the person is looked at or touched, and nothing is drawn on their screen.

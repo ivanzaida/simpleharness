@@ -1,5 +1,6 @@
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -12,6 +13,7 @@ use super::path::{Place, plain, shortened};
 use super::search;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, SAYS_WHAT_IT_DOES, Tool};
+use crate::conversation::Cover;
 use crate::hidden::Hidden;
 use crate::process::{Launch, find};
 use crate::prompts;
@@ -578,6 +580,10 @@ impl Tool for TaskOutput {
           ""
         };
         let whose = if task.from_terminal { OF_THE_PERSON } else { "" };
+        if task.from_terminal {
+          let cover = tasks.cover().await;
+          cover.map_err(|why| format!("What task {id} has printed cannot be read now. {why}"))?;
+        }
         let said = format!("Task {id} {}.{let_go}{whose}", stands(&task));
         let printed = tasks.read(&task, &who, from_start).await;
         Ok(with_output(said, printed, "It has printed nothing new.").into())
@@ -700,7 +706,14 @@ impl Tool for ListTasks {
     let tasks = self.0.clone();
     Ok(Plan {
       needs: Vec::new(),
-      act: Act::look(move |_| Ok(listed(&tasks.watch().borrow()).into())),
+      act: Act::run(async move {
+        let all = tasks.watch().borrow().clone();
+        let cover = match all.iter().any(|task| task.from_terminal) {
+          true => tasks.cover().await,
+          false => Ok(Arc::new(|text| text) as Cover),
+        };
+        Ok(listed(&all, &cover).into())
+      }),
     })
   }
 }
@@ -713,8 +726,26 @@ pub(crate) fn first_line(command: &str) -> String {
   format!("`{shown}`{more}")
 }
 
-fn listed(tasks: &[Task]) -> String {
+/// `cover` is for what the person has started.
+fn listed(tasks: &[Task], cover: &Result<Cover, String>) -> String {
   let line = |task: &Task| {
+    if task.from_terminal {
+      let (id, stands) = (task.id, stands(task));
+      return match cover {
+        // Hidden before it is cut: of half a secret nobody knows what it was.
+        Ok(cover) => format!(
+          "- Task {id} {stands}: {}. {} in `{}`, started by the user in their terminal.\n",
+          first_line(&cover(task.command.clone())),
+          task.shell,
+          cover(task.folder.clone())
+        ),
+        Err(why) => {
+          format!(
+            "- Task {id} {stands}, started by the user in their terminal. Its command cannot be told now. {why}\n"
+          )
+        }
+      };
+    }
     let what = task
       .description
       .as_deref()
@@ -727,11 +758,7 @@ fn listed(tasks: &[Task]) -> String {
       first_line(&task.command),
       task.shell,
       task.folder,
-      if task.from_terminal {
-        "the user in their terminal"
-      } else {
-        &task.who.agent
-      }
+      task.who.agent
     )
   };
   let (over, running): (Vec<_>, Vec<_>) = tasks

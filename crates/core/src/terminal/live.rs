@@ -13,7 +13,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
-use super::keyboard::{Arrives, Keyboard, keyboard};
+use super::keyboard::{Arrives, Keyboard, NotTyped, keyboard};
 use super::keys::Strokes;
 use super::screen::{Passage, Screen};
 use super::{Console, Ending, Held, Program, Shell, StartError, Started, counted, environment, runs, start};
@@ -176,11 +176,20 @@ impl Live {
     self.shared.stir();
   }
 
-  pub fn presses(&self, strokes: &Strokes) -> Arrives {
+  pub fn presses(&self, strokes: &Strokes) -> Result<Arrives, NotTyped> {
     let codes = strokes.codes(self.shared.screen().arrows_of_program());
-    let arrives = self.shared.keyboard.types_for_agent(codes);
+    let arrives = self.shared.keyboard.types_for_agent(codes)?;
     self.shared.stir();
-    arrives
+    Ok(arrives)
+  }
+
+  /// From here on no key of an agent gets in, not even one that waits already.
+  pub fn goes_to_background(&self) {
+    self.shared.keyboard.goes_to_background();
+  }
+
+  pub fn is_back(&self) {
+    self.shared.keyboard.is_back();
   }
 
   pub fn changes(&self) -> watch::Receiver<()> {
