@@ -13,20 +13,21 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, List, OnDisk, Picked, nothing, pane};
+use simpleharness_ui::kept::Kept;
+use simpleharness_ui::pane::{File, List, OnDisk, Picked, Sum, nothing, pane};
 use simpleharness_ui::words::split_path;
 
-pub use self::proposed::Proposed;
+pub use self::proposed::{Proposed, title_of};
 use crate::chat::asking::asked_by;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
-use crate::side::panes::{Following, Got, OnePaneProps, Top};
+use crate::side::panes::{Following, Got, OnePaneProps};
 use crate::side::worktree::folder_within;
 
 type OnPress = Arc<dyn Fn(Picked<Arc<str>>) + Send + Sync>;
 
-fn all_lines(lines: impl Iterator<Item = Lines>) -> Lines {
+pub fn all_lines(lines: impl Iterator<Item = Lines>) -> Lines {
   lines.fold(Lines::default(), |all, lines| Lines {
     added: all.added + lines.added,
     removed: all.removed + lines.removed,
@@ -40,7 +41,6 @@ fn now_at<'a>(files: &'a [Arc<Edited>], path: &str) -> Option<&'a Arc<Edited>> {
 }
 
 pub struct Changes {
-  top: Top,
   /// It stays also when it is no longer in the list.
   chosen_by_itself: Ref<Option<String>>,
   on_press: OnPress,
@@ -64,7 +64,8 @@ impl Component for Changes {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let number = ctx.props::<OnePaneProps>().chat.number.clone();
+    let props = ctx.props::<OnePaneProps>().clone();
+    let (kept, number) = (props.provide_kept(ctx, &desk), props.chat.number.clone());
     let known = desk.known.clone();
     ctx.on_effect(move || {
       if let Some(chat) = number.get() {
@@ -75,8 +76,7 @@ impl Component for Changes {
       }
     });
     Self {
-      top: Top::new(&desk, &ctx.props::<OnePaneProps>().open.pane),
-      chosen_by_itself: ctx.create_ref(None),
+      chosen_by_itself: kept.get("chosen-by-itself", || Ref::new(None)),
       on_press: Arc::new(move |picked| {
         if let Picked::Chosen(path) = picked {
           let file = Some(path.to_string());
@@ -90,7 +90,7 @@ impl Component for Changes {
     let props = ctx.props::<OnePaneProps>().clone();
     let words = Words::of(ctx);
     let chat = &props.chat;
-    let wanted = match &props.open.pane {
+    let wanted = match &props.pane {
       Pane::Changes { file } => file.clone(),
       _ => None,
     };
@@ -102,9 +102,12 @@ impl Component for Changes {
     });
 
     let rows: Vec<_> = files.iter().map(|file| OnDisk(row(&words, chat, file))).collect();
-    let note = (!rows.is_empty()).then(|| words.t_count("panes.files", rows.len()).to_string());
+    let note = (!rows.is_empty()).then(|| words.t_count("panes.files", rows.len()));
     let lines = all_lines(files.iter().filter_map(|file| file.lines));
-    let mut pane = pane(self.top.heading(&props, &words.t("panes.changes"), note, Some(lines)));
+    let mut pane = pane(Sum {
+      note,
+      lines: Some(lines),
+    });
     if !rows.is_empty() {
       pane = pane.list(List {
         id: "changed-file".into(),
@@ -161,6 +164,7 @@ impl Component for Change {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, ChangeProps { chat, path, .. }) = (Desk::of(ctx), ctx.props::<ChangeProps>().clone());
+    let kept = Kept::of(ctx).within(&path);
     let ask = {
       let chat = chat.clone();
       move || {
@@ -173,8 +177,8 @@ impl Component for Change {
       _ => None,
     };
     Self {
-      following: Following::begin(ctx, &desk, &chat, ask, read),
-      shown: Shown::default(),
+      following: Following::begin(ctx, &desk, &kept, &chat, Some(Pane::Changes { file: None }), ask, read),
+      shown: kept.get("shown", Shown::default),
     }
   }
 

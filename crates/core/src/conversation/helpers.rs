@@ -11,10 +11,12 @@ use simpleharness_link::worktree::Names;
 use super::database::{json, raw, sql};
 use super::history::History;
 use super::kind::{self, Kind};
+use super::memory::Cover;
 use super::shared::{Shared, State};
 use super::woken::{self, MailOfHelper};
 use super::{Chat, ChatError, Chats};
 use crate::agent::{Mail, Part};
+use crate::helpers::Staff;
 use crate::helpers::models::{Binding, Labels};
 use crate::settings::Settings;
 use crate::worktrees::of_helpers;
@@ -66,9 +68,12 @@ impl Chats {
   }
 }
 
-pub(crate) struct Retold {
+/// As it is in the chat, with its secrets.
+pub(crate) struct PastOfHelper {
   pub task: String,
-  pub parts: Vec<Part>,
+  again: Again,
+  own: Vec<Entry>,
+  last: usize,
 }
 
 pub(crate) struct Again {
@@ -85,9 +90,9 @@ pub(crate) struct Again {
 pub(crate) struct MailOfHelpers(Weak<Shared>);
 
 impl MailOfHelpers {
-  pub fn of(&self, helper: u32) -> Mail {
+  pub fn of(&self, helper: u32, staff: Weak<dyn Staff>) -> Mail {
     let chat = self.0.clone();
-    Mail::new(MailOfHelper { chat, helper })
+    Mail::new(MailOfHelper { chat, staff, helper })
   }
 
   pub(super) fn chat(&self) -> &Weak<Shared> {
@@ -108,6 +113,12 @@ impl MailOfHelpers {
       if !state.gone {
         state.helpers_work_for.insert(helper, works_for);
       }
+    }
+  }
+
+  pub async fn knows_secrets(&self) {
+    if let Some(chat) = self.0.upgrade() {
+      chat.knows_secrets().await;
     }
   }
 
@@ -151,7 +162,7 @@ impl MailOfHelpers {
     }
   }
 
-  pub async fn retold(&self, again: Again) -> Result<Retold, ChatError> {
+  pub async fn past(&self, again: Again) -> Result<PastOfHelper, ChatError> {
     let chat = self.0.upgrade().ok_or(ChatError::Gone)?;
     chat.all_saved().await;
     let id = chat.chat;
@@ -166,15 +177,14 @@ impl MailOfHelpers {
         }
         true
       })?;
-      Ok(again.told(own))
+      Ok(again.past(own))
     });
     read.await?.ok_or(ChatError::MessageGone)
   }
 }
 
 impl Again {
-  /// As if the helper had a chat of its own, in which each task is a message.
-  fn told(self, own: Vec<Entry>) -> Option<Retold> {
+  fn past(self, own: Vec<Entry>) -> Option<PastOfHelper> {
     let begins = |entry: &Entry| {
       let What::Helped(Helped {
         what: HelperNews::Begun { task, .. },
@@ -187,10 +197,24 @@ impl Again {
     };
     let last = own.iter().rposition(|entry| begins(entry).is_some())?;
     let task = begins(&own[last])?;
+    Some(PastOfHelper {
+      task,
+      again: self,
+      own,
+      last,
+    })
+  }
+}
+
+impl PastOfHelper {
+  /// As if the helper had a chat of its own, in which each task is a message.
+  pub fn told(self, cover: Cover) -> Vec<Part> {
+    let Self { again, own, last, .. } = self;
     let (number, at) = (own[last].number, own[last].at);
-    let from = if self.has_its_own { last + 1 } else { 0 };
-    let known = self.has_its_own.then_some(number);
-    let mut history = History::of(&self.agent, &self.account, known, 0, self.keeps_what_was_cut_off);
+    let from = if again.has_its_own { last + 1 } else { 0 };
+    let known = again.has_its_own.then_some(number);
+    let mut history = History::of(&again.agent, &again.account, known, 0, again.keeps_what_was_cut_off);
+    history.covers(cover);
     let mut add = |number, at, what| {
       history.add(Entry {
         thinking_since: None,
@@ -201,6 +225,7 @@ impl Again {
         planned_by: None,
         was_planned: false,
         command: None,
+        device: None,
       });
     };
     for Entry { number, at, what, .. } in own.into_iter().skip(from) {
@@ -227,7 +252,7 @@ impl Again {
         HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       }
     }
-    if let Some(message) = self.message {
+    if let Some(message) = again.message {
       add(number, at, What::Said(message));
     }
     history.is_of_a_helper();
@@ -238,10 +263,7 @@ impl Again {
       is_earlier: part.is_earlier,
       is_from_app: part.is_from_app,
     });
-    Some(Retold {
-      task,
-      parts: parts.collect(),
-    })
+    parts.collect()
   }
 }
 
@@ -270,18 +292,40 @@ impl Chat {
     entry: u64,
     helper: Option<u32>,
   ) -> Result<Option<(Begun, Option<Terms>)>, ChatError> {
-    self.shared.all_saved().await;
-    let (chat, entry) = (self.shared.chat as i64, entry as i64);
     let wanted = match helper {
       Some(helper) => Kind::Helped(helper, kind::Helped::Begun),
       None => Kind::Begun,
     };
+    Ok(match self.last_begun(entry as i64, wanted).await? {
+      Some(What::Begun(by)) => Some((by, None)),
+      Some(What::Helped(Helped {
+        what: HelperNews::Begun { by, terms, .. },
+        ..
+      })) => Some((by, Some(*terms))),
+      _ => None,
+    })
+  }
+
+  pub(crate) async fn name_of_helper(&self, helper: u32) -> Result<Option<String>, ChatError> {
+    let wanted = Kind::Helped(helper, kind::Helped::Begun);
+    Ok(match self.last_begun(i64::MAX, wanted).await? {
+      Some(What::Helped(Helped {
+        what: HelperNews::Begun { name, .. },
+        ..
+      })) => Some(name),
+      _ => None,
+    })
+  }
+
+  async fn last_begun(&self, up_to: i64, wanted: Kind) -> Result<Option<What>, ChatError> {
+    self.shared.all_saved().await;
+    let chat = self.shared.chat as i64;
     let read = self.shared.store.read(move |look| {
       let mut begun = look.prepare(
         r#"SELECT entry FROM chat_entries WHERE chat = ? AND number <= ? AND entry LIKE '%"what":{"begun":%'
            ORDER BY number DESC"#,
       )?;
-      let mut rows = begun.query([chat, entry])?;
+      let mut rows = begun.query([chat, up_to])?;
       while let Some(row) = rows.next()? {
         let entry = row.get_ref(0)?.as_str()?;
         if Kind::of(entry) == wanted {
@@ -290,14 +334,7 @@ impl Chat {
       }
       Ok(None)
     });
-    Ok(match read.await?.map(|entry| entry.what) {
-      Some(What::Begun(by)) => Some((by, None)),
-      Some(What::Helped(Helped {
-        what: HelperNews::Begun { by, terms, .. },
-        ..
-      })) => Some((by, Some(*terms))),
-      _ => None,
-    })
+    Ok(read.await?.map(|entry| entry.what))
   }
 
   pub(crate) fn mail_of_helpers(&self) -> MailOfHelpers {
@@ -341,6 +378,7 @@ impl Open {
         account_name: terms.account_name,
         agent_alias: terms.agent_alias,
         accounts: Vec::new(),
+        free: None,
         helper,
         name,
         by,

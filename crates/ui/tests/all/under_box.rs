@@ -69,6 +69,8 @@ impl Row {
       id: "row".into(),
       project: self.project.get(),
       project_menu: menu(0),
+      computer: None,
+      computers_menu: None,
       works: self.works.get(),
       places_menu: menu(4),
       account: self.account.get(),

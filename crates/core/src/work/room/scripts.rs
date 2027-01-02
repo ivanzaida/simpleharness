@@ -35,7 +35,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::kit::Kit;
 use super::refusal::{of_chat, refused};
 use super::{Room, begun, fault};
-use crate::conversation::{Chat, NotAnswered, Sent, TurnReply};
+use crate::conversation::{Chat, Cover, NotAnswered, Sent, TurnReply};
 use crate::helpers::rights::Rights;
 use crate::hidden::Hidden;
 use crate::process;
@@ -109,6 +109,8 @@ impl Room {
     let file = loaded.file;
     let by = begun(&self.kit.settings(), with)?;
     let text = message.text;
+    let are_hidden = self.kit.covers.are_given_in(&text).await;
+    are_hidden.map_err(|why| refused(Told::said(why)))?;
     let run = {
       // In one go, or a stop could miss it, and a window that goes away could leave a run that never ends.
       let mut all = self.scripts.all();
@@ -181,7 +183,7 @@ impl Room {
           return Ok(sent);
         }
       }
-      let by = self.answerer(with).await?;
+      let by = self.answerer(with, &CancellationToken::new()).await?;
       match message.command {
         Some(Command::Plan) => self.wants_plan(&message.command),
         // Only the person can do without a plan that they have asked for.
@@ -399,9 +401,11 @@ impl Begins {
     let chat = match uses.chat {
       Some(_) => {
         let listed = self.kit.chats().listed(self.chat.id()).await.map_err(of_chat)?;
+        let cover = self.kit.chat_history.cover().await;
+        let cover = cover.map_err(|why| refused(Told::said(why)))?;
         json!({
           "id": listed.id.to_string(),
-          "name": listed.title,
+          "name": cover(listed.title),
           "agent": self.by.agent,
           "model": self.by.model,
           "mode": listed.mode,
@@ -512,13 +516,17 @@ impl Host {
       tokio::select! {
         news = running.next() => match news {
           app::News::Asks(asked) => {
+            self.begins.kit.covers.renew().await;
             let host = self.clone();
             answers.push(async move {
               let (answer, room) = host.answer(&asked).await;
               (asked, answer, room)
             });
           }
-          app::News::Ended(ended) => return ended,
+          app::News::Ended(ended) => {
+            self.begins.kit.covers.renew().await;
+            return ended;
+          }
         },
         Some((asked, answer, room)) = answers.next(), if !answers.is_empty() => running.answer(asked, answer, room),
       }
@@ -566,7 +574,7 @@ impl Host {
       "chat.about" => Err(self.not_named(NotNamed::ReadChat)),
       "chat.fill" => self.fill(values).await,
       "chat.last" => self.last().await,
-      "chat.changes" => self.changes(),
+      "chat.changes" => self.changes().await,
       "chat.send" => self.send(values).await,
       "chats.open" => self.open(values).await,
       "store.get" => self.get(values).await,
@@ -652,8 +660,8 @@ impl Host {
   }
 
   async fn shows_the_person(&self, text: String) {
-    let (desk, whole) = (self.begins.desk.clone(), text.clone());
-    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole)).await;
+    let (desk, whole, hidden) = (self.begins.desk.clone(), text.clone(), self.hidden().clone());
+    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole, &hidden)).await;
     let parts = parts.unwrap_or_else(|error| {
       tracing::error!(%error, "looking for the files that a command shows broke");
       vec![ScriptNews::Shows(written_out(&text).into_owned())]
@@ -800,8 +808,14 @@ impl Host {
         return Err(too_much(format!("A command can open {MOST_CHATS} chats in one run.")));
       }
     }
-    let (project, text) = (self.begins.kit.project.clone(), self.covered(&text));
-    self.tell_window(ForWindow::OpenChat { project, text }).await
+    let (kit, text) = (&self.begins.kit, self.covered(&text));
+    let own = kit.parts().chats.listed(self.begins.chat.id()).await;
+    let open = ForWindow::OpenChat {
+      project: kit.project.clone(),
+      text,
+      servers: own.map_err(|error| failed(&error.told()))?.servers,
+    };
+    self.tell_window(open).await
   }
 
   async fn last(&self) -> Answer {
@@ -812,14 +826,29 @@ impl Host {
       .last_reply()
       .await
       .map_err(|error| failed(&error.told()))?;
-    Ok(last.map_or(Json::Null, |reply| as_json(&reply)))
+    match last {
+      Some(reply) => self.tells(reply).await,
+      None => Ok(Json::Null),
+    }
   }
 
-  fn changes(&self) -> Answer {
+  /// The command can send it to another agent, or answer one with it.
+  async fn tells(&self, reply: TurnReply) -> Answer {
+    Ok(as_json(&reply.covered(&self.cover().await?)))
+  }
+
+  /// Unlike `covered` it fails if a secret cannot be read.
+  async fn cover(&self) -> Result<Cover, AppError> {
+    let cover = self.begins.kit.chat_history.cover().await;
+    cover.map_err(|why| AppError::new(Code::Failed, why))
+  }
+
+  async fn changes(&self) -> Answer {
     self.may_read_chat()?;
+    let cover = self.cover().await?;
     let files = self.begins.chat.changed_by_now().into_iter().map(|file| {
       let (added, removed) = file.lines.map_or((0, 0), |lines| (lines.added, lines.removed));
-      json!({"path": file.path, "added": added, "removed": removed})
+      json!({"path": cover(file.path), "added": added, "removed": removed})
     });
     Ok(files.collect())
   }
@@ -872,6 +901,7 @@ impl Host {
       },
       images: Vec::new(),
       command,
+      device: None,
     };
     let model = options.model.map(|model| self.covered(&model));
     let with = self.with(options.agent.as_deref(), model)?;
@@ -882,7 +912,7 @@ impl Host {
       sent.map_err(|refusal| failed(&refusal.told))?
     };
     match self.begins.chat.answer_to(sent).await {
-      Ok(reply) => Ok(as_json(&reply)),
+      Ok(reply) => self.tells(reply).await,
       Err(NotAnswered::NotSent(Some(why))) => Err(AppError::new(Code::Failed, why.told.sentence)),
       Err(NotAnswered::NotSent(None)) => Err(AppError::new(
         Code::Denied,
@@ -941,7 +971,7 @@ impl Host {
 
   async fn set(&self, values: &[Json]) -> Answer {
     let (key, mut value): (String, Json) = (at(values, 0)?, at(values, 1)?);
-    self.begins.desk.hidden().json(&mut value);
+    self.hidden().json(&mut value);
     self.keep(&key, Some(value)).await
   }
 
@@ -963,7 +993,7 @@ impl Host {
   }
 
   async fn uses_tool(&self, does: &str, values: &[Json]) -> Answer {
-    let hidden = self.begins.desk.hidden();
+    let hidden = self.hidden();
     let (tool, arguments) = tool(does, values, hidden)?;
     if let Some((_, rights)) = &self.begins.caller
       && (!rights.allow(&[tool.into()]) || self.only_reads() && !RUN_DURING_A_PLAN.contains(&tool))
@@ -1003,6 +1033,7 @@ impl Host {
       }
     }
     let words = answer.text.clone();
+    answer.text = hidden.text(answer.text);
     if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
       let end = answer.text.floor_char_boundary(MOST_BYTES_OF_A_STEP_IN_THE_CHAT);
       let missing = answer.text.len() - end;
@@ -1073,9 +1104,13 @@ impl Host {
     Ok(())
   }
 
-  /// A command can have read a value out of a file that one of its programs has written.
+  /// Also of the secrets that no command was given yet: this one can have read any of them in a file.
+  fn hidden(&self) -> &Hidden {
+    self.begins.kit.covers.whole()
+  }
+
   fn covered(&self, text: &str) -> String {
-    self.begins.desk.hidden().text(text.to_owned())
+    self.hidden().text(text.to_owned())
   }
 
   fn readable(&self, text: &str) -> String {
@@ -1100,7 +1135,7 @@ impl Host {
   }
 }
 
-fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
+fn with_files_apart(workspace: &Workspace, text: &str, hidden: &Hidden) -> Vec<ScriptNews> {
   let mut looked_at = 0;
   let mut file = |line: &str| {
     let path = line.trim();
@@ -1110,11 +1145,13 @@ fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
     looked_at += 1;
     let place = workspace.picture(path)?;
     let is_of_the_project = !Path::new(&place.shown).is_absolute() && place.full.is_file();
-    (is_of_the_project && written_out(&place.shown) == place.shown).then_some(place.shown)
+    let is_shown = is_of_the_project && written_out(&place.shown) == place.shown;
+    // Only now a secret can stand in it: `a/./b` has become `a/b`.
+    is_shown.then(|| hidden.path(&place.shown).map_or(Ok(place.shown), Err))
   };
   let mut parts = Vec::new();
   let mut lines = Vec::new();
-  let words = |lines: &mut Vec<&str>, parts: &mut Vec<ScriptNews>| {
+  let words = |lines: &mut Vec<String>, parts: &mut Vec<ScriptNews>| {
     let text = std::mem::take(lines).join("\n");
     if !text.trim().is_empty() {
       parts.push(ScriptNews::Shows(written_out(&text).into_owned()));
@@ -1122,15 +1159,16 @@ fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
   };
   for line in text.split('\n') {
     match file(line) {
-      Some(path) => {
+      Some(Err(covered)) => lines.push(covered),
+      Some(Ok(path)) => {
         words(&mut lines, &mut parts);
         parts.push(ScriptNews::ShowsFile(path));
       }
-      None => lines.push(line),
+      None => lines.push(line.to_owned()),
     }
   }
   if parts.is_empty() {
-    return vec![ScriptNews::Shows(written_out(text).into_owned())];
+    return vec![ScriptNews::Shows(written_out(&lines.join("\n")).into_owned())];
   }
   words(&mut lines, &mut parts);
   parts

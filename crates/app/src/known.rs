@@ -2,16 +2,25 @@ mod accounts;
 mod busy;
 mod changing;
 mod chats;
+mod coming_back;
 pub(crate) mod connection;
+mod for_all;
+mod installs;
 mod looks;
+mod notices;
 mod remembered;
 mod suggesting;
+mod terminals;
 mod usage;
 mod worktrees;
 
 pub use accounts::{Last, too_old};
 pub use busy::Busy;
 pub use changing::{Held, Is};
+pub use for_all::ForAll;
+pub use installs::{Ended, Installing};
+pub use simpleharness_link::sign_in::SignInTo;
+pub use terminals::Terminals;
 pub use usage::{Room, allowances};
 pub use worktrees::{Again, Choice, makes_worktree};
 
@@ -19,6 +28,7 @@ use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::iter::successors;
 use std::ops::Deref;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use lurq::app::window::WindowHandle;
@@ -31,13 +41,16 @@ use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Suggestion, 
 use simpleharness_link::commands::Command;
 use simpleharness_link::crash::Crash;
 use simpleharness_link::goal::{Goal, OfGoal};
+use simpleharness_link::install::{Install, Program};
 use simpleharness_link::later::{Planned, When};
-use simpleharness_link::mail::HeldFile;
+use simpleharness_link::mail::{HeldFile, NotRead};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
-use simpleharness_link::project::Surroundings;
+use simpleharness_link::notice::Notice;
+use simpleharness_link::project::{Origin, Surroundings};
 use simpleharness_link::runner::Runner;
-use simpleharness_link::server::ServerStatus;
+use simpleharness_link::server::{ServerStatus, Switches};
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
+use simpleharness_link::storage::Storage;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
@@ -54,14 +67,15 @@ use crate::chat::attached::Kept;
 use crate::chat::message_box::through::PlaceAmongSent;
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
-use crate::place::{Place, Places, Side};
-use crate::story::{Asked, AtWork, Context, Helper, Key, Line, Queued};
+use crate::place::{ChatHere, Place, Places, Side};
+use crate::story::{Asked, AtWork, Context, Decided, Helper, Key, Line, Queued, Turn};
 use crate::web::agent::Wanted;
 
 #[derive(Clone)]
 pub struct Known(Arc<Inner>);
 
 struct Inner {
+  name_here: Mutex<Option<Arc<str>>>,
   clock: Clock,
   outside: Arc<dyn Outside>,
   places: Places,
@@ -73,15 +87,26 @@ struct Inner {
   settings: Signal<Arc<Settings>>,
   servers: Signal<Arc<[ServerStatus]>>,
   held: Signal<Arc<[HeldFile]>>,
+  not_read: Signal<Arc<[NotRead]>>,
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
   update: Signal<Arc<Update>>,
+  storage: Signal<Option<Arc<Storage>>>,
+  runner: Arc<dyn Runner>,
   crash: Signal<Option<Arc<Crash>>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
+  there: Signal<Option<Arc<BTreeSet<ChatId>>>>,
+  origins: Signal<Arc<BTreeMap<String, Option<Origin>>>>,
+  named: Signal<Arc<[ProjectThere]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
+  installs: Signal<Arc<[Installing]>>,
+  receptions: coming_back::Receptions,
   remembered: Remembered,
+  owed: for_all::Owed,
+  kept_with: KeptWith,
+  terminals: Terminals,
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
@@ -90,6 +115,26 @@ struct Inner {
   suggesting: Mutex<Option<AbortOnDropHandle<()>>>,
   in_pages: OnceLock<HearsOfPages>,
   rules: Mutex<Vec<Effect>>,
+}
+
+/// Who keeps how the window was left, with its drafts and with what was seen.
+#[derive(Clone)]
+pub(crate) enum KeptWith {
+  ItsRunner,
+  /// The runner of this computer, for a window that works with another one as well.
+  RunnerHere {
+    here: Known,
+    computer: Arc<str>,
+  },
+  Nobody,
+}
+
+/// Also of a computer that has not been reached since the window began.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectThere {
+  pub folder: String,
+  #[serde(default)]
+  pub origin: Option<Origin>,
 }
 
 type HearsOfPages = Box<dyn Fn(Wanted) + Send + Sync>;
@@ -137,6 +182,7 @@ impl Known {
     places: Places,
     side: Side,
     runtime: Handle,
+    kept_with: KeptWith,
   ) -> Self {
     let settings = Signal::new(Arc::new(Settings::default()));
     let usage = Signal::new(Arc::default());
@@ -154,15 +200,27 @@ impl Known {
         settings,
         servers: Signal::new(Arc::default()),
         held: Signal::new(Arc::default()),
+        not_read: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
         update: Signal::new(Arc::default()),
+        storage: Signal::new(None),
+        runner: runner.clone(),
         crash: Signal::new(None),
         usage,
         chats: Signal::new(Arc::default()),
+        there: Signal::new(None),
+        origins: Signal::new(Arc::default()),
+        named: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
+        installs: Signal::new(Arc::default()),
+        receptions: coming_back::Receptions::default(),
         remembered: Remembered::default(),
+        owed: for_all::Owed::default(),
+        kept_with,
+        name_here: Mutex::default(),
+        terminals: Terminals::default(),
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
@@ -220,8 +278,21 @@ impl Known {
     &self.0.has_begun
   }
 
+  /// The name of the computer whose runner this is, if it is not this one.
+  pub fn elsewhere(&self) -> Option<&str> {
+    let runner = &self.0.runner;
+    (!runner.is_on_this_computer()).then(|| runner.name())
+  }
+
   pub fn try_again(&self) {
     connection::try_again(self);
+  }
+
+  pub(crate) async fn works_in(&self, folder: PathBuf) -> Result<(), Refusal> {
+    let works_in = self.0.runner.works_in(folder).await;
+    works_in.map_err(connection::refusal)?;
+    self.try_again();
+    Ok(())
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
@@ -229,12 +300,48 @@ impl Known {
   }
 
   /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
-  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool + Sync) -> Result<bool, Refusal> {
     connection::stop_all(self, is_wanted).await
   }
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.0.doing.spawn_on(what, &self.0.runtime);
+  }
+
+  /// What the other computers call this one. `None` if this is the runner here, or if nobody has told it yet.
+  pub(crate) fn name_here(&self) -> Option<Arc<str>> {
+    lock(&self.0.name_here).clone()
+  }
+
+  pub(crate) fn is_used_from(&self, name: &str) {
+    *lock(&self.0.name_here) = (!name.is_empty()).then(|| name.into());
+  }
+
+  /// By the person, just now.
+  pub(crate) fn is_used(&self) {
+    let is_elsewhere = matches!(self.0.kept_with, KeptWith::RunnerHere { .. });
+    self.tells(Ask::IsUsed { is_elsewhere });
+  }
+
+  pub(crate) fn clock(&self) -> &Clock {
+    &self.0.clock
+  }
+
+  pub(crate) fn is_one_of_several(&self) {
+    connection::is_one_of_several(self);
+  }
+
+  /// Of a chat on another computer, by the runner here. Without a notice and with 0 as the mark, whichever it shows goes.
+  fn shows_notice(&self, chat: ChatId, notice: Option<Notice>, mark: u64) {
+    if let (KeptWith::RunnerHere { here, computer }, Some(name)) = (&self.0.kept_with, self.elsewhere()) {
+      here.tells(Ask::ShowNotice {
+        computer: computer.to_string(),
+        name: name.to_owned(),
+        chat,
+        notice,
+        mark,
+      });
+    }
   }
 
   /// On its way when this returns, and nobody waits for what comes of it.
@@ -261,6 +368,12 @@ impl Known {
     remembered::changed(self);
   }
 
+  /// As [`Self::leave`], but the window goes on. What it is doing is not waited for, for this is a part of it.
+  pub(crate) async fn leaves_for_a_moment(&self) {
+    chats::put_back_all(self);
+    remembered::save(self).await;
+  }
+
   pub async fn leave(&self) {
     chats::put_back_all(self);
     remembered::save(self).await;
@@ -275,6 +388,36 @@ impl Known {
   /// Without the accounts that are only being tried.
   pub fn settings(&self) -> &Signal<Arc<Settings>> {
     &self.0.settings
+  }
+
+  pub fn projects(&self) -> Vec<ProjectThere> {
+    let (has_begun, settings) = (self.0.has_begun.get(), self.0.settings.get());
+    let (origins, named) = (self.0.origins.get(), self.0.named.get());
+    if !has_begun {
+      return named.to_vec();
+    }
+    // The runner reads them one after the other, and a project would stand alone in the list until it is its turn.
+    let before = |folder: &str| named.iter().find(|own| own.folder == folder)?.origin.clone();
+    let projects = settings.projects.iter().map(|own| ProjectThere {
+      folder: own.folder.clone(),
+      origin: origins.get(&own.folder).cloned().unwrap_or_else(|| before(&own.folder)),
+    });
+    projects.collect()
+  }
+
+  /// As soon as its runner is there, and also if that is long after this window.
+  pub(crate) fn takes_over(&self, setting: ForAll) {
+    for_all::takes_over(self, setting);
+  }
+
+  /// Nothing of it is kept here any more.
+  pub(crate) fn is_forgotten(&self) {
+    remembered::forget(self);
+  }
+
+  /// What was kept here of other computers that this one has no more to do with.
+  pub(crate) fn forgets_others(&self) {
+    connection::surely(self, Ask::ForgetOthers, |_| {});
   }
 
   pub fn has_no_account(&self) -> bool {
@@ -296,6 +439,12 @@ impl Known {
     })
   }
 
+  /// An archived chat is still known by its title, and nothing leads there.
+  pub fn leads_to(&self, chat: ChatId) -> bool {
+    let is_it = |shown: &Arc<Shown>| shown.chat.id == chat && !shown.chat.put_away;
+    self.0.chats.with(|chats| chats.iter().any(is_it))
+  }
+
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
     &self.0.limits
   }
@@ -308,9 +457,19 @@ impl Known {
     &self.0.update
   }
 
+  /// `None` where the data cannot be moved.
+  pub fn storage(&self) -> &Signal<Option<Arc<Storage>>> {
+    &self.0.storage
+  }
+
   /// Also those that are put away and those of a project that is not in the list any more, the one last used first.
   pub fn chats(&self) -> &Signal<Arc<[Arc<Shown>]>> {
     &self.0.chats
+  }
+
+  /// Also those that no list shows. `None` until the runner has told.
+  pub(crate) fn there(&self) -> &Signal<Option<Arc<BTreeSet<ChatId>>>> {
+    &self.0.there
   }
 
   /// While the settings are there it is still the chat that was there before them.
@@ -606,13 +765,6 @@ impl Known {
   }
 }
 
-/// An account by its id, a server by its name.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum SignInTo {
-  Account(String),
-  Server(String),
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct SigningIn {
   pub to: SignInTo,
@@ -628,6 +780,14 @@ impl Known {
   pub fn sign_in_of(&self, to: &SignInTo) -> Option<SigningIn> {
     let all = self.0.signing_in.get();
     all.iter().find(|signing_in| signing_in.to == *to).cloned()
+  }
+
+  pub fn installing(&self, program: Program) -> Option<Installing> {
+    installs::of(self, program)
+  }
+
+  pub fn installs(&self, install: Install) {
+    installs::begin(self, install);
   }
 
   /// What is no longer in `signing_in` can also have been cancelled.
@@ -702,8 +862,12 @@ pub struct OpenParts {
   pub held: Signal<Option<Holds>>,
   pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
+  pub decided: Signal<Option<Arc<Decided>>>,
+  pub turn: Signal<Option<Turn>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
+  /// The connection whose runner has told `tasks` and still tells what changes. Another one can have given their numbers to others.
+  pub tasks_told_in: Signal<Option<u64>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
@@ -720,6 +884,9 @@ pub struct OpenParts {
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
+  /// It goes up when the runner tells of the chat and nothing in its row is other: then it is something that belongs to the chat,
+  /// such as a worktree.
+  pub told_anew: Signal<u64>,
   pub folder_of_worktree: Signal<Option<String>>,
   /// `None` as well if it was being made before this window has heard of the chat.
   pub worktree_is_made_since: Signal<Option<u64>>,
@@ -729,6 +896,8 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// It counts only until the chat has begun: `switches`.
+  pub chosen_servers: Signal<Switches>,
   /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
   pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
@@ -736,6 +905,8 @@ pub struct OpenParts {
   pub editing: Signal<Option<Arc<Editing>>>,
   pub caret: Signal<Option<usize>>,
   pub sending: Signal<bool>,
+  /// It goes up with each message, and each edit of one, that the runner has taken.
+  pub taken: Signal<u64>,
   pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
@@ -990,6 +1161,13 @@ impl WhoHelps {
 }
 
 impl OpenChat {
+  pub(crate) fn here(&self) -> ChatHere {
+    ChatHere {
+      identity: self.identity,
+      number: self.number.get_untracked(),
+    }
+  }
+
   fn new(known: Weak<Inner>, number: Option<ChatId>) -> Self {
     let opening = match number {
       Some(_) => Opening::Reading,
@@ -998,6 +1176,7 @@ impl OpenChat {
     Self(Arc::new(OpenParts {
       identity: chats::next_identity(),
       number: Signal::new(number),
+      told_anew: Signal::new(0),
       folder_of_worktree: Signal::new(None),
       worktree_is_made_since: Signal::new(None),
       who_helps: Signal::new(Arc::default()),
@@ -1009,8 +1188,11 @@ impl OpenChat {
       held: Signal::new(None),
       thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
+      decided: Signal::new(None),
+      turn: Signal::new(None),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
+      tasks_told_in: Signal::new(None),
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
@@ -1025,11 +1207,13 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
+      chosen_servers: Signal::new(Switches::new()),
       in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
       caret: Signal::new(None),
       sending: Signal::new(false),
+      taken: Signal::new(0),
       refused: Signal::new(None),
       known,
       kept_open: Arc::default(),
@@ -1188,6 +1372,11 @@ impl OpenChat {
     is_there || is_chosen || has_answered
   }
 
+  pub fn switches(&self) -> Switches {
+    let (listed, chosen) = (self.listed.get(), self.chosen_servers.get());
+    listed.map_or(chosen, |listed| listed.chat.servers.clone())
+  }
+
   pub fn mode(&self) -> Mode {
     if let Some(listed) = self.listed.get() {
       return listed.chat.mode;
@@ -1235,6 +1424,10 @@ impl OpenChat {
     let editing = successors(self.editing.get(), |editing| editing.stood_there_before.clone());
     let planned = editing.filter_map(|editing| editing.planned());
     planned.collect()
+  }
+
+  pub fn shows_what_waited(&self) {
+    chats::show_what_waited(self);
   }
 
   pub fn waits_no_more(&self) {
@@ -1297,6 +1490,10 @@ impl OpenChat {
 
   pub fn try_again(&self) {
     chats::try_again(self);
+  }
+
+  pub(crate) async fn begin_unsaid(&self) -> Result<ChatId, Refusal> {
+    chats::begin_unsaid(self).await
   }
 
   pub fn change_goal(&self, does: OfGoal) {

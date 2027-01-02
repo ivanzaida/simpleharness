@@ -28,6 +28,7 @@
       "other": "Agents can no longer use its tools. Its locked values are deleted from this computer."
     }
   },
+  "shown_once_back": "Its servers will show here once it’s back. It connects by itself.",
   "title": "MCP servers",
   "tools": {
     "one": "{{count}} tool",

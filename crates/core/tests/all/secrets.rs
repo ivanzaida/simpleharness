@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use simpleharness_core::keys::Keys;
 use simpleharness_core::question::{Question, Questions};
-use simpleharness_core::secrets::Secrets;
+use simpleharness_core::secrets::{Covers, Secrets};
 use simpleharness_core::settings::{Change, NewSecret, SettingsStore, Typed};
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::{Outputs, Tasks};
@@ -69,8 +69,9 @@ impl Chat {
       changes: no_chat(),
     });
     let desk = desk.unwrap();
-    let tasks = Tasks::hiding(&Outputs::default(), desk.hidden().clone());
     let secrets = Secrets::new(settings.clone(), &project, desk.hidden().clone());
+    let covers = Covers::of(secrets.clone());
+    let tasks = Tasks::hiding(&Outputs::default(), covers);
     let tools: Vec<Arc<dyn Tool>> = vec![
       Arc::new(RunCommand::new(tasks.clone(), Shells::find(), secrets)),
       Arc::new(TaskOutput(tasks.clone())),
@@ -380,6 +381,27 @@ async fn secrets_are_blacked_out_in_a_command_that_ran_before_they_were_given() 
   let task = chat.tasks.watch().borrow().last().unwrap().id;
   let writes = format!("echo {} > go.txt", var("TOKEN"));
   succeeds(chat.run(&writes, &["TOKEN"], ONCE).await.1);
+  assert_eq!(chat.whole(task).await.trim(), "[hidden]");
+}
+
+#[tokio::test]
+async fn secrets_that_are_added_while_somebody_follows_a_quiet_command_are_blacked_out() {
+  let mut chat = Chat::new(Mode::Autopilot).await;
+  let go = chat.folder.path().join("go.txt");
+  let shows = if cfg!(windows) { "Get-Content" } else { "cat" };
+  let command = format!("{}; {shows} '{}'", until_there(&go), go.display());
+  let run = json!({"command": command, "run_in_background": true});
+  succeeds(chat.call("run_command", run, NO).await.1);
+  let task = chat.tasks.watch().borrow().last().unwrap().id;
+  let tasks = chat.tasks.clone();
+  let mut follows = tokio::spawn(async move { tasks.output(task, 0).await.unwrap().text });
+  assert!(timeout(Duration::from_millis(200), &mut follows).await.is_err());
+  chat.add("TOKEN", VALUE, false).await;
+  let beside = chat.folder.path().join("beside.txt");
+  fs::write(&beside, VALUE).unwrap();
+  fs::rename(beside, &go).unwrap();
+  let first = timeout(PATIENCE, follows).await.unwrap().unwrap();
+  assert!(!first.contains("made-up"), "{first}");
   assert_eq!(chat.whole(task).await.trim(), "[hidden]");
 }
 

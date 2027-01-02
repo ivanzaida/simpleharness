@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::dialogs::Own;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
@@ -73,11 +74,24 @@ fn bars(ctx: &mut Ctx) -> Shown {
     .title(Title::of(CSV).in_project(FERRIES))
     .renaming(Some(from_the_start(name)));
   let led = |bar: TitleBar<Own>| bar.button(Button::Back, State::AtRest);
+  let dotted = |id, dot| {
+    with_both(still(id))
+      .dot(Some(dot))
+      .title(Title::of(CSV).in_project(FERRIES))
+  };
   component("title_bar::TitleBar")
     .on(Shade::Frame)
     .wide(
       "A chat, with its menu, its buttons and the way back",
       chats("title-chat", &SOME, |_| {}),
+    )
+    .wide(
+      "A change waits in the side pane, which is put away",
+      dotted("title-needs", Dot::Needs),
+    )
+    .wide(
+      "A page is new in the side pane, which is put away",
+      dotted("title-new-page", Dot::New),
     )
     .wide(
       "The sidebar is closed",
@@ -154,8 +168,8 @@ fn still(id: &str) -> TitleBar<Own> {
 fn with_both(bar: TitleBar<Own>) -> TitleBar<Own> {
   bar
     .button(Button::Back, State::AtRest)
-    .button(Button::Changes, State::AtRest)
     .button(Button::Details, State::AtRest)
+    .button(Button::Panes, State::AtRest)
 }
 
 #[derive(Clone, PartialEq)]
@@ -202,7 +216,7 @@ impl Component for Chats {
         Button::Sidebar => has_sidebar.update(|is_open| *is_open = !*is_open),
         Button::Back => open.update(|open| *open += 1),
         Button::Forward => open.update(|open| *open -= 1),
-        Button::Changes | Button::Details => {
+        Button::Details | Button::Panes => {
           let is_marked = marked.get_untracked() == Some(button);
           marked.set((!is_marked).then_some(button));
         }
@@ -245,7 +259,6 @@ impl Component for Chats {
     };
     let pane = |button| match self.marked.get() == Some(button) {
       true => State::Marked,
-      false if button == Button::Changes => leads(true),
       false => State::AtRest,
     };
     let title = Title::of(&names[open])
@@ -266,22 +279,27 @@ impl Component for Chats {
       })
     });
     let (renames, archives) = (self.is_renaming.clone(), self.is_archived.clone());
+    let archive = match is_archived {
+      true => item("Bring back").icon("archive-restore"),
+      false => item("Archive").icon("archive"),
+    };
     let menu = menu(&self.handle)
       .width(200.0)
       .item(
         item("Rename")
           .id(format!("{id}-rename"))
+          .icon("pencil")
           .on_select(move || set(&renames, true)),
       )
-      .item(item(if is_archived { "Bring back" } else { "Archive" }).on_select(move || set(&archives, !is_archived)))
+      .item(archive.on_select(move || set(&archives, !is_archived)))
       .separator()
-      .item(item("Delete"));
+      .item(item("Delete").icon("trash-2"));
     let bar = TitleBar::<Own>::new(id, self.on_press.clone())
       .beside_sidebar(self.has_sidebar.get())
       .button(Button::Back, leads(open + 1 < chats.len()))
       .button(Button::Forward, leads(open > 0))
-      .button(Button::Changes, pane(Button::Changes))
       .button(Button::Details, pane(Button::Details))
+      .button(Button::Panes, pane(Button::Panes))
       .title(title)
       .renaming(field);
     Column::new().width(Dimension::Pct(100.0)).child(bar).child(menu)

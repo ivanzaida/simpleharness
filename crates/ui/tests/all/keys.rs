@@ -252,6 +252,38 @@ fn keys_are_at_rest_once_nobody_writes_any_more() {
 }
 
 #[test]
+fn keys_are_not_heard_if_what_they_were_for_has_just_gone() {
+  const A_MOMENT: Duration = Duration::from_millis(500);
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  screen.click("message");
+  for holds_ctrl in [true, false] {
+    screen.wait(A_MOMENT);
+    if holds_ctrl {
+      screen.hold_key("Control");
+    }
+    screen.keys.have_lost_what_they_were_for();
+    if holds_ctrl {
+      screen.wait(A_MOMENT * 4);
+    }
+    screen.key("Ctrl+Enter");
+    screen.key("a");
+    screen.key("Ctrl+Enter");
+    if holds_ctrl {
+      screen.let_go_of("Control");
+    }
+    assert_eq!(heard.take(), [""; 0], "{holds_ctrl}");
+    screen.wait(A_MOMENT);
+    screen.key("Ctrl+Enter");
+    assert_eq!(heard.take(), ["Ctrl+Enter"], "{holds_ctrl}");
+  }
+  screen.keys.have_lost_what_they_were_for();
+  screen.click("message");
+  screen.key("Ctrl+Enter");
+  assert_eq!(heard.take(), ["Ctrl+Enter"], "one has pressed something since");
+}
+
+#[test]
 fn keys_that_somebody_has_taken_are_not_heard() {
   let heard = Heard::new();
   let page = heard.clone();

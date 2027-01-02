@@ -48,7 +48,7 @@ fn whole_chat_works_in_a_worktree_of_its_own() {
     window.picks("branch", "branch-restore");
     window.awaits_in("branch", "1 commit");
     window.awaits_id("changes");
-    window.press("title-bar-changes");
+    window.press("changes");
     window.awaits_id("changed-file-practice.md");
     window.press("close-changes");
     assert_eq!(worktrees(&computer), 1);
@@ -132,7 +132,7 @@ fn whole_helpers_work_side_by_side() {
     });
 
     window.picks("title-bar-name", "chat-delete");
-    window.awaits_in("delete-chat", "The folders of these 3 worktrees are deleted");
+    window.awaits_in("delete-chat", "Its 3 worktrees are deleted too");
     window.wait(DOUBLE);
     window.press("delete");
     window.awaits_that_it_is_gone("delete-chat");
@@ -151,7 +151,12 @@ fn whole_message_waits_in_the_box_until_a_folder_is_restored() {
     window.awaits_the_end();
     window.awaits_id("branch");
     assert_eq!(worktrees(&computer), 1);
-    fs::remove_dir_all(computer.project().join(".simpleharness/worktrees")).unwrap();
+    let folder = computer.project().join(".simpleharness/worktrees");
+    // While git looks through it, Windows lets nobody delete it.
+    window.until("its folder is deleted", |_| {
+      let _ = fs::remove_dir_all(&folder);
+      !folder.exists()
+    });
     let message = "read it once more";
     window.types("message-text", message);
     window.key("Enter");

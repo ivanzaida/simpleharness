@@ -11,9 +11,12 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{field, main, secret, working};
 use simpleharness_ui::dialog::{NARROW, buttons, dialog, refused};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::come_and_go;
+use simpleharness_ui::theme::Space;
 
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, stands};
 use super::{cancel, on_enter};
+use crate::computers::names;
 use crate::desk::Desk;
 use crate::known::Known;
 use crate::place::Opened;
@@ -117,9 +120,13 @@ impl Component for KeyOf {
     let Self(inner) = self;
     let words = Words::of(ctx);
     let (stand, label) = (inner.attempt.stand(), inner.of.label(&words));
+    let title = |here, there| names::title(&words, &inner.desk, here, there);
     let (title, note) = match inner.of.had_key() {
-      true => (words.t("common.replace_key"), words.t(REPLACE_NOTE)),
-      false => (words.t("common.add_key"), words.t(NOTE)),
+      true => (
+        title("common.replace_key", "computers.dialogs.replace_key"),
+        words.t(REPLACE_NOTE),
+      ),
+      false => (title("common.add_key", "computers.dialogs.add_key"), words.t(NOTE)),
     };
     let key = {
       let inner = inner.clone();
@@ -160,8 +167,10 @@ impl Component for KeyOf {
     dialog(ctx, &inner.opened, &title)
       .id("key-of")
       .width(NARROW)
-      .child(key)
-      .children(below.map(|wrong| refused(&wrong.says(&words)).id("key-refused")))
+      .child(come_and_go("body").gap(Space::Lg).row("key", key).row_if(
+        "refused",
+        below.map(|wrong| refused(&wrong.says(&words)).id("key-refused")),
+      ))
       .footer(buttons([
         cancel("key-cancel", &words, &inner.desk, &inner.opened),
         button,

@@ -11,10 +11,14 @@
 <input style="top: 120px" id="code" autocomplete="ONE-TIME-CODE" aria-label="Code">
 <input style="top: 170px" id="twin" aria-label="Twin">
 <div style="display: none" id="copy"></div>
-<select style="top: 220px" id="port" aria-label="Port"><option>Harbour<option value="s">Skerry</select>
+<input style="top: 120px; left: 260px" id="card" autocomplete="billing CC-Number" aria-label="Card">
+<input style="top: 170px; left: 260px" id="cvc" autocomplete="cc-csc" aria-label="Security code">
+<select style="top: 220px" id="port"><option>Harbour<option value="s">Skerry</select>
+<label style="top: 220px; left: 260px" for="port">Port</label>
 <input style="top: 270px" id="day" type="date" aria-label="Day">
-<button style="top: 320px" onclick="saved.textContent = `Saved ${who.value} ${port.value} ${day.value}`">Save</button>
+<button style="top: 320px" onclick="if (card.value) console.error(`paid ${card.value.replaceAll(' ', '-')}`); saved.textContent = `Saved ${who.value} ${port.value} ${day.value}`">Save</button>
 <div style="top: 370px" id="saved"></div>
+<div style="top: 370px; left: 260px" id="parts"></div>
 <a style="top: 420px" href="/fares">Fares</a>
 <button style="top: 470px" onclick="told.textContent = confirm('Import 128 rows?') ? 'yes' : 'no'">Confirm</button>
 <div style="top: 470px; left: 260px" id="told"></div>
@@ -23,8 +27,21 @@
 <input style="top: 620px" type="file" aria-label="File">
 <button style="top: 720px" onclick="WISHES()">Where am I</button>
 <label style="top: 770px">Choose a file<input type="file" hidden></label>
+<label style="top: 820px">Pier <select disabled><option>East<option>West</select></label>
 <a style="top: 670px" href="mailto:kim@ferries.example">Mail</a>
 <div style="top: 1500px">Far below</div>
 <script>
   word.oninput = () => { twin.value = copy.textContent = word.value; port.options[1].text = `Port ${word.value}`; saved.textContent = `You typed ${word.value}`; console.error(`typed ${word.value}`) };
+  card.oninput = () => {
+    const digits = card.value.replace(/\D/g, "");
+    const by = (between) => digits.replace(/(.{4})(?=.)/g, `$1${between}`);
+    card.value = by(" ");
+    card.autocomplete = "off";
+    if (digits.length < 16) return;
+    saved.textContent = `Pays ${digits} or ${by("-")}, ending in ${digits.slice(-4)}`;
+    history.replaceState({}, "", `?card=${by("\u2011")}`);
+    const [first, ...others] = by(" ").split(" ");
+    const hidden = `<span style="display: none">${others.join(" ")}</span>`;
+    parts.innerHTML = `<span>By card ${first}</span>${hidden}<span>${others.join("</span><span>")}</span><span>, last ${digits.slice(-4)}</span>`;
+  };
 </script>

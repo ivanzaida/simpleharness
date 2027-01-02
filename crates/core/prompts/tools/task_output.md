@@ -1,4 +1,4 @@
-Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you get the beginning and the end. It answers at once unless you say what to wait for. When the task ends you are told anyway, so wait for that only if you need it within this turn, and never ask again and again. If you do not have what was read before, read `from_start`.
+Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you get the beginning and the end. It answers at once unless you say what to wait for. When a task of yours ends you are told anyway, so wait for that only if you need it within this turn, and never ask again and again. If you do not have what was read before, read `from_start`.
 
 ## task
 

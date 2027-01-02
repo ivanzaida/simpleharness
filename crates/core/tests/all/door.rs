@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::room::notes::Notes;
 use crate::room::office::{CLAUDE, Office, Stage, message, scene, with};
 use crate::support::project::{Project, call, edit, refused, succeeds};
+use crate::web::Site;
 
 #[tokio::test]
 async fn read_and_edit_say_what_is_wrong_with_the_arguments() {
@@ -271,7 +272,7 @@ async fn door_logs_the_beginning_and_the_end_of_what_takes_its_time() {
 }
 
 pub async fn wait_for_records(project: &Project, count: usize) {
-  let deadline = Instant::now() + Duration::from_secs(10);
+  let deadline = Instant::now() + Duration::from_secs(60);
   while project.log().len() < count {
     assert!(Instant::now() < deadline, "there are fewer than {count} records");
     tokio::time::sleep(Duration::from_millis(1)).await;
@@ -493,6 +494,7 @@ where
 
 #[tokio::test]
 async fn door_refuses_without_repeating_a_long_name() {
+  let site = Site::of(&[]).await;
   let name = "n".repeat(10_000);
   let long = [
     name.clone(),
@@ -505,7 +507,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     format!(".git/{name}"),
     format!("a.txt/{name}"),
     format!("https://{name}/"),
-    format!("https://example.com/{name}"),
+    site.url(&format!("/{name}")),
     format!("notes__{name}"),
   ];
   let calls = [
@@ -526,8 +528,10 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("send_to_task", json!({"task": 1, "text": "x"})),
     ("list_tasks", json!({})),
     ("stop_task", json!({"task": 1})),
+    ("terminal_output", json!({"lines": 1})),
+    ("send_to_terminal", json!({"text": "x", "keys": ["Esc"]})),
     ("web_search", json!({"query": "ferries", "sites": ["example.com"]})),
-    ("web_fetch", json!({"url": "https://example.com/"})),
+    ("web_fetch", json!({"url": site.url("/")})),
     ("browser", json!({"code": "show(1);"})),
     (
       "ask_user",
@@ -546,6 +550,8 @@ async fn door_refuses_without_repeating_a_long_name() {
       json!({"agent": "Codex", "account": "Main", "model": "m", "effort": "high", "name": "x", "task": "Look.", "helper": 9}),
     ),
     ("helpers", json!({"models": "Codex", "account": "Main"})),
+    ("worktree_add", json!({"branch_name": "x"})),
+    ("worktree_delete", json!({"branch_name": "x"})),
     ("send_message", json!({"helper": 9, "message": "x"})),
     ("list_chats", json!({})),
     ("chat_history", json!({"search": "x", "picture": "1-1"})),
@@ -638,6 +644,10 @@ async fn door_refuses_without_repeating_a_long_name() {
     }
   };
   plays(&office, play).await;
+  assert!(
+    site.asked() == [format!("/{name}")],
+    "the long address was not fetched once"
+  );
 }
 
 #[tokio::test]

@@ -54,6 +54,11 @@ pub trait Service: Send + Sync + 'static {
   fn ends_with_its_windows(&self) -> bool {
     false
   }
+
+  /// Cuts off the windows that are there, whatever works. They come back to whoever serves next.
+  fn hands_over(&self) -> bool {
+    false
+  }
 }
 
 pub struct Window<T: Talk> {
@@ -248,12 +253,19 @@ impl<S: Service> Host<S> {
     self.asks.is_empty() && !self.service.works()
   }
 
+  #[cfg(any(windows, target_os = "macos"))]
   pub fn stays_for(&self) -> Option<String> {
     self.service.stays_for()
   }
 
+  #[cfg(any(windows, target_os = "macos"))]
   pub fn ends_with_its_windows(&self) -> bool {
     self.service.ends_with_its_windows()
+  }
+
+  #[cfg(any(windows, target_os = "macos"))]
+  pub fn hands_over(&self) -> bool {
+    self.service.hands_over()
   }
 
   /// If this is true, the runner has to end: no ask is answered from now on.
@@ -296,10 +308,21 @@ impl<S: Service> Host<S> {
         // Otherwise a window that asks and never reads would fill the memory.
         window.replies.at_most(HALF).await;
         window.waiting.at_most(WAITING).await;
-        match wire::receive(incoming).await {
-          Ok((FromWindow::Ask { id, ask }, _)) => before = self.begin(&window, id, ask, before),
-          Ok((FromWindow::Took(weight), _)) => window.news.take(weight),
+        let message = match wire::take(incoming).await {
+          Ok(message) => message,
           Err(error) => break report(&error),
+        };
+        match wire::unpack(&message) {
+          Ok(FromWindow::Ask { id, ask }) => before = self.begin(&window, id, ask, before),
+          Ok(FromWindow::Took(weight)) => window.news.take(weight),
+          // Two builds can have the same version and not the same asks.
+          Err(error) => match wire::unpack(&message) {
+            Ok(FromWindow::Ask { id, ask: IgnoredAny }) => {
+              tracing::warn!(%error, "an ask of another build is refused");
+              window.fail(id, told!("runner.unknown_ask")).await;
+            }
+            _ => break report(&error),
+          },
         }
       }
     };

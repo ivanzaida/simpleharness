@@ -102,7 +102,7 @@ impl Pipe {
   }
 
   /// It can be dropped and called again without losing a window.
-  pub(super) async fn next(&mut self) -> Came {
+  pub async fn next(&mut self) -> Came {
     let Some(open) = &self.open else {
       return std::future::pending().await;
     };

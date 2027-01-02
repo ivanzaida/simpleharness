@@ -43,7 +43,7 @@ impl Repository {
     let project = project.to_owned();
     let top = blocking(move || {
       let project = project.canonicalize()?;
-      let top = project.ancestors().find(|folder| is_repository(folder));
+      let top = top_around(&project);
       let is_bare = || {
         ["HEAD", "objects", "refs"]
           .iter()
@@ -63,10 +63,7 @@ impl Repository {
     let (mut repository, looked) = blocking(move || {
       let looked = Looked::open(&top)?;
       let own = looked.git_of(&top)?.ok_or(GitError::NoRepository)?;
-      let common = match looked.line(&own.join("commondir"))? {
-        Some(line) => looked.goes_to(&own.join("commondir"), &own.join(line))?,
-        None => own.clone(),
-      };
+      let common = looked.common_of(&own)?;
       looked.follow_links([&own, &common])?;
       looked.follow_alternates(&common)?;
       looked.follow_other_worktrees(&common)?;
@@ -144,6 +141,10 @@ impl Repository {
   }
 }
 
+pub(super) fn top_around(project: &Path) -> Option<&Path> {
+  project.ancestors().find(|folder| is_repository(folder))
+}
+
 fn is_yes(value: &str) -> bool {
   ["true", "yes", "on", "1"].contains(&&*value.to_lowercase())
 }
@@ -219,6 +220,14 @@ impl Looked {
     }
   }
 
+  pub fn common_of(&self, own: &Path) -> Result<PathBuf, GitError> {
+    let file = own.join("commondir");
+    match self.line(&file)? {
+      Some(line) => self.goes_to(&file, &own.join(line)),
+      None => Ok(own.into()),
+    }
+  }
+
   /// `None` if there is no such file. One that cannot be read here can lead git anywhere.
   pub fn line(&self, file: &Path) -> Result<Option<String>, GitError> {
     let place = self.find(file).map_err(|_| self.leads_away(file))?;
@@ -226,6 +235,14 @@ impl Looked {
       Ok((text, 0)) => Ok(Some(text.lines().next().unwrap_or_default().trim().to_owned())),
       Err(_) if !place.full.is_file() => Ok(None),
       _ => Err(self.leads_away(file)),
+    }
+  }
+
+  /// `None` if there is no such file, or if it is not read whole.
+  pub fn text(&self, file: &Path, most: usize) -> Option<String> {
+    match beginning(&self.find(file).ok()?, most) {
+      Ok((text, 0)) => Some(text),
+      _ => None,
     }
   }
 

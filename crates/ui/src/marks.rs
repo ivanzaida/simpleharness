@@ -1,6 +1,7 @@
 mod chat_name;
 mod cursor;
 mod frame;
+mod ring;
 mod sign;
 
 use lurq::app::ctx::Ctx;
@@ -12,6 +13,7 @@ pub use self::chat_name::ChatName;
 pub(crate) use self::cursor::keyframes;
 pub use self::cursor::{Cursor, Does, Reach};
 pub use self::frame::{Corners, Frame, Line};
+pub(crate) use self::ring::{SIDE, at_work};
 pub use self::sign::{Press, Says, Sign};
 use crate::theme::Shade;
 use crate::words::agent_symbol;

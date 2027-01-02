@@ -1,5 +1,6 @@
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -12,6 +13,7 @@ use super::path::{Place, plain, shortened};
 use super::search;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, SAYS_WHAT_IT_DOES, Tool};
+use crate::conversation::Cover;
 use crate::hidden::Hidden;
 use crate::process::{Launch, find};
 use crate::prompts;
@@ -493,6 +495,13 @@ fn meant(tasks: &Tasks, id: u32) -> Result<Task, String> {
   ))
 }
 
+fn of_the_person(id: u32) -> String {
+  format!("The user has started task {id} in their terminal.")
+}
+
+const OF_THE_PERSON: &str =
+  " The user has started it in their terminal: you can only read it, and are not told when it ends.";
+
 pub struct TaskOutput(pub Tasks);
 
 #[derive(Deserialize)]
@@ -570,7 +579,12 @@ impl Tool for TaskOutput {
         } else {
           ""
         };
-        let said = format!("Task {id} {}.{let_go}", stands(&task));
+        let whose = if task.from_terminal { OF_THE_PERSON } else { "" };
+        if task.from_terminal {
+          let cover = tasks.cover().await;
+          cover.map_err(|why| format!("What task {id} has printed cannot be read now. {why}"))?;
+        }
+        let said = format!("Task {id} {}.{let_go}{whose}", stands(&task));
         let printed = tasks.read(&task, &who, from_start).await;
         Ok(with_output(said, printed, "It has printed nothing new.").into())
       }),
@@ -620,6 +634,9 @@ impl Tool for SendToTask {
     let close = close_input.unwrap_or(false);
     let task = meant(&self.0, task)?;
     let id = task.id;
+    if task.from_terminal {
+      return Err(format!("{} You cannot type into it.", of_the_person(id)));
+    }
     if task.state.is_over() {
       return Err(format!(
         "Task {id} {}. Nothing can be typed into it any more.",
@@ -689,7 +706,14 @@ impl Tool for ListTasks {
     let tasks = self.0.clone();
     Ok(Plan {
       needs: Vec::new(),
-      act: Act::look(move |_| Ok(listed(&tasks.watch().borrow()).into())),
+      act: Act::run(async move {
+        let all = tasks.watch().borrow().clone();
+        let cover = match all.iter().any(|task| task.from_terminal) {
+          true => tasks.cover().await,
+          false => Ok(Arc::new(|text| text) as Cover),
+        };
+        Ok(listed(&all, &cover).into())
+      }),
     })
   }
 }
@@ -702,8 +726,26 @@ pub(crate) fn first_line(command: &str) -> String {
   format!("`{shown}`{more}")
 }
 
-fn listed(tasks: &[Task]) -> String {
+/// `cover` is for what the person has started.
+fn listed(tasks: &[Task], cover: &Result<Cover, String>) -> String {
   let line = |task: &Task| {
+    if task.from_terminal {
+      let (id, stands) = (task.id, stands(task));
+      return match cover {
+        // Hidden before it is cut: of half a secret nobody knows what it was.
+        Ok(cover) => format!(
+          "- Task {id} {stands}: {}. {} in `{}`, started by the user in their terminal.\n",
+          first_line(&cover(task.command.clone())),
+          task.shell,
+          cover(task.folder.clone())
+        ),
+        Err(why) => {
+          format!(
+            "- Task {id} {stands}, started by the user in their terminal. Its command cannot be told now. {why}\n"
+          )
+        }
+      };
+    }
     let what = task
       .description
       .as_deref()
@@ -759,6 +801,12 @@ impl Tool for StopTask {
     let Stop { task } = arguments(call.arguments)?;
     let before = meant(&self.0, task)?;
     let id = before.id;
+    if before.from_terminal {
+      return Err(format!(
+        "{} Ask them to stop it if it is in your way.",
+        of_the_person(id)
+      ));
+    }
     let tasks = self.0.clone();
     Ok(Plan {
       needs: Vec::new(),

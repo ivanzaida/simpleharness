@@ -23,11 +23,15 @@ use self::block::KnownColours;
 pub use self::leads::Pressed;
 use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
-use self::written::{Illustration, Section, Written, plain_end};
+use self::written::{Illustration, Section, Shows, Written, plain_end};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Control;
 use crate::theme::{Shade, Space, text};
+
+/// Provided where nothing can be opened beside the talk.
+#[derive(Clone, Copy)]
+pub struct NoPagesBeside;
 
 enum Part {
   Text {
@@ -36,6 +40,8 @@ enum Part {
   },
   Pictures(Vec<Illustration>),
 }
+
+pub const APART: Space = text::APART;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -128,13 +134,17 @@ impl Component for ReplyText {
       *pieces = Pieces::default();
     }
     let pictures = ctx.use_context::<ReplyPictures>().is_some();
-    pieces.follow(&text, grows, &names.unnamed_picture, |written, source, defined| {
+    let shows = Shows {
+      unnamed_picture: &names.unnamed_picture,
+      pages_beside: ctx.use_context::<NoPagesBeside>().is_none(),
+    };
+    pieces.follow(&text, grows, shows, |written, source, defined| {
       let document = |part: &Written| Part::Text {
         document: Box::new(self.document(&id, part, &names).state(text::SMALL, is_small)),
         plain_end: plain_end(&part.source),
       };
       if pictures && source.contains("![") {
-        let parts = written::illustrated(source, defined, written.codes_before, &names.unnamed_picture);
+        let parts = written::illustrated(source, defined, written.codes_before, shows);
         if !parts.is_empty() {
           return parts
             .into_iter()

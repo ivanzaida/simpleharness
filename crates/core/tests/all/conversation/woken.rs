@@ -38,6 +38,7 @@ pub(super) fn of_task(task: u32) -> OfTask {
     who: who("Codex"),
     call: format!("call-{task}"),
     command: format!("cargo test {task}"),
+    description: None,
     begun,
     ended: Some(TaskEnd {
       code: 1,
@@ -101,6 +102,7 @@ fn is_over(of: &OfTask) -> Task {
     background: true,
     begun: of.begun,
     state: TaskState::Ended { code: 1, at: of.begun },
+    from_terminal: false,
   }
 }
 

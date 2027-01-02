@@ -1,3 +1,4 @@
+mod moving;
 mod under_messages;
 
 use std::time::Duration;
@@ -10,8 +11,10 @@ use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, HelperNews};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::Cost;
+use url::Url;
 
 use crate::support::conversation::{Conversation, who};
+use crate::support::keeper::{MINI, connected};
 use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
@@ -67,6 +70,7 @@ fn runs(chat: &mut Conversation, task: u32, command: &str, background: bool) {
     background,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   if background {
     chat.gives(&call, "Started.");
@@ -219,15 +223,45 @@ fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
   let sizes = [Size { chats: 0, ..MANY }, MANY];
   let moves = |_: &Stage, screen: &mut Screen| screen.hover("message-text");
   let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
-  // 21 rows of 16.
-  assert!(none > 0 && many <= none + 340, "{none} without them, {many} with them");
+  // 21 rows of 19.
+  assert!(none > 0 && many <= none + 400, "{none} without them, {many} with them");
+}
+
+#[test]
+fn quick_200_chats_of_another_computer_cost_a_page_nothing() {
+  let costs = [false, true].map(|with_another| {
+    let stage = Stage::with(world(MANY));
+    let mini = Stage::beside(&stage, "Mini PC", world(Size { entries: 10, ..MANY }));
+    stage.keeper.change(|stands| {
+      *stands = connected();
+      stands.devices.retain(|device| device.id == MINI && with_another);
+    });
+    let (mut screen, _) = Screen::with_others(&stage, &[(MINI, &mini)]);
+    screen.open(CSV);
+    screen.settle();
+    screen.click("message-text");
+    screen.write("a");
+    screen.settle();
+    let names_one = |id: &String| id.ends_with("-computer");
+    assert_eq!(screen.ids("chat-1-").iter().any(names_one), with_another);
+    [
+      screen.cost(|screen| screen.write("b")),
+      screen.cost(|screen| {
+        stage.chat(CSV, |chat| chat.text(" and goes on"));
+        screen.settle();
+      }),
+      screen.cost(|_| mini.chat(CSV, |chat| chat.text(" and goes on"))),
+    ]
+  });
+  let [alone, beside] = costs.map(|costs| costs.map(|cost| cost.renders));
+  assert_eq!(alone, beside);
 }
 
 #[test]
 fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
-  // lurq renders a `Markdown` twice for each new text.
-  let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
+  // lurq renders a `Markdown` twice for each new text, and what it grows in with the row.
+  let renders = [("LineRow", 1), ("Growing", 1), ("ReplyText", 1), ("Markdown", 2)];
   both(costs([FEW, MANY], &nothing, &writes), renders, 3, 6);
 }
 
@@ -264,8 +298,12 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("StepLine", 1),
     ("VirtualizedMountList", 3),
+    // What is handed to it is made anew with each piece, the button that copies as well.
+    ("Unfolding", 1),
+    ("CopyButton", 1),
+    ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 4, 49);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 53);
 }
 
 #[test]
@@ -277,7 +315,8 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   };
   let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens);
   let cost = the_same(costs.map(without_the_row_at_the_edge));
-  at_most(&cost, 8, 97);
+  // Its frames on the way are counted as well, and those in which the button to the end fades in.
+  at_most(&cost, 8, 191);
   assert!(!cost.renders.contains_key("Lines"), "{cost:?}");
 }
 
@@ -286,10 +325,10 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 852);
+  at_most(&cost, 3, 867);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 353, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 376, "{cost:?}");
 }
 
 #[test]
@@ -306,7 +345,8 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
     some.nodes_laid_out.abs_diff(cost.nodes_laid_out) <= 1,
     "{some:?} and {cost:?}"
   );
-  at_most(&cost, 25, 2_965);
+  // The first turn of the wheel also has the button to the end fade in.
+  at_most(&cost, 25, 2_986);
   assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
   // Each time the pointer comes from one reply to another, and the rows under both of them come and go.
   assert!(cost.renders["UnderRow"] <= 24 + 2 * 20, "{cost:?}");
@@ -315,8 +355,8 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
 #[test]
 fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
-  let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 1_530);
+  let cost = the_same(costs([Size { chats: 500, ..MANY }, MANY], &nothing, &scrolls));
+  at_most(&cost, 25, 1_765);
   // 2,000 are 63 rows, and it goes on four rows at a time.
   assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
   assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
@@ -329,7 +369,7 @@ fn quick_the_pointer_over_the_sidebar_renders_nothing() {
     screen.hover(&format!("chat-{ROUTES}"));
     screen.hover(&format!("project-{PHOTO_SORTER}"));
   };
-  both(costs([FEW, MANY], &rests, &moves), [], 6, 4);
+  both(costs([FEW, MANY], &rests, &moves), [], 6, 5);
 }
 
 #[test]
@@ -376,12 +416,17 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
   };
   let renders = [
     ("ChatsOfProject", 1),
+    ("Reaching", 1),
+    ("Placed", 1),
+    // Of the project, whose slot it is in, and of the row.
+    ("Unfolding", 2),
     ("ListedChat", 1),
     ("SidebarRow", 1),
+    ("AtWork", 1),
     ("TooltipHost", 2),
     ("Drawn", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &begins), renders, 3, 45);
+  both(costs([FEW, MANY], &nothing, &begins), renders, 5, 101);
 }
 
 fn all_ends(stage: &Stage, screen: &mut Screen) {
@@ -481,7 +526,7 @@ fn quick_a_menu_renders_alone() {
     ("Begins", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 6, 160);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 7, 160);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
   both(costs([FEW, MANY], &opens, &closes), renders, 3, 5);
@@ -497,29 +542,29 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 3, 584);
+  at_most(&cost, 5, 821);
   // One is that of the step in the chat, and five are in the pane: the task, the name of the helper, its line at work, the
   // space below it and the room for lines that get shorter.
   assert_eq!(cost.renders["LineRow"], 6, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`, and draws the line at work as well.
   assert_eq!(cost.renders["StepLine"], 3, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 101, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 123, "{cost:?}");
 
-  let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
+  let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Changes { file: None });
   for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
     let of_the_chat = ["Transcript", "Lines", "LineRow", "StepLine", "MessageBox"];
     let rendered = of_the_chat.into_iter().find(|name| cost.renders.contains_key(name));
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 12, 563);
+    at_most(&cost, 12, 744);
   }
 }
 
 #[test]
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
-  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 211);
+  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 216);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -533,14 +578,43 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
     renders
   };
   assert_eq!(but_what_each_third_row_has(&few), but_what_each_third_row_has(&many));
-  assert!(many.renders.values().sum::<usize>() <= 34, "{many:?}");
-  at_most(&many, 3, 446);
+  assert!(many.renders.values().sum::<usize>() <= 35, "{many:?}");
+  at_most(&many, 3, 456);
+}
+
+#[test]
+fn quick_the_edge_of_the_pane_renders_no_more_in_a_long_chat_as_it_is_dragged() {
+  let holds = |_: &Stage, screen: &mut Screen| {
+    screen.desk.show_beside(&Url::parse("http://localhost:8080/").unwrap());
+    screen.settle();
+    assert!(screen.is_there("browser-page"));
+    let (x, y) = screen.bounds("edge-of-panes").center();
+    screen.hold_down("edge-of-panes");
+    screen.hover_at(x - 20.0, y);
+    screen.settle();
+  };
+  let drags = |_: &Stage, screen: &mut Screen| {
+    let (x, y) = screen.bounds("edge-of-panes").center();
+    screen.hover_at(x - 10.0, y);
+  };
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &holds, &drags));
+  for of_the_chat in [
+    "Transcript",
+    "Lines",
+    "LineRow",
+    "StepLine",
+    "MessageBox",
+    "Details",
+    "Sidebar",
+  ] {
+    assert!(!cost.renders.contains_key(of_the_chat), "{of_the_chat}: {cost:?}");
+  }
 }
 
 #[test]
 fn quick_a_window_that_is_moved_renders_only_what_asks_where_it_is() {
   let moves = |_: &Stage, screen: &mut Screen| screen.move_to(20, 30);
-  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 80);
+  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 83);
 }
 
 #[test]

@@ -8,8 +8,7 @@ use block2::RcBlock;
 use objc2::rc::{Allocated, Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
-use simpleharness_link::address::of_chat;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::address::Address;
 
 use super::{Notice, Notifier};
 
@@ -28,13 +27,13 @@ unsafe extern "C" {}
 #[derive(Default)]
 pub struct MacNotices {
   /// The person can take hours to answer whether they want any, and by then a notice can be of no use.
-  waiting: Arc<Mutex<HashMap<ChatId, Notice>>>,
+  waiting: Arc<Mutex<HashMap<Address, Notice>>>,
 }
 
 type Done = Sender<Result<(), String>>;
 
 impl MacNotices {
-  fn waiting(&self) -> MutexGuard<'_, HashMap<ChatId, Notice>> {
+  fn waiting(&self) -> MutexGuard<'_, HashMap<Address, Notice>> {
     self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
@@ -44,15 +43,15 @@ impl Notifier for MacNotices {
     let (done, is_done) = mpsc::channel();
     autoreleasepool(|_| {
       let center = center().ok_or(NOT_THE_APP)?;
-      self.waiting().insert(notice.chat, notice.clone());
+      self.waiting().insert(notice.at.clone(), notice.clone());
       let (waiting, notice) = (self.waiting.clone(), notice.clone());
       let answered = RcBlock::new(move |is_allowed: Bool, _: *mut AnyObject| {
         // Whoever takes the notice away meanwhile waits until macOS has it.
         let mut waiting = waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        if waiting.get(&notice.chat) != Some(&notice) {
+        if waiting.get(&notice.at) != Some(&notice) {
           return;
         }
-        waiting.remove(&notice.chat);
+        waiting.remove(&notice.at);
         match is_allowed.as_bool() {
           true => add(&notice, done.clone()),
           false => _ = done.send(Err(SWITCHED_OFF.into())),
@@ -71,13 +70,13 @@ impl Notifier for MacNotices {
     }
   }
 
-  fn take_away(&self, chat: ChatId) -> Result<(), String> {
-    self.waiting().remove(&chat);
+  fn take_away(&self, at: &Address) -> Result<(), String> {
+    self.waiting().remove(at);
     autoreleasepool(|_| {
       let Some(center) = center() else {
         return;
       };
-      let name = text(&of_chat(chat));
+      let name = text(&at.to_string());
       // SAFETY: an array of one text, which is what it takes.
       unsafe {
         let names: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObject: &*name];
@@ -104,7 +103,7 @@ fn add(notice: &Notice, done: Done) {
     let Some(center) = center() else {
       return;
     };
-    let (content, name) = (content(notice), text(&of_chat(notice.chat)));
+    let (content, name) = (content(notice), text(&notice.at.to_string()));
     let added = RcBlock::new(move |error: *mut AnyObject| {
       // SAFETY: it is nil or an error that lives as long as this call.
       let error = unsafe { error.as_ref() };
@@ -168,10 +167,11 @@ mod tests {
 
   fn notice() -> Notice {
     Notice {
-      chat: 12,
+      at: 12.into(),
       what: "\"Claude\" & 'Code' is <b>done</b>".into(),
       of: "Gr\u{fc}\u{df}e \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{b7} caf\u{e9}".into(),
       words: Some("All 100% %@ of it.".into()),
+      stays: true,
     }
   }
 
@@ -200,7 +200,7 @@ mod tests {
   fn notice_of_a_program_outside_of_the_app_is_refused_and_does_not_end_it() {
     let notices = MacNotices::default();
     assert_eq!(notices.show(&notice()), Err(NOT_THE_APP.into()));
-    assert_eq!(notices.take_away(12), Ok(()));
+    assert_eq!(notices.take_away(&12.into()), Ok(()));
     assert!(notices.waiting().is_empty());
   }
 }

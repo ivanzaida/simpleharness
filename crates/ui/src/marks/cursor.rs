@@ -21,6 +21,7 @@ use simpleharness_link::settings::Theme;
 use super::frame::{Line, lines};
 use super::{Colours, FAINT, theme};
 use crate::controls::{edge, symbol};
+use crate::motion::RINGS_LAST;
 use crate::theme::{Radius, Shade, Space, icon};
 use crate::words::agent_symbol;
 
@@ -44,7 +45,6 @@ const OUTER_IS_SEEN: f32 = 0.5;
 
 const SPREADS: KeyframesId = KeyframesId::new(2);
 const STANDS: KeyframesId = KeyframesId::new(3);
-const RINGS_LAST: Duration = Duration::from_millis(500);
 
 /// It fills what it stands in, and `at` is a point in there. It goes only where it is told, so one whose point stays the same
 /// can be moved together with what it stands in.

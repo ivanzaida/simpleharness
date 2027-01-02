@@ -32,6 +32,7 @@ fn message((command, text): (Command, &str)) -> Message {
       bytes: [0, 159].as_slice().into(),
     }],
     command: Some(command),
+    device: None,
   }
 }
 
@@ -114,6 +115,7 @@ fn commands_go_with_a_message_on_each_of_its_ways() {
       planned_by: None,
       was_planned: false,
       command: Some(command.clone()),
+      device: None,
     });
     arrives(&Waiting {
       number: 8,

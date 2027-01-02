@@ -1,16 +1,4 @@
 {
-  "answer": {
-    "wants": "Answer {{who}}",
-    "does": "Answering {{who}}",
-    "did": "Answered {{who}}",
-    "helper": "{{helper}} is answering {{who}}"
-  },
-  "ask_agent": {
-    "wants": "Ask {{who}}",
-    "does": "Asking {{who}}",
-    "did": "Asked {{who}}",
-    "helper": "{{helper}} is asking {{who}}"
-  },
   "hold": {
     "wants": "Hold {{files}} “{{why}}”",
     "does": "Holding {{files}} “{{why}}”",
@@ -77,11 +65,11 @@
     "did": "Waited for {{who}}",
     "helper": "{{helper}} is waiting for {{who}}"
   },
-  "write_to": {
-    "wants": "Write to {{who}}",
-    "does": "Writing to {{who}}",
-    "did": "Wrote to {{who}}",
-    "helper": "{{helper}} is writing to {{who}}"
+  "write_message": {
+    "wants": "Write a message",
+    "does": "Writing a message",
+    "did": "Wrote a message",
+    "helper": "{{helper}} is writing a message"
   },
   "ask": {
     "wants": "Ask a question",
@@ -102,9 +90,15 @@
     "helper": "{{helper}} is closing the input of {{task}}"
   },
   "group": {
+    "delegated": "Delegated {{what}}{{servers}}",
+    "delegated_to": "Delegated {{tasks}} to {{agent}}{{servers}}",
+    "delegated_to_and": "Delegated {{tasks}} to {{agent}}, {{what}}{{servers}}",
     "edited": "Edited {{what}}{{servers}}",
+    "made": "Made {{what}}{{servers}}",
+    "deleted": "Deleted {{what}}{{servers}}",
     "ran": "Ran {{what}}{{servers}}",
     "explored": "Explored {{what}}{{servers}}",
+    "read": "Read {{what}}{{servers}}",
     "used": "Used {{what}}{{servers}}",
     "also_used": ", used {{names}}",
     "both": "{{one}} and {{two}}",
@@ -112,10 +106,16 @@
   },
   "counts": {
     "commands": { "one": "{{count}} command", "other": "{{count}} commands" },
+    "tasks": { "one": "{{count}} task", "other": "{{count}} tasks" },
+    "edited": { "one": "edited {{count}} file", "other": "edited {{count}} files" },
+    "made": { "one": "made {{count}} worktree", "other": "made {{count}} worktrees" },
+    "deleted": { "one": "deleted {{count}} worktree", "other": "deleted {{count}} worktrees" },
     "ran": { "one": "ran {{count}} command", "other": "ran {{count}} commands" },
     "explored_files": { "one": "explored {{count}} file", "other": "explored {{count}} files" },
     "explored_folders": { "one": "explored {{count}} folder", "other": "explored {{count}} folders" },
     "explored_searches": { "one": "explored {{count}} search", "other": "explored {{count}} searches" },
+    "output": { "one": "output once", "other": "output {{count}} times" },
+    "read_output": { "one": "read output once", "other": "read output {{count}} times" },
     "tools": { "one": "{{count}} tool", "other": "{{count}} tools" },
     "used": { "one": "used {{count}} tool", "other": "used {{count}} tools" },
     "times": { "one": "{{count}} time", "other": "{{count}} times" },
@@ -134,6 +134,10 @@
     "searches": {
       "one": "{{count}} search",
       "other": "{{count}} searches"
+    },
+    "worktrees": {
+      "one": "{{count}} worktree",
+      "other": "{{count}} worktrees"
     }
   },
   "delegate": {
@@ -153,6 +157,12 @@
     "does": "Deleting {{files}}",
     "did": "Deleted {{files}}",
     "helper": "{{helper}} is deleting {{files}}"
+  },
+  "delete_worktree": {
+    "wants": "Delete worktree {{branch}}",
+    "does": "Deleting worktree {{branch}}",
+    "did": "Deleted worktree {{branch}}",
+    "helper": "{{helper}} is deleting worktree {{branch}}"
   },
   "edit_file": {
     "wants": "Edit {{file}}",
@@ -208,6 +218,12 @@
     "did": "Listed the tasks",
     "helper": "{{helper}} is listing the tasks"
   },
+  "make_worktree": {
+    "wants": "Make worktree {{branch}}",
+    "does": "Making worktree {{branch}}",
+    "did": "Made worktree {{branch}}",
+    "helper": "{{helper}} is making worktree {{branch}}"
+  },
   "plan_message": {
     "wants": "Plan a message",
     "does": "Planning a message",
@@ -232,6 +248,12 @@
     "does": "Reading the output of {{task}}",
     "did": "Read the output of {{task}}",
     "helper": "{{helper}} is reading the output of {{task}}"
+  },
+  "read_terminal": {
+    "wants": "Read the terminal",
+    "does": "Reading the terminal",
+    "did": "Read the terminal",
+    "helper": "{{helper}} is reading the terminal"
   },
   "read_page": {
     "wants": "Read {{page}}",
@@ -264,14 +286,9 @@
     "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
-    "failed_unread": "failed before it read this",
     "has_question": "has a question",
     "held_by_another": "held by another chat",
-    "not_delivered": "not delivered",
     "not_now": "not now",
-    "not_read_yet": "not read yet",
-    "stopped_unread": "stopped before it read this",
-    "went_on_alone": "went on alone",
     "failed_steps": { "one": "{{count}} failed", "other": "{{count}} failed" },
     "without_browser": "without a browser",
     "needs_browser": "needs Edge or Chrome",
@@ -397,6 +414,24 @@
     "does": "Taking out a planned message",
     "did": "Took out a planned message",
     "helper": "{{helper}} is taking out a planned message"
+  },
+  "press_in_terminal": {
+    "wants": "Press {{keys}} in the terminal",
+    "does": "Pressing {{keys}} in the terminal",
+    "did": "Pressed {{keys}} in the terminal",
+    "helper": "{{helper}} is pressing {{keys}} in the terminal"
+  },
+  "type_in_terminal": {
+    "wants": "Type {{text}} in the terminal",
+    "does": "Typing {{text}} in the terminal",
+    "did": "Typed {{text}} in the terminal",
+    "helper": "{{helper}} is typing {{text}} in the terminal"
+  },
+  "type_in_terminal_with": {
+    "wants": "Type {{text}} in the terminal and press {{keys}}",
+    "does": "Typing {{text}} in the terminal and pressing {{keys}}",
+    "did": "Typed {{text}} in the terminal and pressed {{keys}}",
+    "helper": "{{helper}} is typing {{text}} in the terminal and pressing {{keys}}"
   },
   "update_plan": {
     "wants": "Update the plan",
