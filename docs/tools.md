@@ -24,6 +24,8 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `send_to_task` | types into a running command | 2 |
 | `list_tasks` | lists what runs in the background | 2 |
 | `stop_task` | ends a task | 2 |
+| `terminal_output` | reads the terminal that you have open beside the chat | 4 |
+| `send_to_terminal` | types into it, and asks you each time | 4 |
 | **Web** | | |
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
@@ -110,6 +112,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Writing files](tools/writing.md): `edit_file`, `write_file`, `apply_patch`
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
+- [The terminal of a chat](tools/terminal.md): `terminal_output`, `send_to_terminal`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
 - [Using the apps on your computer](tools/computer.md): `computer`
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`

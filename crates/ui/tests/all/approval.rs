@@ -920,7 +920,10 @@ fn approval_shows_each_key_at_its_place_and_tells_it_from_the_same_text() {
     let says = shown.screen.text("asks-body");
     says.strip_prefix("Type ").unwrap().to_owned()
   };
-  let (text, key) = (|text: &str| Typed::Text(text.into()), |name: &str| Typed::Key(name.into()));
+  let (text, key) = (
+    |text: &str| Typed::Text(text.into()),
+    |name: &str| Typed::Key(name.into()),
+  );
   assert_eq!(pressed(&[text("dir"), key("Enter")]), "dir\u{fffc} Enter");
   assert_eq!(pressed(&[key("Ctrl+C")]), "\u{fffc} Ctrl+C");
   assert_eq!(pressed(&[text("Ctrl+C")]), "Ctrl+C");

@@ -449,7 +449,10 @@ fn terminal_is_read_in_whole_lines_from_the_last_one() {
   screen.print("first\r\nsecond\r\nlong \x1b[31mred\x1b[0m lines of text\r\n\x1b[8mhidden\x1b[0m>".as_bytes());
   let read = |lines| {
     let passage = screen.passage(lines);
-    (passage.text.replace("\x1b[0;38;5;1m", "").replace("\x1b[0m", ""), passage.goes_on_above)
+    (
+      passage.text.replace("\x1b[0;38;5;1m", "").replace("\x1b[0m", ""),
+      passage.goes_on_above,
+    )
   };
   // The screen begins in the middle of the long line.
   let long = "long red lines of text\n      >\n";

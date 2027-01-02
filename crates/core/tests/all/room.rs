@@ -201,7 +201,10 @@ async fn room_has_every_tool() {
     }
     let script = json!({"code": "show(1);"});
     refused(stage.uses("browser", script).await, "There is no browser");
-    for (tool, arguments) in [("terminal_output", json!({})), ("send_to_terminal", json!({"text": "x"}))] {
+    for (tool, arguments) in [
+      ("terminal_output", json!({})),
+      ("send_to_terminal", json!({"text": "x"})),
+    ] {
       let why = here("Only the user can open one", "There is no terminal on this system");
       refused(stage.uses(tool, arguments).await, why);
     }
@@ -249,8 +252,8 @@ async fn room_has_every_tool() {
 
   let offered = told.await.unwrap();
   let expected = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task \
-                  list_tasks stop_task terminal_output send_to_terminal web_search web_fetch browser ask_user update_plan \
-                  skill list_mcp_resources read_mcp_resource present_plan send_message list_chats start_chat hold_file worktree_add \
+                  list_tasks stop_task web_search web_fetch browser ask_user update_plan \
+                  skill list_mcp_resources read_mcp_resource terminal_output send_to_terminal present_plan send_message list_chats start_chat hold_file worktree_add \
                   worktree_delete delegate helpers find_tools call_tool";
   assert_eq!(offered.join(" "), expected);
   // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their

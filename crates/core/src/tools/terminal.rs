@@ -30,7 +30,7 @@ const ENDED: &str =
   "Nothing can be typed there any more, for the shell in the terminal has ended. Only the user can start it again.";
 
 /// Made for one chat. Whoever has it can ask for no terminal but that of this chat.
-pub trait OfChat: Send + Sync + 'static {
+pub trait ChatTerminal: Send + Sync + 'static {
   /// The error is for the agent.
   fn terminal(&self) -> Result<Terminal, String>;
 
@@ -65,7 +65,7 @@ impl NotTyped {
 }
 
 pub struct TerminalOutput {
-  pub of_chat: Arc<dyn OfChat>,
+  pub of_chat: Arc<dyn ChatTerminal>,
   pub covers: Arc<Covers>,
 }
 
@@ -117,19 +117,19 @@ impl Tool for TerminalOutput {
 }
 
 pub struct SendToTerminal {
-  pub of_chat: Arc<dyn OfChat>,
+  pub of_chat: Arc<dyn ChatTerminal>,
   pub covers: Arc<Covers>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Send {
+struct Typing {
   text: Option<String>,
   enter: Option<bool>,
   keys: Option<Vec<String>>,
 }
 
-impl Send {
+impl Typing {
   fn strokes(self) -> Result<Strokes, String> {
     let named = self.keys.unwrap_or_default();
     if named.len() > MOST_KEYS {
@@ -193,7 +193,7 @@ impl Tool for SendToTerminal {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let strokes = arguments::<Send>(call.arguments)?.strokes()?;
+    let strokes = arguments::<Typing>(call.arguments)?.strokes()?;
     let terminal = with_a_screen(self.of_chat.terminal()?)?;
     if matches!(terminal.shell, Shell::Ended(_)) {
       return Err(ENDED.into());

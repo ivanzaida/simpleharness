@@ -55,7 +55,7 @@ use crate::tools::path::MadeWorktree;
 use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
-use crate::tools::terminal::{OfChat, SendToTerminal, TerminalOutput};
+use crate::tools::terminal::{ChatTerminal, SendToTerminal, TerminalOutput};
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
@@ -74,19 +74,14 @@ const LONGEST_CONNECTING: Duration = Duration::from_secs(15);
 
 /// Without `delegate`, `helpers`, `present_plan`, `schedule` and `chat_history`, for helpers have these too.
 fn tools(
-  parts: &Arc<Parts>,
-  chat: ChatId,
+  parts: &Parts,
   questions: Questions,
   tasks: &Tasks,
   shells: Shells,
-  (secrets, covers): (&Secrets, &Arc<Covers>),
+  secrets: &Secrets,
   browser: &Arc<UseBrowser>,
   skill: &Arc<Skill>,
 ) -> Vec<Arc<dyn Tool>> {
-  let of_chat: Arc<dyn OfChat> = Arc::new(OfThisChat {
-    parts: parts.clone(),
-    chat,
-  });
   vec![
     Arc::new(ReadFile),
     Arc::new(ListFiles),
@@ -99,14 +94,6 @@ fn tools(
     Arc::new(SendToTask(tasks.clone())),
     Arc::new(ListTasks(tasks.clone())),
     Arc::new(StopTask(tasks.clone())),
-    Arc::new(TerminalOutput {
-      of_chat: of_chat.clone(),
-      covers: covers.clone(),
-    }),
-    Arc::new(SendToTerminal {
-      of_chat,
-      covers: covers.clone(),
-    }),
     parts.search.clone(),
     Arc::new(WebFetch::new(parts.browser.clone())),
     browser.clone(),
@@ -120,6 +107,23 @@ fn documents(servers: &Arc<OfChat>) -> [Arc<dyn Tool>; 2] {
   [
     Arc::new(ListMcpResources::new(servers.clone())),
     Arc::new(ReadMcpResource::new(servers.clone())),
+  ]
+}
+
+fn in_terminal(parts: &Arc<Parts>, chat: ChatId, covers: &Arc<Covers>) -> [Arc<dyn Tool>; 2] {
+  let of_chat: Arc<dyn ChatTerminal> = Arc::new(OfThisChat {
+    parts: parts.clone(),
+    chat,
+  });
+  [
+    Arc::new(TerminalOutput {
+      of_chat: of_chat.clone(),
+      covers: covers.clone(),
+    }),
+    Arc::new(SendToTerminal {
+      of_chat,
+      covers: covers.clone(),
+    }),
   ]
 }
 
@@ -196,15 +200,15 @@ impl Kit {
       let servers = parts.servers.of_chat(chat.id);
       let mut tools = tools(
         &parts,
-        chat.id,
         questions.clone(),
         &tasks,
         shells.clone(),
-        (&secrets, &covers),
+        &secrets,
         &browser,
         &skill,
       );
       tools.extend(documents(&servers));
+      tools.extend(in_terminal(&parts, chat.id, &covers));
       let computer = Arc::new(computer::Chat::new(parts.computer.clone(), chat.id, programs));
       Ok(Arc::new(Self {
         chat: chat.id,
@@ -699,15 +703,15 @@ impl Kit {
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
     let mut tools = tools(
       &self.parts,
-      self.chat,
       questions,
       &self.tasks,
       shells,
-      (&self.secrets, &self.covers),
+      &self.secrets,
       &self.browser,
       &skill,
     );
     tools.extend(documents(&self.servers));
+    tools.extend(in_terminal(&self.parts, self.chat, &self.covers));
     Ok(Workplace {
       desk,
       worktree,

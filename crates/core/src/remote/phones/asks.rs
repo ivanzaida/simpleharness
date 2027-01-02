@@ -323,7 +323,10 @@ mod tests {
 
   #[test]
   fn phone_shows_each_key_that_is_typed_in_the_terminal() {
-    let (text, key) = (|text: &str| Typed::Text(text.into()), |name: &str| Typed::Key(name.into()));
+    let (text, key) = (
+      |text: &str| Typed::Text(text.into()),
+      |name: &str| Typed::Key(name.into()),
+    );
     let typed = vec![key("Ctrl+C"), text("dir"), key("Enter"), text("y"), key("Enter")];
     let typed = Part::Whole(typed);
     let Asks::Other { needs, .. } = asks(&approval(vec![Need::Terminal { typed }], Vec::new())) else {

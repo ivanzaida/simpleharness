@@ -685,13 +685,23 @@ fn terminal_is_read_and_typed_into_by_an_agent_until_the_person_takes_over() {
       panic!()
     };
     assert!(
-      screen.text.starts_with("What stands between the two lines with ") && screen.text.contains("the terminal of the user"),
+      screen.text.starts_with("What stands between the two lines with ")
+        && screen.text.contains("the terminal of the user"),
       "{screen:?}"
     );
-    assert!(screen.text.contains("line 40\n") && !screen.text.contains("line 12\n"), "{screen:?}");
-    assert!(screen.text.contains("with [hidden]") && !screen.text.contains("4711"), "{screen:?}");
+    assert!(
+      screen.text.contains("line 40\n") && !screen.text.contains("line 12\n"),
+      "{screen:?}"
+    );
+    assert!(
+      screen.text.contains("with [hidden]") && !screen.text.contains("4711"),
+      "{screen:?}"
+    );
     assert!(screen.text.contains("More lines are above the screen"), "{screen:?}");
-    assert!(more.text.contains("line 15\n") && !more.text.contains("line 12\n"), "{more:?}");
+    assert!(
+      more.text.contains("line 15\n") && !more.text.contains("line 12\n"),
+      "{more:?}"
+    );
     assert!(heard.text.contains("\nheard harbour."), "{heard:?}");
     let who = |types: &Types| matches!(types, Types::Agent(who) if who.helper.is_none());
     let types = set.screen.terminals[&set.chat].types.clone();
@@ -738,14 +748,14 @@ fn terminal_is_typed_into_only_with_a_yes_for_this_one_and_this_time() {
     set.screen.say(chat, &account, "Go.").await;
     let question = set.screen.until_asked(chat).await;
     let asked = set.screen.open[&chat].entries.iter();
-    let asked = asked.filter_map(|entry| match &entry.what {
+    let mut asked = asked.filter_map(|entry| match &entry.what {
       What::Asked {
         question: Question::Approval(approval),
         ..
       } => Some(approval.clone()),
       _ => None,
     });
-    let approval = asked.last().unwrap();
+    let approval = asked.next_back().unwrap();
     let typed = vec![Typed::Text("say taken".into()), Typed::Key("Enter".into())];
     let typed = Part::Whole(typed);
     assert_eq!(approval.needs, [Need::Terminal { typed }]);

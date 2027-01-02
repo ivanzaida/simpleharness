@@ -9,7 +9,7 @@ use crate::question::Who;
 use crate::terminal::is_possible;
 use crate::terminal::keys::Strokes;
 use crate::terminal::screen::Passage;
-use crate::tools::terminal::{NotTyped, OfChat};
+use crate::tools::terminal::{ChatTerminal, NotTyped};
 use crate::work::terminals::Terminals;
 
 pub struct OfThisChat {
@@ -24,7 +24,7 @@ impl OfThisChat {
   }
 }
 
-impl OfChat for OfThisChat {
+impl ChatTerminal for OfThisChat {
   fn terminal(&self) -> Result<Terminal, String> {
     if !is_possible() {
       return Err("There is no terminal on this system yet.".into());

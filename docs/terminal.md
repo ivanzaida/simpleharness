@@ -1,8 +1,8 @@
 # The terminal
 
 Each chat can have one real terminal, in a tab of the side pane. The person types in it, and agents of the chat can read it and, once
-they may, type as well. The runner, the component and the tab are there by now, on Windows. The tools of the agents are still to come, and so
-is [the Mac](#what-is-left-for-the-mac).
+they may, type as well: what they get is in [the two tools](tools/terminal.md). All of it is there on Windows, and
+[the Mac](#what-is-left-for-the-mac) is still to come.
 
 ## Who has what
 
@@ -15,6 +15,8 @@ is [the Mac](#what-is-left-for-the-mac).
 | A console with its screen, whoever has it | `crates/core/src/terminal/live.rs` | reads, types, looks what runs, ends |
 | The one of each chat | `crates/core/src/work/terminals.rs` | opens, closes, gives to the background and takes back |
 | The task of the person | `crates/core/src/tasks/of_terminal.rs` | goes on until nothing runs in it |
+| The keys that an agent can press | `crates/core/src/terminal/keys.rs` | names them, shows them in the question, makes their codes |
+| The tools of the agents | `crates/core/src/tools/terminal.rs`, and `work/room/terminal.rs` for the one of the chat | read and type |
 | What both say to each other | `crates/link/src/terminal.rs` | plain data |
 | The drawing and the keys | `crates/ui/src/terminal.rs` | takes what `link` has, says what was typed |
 | The tab | `crates/app/src/side/terminal.rs` and the folder beside it | fills the component, asks before it closes, knows who has the keyboard |
@@ -122,6 +124,15 @@ the programs in it notice nothing.
   once more then closes it without waiting. A window for another computer leaves the terminals there alone. What runs in a terminal counts
   before the runner lets itself be closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is
   ended for these.
+
+## When an agent types
+
+- **Whether it may is looked at where it is typed**, in `work/terminals.rs`, under the same lock that "Take over" needs. So after "Take over"
+  nothing more goes in, whatever was allowed before, and a shell that came later gets nothing that was meant for the one before.
+- `Types` says who types: everybody, an agent by its name, or only the person. An agent stands there from its keys on until five seconds after
+  the last ones, so that the strip can be read and pressed. The window only draws it.
+- The arrows, Home and End have other codes while a program asks for them, as `vim` does. So the runner makes the codes when it types and not
+  before the question.
 
 ## What is shared
 
