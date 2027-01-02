@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::core::Signal;
@@ -7,10 +8,27 @@ use simpleharness_ui::output::Printed;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::desk::Desk;
+use crate::known::lock;
 
 const MOST: usize = 4 << 20;
 
 const PAUSE: Duration = Duration::from_secs(1);
+
+#[derive(Clone)]
+pub struct ReadSoFar {
+  printed: Signal<Printed>,
+  /// In bytes as the runner counts them, for what it covers is shorter or longer here.
+  next: Arc<Mutex<u64>>,
+}
+
+impl Default for ReadSoFar {
+  fn default() -> Self {
+    Self {
+      printed: Signal::new(Printed::default()),
+      next: Arc::default(),
+    }
+  }
+}
 
 pub struct Following {
   pub printed: Signal<Printed>,
@@ -19,35 +37,45 @@ pub struct Following {
 
 impl Following {
   pub fn begin(desk: &Desk, chat: ChatId, task: u32) -> Self {
-    let printed = Signal::new(Printed::default());
-    let asking = desk.runtime().spawn(follow(desk.clone(), chat, task, printed.clone()));
+    Self::goes_on(desk, chat, task, ReadSoFar::default())
+  }
+
+  pub fn goes_on(desk: &Desk, chat: ChatId, task: u32, read: ReadSoFar) -> Self {
+    let asking = desk.runtime().spawn(follow(desk.clone(), chat, task, read.clone()));
     Self {
-      printed,
+      printed: read.printed,
       _asking: AbortOnDropHandle::new(asking),
     }
   }
 }
 
-async fn follow(desk: Desk, chat: ChatId, task: u32, to: Signal<Printed>) {
-  let mut from = 0;
-  loop {
+async fn follow(desk: Desk, chat: ChatId, task: u32, ReadSoFar { printed: to, next }: ReadSoFar) {
+  while !to.with_untracked(|printed| printed.is_over) {
+    let from = *lock(&next);
     match desk.known.ask(Ask::Output { chat, task, from }).await {
       Ok(Reply::Output(Some(piece))) => {
-        let missed = piece.from.saturating_sub(from);
-        from = piece.next;
-        to.update(|printed| {
-          if missed > 0 {
-            printed.bytes_before = piece.from;
-            printed.bytes_not_kept += missed;
-            printed.pieces.clear();
+        {
+          let mut next = lock(&next);
+          // The one that has followed it before can have had its last answer just now.
+          if *next != from {
+            continue;
           }
-          if !piece.text.is_empty() {
-            printed.pieces.push(piece.text.into());
-          }
-          printed.is_there = true;
-          printed.is_over = piece.over;
-          forget_the_first(printed);
-        });
+          *next = piece.next;
+          let missed = piece.from.saturating_sub(from);
+          to.update(|printed| {
+            if missed > 0 {
+              printed.bytes_before = piece.from;
+              printed.bytes_not_kept += missed;
+              printed.pieces.clear();
+            }
+            if !piece.text.is_empty() {
+              printed.pieces.push(piece.text.into());
+            }
+            printed.is_there = true;
+            printed.is_over = piece.over;
+            forget_the_first(printed);
+          });
+        }
         if piece.over {
           return;
         }

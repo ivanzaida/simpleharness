@@ -21,8 +21,9 @@ pub(crate) use self::lines::{Item, LONGEST, Line, Opens, Place, Sign, Texts, cop
 pub(crate) use self::note::{Ends, Note};
 pub use self::painted::ColouredLines;
 pub(crate) use self::painted::{painted, without_written_out};
-pub(crate) use self::reading::Reading;
+pub(crate) use self::reading::{Reading, Stood};
 use crate::i18n::Words;
+use crate::kept::Kept;
 use crate::theme::{Radius, Shade, Space};
 
 pub(crate) const ALL: Dimension = Dimension::Pct(100.0);
@@ -48,6 +49,13 @@ impl Stands {
         .background(Shade::Frame)
         .border_inside(1.0, Shade::Line)
         .clip(),
+    }
+  }
+
+  pub(crate) fn stood(self, ctx: &mut Ctx, id: &str) -> Stood {
+    match self {
+      Self::InPane => Kept::of(ctx).get(id, Stood::default),
+      Self::InChat => Stood::default(),
     }
   }
 
@@ -85,9 +93,10 @@ impl Component for FileView {
   type Props = File;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let id = ctx.props::<File>().id.clone();
+    let (id, stands) = (ctx.props::<File>().id.clone(), ctx.props::<File>().stands);
+    let stood = stands.stood(ctx, &id);
     Self {
-      reading: Reading::provide(ctx, id),
+      reading: Reading::provide(ctx, id, stood),
       colours: Colours::of(Built::InView),
     }
   }

@@ -1,19 +1,46 @@
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::app::events::{CopyEvent, EditEvent, MouseEvent};
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
+use lurq::layout::layout_kind::ScrollState;
 
 use crate::controls::focus;
 use crate::controls::scrolled::Scrolled;
 use crate::signals::set;
 
+/// lurq forgets how high the rows are once the list is gone, and with other heights above it the same offset is another line.
+#[derive(Clone, Default)]
+pub(crate) struct Stood {
+  scroll: ScrollState,
+  heights: Arc<Mutex<Heights>>,
+}
+
+type Heights = HashMap<u64, f32>;
+
+fn number_of(row: impl Hash) -> u64 {
+  let mut hasher = DefaultHasher::new();
+  row.hash(&mut hasher);
+  hasher.finish()
+}
+
+impl Stood {
+  fn heights(&self) -> MutexGuard<'_, Heights> {
+    self.heights.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
 #[derive(Clone)]
 pub(crate) struct Reading {
   pub(crate) id: Arc<str>,
   scrolled: Scrolled,
+  stood: Stood,
+  /// As they were when it came. Those that were measured since then lurq knows by itself.
+  heights_before: Arc<Heights>,
   /// lurq selects only in what is built.
   is_all: Signal<bool>,
   focus: FocusHandle,
@@ -28,10 +55,16 @@ impl Deref for Reading {
 }
 
 impl Reading {
-  pub(crate) fn provide(ctx: &mut Ctx, id: Arc<str>) -> Self {
+  pub(crate) fn provide(ctx: &mut Ctx, id: Arc<str>, stood: Stood) -> Self {
+    let heights_before = Arc::new(stood.heights().clone());
     let reading = Self {
       id,
-      scrolled: Scrolled::default(),
+      scrolled: Scrolled {
+        scroll: stood.scroll.clone(),
+        ..Scrolled::default()
+      },
+      stood,
+      heights_before,
       is_all: Signal::new(false),
       focus: ctx.focus_handle(),
     };
@@ -41,6 +74,20 @@ impl Reading {
 
   pub(crate) fn of(ctx: &mut Ctx) -> Self {
     ctx.use_context::<Self>().expect("only what provides it mounts lines")
+  }
+
+  pub(crate) fn height_before(&self, row: impl Hash) -> Option<f32> {
+    let heights = &self.heights_before;
+    (!heights.is_empty())
+      .then(|| heights.get(&number_of(row)).copied())
+      .flatten()
+  }
+
+  /// While a change is compared it stands in no room at all, and there each line is as high as it has words.
+  pub(crate) fn is_laid_out(&self, row: impl Hash, element: &ElementRef) {
+    if element.is_attached() && element.width() > 0.0 {
+      self.stood.heights().insert(number_of(row), element.height());
+    }
   }
 
   pub(crate) fn is_all(&self) -> bool {

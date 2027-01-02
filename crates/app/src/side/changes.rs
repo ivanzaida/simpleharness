@@ -13,6 +13,7 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::pane::{File, List, OnDisk, Picked, Sum, nothing, pane};
 use simpleharness_ui::words::split_path;
 
@@ -63,7 +64,8 @@ impl Component for Changes {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let number = ctx.props::<OnePaneProps>().chat.number.clone();
+    let props = ctx.props::<OnePaneProps>().clone();
+    let (kept, number) = (props.provide_kept(ctx, &desk), props.chat.number.clone());
     let known = desk.known.clone();
     ctx.on_effect(move || {
       if let Some(chat) = number.get() {
@@ -74,7 +76,7 @@ impl Component for Changes {
       }
     });
     Self {
-      chosen_by_itself: ctx.create_ref(None),
+      chosen_by_itself: kept.get("chosen-by-itself", || Ref::new(None)),
       on_press: Arc::new(move |picked| {
         if let Picked::Chosen(path) = picked {
           let file = Some(path.to_string());
@@ -162,6 +164,7 @@ impl Component for Change {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, ChangeProps { chat, path, .. }) = (Desk::of(ctx), ctx.props::<ChangeProps>().clone());
+    let kept = Kept::of(ctx).within(&path);
     let ask = {
       let chat = chat.clone();
       move || {
@@ -174,8 +177,8 @@ impl Component for Change {
       _ => None,
     };
     Self {
-      following: Following::begin(ctx, &desk, &chat, Some(Pane::Changes { file: None }), ask, read),
-      shown: Shown::default(),
+      following: Following::begin(ctx, &desk, &kept, &chat, Some(Pane::Changes { file: None }), ask, read),
+      shown: kept.get("shown", Shown::default),
     }
   }
 

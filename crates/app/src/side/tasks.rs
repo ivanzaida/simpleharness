@@ -4,6 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{Memo, Ref};
+use lurq::layout::layout_kind::ScrollState;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
@@ -13,6 +14,7 @@ use simpleharness_link::task;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::scroll;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
 use simpleharness_ui::sent;
@@ -26,7 +28,7 @@ use crate::desk::Desk;
 use crate::known::connection::last_seen;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
-use crate::printed::Following;
+use crate::printed::{Following, ReadSoFar};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MOST_OF_COMMAND: Dimension = Dimension::Px(240.0);
@@ -81,11 +83,12 @@ impl Component for Tasks {
         }
       }
     };
+    let kept = Kept::of(ctx);
     Self {
       desk,
       rows,
-      first: ctx.create_ref(None),
-      follows: ctx.create_ref(None),
+      first: kept.get("first", || Ref::new(None)),
+      follows: kept.get("follows", || Ref::new(None)),
       on_press: Arc::new(on_press),
     }
   }
@@ -117,6 +120,7 @@ impl Component for Tasks {
       chat: ctx.props::<TasksProps>().chat.clone(),
       number: chat,
       task,
+      begun: follows.1,
       label,
       command,
       can_go_to_terminal: shown.is_some_and(|row| row.can_go_to_terminal) && !self.desk.known.is_away(),
@@ -191,6 +195,7 @@ struct OutputProps {
   chat: OpenChat,
   number: ChatId,
   task: u32,
+  begun: u64,
   label: Arc<str>,
   command: Option<Arc<str>>,
   can_go_to_terminal: bool,
@@ -198,6 +203,7 @@ struct OutputProps {
 
 struct OutputOfTask {
   following: Following,
+  scroll_of_command: ScrollState,
   brings_back: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -206,9 +212,18 @@ impl Component for OutputOfTask {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let OutputProps { chat, number, task, .. } = ctx.props::<OutputProps>().clone();
+    let OutputProps {
+      chat,
+      number,
+      task,
+      begun,
+      ..
+    } = ctx.props::<OutputProps>().clone();
+    let kept = Kept::of(ctx).within(&format!("{task}-{begun}"));
+    ctx.provide(kept.clone());
     Self {
-      following: Following::begin(&desk, number, task),
+      following: Following::goes_on(&desk, number, task, kept.get("read", ReadSoFar::default)),
+      scroll_of_command: kept.get("command", ScrollState::new),
       brings_back: Arc::new(move || desk.terminals.brings_back(&chat, task)),
     }
   }
@@ -228,10 +243,11 @@ impl Component for OutputOfTask {
         .padding_horizontal(Space::Lg)
         .padding_top(Space::Md)
         .child(sent::command(&format!("{id}-command"), &command));
-      Column::new()
-        .width(ALL)
-        .flex_shrink(0.0)
-        .child(scroll(command).max_height(MOST_OF_COMMAND))
+      Column::new().width(ALL).flex_shrink(0.0).child(
+        scroll(command)
+          .max_height(MOST_OF_COMMAND)
+          .scroll_state(self.scroll_of_command.clone()),
+      )
     });
     let output = Output {
       id: id.into(),

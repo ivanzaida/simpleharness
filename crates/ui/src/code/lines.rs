@@ -1,3 +1,4 @@
+use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -5,6 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Button, Column, Row, Text, VirtualizedList};
+use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::node::padding::Padding;
 use lurq::node::{CursorIcon, Element};
@@ -32,7 +34,7 @@ const SIGNS: f32 = 24.0;
 /// So many characters have about room beside the numbers. Only for what is not measured yet.
 const ACROSS: usize = 80;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Sign {
   Same,
   Added,
@@ -90,12 +92,12 @@ impl Item {
     }
   }
 
-  fn key(&self) -> String {
+  fn row(&self) -> RowKey {
     match self {
-      Self::Edge(which, _) => (*which).to_owned(),
-      Self::Line(line) => format!("{:?} {} {}", line.sign, line.known_by, line.part),
-      Self::Folded(lines) => format!("folded {}", lines.start),
-      Self::Note { number, .. } => format!("note {number}"),
+      Self::Edge(which, _) => RowKey::Edge(which),
+      Self::Line(line) => RowKey::Line(line.sign, line.known_by, line.part),
+      Self::Folded(lines) => RowKey::Folded(lines.start),
+      Self::Note { number, .. } => RowKey::Note(*number),
     }
   }
 
@@ -104,6 +106,25 @@ impl Item {
       Self::Edge(_, space) => space.px(),
       Self::Line(line) => line.bytes.len().div_ceil(ACROSS).max(1) as f32 * LEADED + 2.0 * AROUND,
       Self::Folded(_) | Self::Note { .. } => height::ROW,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RowKey {
+  Edge(&'static str),
+  Line(Sign, usize, usize),
+  Folded(usize),
+  Note(usize),
+}
+
+impl Display for RowKey {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::Edge(which) => formatter.write_str(which),
+      Self::Line(sign, known_by, part) => write!(formatter, "{sign:?} {known_by} {part}"),
+      Self::Folded(begins) => write!(formatter, "folded {begins}"),
+      Self::Note(number) => write!(formatter, "note {number}"),
     }
   }
 }
@@ -184,8 +205,16 @@ pub(crate) fn list<T: Texts>(
   texts: Arc<T>,
   within: impl FnOnce(VirtualizedList<'_, Item>) -> VirtualizedList<'_, Item>,
 ) -> Element {
-  let list = reading.list(ctx, items).estimate_height(Item::about_as_high_as);
-  within(list).mount_keyed::<CodeLine, _, _, _>(Item::key, move |item| Drawn::of(item, &*texts))
+  let before = reading.clone();
+  let about = move |item: &Item| {
+    let before = before.height_before(item.row());
+    before.unwrap_or_else(|| item.about_as_high_as())
+  };
+  let list = reading.list(ctx, items).estimate_height(about);
+  within(list).mount_keyed::<CodeLine, _, _, _>(Item::row, move |item| CodeLineProps {
+    row: item.row(),
+    drawn: Drawn::of(item, &*texts),
+  })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,17 +272,27 @@ impl Drawn {
   }
 }
 
+#[derive(Clone, PartialEq)]
+struct CodeLineProps {
+  row: RowKey,
+  drawn: Drawn,
+}
+
 struct CodeLine {
+  row: RowKey,
+  element: ElementRef,
   keys: Keys,
   reading: Reading,
   opens: Option<Opens>,
 }
 
 impl Component for CodeLine {
-  type Props = Drawn;
+  type Props = CodeLineProps;
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      row: ctx.props::<CodeLineProps>().row,
+      element: ElementRef::new(),
       keys: Keys::of(ctx),
       reading: Reading::of(ctx),
       opens: ctx.use_context::<Opens>(),
@@ -262,8 +301,12 @@ impl Component for CodeLine {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    match ctx.props::<Drawn>() {
-      Drawn::Edge(space) => Column::new().height(space.px()).into(),
+    match &ctx.props::<CodeLineProps>().drawn {
+      Drawn::Edge(space) => Column::new()
+        .width(ALL)
+        .height(space.px())
+        .ref_element(self.element.clone())
+        .into(),
       Drawn::Line {
         number,
         sign,
@@ -281,11 +324,14 @@ impl Component for CodeLine {
       }
       Drawn::Folded(lines) => {
         let many = words.t_count("code.unchanged_lines", lines.len());
-        self.unfold(&Place::Folded(lines.clone()), &many, Space::Md.px())
+        let unfold = self.unfold(&Place::Folded(lines.clone()), &many, Space::Md.px());
+        let row = Column::new().width(ALL).ref_element(self.element.clone());
+        row.child(unfold).into()
       }
       Drawn::Note { is_of_line, about } => {
         let left = if *is_of_line { NUMBERS + SIGNS } else { Space::Md.px() };
         Row::new()
+          .ref_element(self.element.clone())
           .width(ALL)
           .min_height(height::ROW)
           .align_items(Alignment::Center)
@@ -294,6 +340,10 @@ impl Component for CodeLine {
           .into()
       }
     }
+  }
+
+  fn after_layout(&self) {
+    self.reading.is_laid_out(self.row, &self.element);
   }
 }
 
@@ -328,6 +378,7 @@ impl CodeLine {
       text = text.background(Shade::Selection);
     }
     let mut row = Row::new()
+      .ref_element(self.element.clone())
       .width(ALL)
       .align_items(Alignment::Start)
       .padding(Padding::vertical(AROUND).right(Space::Md))

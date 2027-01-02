@@ -102,7 +102,9 @@ impl Component for Works {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let (desk, props) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    props.provide_kept(ctx, &desk);
+    let OnePaneProps { chat, pane } = props;
     let count = match pane {
       Pane::Helpers { .. } => {
         let clock = desk.clock.clone();
