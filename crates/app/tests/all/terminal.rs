@@ -298,7 +298,7 @@ fn terminal_is_asked_to_close_only_once_while_the_question_is_open() {
   let mut screen = opened(&stage);
   something_runs(&stage);
   let is_close = |wish: &Wish| matches!(wish, Wish::Close { .. });
-  let asks_to_close = |ask: &Ask| matches!(ask, Ask::Terminal { wish, .. } if is_close(wish));
+  let asks_to_close = move |ask: &Ask| matches!(ask, Ask::Terminal { wish, .. } if is_close(wish));
   let held = stage.holds_replies(asks_to_close);
   presses_the_cross(&mut screen);
   presses_the_cross(&mut screen);
