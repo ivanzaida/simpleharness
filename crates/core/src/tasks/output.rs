@@ -366,7 +366,6 @@ fn tail(text: &str, most: usize) -> &str {
   }
 }
 
-/// As much as is told of the output of a command, with the beginning and the end.
 pub(crate) fn cut(text: &str, advice: &str) -> String {
   match text.len() > MOST_TOLD {
     true => cut_to(text, MOST_TOLD, advice),

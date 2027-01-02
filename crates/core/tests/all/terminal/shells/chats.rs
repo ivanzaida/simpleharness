@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::select;
 use serde_json::json;
@@ -22,6 +22,7 @@ use crate::runner::near::{Near, near_in};
 use crate::runner::screen::{Screen, soon, with};
 use crate::runner::stage::Stage;
 use crate::runner::{WITH_PLAYED_SHELL, means, project};
+use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 use crate::support::repository::{commit, git};
 use crate::terminal::played::shell;
@@ -36,9 +37,14 @@ struct Set {
 }
 
 fn with_shell(test: impl AsyncFnOnce(&Near, &Stage)) {
+  with_shell_and(Arc::default(), test);
+}
+
+fn with_shell_and(keys: Arc<MemoryKeys>, test: impl AsyncFnOnce(&Near, &Stage)) {
   let (stage, folder) = (Stage::new(), tempfile::tempdir().unwrap());
   let means = Means {
     shell: Some(shell(stage.port())),
+    keys,
     ..means(Arc::new(OfSettings))
   };
   near_in(folder.path(), means, async |near| test(near, &stage).await);
@@ -123,7 +129,6 @@ impl Set {
     self.screen.until(is_so).await;
   }
 
-  /// What the tools have answered so far.
   fn answers(&self) -> Vec<ToolAnswer> {
     let entries = self.screen.open[&self.chat].entries.iter();
     let answers = entries.filter_map(|entry| match &entry.what {
@@ -131,6 +136,16 @@ impl Set {
       _ => None,
     });
     answers.collect()
+  }
+
+  async fn has_secret(&self, value: &str) {
+    let secret = NewSecret {
+      name: "TOKEN".into(),
+      value: Secret::new(value),
+      purpose: String::new(),
+      project: None,
+    };
+    self.screen.change(Change::AddSecret(secret)).await;
   }
 
   async fn turn(&mut self, number: usize) {
@@ -658,13 +673,7 @@ fn terminal_is_read_and_typed_into_by_an_agent_until_the_person_takes_over() {
       Say::text("Done."),
     ];
     let mut set = Set::up(near, script).await;
-    let secret = NewSecret {
-      name: "TOKEN".into(),
-      value: Secret::new("made-up/Value.4711"),
-      purpose: String::new(),
-      project: None,
-    };
-    set.screen.change(Change::AddSecret(secret)).await;
+    set.has_secret("made-up/Value.4711").await;
     set.turn(1).await;
     for answer in set.answers() {
       assert!(
@@ -723,6 +732,77 @@ fn terminal_is_read_and_typed_into_by_an_agent_until_the_person_takes_over() {
     set.says(id, "hears ended badly").await;
     let all = lines(&[set.view(id, None).await]);
     assert!(!all.iter().any(|line| line.contains("never")), "{all:?}");
+  });
+}
+
+#[test]
+fn terminal_is_told_only_if_each_secret_in_it_can_be_hidden() {
+  let keys = Arc::new(MemoryKeys::default());
+  with_shell_and(keys.clone(), async |near, _| {
+    let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
+    let script = [
+      Say::call("terminal_output", json!({})),
+      types("say typed"),
+      Say::text("Done."),
+      Say::call("terminal_output", json!({})),
+      Say::text("Done."),
+    ];
+    let mut set = Set::up(near, script).await;
+    let folder = Path::new(&set.project)
+      .file_name()
+      .unwrap()
+      .to_str()
+      .unwrap()
+      .to_owned();
+    set.has_secret(&folder).await;
+    keys.lock(true);
+    let id = set.opens().await.id;
+    set.types(id, &format!("say in {folder}\r")).await;
+    set.says(id, &format!("in {folder}")).await;
+    set.turn(1).await;
+    set.says(id, "typed").await;
+    let [read, typed] = &set.answers()[..] else { panic!() };
+    assert!(
+      read.failed && read.text.contains("cannot be read now") && read.text.contains("it is locked"),
+      "{read:?}"
+    );
+    assert!(!typed.failed && typed.text.contains("It is typed."), "{typed:?}");
+    for answer in [read, typed] {
+      assert!(!answer.text.contains(&folder), "{answer:?}");
+    }
+
+    keys.lock(false);
+    set.turn(2).await;
+    let read = &set.answers()[2];
+    assert!(read.text.contains("\nin [hidden]"), "{read:?}");
+    assert!(
+      read.text.contains("[hidden]`.") && !read.text.contains(&folder),
+      "{read:?}"
+    );
+  });
+}
+
+#[test]
+fn terminal_that_came_back_says_as_long_that_an_agent_types() {
+  with_shell(async |near, _| {
+    let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
+    let script = [
+      types("run hears"),
+      Say::text("Done."),
+      types("harbour"),
+      Say::text("Done."),
+    ];
+    let mut set = Set::up(near, script).await;
+    let id = set.opens().await.id;
+    set.turn(1).await;
+    set.until_runs().await;
+    let task = set.to_background(id, true).await;
+    assert_eq!(opened(set.back(task).await).id, id);
+    let types_again = Instant::now();
+    set.turn(2).await;
+    set.until_types(|types| matches!(types, Types::Agent(_))).await;
+    set.until_types(|types| *types == Types::All).await;
+    assert!(types_again.elapsed() >= Duration::from_secs(5));
   });
 }
 

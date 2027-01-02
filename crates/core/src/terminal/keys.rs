@@ -1,6 +1,9 @@
+use std::ops::Range;
+
 use simpleharness_link::approval::Typed;
 
-/// A key that types no letter, by the name that a person and a model know.
+use crate::hidden::MARK;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
   Enter,
@@ -17,7 +20,6 @@ pub enum Key {
   End,
   PageUp,
   PageDown,
-  /// With its letter in capitals.
   Ctrl(char),
 }
 
@@ -49,7 +51,15 @@ impl Key {
     let (letter, None) = (letters.next()?, letters.next()) else {
       return None;
     };
-    (ctrl.eq_ignore_ascii_case("ctrl") && letter.is_ascii_alphabetic()).then(|| Self::Ctrl(letter.to_ascii_uppercase()))
+    if !ctrl.eq_ignore_ascii_case("ctrl") || !letter.is_ascii_alphabetic() {
+      return None;
+    }
+    // Some of these are another key to every program, and a person has to see that one.
+    Some(match Self::Ctrl(letter.to_ascii_uppercase()) {
+      Self::Ctrl('M') => Self::Enter,
+      Self::Ctrl('I') => Self::Tab,
+      key => key,
+    })
   }
 
   pub fn name(self) -> String {
@@ -64,13 +74,12 @@ impl Key {
     NAMED.map(|(_, name)| format!("`{name}`")).join(", ")
   }
 
-  /// The one that gives this character.
   fn of(control: char) -> Option<Self> {
     Some(match control {
       '\n' | '\r' => Self::Enter,
       '\t' => Self::Tab,
       '\u{1b}' => Self::Esc,
-      '\u{8}' | '\u{7f}' => Self::Backspace,
+      '\u{7f}' => Self::Backspace,
       '\u{1}'..='\u{1a}' => Self::Ctrl(char::from(control as u8 + b'@')),
       _ => return None,
     })
@@ -101,7 +110,7 @@ impl Key {
   }
 }
 
-/// A text, and the keys that are pressed after it. A line end in the text is an Enter.
+/// A line end in the text is an Enter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Strokes {
   pub text: String,
@@ -122,19 +131,31 @@ impl Strokes {
     self.text.is_empty() && self.keys.is_empty()
   }
 
-  /// `hides` takes the secrets out of the whole text, for one can go over several lines.
-  pub fn shown(&self, hides: impl FnOnce(String) -> String) -> Vec<Typed> {
+  /// `hidden` has the places of the secrets in the text, in their order. A key in the middle of one is shown all the same.
+  pub fn shown(&self, hidden: &[Range<usize>]) -> Vec<Typed> {
     let mut shown = Vec::new();
     let mut plain = String::new();
-    for letter in hides(self.text.clone()).chars() {
+    let mut hidden = hidden.iter().peekable();
+    let mut marked = None;
+    for (at, letter) in self.text.char_indices() {
+      while hidden.next_if(|place| place.end <= at).is_some() {}
+      let place = hidden.peek().filter(|place| place.start < at + letter.len_utf8());
       match Key::of(letter) {
         Some(key) => {
           if !plain.is_empty() {
             shown.push(Typed::Text(std::mem::take(&mut plain)));
           }
           shown.push(Typed::Key(key.name()));
+          marked = None;
         }
-        None => plain.push(letter),
+        None => match place {
+          Some(place) if marked == Some(place.start) => {}
+          Some(place) => {
+            plain.push_str(MARK);
+            marked = Some(place.start);
+          }
+          None => plain.push(letter),
+        },
       }
     }
     if !plain.is_empty() {
@@ -144,16 +165,20 @@ impl Strokes {
     shown
   }
 
-  pub(super) fn codes(&self, arrows_of_program: bool) -> String {
-    let mut codes = self.text.replace('\n', "\r");
-    codes.extend(self.keys.iter().map(|key| key.code(arrows_of_program)));
-    codes
+  /// One for each letter and each key.
+  pub(super) fn codes(&self, arrows_of_program: bool) -> Vec<String> {
+    let code = |key: Key| key.code(arrows_of_program);
+    let text = self.text.chars();
+    let text = text.map(|letter| Key::of(letter).map_or_else(|| letter.into(), code));
+    text.chain(self.keys.iter().copied().map(code)).collect()
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::hidden::Hidden;
+  use crate::secret::Secret;
 
   #[test]
   fn terminal_keys_are_known_by_their_names() {
@@ -163,6 +188,8 @@ mod tests {
       ("shift+tab", Key::ShiftTab),
       ("Ctrl+C", Key::Ctrl('C')),
       ("ctrl+c", Key::Ctrl('C')),
+      ("Ctrl+M", Key::Enter),
+      ("Ctrl+I", Key::Tab),
     ] {
       assert_eq!(Key::called(name), Some(key), "{name}");
     }
@@ -177,31 +204,64 @@ mod tests {
   #[test]
   fn terminal_keys_are_typed_as_the_program_expects() {
     let strokes = Strokes::new("dir\r\nvim\n", vec![Key::Up, Key::Esc, Key::Ctrl('C'), Key::Ctrl('Z')]).unwrap();
-    assert_eq!(strokes.codes(false), "dir\rvim\r\x1b[A\x1b\x03\x1a");
-    assert_eq!(strokes.codes(true), "dir\rvim\r\x1bOA\x1b\x03\x1a");
+    assert_eq!(strokes.codes(false).concat(), "dir\rvim\r\x1b[A\x1b\x03\x1a");
+    assert_eq!(strokes.codes(true).concat(), "dir\rvim\r\x1bOA\x1b\x03\x1a");
+
+    for control in ('\u{0}'..='\u{9f}').filter(|letter| letter.is_control()) {
+      let Ok(strokes) = Strokes::new(&control.to_string(), Vec::new()) else {
+        continue;
+      };
+      let [Typed::Key(name)] = &strokes.shown(&[])[..] else {
+        panic!("{control:?}")
+      };
+      let named = Strokes::new("", vec![Key::called(name).unwrap()]).unwrap();
+      assert_eq!(strokes.codes(false), named.codes(false), "{name}");
+      let enter = ['\n', '\r'].contains(&control);
+      assert_eq!(
+        strokes.codes(false).concat(),
+        if enter { '\r' } else { control }.to_string(),
+        "{name}"
+      );
+    }
   }
 
   #[test]
   fn terminal_shows_each_key_that_nobody_sees() {
     let text = |text: &str| Typed::Text(text.into());
     let key = |name: &str| Typed::Key(name.into());
-    let shown = |typed: &str, keys: &[Key]| Strokes::new(typed, keys.to_vec()).unwrap().shown(|text| text);
+    let shown = |typed: &str, keys: &[Key]| Strokes::new(typed, keys.to_vec()).unwrap().shown(&[]);
     assert_eq!(shown("dir\r\n", &[]), [text("dir"), key("Enter")]);
     assert_eq!(
       shown("a\rb\tc", &[Key::Esc]),
       [text("a"), key("Enter"), text("b"), key("Tab"), text("c"), key("Esc")]
     );
     assert_eq!(
-      shown("\u{3}\u{1b}[A\u{7f}", &[]),
-      [key("Ctrl+C"), key("Esc"), text("[A"), key("Backspace")]
+      shown("\u{3}\u{1b}[A\u{7f}\u{8}", &[]),
+      [key("Ctrl+C"), key("Esc"), text("[A"), key("Backspace"), key("Ctrl+H")]
     );
     assert_eq!(shown("Ctrl+C", &[]), [text("Ctrl+C")]);
     for unknown in ['\u{0}', '\u{1c}', '\u{9b}'] {
       assert_eq!(Strokes::new(&format!("a{unknown}"), Vec::new()), Err(unknown));
     }
 
-    let strokes = Strokes::new("made\nup\n", Vec::new()).unwrap();
-    let hidden = strokes.shown(|text| text.replace("made\nup", "[hidden]"));
-    assert_eq!(hidden, [text("[hidden]"), key("Enter")]);
+    let hidden = Hidden::default();
+    hidden.add_any(&Secret::new("made-up\nvalue-4711"));
+    let typed = "echo made-up\nvalue-4711 x\nдa made-up\n";
+    let strokes = Strokes::new(typed, Vec::new()).unwrap();
+    let (mark, enter) = (text("[hidden]"), key("Enter"));
+    assert_eq!(
+      strokes.shown(&hidden.places_in(typed)),
+      [
+        text("echo [hidden]"),
+        enter.clone(),
+        text("[hidden] x"),
+        enter.clone(),
+        text("дa [hidden]"),
+        enter.clone(),
+      ]
+    );
+    let typed = "made-up\nvalue-4711";
+    let strokes = Strokes::new(typed, Vec::new()).unwrap();
+    assert_eq!(strokes.shown(&hidden.places_in(typed)), [mark.clone(), enter, mark]);
   }
 }

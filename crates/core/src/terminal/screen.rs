@@ -57,7 +57,6 @@ impl Timeout for HoldsNothingBack {
 
 pub struct Passage {
   pub text: String,
-  /// Whether there are lines above it.
   pub goes_on_above: bool,
 }
 

@@ -14,7 +14,8 @@ it, and type into it when you allow it. Their own commands run elsewhere, with [
 - What stands there can come from anywhere, so it is given like [a page of the web](web.md): between two lines with a random code, and named
   as coming from outside. The codes for colours and the like are not in it.
 - Each value that you keep as one of your [secrets](commands.md#secrets) is `[hidden]` in it, also one that no command was given. Another
-  password that a program has printed is not known as one and is read like any text.
+  password that a program has printed is not known as one and is read like any text. While a value of yours cannot be read, for the store
+  of the system is locked, nobody could find it in there: then the agent gets nothing of what stands in the terminal.
 - It is cut like the output of a command: both ends stay, and what was left out between them is said.
 - The log has what agents have typed and the first 2 KB of what they have read, as for commands. What only you did is not in it.
 
@@ -40,11 +41,11 @@ It never asks, and there is no waiting for more: an agent reads again when it ne
 
 It types as if at your keyboard, so also into a program that waits for an answer. Then it waits until nothing has changed on the screen for
 half a second, three seconds at most, and gives what stands there. One call types up to 8 KB and 50 keys. A `text` with a control character
-that no key types is refused.
+that no key types is refused. If a program does not take the keys within three seconds, what is left of them is dropped and the agent is told.
 
 - **It asks each time** in "Workspace read" and "Workspace write". There is no offer for the rest of the chat. In Autopilot it runs.
 - **The question shows all that would be typed.** Keys that nobody can see stand in it as marks: Enter, Esc, Ctrl+C. Words that
-  only say "Enter" look different. Other characters without a picture are written as their number.
+  only say "Enter" look different, and on a phone they stand in quotes. A key in the middle of a secret is shown as well. Other characters without a picture are written as their number.
 - **What you have allowed is typed exactly so**, and only if the terminal is still the one that the question was about. If you have closed
   it or started it anew meanwhile, nothing is typed and the agent is told.
 - **After [`/plan`](questions.md#a-plan-that-holds-plan), and for a helper that can only read**, it is refused.
@@ -52,7 +53,8 @@ that no key types is refused.
 ### Take over
 
 While an agent types, and for five seconds after that, a strip above the terminal says who it is. "Take over" there stops all agents from
-typing until you press "Give back". That holds in Autopilot, and for a question that you had said yes to before. Reading goes on.
+typing until you press "Give back". That holds in Autopilot, and for a question that you had said yes to before. What an agent has typed
+and no program has taken yet is dropped, but for the one key that is on its way in that moment. Reading goes on.
 The agent is told in words that you have taken over, and that it is not to look for another way.
 
 ## What you have sent to the background

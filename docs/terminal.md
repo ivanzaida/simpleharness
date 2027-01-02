@@ -15,6 +15,7 @@ they may, type as well: what they get is in [the two tools](tools/terminal.md). 
 | A console with its screen, whoever has it | `crates/core/src/terminal/live.rs` | reads, types, looks what runs, ends |
 | The one of each chat | `crates/core/src/work/terminals.rs` | opens, closes, gives to the background and takes back |
 | The task of the person | `crates/core/src/tasks/of_terminal.rs` | goes on until nothing runs in it |
+| What is typed, until the console has it | `crates/core/src/terminal/keyboard.rs` | keeps the order, drops what an agent typed before "Take over" |
 | The keys that an agent can press | `crates/core/src/terminal/keys.rs` | names them, shows them in the question, makes their codes |
 | The tools of the agents | `crates/core/src/tools/terminal.rs`, and `work/room/terminal.rs` for the one of the chat | read and type |
 | What both say to each other | `crates/link/src/terminal.rs` | plain data |
@@ -127,8 +128,10 @@ the programs in it notice nothing.
 
 ## When an agent types
 
-- **Whether it may is looked at where it is typed**, in `work/terminals.rs`, under the same lock that "Take over" needs. So after "Take over"
-  nothing more goes in, whatever was allowed before, and a shell that came later gets nothing that was meant for the one before.
+- **Whether it may is looked at where it is typed**, in `work/terminals.rs`, under the same lock that "Take over" needs. So
+  a shell that came later gets nothing that was meant for the one before.
+- **What is typed waits in `keyboard.rs`**, for a program can be slow to take it. There the keys of an agent go in one by one, each only if
+  nobody has taken over since they were typed. The agent is told of its keys only once the last one is in.
 - `Types` says who types: everybody, an agent by its name, or only the person. An agent stands there from its keys on until five seconds after
   the last ones, so that the strip can be read and pressed. The window only draws it.
 - The arrows, Home and End have other codes while a program asks for them, as `vim` does. So the runner makes the codes when it types and not

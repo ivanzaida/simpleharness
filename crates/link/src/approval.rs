@@ -62,7 +62,6 @@ pub enum Need {
     text: Part<String>,
     close: bool,
   },
-  /// In the terminal of the chat.
   Terminal {
     typed: Part<Vec<Typed>>,
   },

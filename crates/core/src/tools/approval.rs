@@ -439,7 +439,7 @@ fn look_at(needs: &[Need]) -> Vec<Looked<'_>> {
 }
 
 fn typed_visible(strokes: &Strokes, hidden: &Hidden) -> Vec<shown::Typed> {
-  let typed = strokes.shown(|text| hidden.text(text)).into_iter();
+  let typed = strokes.shown(&hidden.places_in(&strokes.text)).into_iter();
   let typed = typed.map(|typed| match typed {
     shown::Typed::Text(text) => shown::Typed::Text(visible(&text)),
     key => key,

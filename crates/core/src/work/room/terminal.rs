@@ -7,9 +7,10 @@ use simpleharness_link::terminal::{Terminal, TerminalId};
 use super::Parts;
 use crate::question::Who;
 use crate::terminal::is_possible;
+use crate::terminal::keyboard::NotTyped;
 use crate::terminal::keys::Strokes;
 use crate::terminal::screen::Passage;
-use crate::tools::terminal::{ChatTerminal, NotTyped};
+use crate::tools::terminal::ChatTerminal;
 use crate::work::terminals::Terminals;
 
 pub struct OfThisChat {

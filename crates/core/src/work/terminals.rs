@@ -13,7 +13,7 @@ use simpleharness_link::terminal::{Answer, Look, Runs, Shell, Size, Terminal, Te
 use simpleharness_link::told;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -25,16 +25,18 @@ use super::rooms::{Rooms, busy};
 use super::worktrees::is_to_be_made;
 use crate::store::Store;
 use crate::tasks::Tasks;
+use crate::terminal::keyboard::NotTyped;
 use crate::terminal::keys::Strokes;
 use crate::terminal::live::{Leaves, Live, names};
 use crate::terminal::screen::Passage;
 use crate::terminal::{self, StartError, end_left, is_possible};
-use crate::tools::terminal::NotTyped;
 
 const LEFT: &str = "left by terminals";
 const TRIES_AGAIN: Duration = Duration::from_secs(1);
 /// Longer than an agent waits for what its keys have done, so that whoever types again and again is seen to do so all the time.
 const SAYS_WHO_TYPES: Duration = Duration::from_secs(5);
+/// A program that reads nothing can hold up what is typed for ever.
+const TAKES_KEYS: Duration = Duration::from_secs(3);
 
 type Left = Vec<(u32, u64)>;
 
@@ -49,6 +51,7 @@ pub struct Terminals {
   /// Of two who want something of the same terminal, one is done before the other begins.
   turns: Mutex<HashMap<ChatId, Arc<tokio::sync::Mutex<()>>>>,
   last: AtomicU64,
+  typed: AtomicU64,
   lookers: Mutex<Vec<Arc<Looker>>>,
 }
 
@@ -74,7 +77,7 @@ struct Slot {
   project: String,
   /// Also once its shell has ended, for the screen can still be read. `None` if it was never started.
   live: Option<Arc<Live>>,
-  /// How often an agent has typed here.
+  /// By it the last time that an agent has typed is known. No other slot has the same, for a terminal can come back.
   typed: u64,
   _follower: Option<AbortOnDropHandle<()>>,
 }
@@ -103,6 +106,7 @@ impl Terminals {
       slots: Mutex::default(),
       turns: Mutex::default(),
       last: AtomicU64::new(0),
+      typed: AtomicU64::new(0),
       lookers: Mutex::default(),
     })
   }
@@ -511,7 +515,6 @@ impl Terminals {
     Some(self.live(chat, terminal)?.reads(lines).await)
   }
 
-  /// Once what was typed has had a moment to answer.
   pub async fn types_for(
     self: &Arc<Self>,
     chat: ChatId,
@@ -519,8 +522,8 @@ impl Terminals {
     who: Who,
     strokes: &Strokes,
   ) -> Result<Option<Passage>, NotTyped> {
-    let (live, changes, typed) = {
-      // Held until it is typed: once "Take over" is answered nothing of an agent comes any more.
+    let (live, changes, arrives) = {
+      // Held until it waits to be typed, so that "Take over" finds all that an agent was allowed.
       let mut slots = self.slots();
       let slot = slots.get_mut(&chat).filter(|slot| slot.id == terminal);
       let slot = slot.ok_or(NotTyped::Gone)?;
@@ -532,11 +535,31 @@ impl Terminals {
         return Err(NotTyped::Ended);
       }
       let changes = live.changes();
-      live.presses(strokes);
-      slot.typed += 1;
-      self.says_who_types(chat, terminal, Types::Agent(who));
-      (live, changes, slot.typed)
+      let arrives = live.presses(strokes);
+      self.agent_types(chat, slot, who.clone());
+      (live, changes, arrives)
     };
+    timeout(TAKES_KEYS, arrives)
+      .await
+      .map_or(Err(NotTyped::NotTaken), |arrived| {
+        arrived.unwrap_or(Err(NotTyped::NotTaken))
+      })?;
+    if let Some(slot) = self.slots().get_mut(&chat).filter(|slot| slot.id == terminal)
+      && live.who_types() != Types::OnlyThePerson
+    {
+      self.agent_types(chat, slot, who);
+    }
+    live.until_quiet(changes).await;
+    Ok(match self.is_there(chat, terminal) {
+      true => Some(live.reads(None).await),
+      false => None,
+    })
+  }
+
+  fn agent_types(self: &Arc<Self>, chat: ChatId, slot: &mut Slot, who: Who) {
+    let (terminal, typed) = (slot.id, self.typed.fetch_add(1, Ordering::Relaxed) + 1);
+    slot.typed = typed;
+    self.says_who_types(chat, terminal, Types::Agent(who));
     let this = Arc::downgrade(self);
     tokio::spawn(async move {
       sleep(SAYS_WHO_TYPES).await;
@@ -544,11 +567,6 @@ impl Terminals {
         this.has_typed(chat, terminal, typed);
       }
     });
-    live.until_quiet(changes).await;
-    Ok(match self.is_there(chat, terminal) {
-      true => Some(live.reads(None).await),
-      false => None,
-    })
   }
 
   fn has_typed(&self, chat: ChatId, terminal: TerminalId, typed: u64) {

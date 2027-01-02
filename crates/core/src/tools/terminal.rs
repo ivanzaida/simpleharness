@@ -11,10 +11,12 @@ use super::approval::Need;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use super::web_fetch::from_outside;
+use crate::conversation::Cover;
 use crate::prompts;
 use crate::question::Who;
 use crate::secrets::Covers;
 use crate::tasks::{clean, cut};
+use crate::terminal::keyboard::NotTyped;
 use crate::terminal::keys::{Key, Strokes};
 use crate::terminal::screen::Passage;
 
@@ -29,15 +31,14 @@ const GONE: &str =
 const ENDED: &str =
   "Nothing can be typed there any more, for the shell in the terminal has ended. Only the user can start it again.";
 
-/// Made for one chat. Whoever has it can ask for no terminal but that of this chat.
+const NOT_TAKEN: &str = "The terminal did not take it: nothing of it was typed, or only its beginning. A program there may not read what \
+                         is typed. Look with `terminal_output` before you try it again.";
+
 pub trait ChatTerminal: Send + Sync + 'static {
-  /// The error is for the agent.
   fn terminal(&self) -> Result<Terminal, String>;
 
-  /// `None` if it is no longer there.
   fn reads(&self, terminal: TerminalId, lines: Option<usize>) -> BoxFuture<'static, Option<Passage>>;
 
-  /// Gives what the screen shows a moment later.
   fn types(
     &self,
     terminal: TerminalId,
@@ -46,19 +47,14 @@ pub trait ChatTerminal: Send + Sync + 'static {
   ) -> BoxFuture<'static, Result<Option<Passage>, NotTyped>>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotTyped {
-  Gone,
-  Ended,
-  TakenOver,
-}
-
 impl NotTyped {
   fn told(self) -> String {
     match self {
       Self::Gone => GONE,
       Self::Ended => ENDED,
       Self::TakenOver => TAKEN_OVER,
+      Self::TakenOverMeanwhile => return format!("Only the beginning of it was typed. {TAKEN_OVER}"),
+      Self::NotTaken => NOT_TAKEN,
     }
     .into()
   }
@@ -105,12 +101,14 @@ impl Tool for TerminalOutput {
         let Some(passage) = of_chat.reads(terminal.id, lines).await else {
           return Err("The terminal was closed meanwhile. Only the user can open one.".into());
         };
+        let cover = covers.cover().await;
+        let cover = cover.map_err(|why| format!("The terminal cannot be read now. {why}"))?;
         let said = format!(
           "The terminal of this chat, in `{}`.{}",
-          terminal.folder,
+          cover(terminal.folder.clone()),
           stands(&terminal)
         );
-        shown(&said, passage, lines.is_some(), &covers).await.map(Into::into)
+        shown(&said, &passage, lines.is_some(), &cover).map(Into::into)
       }),
     })
   }
@@ -212,7 +210,10 @@ impl Tool for SendToTerminal {
         match typed.map_err(NotTyped::told)? {
           Some(passage) => {
             let said = "It is typed, and this is what the screen showed a moment later. `terminal_output` reads what comes after that.";
-            shown(said, passage, false, &covers).await.map(Into::into)
+            match covers.cover().await {
+              Ok(cover) => shown(said, &passage, false, &cover).map(Into::into),
+              Err(why) => Ok(format!("It is typed. What the screen shows now cannot be told. {why}").into()),
+            }
           }
           None => Ok("It is typed, and the terminal was closed right after that.".into()),
         }
@@ -243,10 +244,9 @@ fn stands(terminal: &Terminal) -> String {
   format!("{runs}{types}")
 }
 
-async fn shown(said: &str, passage: Passage, counts: bool, covers: &Arc<Covers>) -> Result<String, String> {
-  covers.renew().await;
+fn shown(said: &str, passage: &Passage, counts: bool, cover: &Cover) -> Result<String, String> {
   // Hidden before it is cut: of half a secret nobody knows what it was.
-  let text = covers.whole().text(clean(&passage.text));
+  let text = cover(clean(&passage.text));
   let text = text.trim_end();
   let above = match passage.goes_on_above {
     true if counts => " More lines are above these.",

@@ -227,7 +227,7 @@ fn whole<T>(part: &Part<T>, text: impl Fn(&T) -> String) -> String {
   }
 }
 
-/// What comes after an Enter begins a line.
+/// What comes after an Enter begins a line. The text is in quotes, so that one with `[Enter]` in it is told from the key.
 fn in_one_text(typed: &[Typed]) -> String {
   let mut text = String::new();
   for typed in typed {
@@ -238,7 +238,10 @@ fn in_one_text(typed: &[Typed]) -> String {
       text.push(' ');
     }
     match typed {
-      Typed::Text(typed) => text.push_str(typed),
+      Typed::Text(typed) => {
+        let typed = typed.replace('\\', r"\\").replace('"', "\\\"");
+        text.push_str(&format!("\"{typed}\""));
+      }
       Typed::Key(name) => text.push_str(&format!("[{name}]")),
     }
   }
@@ -327,12 +330,21 @@ mod tests {
       |text: &str| Typed::Text(text.into()),
       |name: &str| Typed::Key(name.into()),
     );
-    let typed = vec![key("Ctrl+C"), text("dir"), key("Enter"), text("y"), key("Enter")];
-    let typed = Part::Whole(typed);
-    let Asks::Other { needs, .. } = asks(&approval(vec![Need::Terminal { typed }], Vec::new())) else {
-      panic!("it is no command");
-    };
-    assert_eq!(needs, ["Type in the terminal:\n[Ctrl+C] dir [Enter]\ny [Enter]"]);
+    for (typed, shown) in [
+      (
+        vec![key("Ctrl+C"), text("dir"), key("Enter"), text("y"), key("Enter")],
+        r#"[Ctrl+C] "dir" [Enter]
+"y" [Enter]"#,
+      ),
+      (vec![text("dir [Enter]")], r#""dir [Enter]""#),
+      (vec![text(r#"dir" [Enter] "C:\"#)], r#""dir\" [Enter] \"C:\\""#),
+    ] {
+      let typed = Part::Whole(typed);
+      let Asks::Other { needs, .. } = asks(&approval(vec![Need::Terminal { typed }], Vec::new())) else {
+        panic!("it is no command");
+      };
+      assert_eq!(needs, [format!("Type in the terminal:\n{shown}")]);
+    }
   }
 
   #[test]
