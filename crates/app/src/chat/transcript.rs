@@ -23,12 +23,13 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Now;
 use simpleharness_ui::controls::spinner;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::notice;
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::Lines;
-use self::reading::Reading;
+use self::reading::{InTab, Reading};
 pub use self::row::{BETWEEN_PARTS, OnPress, ROW_OF_A_STEP, leads_there, stands};
 pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
@@ -102,8 +103,14 @@ impl TranscriptProps {
 }
 
 pub fn reading_of(of: &TranscriptProps) -> Reading {
-  let whose = of.helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()));
-  of.chat.own::<Reading>(whose).get_untracked()
+  match of.helper {
+    None => of.chat.own::<Reading>(Key::Entry(0)).get_untracked(),
+    Some(helper) => in_tab(&of.chat, helper).with_untracked(InTab::get).unwrap_or_default(),
+  }
+}
+
+fn in_tab(chat: &OpenChat, helper: u32) -> Signal<InTab> {
+  chat.own::<InTab>(Key::Several(helper.into()))
 }
 
 /// Not for what only grows, such as a text that is being written: the room is painted once before it is taken back, and the
@@ -189,6 +196,7 @@ impl SeenLast {
 }
 
 pub struct Transcript {
+  _of_helper: Option<Reading>,
   seen_last: Option<SeenLast>,
   before: Ref<Option<OpenChat>>,
   stays: Option<Duration>,
@@ -205,7 +213,13 @@ impl Component for Transcript {
     let now = Desk::of(ctx).clock.now();
     let before = seen_last.as_ref().filter(|_| is_read).and_then(|last| last.stays(now));
     let (before, stays) = before.unzip();
+    let of_helper = of.helper.map(|helper| {
+      let reading = Kept::of(ctx).get(&format!("lines-of-{helper}"), Reading::default);
+      in_tab(&of.chat, helper).set(InTab::of(&reading));
+      reading
+    });
     Self {
+      _of_helper: of_helper,
       before: Ref::new(before),
       stays,
       seen_last,

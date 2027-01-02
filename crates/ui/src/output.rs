@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Text};
-use lurq::core::{Memo, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
@@ -90,11 +90,15 @@ impl Component for OutputView {
   type Props = Output;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let Output { id, printed, .. } = ctx.props::<Output>().clone();
-    let reading = Reading::provide(ctx, id);
+    let Output {
+      id, printed, stands, ..
+    } = ctx.props::<Output>().clone();
+    let stood = stands.kept(ctx, &id);
+    // Read anew, an output whose beginning is gone would have its pages begin at other lines.
+    let reader: Arc<Mutex<Reader>> = stands.kept(ctx, &format!("{id} {}", printed.id()));
+    let reading = Reading::provide(ctx, id, stood);
     reading.scroll.set_sticks_to_end(true);
     // A memo is worked out by whoever writes its signal, which is not the window's thread.
-    let reader = Mutex::new(Reader::default());
     let items = ctx.memo(move || {
       let mut reader = reader.lock().unwrap_or_else(PoisonError::into_inner);
       printed.with(|printed| reader.read(printed))
@@ -111,10 +115,13 @@ impl Component for OutputView {
       // By itself lurq stays there neither if everything has fitted before, nor if something above is gone.
       scroll.scroll_to_bottom_pending();
     }
-    let list = self
-      .reading
-      .list(ctx, &items)
-      .estimate_height(move |item| about_so_high(item, stands));
+    self.reading.keeps_only(items.iter().map(Item::key));
+    let before = self.reading.clone();
+    let about = move |item: &Item| {
+      let before = before.height_before(item.key());
+      before.unwrap_or_else(|| about_so_high(item, stands))
+    };
+    let list = self.reading.list(ctx, &items).estimate_height(about);
     let list = stands
       .holds(list, HIGH)
       .mount_keyed::<Lines, _, _, _>(Item::key, move |item| Drawn {
@@ -177,6 +184,8 @@ struct Drawn {
 }
 
 struct Lines {
+  key: String,
+  element: ElementRef,
   reading: Reading,
 }
 
@@ -185,6 +194,8 @@ impl Component for Lines {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      key: ctx.props::<Drawn>().item.key(),
+      element: ElementRef::new(),
       reading: Reading::of(ctx),
     }
   }
@@ -195,7 +206,10 @@ impl Component for Lines {
       stands,
       is_below_heading,
     } = ctx.props::<Drawn>().clone();
-    let row = Column::new().width(ALL).padding(Padding::horizontal(beside(stands)));
+    let row = Column::new()
+      .ref_element(self.element.clone())
+      .width(ALL)
+      .padding(Padding::horizontal(beside(stands)));
     match item {
       Item::Top if is_below_heading => row,
       Item::Top | Item::Bottom => row.height(edge(stands)),
@@ -211,6 +225,10 @@ impl Component for Lines {
         row.child(lines)
       }
     }
+  }
+
+  fn after_layout(&self) {
+    self.reading.is_laid_out(&self.key, &self.element);
   }
 }
 

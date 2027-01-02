@@ -17,6 +17,7 @@ use super::ALL;
 use super::item::{Item, Room};
 use crate::controls::{Beside, scroll};
 use crate::i18n::Words;
+use crate::kept::Kept;
 use crate::keys::Keys;
 use crate::motion::{HoldsStill, unfolds};
 use crate::rows::show_more;
@@ -97,6 +98,27 @@ struct Choice<K> {
   was_scrolled_to: bool,
 }
 
+#[derive(Clone)]
+struct Stood<K> {
+  left: Signal<Option<Left>>,
+  scroll: ScrollState,
+  choice: Ref<Choice<K>>,
+}
+
+impl<K> Default for Stood<K> {
+  fn default() -> Self {
+    Self {
+      left: Signal::new(None),
+      scroll: ScrollState::new(),
+      choice: Ref::new(Choice {
+        number: 0,
+        of: None,
+        was_scrolled_to: false,
+      }),
+    }
+  }
+}
+
 struct ListView<T: Item> {
   beside: Beside,
   left: Signal<Option<Left>>,
@@ -155,7 +177,8 @@ impl<T: Item> Component for ListView<T> {
   type Props = Shown<T>;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let left = ctx.signal(None);
+    let kept = Kept::of(ctx);
+    let Stood { left, scroll, choice } = kept.get(&ctx.props::<Shown<T>>().list.id, Stood::<T::Key>::default);
     let is_open = ctx.create_ref(false);
     let tells = ctx.create_ref(ctx.props::<Shown<T>>().list.on_press.clone());
     let on_press = {
@@ -169,7 +192,7 @@ impl<T: Item> Component for ListView<T> {
         tells(picked);
       })
     };
-    let (scroll, beside) = (ScrollState::new(), Beside::provide(ctx));
+    let beside = Beside::provide(ctx);
     let holds = HoldsStill::in_scroll(ctx, &scroll, beside.frame());
     Self {
       beside,
@@ -181,11 +204,7 @@ impl<T: Item> Component for ListView<T> {
       turned: Ref::new((false, false)),
       was_pressed: Ref::new(false),
       scroll,
-      choice: ctx.create_ref(Choice {
-        number: 0,
-        of: None,
-        was_scrolled_to: false,
-      }),
+      choice,
       places: Places::new(),
       tells,
       on_press,

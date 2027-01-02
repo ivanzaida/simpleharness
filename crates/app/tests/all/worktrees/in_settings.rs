@@ -392,3 +392,23 @@ fn worktrees_in_the_settings_follow_what_changes_meanwhile() {
   stage.change(|world| world.tree(7).worktree.stage = At::Removed);
   screen.until("it is gone", |screen| !lines(screen).contains(&7));
 }
+
+#[test]
+fn worktrees_in_the_settings_render_only_with_what_a_new_look_has_found() {
+  let stage = Stage::with(drawn());
+  let mut screen = opened(&stage);
+  screen.awaits("5 commits");
+  let looks_again = |screen: &mut Screen<'_>| {
+    stage.forget_asked();
+    let renders = screen.renders(|screen| screen.wait(SECOND * 11));
+    let looked = stage.asked(|ask| matches!(ask, Ask::WorktreesInProject(_)).then_some(()));
+    assert!(!looked.is_empty(), "it has looked again");
+    renders.get("WorktreesPage").copied().unwrap_or_default()
+  };
+  let with_nothing_new = looks_again(&mut screen);
+  stage.change(|world| world.has_made_with_git(PHOTO_SORTER, "try-avif", 1));
+  let with_another = looks_again(&mut screen);
+  assert!(screen.shows("try-avif"));
+  assert_eq!(with_nothing_new, 0);
+  assert!(with_another > with_nothing_new);
+}

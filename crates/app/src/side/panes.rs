@@ -15,6 +15,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::browser::Who;
 use simpleharness_ui::dot::Dot;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::pane::{Choices, PaneTabs, Press, Tab, framed};
 use simpleharness_ui::words::split_path;
 
@@ -339,4 +340,13 @@ fn does(desk: &Desk, chat: &OpenChat, press: Press) {
 pub struct OnePaneProps {
   pub chat: OpenChat,
   pub pane: Pane,
+}
+
+impl OnePaneProps {
+  /// In `create`. It outlives the pane, which goes as soon as another chat or the settings are shown.
+  pub fn provide_kept(&self, ctx: &mut Ctx, desk: &Desk) -> Kept {
+    let kept = desk.side.kept_in(self.chat.here(), &self.pane);
+    ctx.provide(kept.clone());
+    kept
+  }
 }

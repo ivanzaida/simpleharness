@@ -62,7 +62,12 @@ impl Component for File {
   type Props = OnePaneProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OnePaneProps { chat, pane }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    let (desk, props) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
+    // A new chat can go to another project, and there the same path is another file.
+    let works_in = props.chat.works_in_untracked().unwrap_or_default();
+    let kept = props.provide_kept(ctx, &desk).within(&works_in);
+    ctx.provide(kept.clone());
+    let OnePaneProps { chat, pane } = props;
     let ask = {
       let (chat, pane) = (chat.clone(), pane.clone());
       move || match &pane {
@@ -77,7 +82,7 @@ impl Component for File {
         _ => None,
       }
     };
-    let following = Following::begin(ctx, &desk, &chat, Some(pane), ask, read);
+    let following = Following::begin(ctx, &desk, &kept, &chat, Some(pane), ask, read);
     ctx.on_effect({
       let (in_front, again) = (desk.places.in_front().clone(), following.again());
       let was_in_front = AtomicBool::new(true);

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use lurq::app::ctx::{Ctx, FrameCallback};
@@ -23,6 +23,20 @@ const LAID_OUT_AGAIN: u8 = 4;
 
 #[derive(Clone)]
 pub struct Reading(Arc<Inner>);
+
+/// The tab of a helper holds its own, and the chat only finds it there as long as the tab is open.
+#[derive(Default)]
+pub struct InTab(Weak<Inner>);
+
+impl InTab {
+  pub fn of(reading: &Reading) -> Self {
+    Self(Arc::downgrade(&reading.0))
+  }
+
+  pub fn get(&self) -> Option<Reading> {
+    self.0.upgrade().map(Reading)
+  }
+}
 
 struct Inner {
   scrolled: Scrolled,
