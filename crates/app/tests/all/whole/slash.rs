@@ -34,7 +34,7 @@ fn whole_gives_a_skill_that_is_picked_to_the_agent_and_opens_its_file() {
     let release = window.last_with_text("message-", "only a patch");
     window.press(&format!("{release}-command"));
     window.awaits_in("place-of-panes", "Publishes a new version with its notes");
-    window.press("close-file");
+    window.closes_the_file();
 
     // One of the person, whose file is in no project, and written by hand.
     window.says("/commit in one line");
@@ -43,7 +43,7 @@ fn whole_gives_a_skill_that_is_picked_to_the_agent_and_opens_its_file() {
     let commit = window.last_with_text("message-", "in one line");
     window.press(&format!("{commit}-command"));
     window.awaits_in("place-of-panes", "Look at what has changed");
-    window.press("close-file");
+    window.closes_the_file();
 
     window.says("/deploy:site harbour");
     window.awaits("The server is harbour.");

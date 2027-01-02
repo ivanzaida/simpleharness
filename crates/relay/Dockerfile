@@ -1,0 +1,7 @@
+FROM scratch
+COPY relay /relay
+COPY --chown=65532:65532 data /data
+USER 65532:65532
+ENV RELAY_DATA=/data RELAY_LISTENS=0.0.0.0:8080
+EXPOSE 8080
+ENTRYPOINT ["/relay"]

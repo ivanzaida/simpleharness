@@ -48,7 +48,7 @@ pub enum How {
   BringsBack,
   Writes {
     in_place_of: Range<usize>,
-    /// Then Ctrl+Z never brings back the text before it, but the one from before all that was typed.
+    /// Or deleting. Then Ctrl+Z never brings back the text before it, but the one from before all of that.
     goes_on_typing: bool,
   },
 }

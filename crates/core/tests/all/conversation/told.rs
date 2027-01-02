@@ -167,6 +167,7 @@ fn with(text: &str, picture: &str) -> Message {
     text: text.into(),
     images: vec![image(picture.as_bytes())],
     command: None,
+    device: None,
   }
 }
 

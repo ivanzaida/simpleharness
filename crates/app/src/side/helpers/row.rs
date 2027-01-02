@@ -38,6 +38,7 @@ pub enum Stands {
   AtLimit { until: Option<u64> },
   WasAtLimit,
   Works { since: u64 },
+  LastSeen { after: u64 },
   MakesWorktree,
   WaitsForAgent,
   WaitsForPlace,
@@ -52,7 +53,7 @@ impl Stands {
     match self {
       Self::WaitsForYou => 0,
       Self::AtLimit { .. } | Self::WasAtLimit => 1,
-      Self::Works { .. } | Self::MakesWorktree => 2,
+      Self::Works { .. } | Self::LastSeen { .. } | Self::MakesWorktree => 2,
       Self::WaitsForAgent => 3,
       Self::WaitsForPlace => 4,
       Self::Failed | Self::BrokeOff => 5,
@@ -63,7 +64,12 @@ impl Stands {
   pub fn is_over(&self) -> bool {
     !matches!(
       self,
-      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsForAgent | Self::WaitsForPlace
+      Self::WaitsForYou
+        | Self::Works { .. }
+        | Self::LastSeen { .. }
+        | Self::MakesWorktree
+        | Self::WaitsForAgent
+        | Self::WaitsForPlace
     )
   }
 
@@ -87,6 +93,7 @@ impl Stands {
       HelperIsAt::Agent => Self::WaitsForAgent,
       HelperIsAt::Worktree => Self::MakesWorktree,
       HelperIsAt::Work { since } => Self::Works { since: *since },
+      HelperIsAt::LastSeen { after } => Self::LastSeen { after: *after },
     }
   }
 }
@@ -154,6 +161,7 @@ impl Row {
       number: self.number,
       name: self.name.clone(),
       agent: self.agent.clone(),
+      worktree: None,
       lines: self.lines,
       stands: match &self.stands {
         Stands::WaitsForYou => pane::Stands::WaitsForYou,
@@ -163,6 +171,7 @@ impl Row {
         }
         Stands::WasAtLimit => pane::Stands::WasAtLimit,
         Stands::Works { since } => pane::Stands::Works { since: *since },
+        Stands::LastSeen { after } => pane::Stands::LastSeen { after: *after },
         Stands::MakesWorktree => pane::Stands::MakesWorktree,
         Stands::WaitsForAgent => pane::Stands::WaitsFor(self.works_for.clone()),
         Stands::WaitsForPlace => pane::Stands::WaitsForPlace,

@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::chat::{Begun, ChatId, Message, Picture};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Picture, What};
 use simpleharness_link::later::{OneOf, Planned, PlannedBy, Times, When};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
@@ -14,6 +14,7 @@ use tokio::sync::watch;
 
 use super::ChatError;
 use super::database::{json, sql, title};
+use super::memory::Cover;
 use super::shared::{Shared, State, named};
 use super::waiting::{Comes, Letter, Queue, SHOWN};
 use crate::times::{LATE, Looked, Rule, Time, Wrong};
@@ -49,6 +50,8 @@ pub(super) struct Origin {
   pub was_for: Option<u64>,
   #[serde(default)]
   pub is_missed: bool,
+  #[serde(default)]
+  pub is_allowed: bool,
 }
 
 impl Origin {
@@ -86,6 +89,9 @@ pub(super) struct Plan {
   letter: Letter,
   #[serde(default)]
   agent: Option<String>,
+  /// By the person. `false` also for one that a runner before this one has kept without.
+  #[serde(default)]
+  is_allowed: bool,
   newest_entry: u64,
   rule: Rule,
   done: Option<Time>,
@@ -105,6 +111,7 @@ impl Plan {
       newest_entry: self.newest_entry,
       was_for: at.map(|(time, _)| time.millis()),
       is_missed,
+      is_allowed: self.is_allowed,
     };
     Letter {
       planned: Some(origin),
@@ -248,10 +255,12 @@ impl Later {
       by,
       planned: None,
       command: message.command,
+      device: message.device,
       script: None,
       // It goes alone, whatever its size.
       size: 0,
       sent_at: None,
+      instead_of: Vec::new(),
     }
   }
 
@@ -322,7 +331,7 @@ impl State {
     changed
   }
 
-  fn plan(&mut self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+  fn plan(&mut self, to_plan: ToPlan, is_allowed: bool, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     self.can_be_saved()?;
     if self.later.plans.len() >= MOST {
       return Err(ChatError::TooManyPlanned);
@@ -342,6 +351,7 @@ impl State {
         number,
         letter,
         agent,
+        is_allowed,
         newest_entry,
         rule,
         done,
@@ -440,9 +450,9 @@ impl Shared {
     self.timetable().set(self.chat, upcoming);
   }
 
-  pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+  pub async fn plan(&self, to_plan: ToPlan, is_allowed: bool, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     let (planned, version) = self.change(|state| {
-      let planned = state.plan(to_plan, now)?;
+      let planned = state.plan(to_plan, is_allowed, now)?;
       Ok::<_, ChatError>((planned, state.later.version))
     })?;
     let kept = self.later_saved(version).await;
@@ -451,6 +461,15 @@ impl Shared {
       self.change(|state| state.change_later(|later| later.remove(planned.number)));
     }
     kept.map(|()| planned)
+  }
+
+  async fn is_last_begun_by_the_person(&self, turn: u64) -> Result<bool, ChatError> {
+    self.saved(turn).await?;
+    let chat = self.chat;
+    let looked = self
+      .store
+      .read(move |look| is_last_begun_by_the_person(look, chat, turn));
+    Ok(looked.await?)
   }
 
   async fn later_saved(&self, version: u64) -> Result<(), ChatError> {
@@ -463,11 +482,14 @@ impl Shared {
     self.until(kept).await
   }
 
-  pub fn planned(&self) -> Vec<Planned> {
-    let state = self.state();
-    let mut plans: Vec<_> = state.later.plans.iter().collect();
+  fn plans_by_time(&self) -> Vec<Plan> {
+    let mut plans = self.state().later.plans.clone();
     plans.sort_by_key(|plan| (plan.next.at, plan.number));
-    plans.into_iter().map(Plan::shown).collect()
+    plans
+  }
+
+  pub fn planned(&self) -> Vec<Planned> {
+    self.plans_by_time().iter().map(Plan::shown).collect()
   }
 
   /// `None` if it is no longer planned, or if another one holds it.
@@ -490,7 +512,13 @@ impl Shared {
     match self.images(&letter).await {
       Ok(images) => {
         let Letter { text, by, command, .. } = letter;
-        Ok(Some((Message { text, images, command }, by, times)))
+        let message = Message {
+          text,
+          images,
+          command,
+          device: None,
+        };
+        Ok(Some((message, by, times)))
       }
       Err(error) => {
         if is_new {
@@ -587,7 +615,13 @@ impl Shared {
     };
     // Nobody has it any more, whether that can be saved now or not.
     let _ = self.later_saved(version).await;
-    Ok(Some((Message { text, images, command }, by, times)))
+    let message = Message {
+      text,
+      images,
+      command,
+      device: None,
+    };
+    Ok(Some((message, by, times)))
   }
 
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
@@ -632,14 +666,34 @@ impl Plans {
     Self(Arc::downgrade(chat))
   }
 
-  pub async fn plan(&self, text: String, rule: Rule, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+  /// Without `said_yes` nobody was asked, as in Autopilot. Then it counts as allowed in a turn that a message of the person has
+  /// begun, but not in others: an agent that plans one message after the other is still stopped.
+  pub async fn plan(
+    &self,
+    text: String,
+    rule: Rule,
+    said_yes: bool,
+    now: &ZonedDateTime,
+  ) -> Result<Planned, ChatError> {
     let chat = self.0.upgrade().ok_or(ChatError::Gone)?;
-    let by = chat.state().turn.as_ref().map(|turn| turn.by.clone());
-    let by = by.ok_or(ChatError::Gone)?;
+    let turn = chat
+      .state()
+      .turn
+      .as_ref()
+      .map(|turn| (turn.by.clone(), turn.begun, turn.is_begun_by_a_message_of_the_person));
+    let (by, begun, by_the_person) = turn.ok_or(ChatError::Gone)?;
+    chat.knows_secrets().await;
+    let text = chat.state().masks.text(text);
+    let is_allowed = match by_the_person {
+      _ if said_yes => true,
+      Some(by_the_person) => by_the_person,
+      None => chat.is_last_begun_by_the_person(begun).await?,
+    };
     let message = Message {
       text,
       images: Vec::new(),
       command: None,
+      device: None,
     };
     let agent = Some(by.agent.clone());
     let to_plan = ToPlan {
@@ -648,11 +702,21 @@ impl Plans {
       rule,
       agent,
     };
-    chat.plan(to_plan, now).await
+    chat.plan(to_plan, is_allowed, now).await
   }
 
   pub fn all(&self) -> Vec<Planned> {
     self.0.upgrade().map(|chat| chat.planned()).unwrap_or_default()
+  }
+
+  pub fn covered(&self, cover: &Cover) -> Vec<Planned> {
+    let plans = self.0.upgrade().map(|chat| chat.plans_by_time()).unwrap_or_default();
+    let covered = plans.iter().map(|plan| Planned {
+      // Before it is cut, for half a secret is not found.
+      words: cover(plan.letter.text.clone()).chars().take(SHOWN).collect(),
+      ..plan.shown()
+    });
+    covered.collect()
   }
 
   /// What the person has planned stays: a file or a page that an agent reads could ask for it.
@@ -668,6 +732,28 @@ impl Plans {
     let taken_out = chat.take_planned_out(number).await?;
     Ok(taken_out.map_or(TakenBack::NotThere, |_| TakenBack::Planned(planned.into())))
   }
+}
+
+/// For a turn that tries again. Only what stands between the turn before it and the one before that says what has begun it: a command
+/// can print there as well.
+fn is_last_begun_by_the_person(look: &Connection, chat: ChatId, turn: u64) -> rusqlite::Result<bool> {
+  let before = "SELECT entry FROM chat_entries WHERE chat = ? AND number < ? ORDER BY number DESC";
+  let mut find = look.prepare_cached(before)?;
+  let mut rows = find.query(params![sql(chat), sql(turn)])?;
+  let mut is_before_a_turn = false;
+  while let Some(row) = rows.next()? {
+    let Ok(entry) = serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?) else {
+      continue;
+    };
+    match entry.what {
+      What::Begun(_) => is_before_a_turn = true,
+      What::Ended(_) => is_before_a_turn = false,
+      What::Said(_) if is_before_a_turn => return Ok(entry.planned_by.is_none()),
+      What::SentBy { .. } | What::Woken(_) | What::Checked(_) if is_before_a_turn => return Ok(false),
+      _ => {}
+    }
+  }
+  Ok(false)
 }
 
 pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite::Result<()> {
@@ -753,6 +839,7 @@ mod tests {
         text: "Look.".into(),
         images: Vec::new(),
         command: None,
+        device: None,
       },
       by: Begun {
         agent: "Codex".into(),

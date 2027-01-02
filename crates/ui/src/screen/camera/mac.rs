@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::mem;
 use std::ptr::{self, NonNull};
 
 use lurq::raw_window_handle::{
@@ -106,4 +107,14 @@ impl Drop for Aside {
       }
     });
   }
+}
+
+/// A Mac gives a window what is drawn into it only on the first thread.
+pub fn draws(work: impl FnOnce() -> bool) -> bool {
+  let mut is_drawn = false;
+  let work: Box<dyn FnOnce() + '_> = Box::new(|| is_drawn = work());
+  // SAFETY: `asks` waits until it is over, so all that it borrows is there, and this thread touches none of it meanwhile.
+  let work = unsafe { mem::transmute::<Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + Send>>(work) };
+  first_thread::asks(work);
+  is_drawn
 }

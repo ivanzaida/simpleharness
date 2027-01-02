@@ -11,6 +11,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::messages::Ask;
 use simpleharness_ui::helper_task;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::pane::{List, Picked, halves, nothing};
 use simpleharness_ui::theme::Space;
 
@@ -68,7 +69,7 @@ impl Component for Helpers {
     Self {
       desk,
       rows: shown,
-      first: ctx.create_ref(None),
+      first: Kept::of(ctx).get("first", || Ref::new(None)),
       on_press: Arc::new(on_press),
     }
   }

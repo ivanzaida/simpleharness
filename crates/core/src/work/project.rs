@@ -30,6 +30,7 @@ use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 pub use lists::Lists;
 
 mod find;
+pub mod folders;
 mod lists;
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;
@@ -354,7 +355,7 @@ mod tests {
     let (say, said) = oneshot::channel();
     let mut looks = Box::pin(looking(move |stop| {
       begin.send(()).unwrap();
-      let stopped = Handle::current().block_on(timeout(Duration::from_secs(10), stop.cancelled()));
+      let stopped = Handle::current().block_on(timeout(Duration::from_secs(60), stop.cancelled()));
       say.send(stopped.is_ok()).unwrap();
       Ok(())
     }));

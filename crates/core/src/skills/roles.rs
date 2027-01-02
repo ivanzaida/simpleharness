@@ -13,7 +13,7 @@ use crate::instructions::project::folders;
 use crate::mcp::servers::{behind, meant_in_role};
 use crate::scripts::uses::fits;
 use crate::tools::log::hash;
-use crate::tools::path::{Place, plain};
+use crate::tools::path::{OwnData, Place, plain};
 
 const PLACES: [&str; 2] = [".claude/agents", ".agents/agents"];
 const LONGEST_DESCRIPTION: usize = 160;
@@ -51,7 +51,16 @@ const NAMES: [(&str, &[&str]); 27] = [
   ("ExitPlanMode", &[]),
   ("EnterWorktree", &[]),
 ];
-const COMMANDS: &[&str] = &["run_command", "task_output", "send_to_task", "list_tasks", "stop_task"];
+/// The terminal is among them: who may run nothing may not type a command there either.
+const COMMANDS: &[&str] = &[
+  "run_command",
+  "task_output",
+  "send_to_task",
+  "list_tasks",
+  "stop_task",
+  "terminal_output",
+  "send_to_terminal",
+];
 const PATCH: (&str, [&str; 2]) = ("apply_patch", ["edit_file", "write_file"]);
 
 #[derive(Clone, Debug)]
@@ -77,7 +86,7 @@ pub struct RoleFile {
 }
 
 /// Those of the project before the person's own. It blocks.
-pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: Option<&Path>) -> Roles {
+pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&OwnData>, home: Option<&Path>) -> Roles {
   let mut found = Roles::default();
   let mut hear = |name: &str, _: &Path, file: Reached| {
     let Reached::Here(file) = file else { return };

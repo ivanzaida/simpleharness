@@ -25,6 +25,9 @@ pub struct Terms {
   /// `None` if it works in the folder of the chat.
   #[serde(default)]
   pub worktree: Option<WorktreeId>,
+  /// [`Mail::entry`](crate::mail::Mail::entry) of the message that it begins with.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub message: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +76,9 @@ pub struct OfHelper {
   pub agent_alias: Option<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub accounts: Vec<String>,
+  /// Only after a limit. Older chats have all accounts instead, in the field above.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub free: Option<Free>,
   pub helper: u32,
   pub name: String,
   pub by: Begun,
@@ -100,6 +106,13 @@ pub struct OfHelper {
   pub said: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Free {
+  pub accounts: Vec<String>,
+  /// Somebody has stopped the look, so there may be more.
+  pub is_cut_short: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Left {
   pub worktree: WorktreeId,
@@ -118,7 +131,11 @@ pub struct Left {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeOfChat {
-  /// `None` for that of the chat itself, and for one whose helper somebody has gone back behind.
+  /// `None` for that of the chat itself, for one that the chat has made, and for one whose helper somebody has gone back behind.
   pub helper: Option<u32>,
+  #[serde(default)]
+  pub name_of_helper: Option<String>,
+  #[serde(default)]
+  pub made_by_chat: bool,
   pub look: Look,
 }

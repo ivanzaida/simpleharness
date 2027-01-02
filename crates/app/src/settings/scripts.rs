@@ -11,11 +11,13 @@ use simpleharness_link::scripts::{InFolder, Want};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{input, main, plain, quiet};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::page::{note, section, settings};
+use simpleharness_ui::motion::come_and_go;
+use simpleharness_ui::page::{note, section, settings_by_name};
 use simpleharness_ui::theme::{Shade, Space, Type};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
+use crate::settings::choice::refused;
 
 pub struct Scripts {
   desk: Desk,
@@ -42,6 +44,7 @@ impl Component for Scripts {
     let words = Words::of(ctx);
     let known = self.desk.known.clone();
     let here = known.is_there();
+    let is_elsewhere = known.elsewhere().is_some();
     let key = (self.revision.get(), here, self.desk.places.in_front().get());
     let folder = project.clone();
     let listed = ctx.future(key, move |_| {
@@ -55,18 +58,22 @@ impl Component for Scripts {
     });
     let disabled = !here || self.action.is_busy();
     let (desk, action, of) = (self.desk.clone(), self.action.clone(), project.clone());
-    let open = plain(&words.t("scripts.folder"))
-      .size(ButtonSize::Sm)
-      .disabled(disabled)
-      .id("commands-folder")
-      .on_click(self.desk.keys.presses().once("commands-folder", move || {
-        let outside = desk.outside.clone();
-        action.ask(&desk, Ask::PrepareScriptFolder(of.clone()), move |reply| {
-          if let Reply::Changed(Some(folder)) = reply {
-            outside.open_folder(&folder);
-          }
-        });
-      }));
+    let open = plain(&words.t(if is_elsewhere {
+      "scripts.copy_path"
+    } else {
+      "scripts.folder"
+    }))
+    .size(ButtonSize::Sm)
+    .disabled(disabled)
+    .id("commands-folder")
+    .on_click(self.desk.keys.presses().once("commands-folder", move || {
+      let (outside, window) = (desk.outside.clone(), desk.window.clone());
+      action.ask(&desk, Ask::PrepareScriptFolder(of.clone()), move |reply| match reply {
+        Reply::Changed(Some(folder)) if is_elsewhere => window.copy_to_clipboard(&folder),
+        Reply::Changed(Some(folder)) => outside.open_folder(&folder),
+        _ => {}
+      });
+    }));
     let adding = self.adding.clone();
     let new = quiet(&words.t("scripts.new"))
       .size(ButtonSize::Sm)
@@ -74,42 +81,34 @@ impl Component for Scripts {
       .id("new-command")
       .on_click(self.desk.keys.presses().once("new-command", move || adding.set(true)));
     let buttons = Row::new().spacing(Space::Sm).child(open).child(new);
-    let mut content = Column::new().spacing(Space::Sm);
-    if self.adding.get() {
-      content = content.child(self.form(&words, &project, disabled));
-    }
+    let is_adding = self.adding.get();
+    let mut content = come_and_go("commands")
+      .gap(Space::Sm)
+      .row_if("form", is_adding.then(|| self.form(&words, &project, disabled)));
     let state = listed.state().get();
     let mut why = self.action.refused();
     // It is asked for again each time the window comes to the front or leaves it, and stands still meanwhile.
     let before = state.data.as_ref().filter(|_| state.is_pending()).map(Ok);
     match state.outcome().or(before) {
       Some(Ok(folder)) if folder.scripts.is_empty() => {
-        content = content.child(note(
-          &words.t_args("scripts.empty", [("folder", written_out(&folder.folder))]),
-        ));
+        let empty = words.t_args("scripts.empty", [("folder", written_out(&folder.folder))]);
+        content = content.row("empty", note(&empty));
       }
       Some(Ok(folder)) => {
-        content = content.child(settings(
-          folder
-            .scripts
-            .iter()
-            .map(|script| self.row(&words, &project, script, disabled)),
-        ));
+        let rows = folder.scripts.iter().map(|script| {
+          let row = self.row(&words, &project, script, disabled);
+          (script.name.as_str().into(), row)
+        });
+        content = content.row("scripts", settings_by_name(rows));
       }
       Some(Err(error)) => why = Some(error.clone()),
       None => {}
     }
-    if let Some(why) = why {
-      content = content.child(
-        Text::new(&words.told(&why.told))
-          .variant(Type::Label.wrapped())
-          .color(Shade::Attention),
-      );
-    }
+    let content = content.row_if("refused", refused(&words, why));
     section(
       &words.t("scripts.heading"),
       Some(buttons.into()),
-      content.id("commands"),
+      Column::new().id("commands").child(content),
     )
   }
 }
@@ -127,12 +126,15 @@ impl Scripts {
           name: name.get_untracked(),
         };
         let (outside, name, adding, revision) = (desk.outside.clone(), name.clone(), adding.clone(), revision.clone());
+        let is_elsewhere = desk.known.elsewhere().is_some();
         action.ask(&desk, ask, move |reply| {
           if let Reply::Changed(Some(file)) = reply {
             name.set(String::new());
             adding.set(false);
             revision.update(|n| *n += 1);
-            outside.edit_script(&file);
+            if !is_elsewhere {
+              outside.edit_script(&file);
+            }
           }
         });
       }));

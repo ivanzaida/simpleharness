@@ -1,15 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::future::pending;
+use std::iter;
 use std::mem;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, join, join_all};
+use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::Begun;
-use simpleharness_link::helper::{Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
+use simpleharness_link::helper::{Free, Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
 use simpleharness_link::mail::{Mail, Party};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
@@ -23,7 +25,9 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, AgentError, Part, Turn};
-use crate::conversation::{Again, Answered, CutOff, Forgotten, MailOfHelpers, Retold, beginning};
+use crate::conversation::{
+  Again, Answered, Cover, Forgotten, MailOfHelpers, PastOfHelper, Unfinished, beginning, cover_or_why,
+};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::process::ProcessError;
 use crate::skills::roles::RoleFile;
@@ -52,6 +56,7 @@ const GIVEN_UP: &str = "The call was given up.";
 /// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
 const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
+const LONGEST_LOOK_ELSEWHERE: Duration = Duration::from_secs(30);
 
 /// Whoever stops the helper waits for the look as well, also if it was done before that.
 pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) {
@@ -70,9 +75,8 @@ pub trait Staff: Send + Sync + 'static {
     Vec::new()
   }
 
-  /// Only one whose end is known and still ahead.
-  fn at_limit(&self, _seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
-    None
+  fn limits_of_its_account(&self, _seat: &Seat) -> Vec<Limit> {
+    Vec::new()
   }
 
   fn roles(&self) -> Vec<(String, String)> {
@@ -102,6 +106,10 @@ pub trait Staff: Send + Sync + 'static {
 
   fn programs(&self) -> Option<Access> {
     None
+  }
+
+  fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
+    Box::pin(async { Ok(Arc::new(|text| text) as Cover) })
   }
 
   fn grounds(&self) -> Option<&dyn Grounds> {
@@ -181,7 +189,7 @@ struct Helper {
   session: Option<String>,
   /// Only from then on an agent has surely kept its last task: a session alone can be that of an earlier one.
   has_begun: bool,
-  cut_off: CutOff,
+  cut_off: Unfinished,
   /// `None` also for one that worked before the runner was started.
   tools: Option<Arc<Watched>>,
   ended: Option<Ended>,
@@ -199,6 +207,7 @@ struct Works {
   /// Of the call that has ended with a question, for the one that answers it.
   left_waiting: Option<Waited>,
   has_asked: bool,
+  task: String,
   /// Not while it waits for an answer, or six that ask could keep the one from beginning that their agent waits for.
   place: Option<OwnedSemaphorePermit>,
 }
@@ -230,6 +239,8 @@ pub(crate) struct Order {
   pub task: String,
   pub helper: Option<u32>,
   pub call: String,
+  /// [`Mail::entry`] of the message that it is.
+  pub message: Option<u64>,
   pub workspace: PathBuf,
   pub helper_of: String,
   pub from_account: Option<String>,
@@ -296,6 +307,10 @@ impl From<AgentError> for NotGiven {
 }
 
 impl NotGiven {
+  fn is_of_a_limit(&self) -> bool {
+    ["agent.at_limit", "agent.model_at_limit", "agent.out_of_money"].contains(&&*self.to_person.key)
+  }
+
   fn cancelled() -> Self {
     Self {
       to_agent: GIVEN_UP.into(),
@@ -313,12 +328,53 @@ impl NotGiven {
 
 struct Ready {
   after: Option<u64>,
+  with: Option<With>,
   seat: Seat,
   wanted: Option<Row>,
+  /// As the chat shows it.
   task: String,
-  prompt: String,
-  parts: Vec<Part>,
+  name: Option<String>,
+  telling: Telling,
   session: Option<String>,
+}
+
+/// With its secrets, for one can be added while the helper waits for its place.
+struct Telling {
+  task: String,
+  role: Option<String>,
+  before: Before,
+}
+
+enum Before {
+  Nothing,
+  CutOff { agent: String, steps: Unfinished },
+  All(PastOfHelper),
+}
+
+impl Telling {
+  fn told(self, cover: &Cover) -> (String, Vec<Part>) {
+    let task = cover(self.task);
+    let past = match self.before {
+      Before::Nothing => {
+        let prompt = match &self.role {
+          Some(role) => with_role(role, &task),
+          None => task,
+        };
+        return (prompt, Vec::new());
+      }
+      Before::CutOff { agent, steps } => return (steps.told_before(&agent, task, cover), Vec::new()),
+      Before::All(past) => past,
+    };
+    let mut parts = past.told(cover.clone());
+    if let (Some(role), Some(first)) = (&self.role, parts.first_mut()) {
+      first.text = match first.text == task {
+        true => with_role(role, &task),
+        false => format!("{}\n\n{}", role.trim(), first.text),
+      };
+    }
+    let texts: Vec<_> = parts.iter().map(|part| part.text.as_str()).collect();
+    (texts.join("\n\n"), parts)
+  }
 }
 
 struct Entered {
@@ -379,6 +435,41 @@ impl Drop for WorktreeInHand {
       helper.is_worktree_in_hand = false;
     }
   }
+}
+
+/// A path that is not whole counts from `folder`.
+fn names_worktree(task: &str, folder: &Path, worktree: &Path) -> bool {
+  let small = |text: &str| text.replace('\\', "/").to_lowercase();
+  let (task, worktree) = (small(task), small(&worktree.to_string_lossy()));
+  let ends = |at: usize| {
+    let next = task[at..].chars().next();
+    next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-')
+  };
+  // Git Bash has `/c/` in place of `C:/`.
+  let in_git_bash = worktree
+    .split_once(":/")
+    .map(|(drive, rest)| format!("/{drive}/{rest}"));
+  let mut whole = iter::once(&worktree).chain(&in_git_bash);
+  if whole.any(|path| task.match_indices(path).any(|(at, _)| ends(at + path.len()))) {
+    return true;
+  }
+  let Some(place) = worktree.rfind("/.simpleharness/").map(|at| &worktree[at + 1..]) else {
+    return false;
+  };
+  let folder = small(&folder.to_string_lossy());
+  task.match_indices(place).any(|(at, _)| {
+    let is_before = |c: char| c.is_whitespace() || "`'\"“‘([<=:,;".contains(c);
+    let above = task[..at].rsplit(is_before).next().unwrap_or_default();
+    let mut parts: Vec<_> = folder.trim_end_matches('/').split('/').collect();
+    for part in above.split('/') {
+      match part {
+        "" | "." => {}
+        ".." => _ = parts.pop(),
+        part => parts.push(part),
+      }
+    }
+    !above.starts_with('/') && ends(at + place.len()) && format!("{}/{place}", parts.join("/")) == worktree
+  })
 }
 
 impl Helpers {
@@ -473,6 +564,20 @@ impl Helpers {
 
   pub(crate) fn is_at_work(&self, helper: u32) -> bool {
     self.at_work.borrow().contains(&helper)
+  }
+
+  /// As far as its calls show it, or its task before the first of them.
+  pub(crate) fn one_that_works_in(&self, worktree: &Path) -> Option<u32> {
+    let known = self.known();
+    let mut works = known
+      .iter()
+      .filter_map(|(number, helper)| Some((number, helper, helper.works.as_ref()?)));
+    let found = works.find(|(_, helper, works)| {
+      let has_been_there = helper.tools.as_ref().is_some_and(|tools| tools.has_been_in(worktree));
+      let desk = helper.tools.as_ref().map_or(&self.desk, |tools| tools.desk());
+      has_been_there || names_worktree(&works.task, &desk.folder(), worktree)
+    });
+    found.map(|(number, ..)| *number)
   }
 
   /// `None` while it works. It gets no task before what comes back is dropped.
@@ -599,10 +704,27 @@ impl Helpers {
   }
 
   pub(crate) async fn give(self: Arc<Self>, order: Order) -> Result<Answer, String> {
-    self
-      .begin(order, CancellationToken::new())
-      .await
-      .map_err(|why| why.to_agent)
+    let answer = self.clone().begin(order, CancellationToken::new()).await;
+    self.covered(answer.map_err(|why| why.to_agent)).await
+  }
+
+  async fn cover(&self) -> Cover {
+    cover_or_why(self.staff.cover().await)
+  }
+
+  async fn covered(&self, answer: Result<Answer, String>) -> Result<Answer, String> {
+    let cover = self.cover().await;
+    match answer {
+      Ok(answer) => Ok(Answer {
+        text: cover(answer.text),
+        ..answer
+      }),
+      Err(why) => Err(cover(why)),
+    }
+  }
+
+  pub(crate) async fn list(&self) -> Answer {
+    self.cover().await(self.told_all()).into()
   }
 
   /// If it is dropped, the helper is stopped with all that it has started, but for one that works in the background already.
@@ -728,6 +850,7 @@ impl Helpers {
           let order = Order {
             programs: self.staff.programs(),
             begins_by_itself: true,
+            message: left.entry,
             ..order
           };
           self.clone().begin(order, CancellationToken::new()).await
@@ -746,9 +869,16 @@ impl Helpers {
 
   /// If the helper has asked and the agent has waited for it before, it waits again.
   pub(crate) async fn write(self: Arc<Self>, number: u32, text: String, writer: Writer) -> Result<Answer, String> {
+    let answer = self.clone().writes(number, text, writer).await;
+    self.covered(answer).await
+  }
+
+  async fn writes(self: Arc<Self>, number: u32, text: String, writer: Writer) -> Result<Answer, String> {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
+    mail.knows_secrets().await;
+    let entry = self.desk.changes.entry_of(&writer.call).await;
     let answered = {
       let mut known = self.known();
       let Some(helper) = known.get_mut(&number) else {
@@ -772,6 +902,7 @@ impl Helpers {
               name: helper.name.clone(),
             },
             written_by: writer.call.clone(),
+            entry,
             at: now(),
             text: text.clone(),
             waits: false,
@@ -825,6 +956,7 @@ impl Helpers {
           helper.map(|helper| Order {
             programs: writer.programs,
             steered: writer.steered,
+            message: entry,
             ..helper.goes_on(number, by, text, writer.call, writer.workspace)
           })
         };
@@ -840,6 +972,7 @@ impl Helpers {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
     };
+    mail.knows_secrets().await;
     let (answered, stop) = {
       let mut known = self.known();
       let helper = known.get_mut(&number).ok_or("This helper is no longer there.")?;
@@ -853,6 +986,7 @@ impl Helpers {
         },
         to: Party::Agent(by.agent.clone()),
         written_by: call,
+        entry: None,
         at: now(),
         text,
         waits: true,
@@ -887,7 +1021,7 @@ impl Helpers {
     self.tell(number, HelperNews::Stage(Stage::Works)).await;
     match answered {
       Ok(Answered::Word(word)) => {
-        let text = words::answered(&word.text);
+        let text = words::answered(&self.cover().await(word.text.clone()));
         self.tell(number, HelperNews::Read(vec![*word])).await;
         Ok(text.into())
       }
@@ -1001,6 +1135,8 @@ impl Helpers {
       had_to_wait: place.is_none(),
       of_role: self.told_once_of_role(&order),
       left: None,
+      accounts: Vec::new(),
+      free: None,
     };
     match order.in_background {
       true => {
@@ -1011,9 +1147,22 @@ impl Helpers {
     }
 
     let mut said = Said::default();
+    let with = ready.with.take();
     let work = self.run(&entered, &order, ready, place, &stop, &mut said);
     let ended = unbroken(number, work).await;
-    let left = self.left(&entered, &stop).await;
+    let cover = self.cover().await;
+    // Before it is cut, for half a secret is not found.
+    said.last = cover(mem::take(&mut said.last));
+    said.before = cover(mem::take(&mut said.before));
+    let is_at_limit = matches!(&ended, Ended::Failed(why) if matches!(why.kind, FailureKind::AtLimit { .. }));
+    let looks_for_free = async {
+      match is_at_limit {
+        true => Some(self.free_beside(&by.account, &order, with.as_ref(), &stop).await),
+        false => None,
+      }
+    };
+    let (left, free) = join(self.left(&entered, &stop), looks_for_free).await;
+    let accounts = self.accounts_on_failure(&order.agent, &ended);
     let stopped_by = self
       .known()
       .get(&number)
@@ -1050,7 +1199,8 @@ impl Helpers {
       let of = OfHelper {
         account_name: beside.account.clone(),
         agent_alias: beside.agent_alias.clone(),
-        accounts: self.accounts_on_failure(&order.agent, &ended),
+        accounts: accounts.clone(),
+        free: free.clone(),
         helper: number,
         name: entered.name.clone(),
         by: by.clone(),
@@ -1072,7 +1222,12 @@ impl Helpers {
     }
     self.tell(number, HelperNews::Ended(ended.clone())).await;
     let did = tools.map_or_else(|| NOTHING_CHANGED.into(), |tools| tools.did());
-    let beside = Beside { left, ..beside };
+    let beside = Beside {
+      left,
+      accounts,
+      free,
+      ..beside
+    };
     let answer = self.answer(number, &by, ended, stopped_by, &said, &did, &beside);
     answer.map_err(NotGiven::to_agent)
   }
@@ -1098,9 +1253,10 @@ impl Helpers {
       {
         return Err(why.into());
       }
-      seat.choose(order, label).await?;
+      seat.choose(order, label, order.account.is_some()).await?;
       if matches!(order.from, GivenBy::Agent)
-        && let Some(limit) = self.staff.at_limit(&seat)
+        && let Some(limit) = self.longest_limit_of(&mut seat).await
+        && limit.until.is_some()
       {
         let mut why = NotGiven::from(match limit.model {
           Some(model) => told!("agent.model_at_limit", agent, model),
@@ -1118,12 +1274,60 @@ impl Helpers {
         .as_ref()
         .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
+      if why.is_of_a_limit() {
+        let never = CancellationToken::new();
+        why.to_agent += &words::free(&self.free_beside(&seat.account, order, with, &never).await);
+      }
       return Err(why);
     }
     Ok(seat)
   }
 
+  async fn longest_limit_of(&self, seat: &mut Seat) -> Option<Limit> {
+    let limits = self.staff.limits_of_its_account(seat);
+    let may_hold = |limit: &Limit| limit.model.is_some() && !seat.is_held_by(limit);
+    if !seat.knows_its_model() && limits.iter().any(may_hold) {
+      seat.learns_its_model().await;
+    }
+    let held = limits.into_iter().filter(|limit| seat.is_held_by(limit));
+    held.max_by_key(|limit| limit.until)
+  }
+
+  /// Whoever stops it gets those that are known by then.
+  async fn free_beside(&self, refused: &str, order: &Order, with: Option<&With>, stop: &CancellationToken) -> Free {
+    let all = self.staff.accounts(&order.agent).into_iter();
+    // Before any look, for one that finds money left takes back a limit without an end.
+    let others = all.filter(|own| own.account != refused);
+    let looks = others.map(async |models::Named { name, .. }| {
+      let look = timeout(LONGEST_LOOK_ELSEWHERE, self.is_free(&name, order, with));
+      let is_free = stop.run_until_cancelled(look).await;
+      (name, is_free.map(Result::unwrap_or_default))
+    });
+    let looked = join_all(looks).await;
+    Free {
+      is_cut_short: looked.iter().any(|(_, is_free)| is_free.is_none()),
+      accounts: looked
+        .into_iter()
+        .filter_map(|(name, is_free)| is_free?.then_some(name))
+        .collect(),
+    }
+  }
+
+  async fn is_free(&self, account: &str, order: &Order, with: Option<&With>) -> bool {
+    let Ok(mut seat) = self.staff.seat(&order.agent, Some(account), with).await else {
+      return false;
+    };
+    seat.agent.standing().await.is_ok()
+      && seat.choose(order, &order.agent, true).await.is_ok()
+      && self.longest_limit_of(&mut seat).await.is_none()
+  }
+
   async fn ready(&self, order: &Order) -> Result<Ready, NotGiven> {
+    let cover = self.staff.cover().await.map_err(|why| NotGiven {
+      to_agent: why.clone(),
+      to_person: Told::said(why),
+    })?;
+    let name = order.named(&cover);
     let known = order.helper.and_then(|number| {
       let known = self.known();
       let helper = known.get(&number)?;
@@ -1156,7 +1360,9 @@ impl Helpers {
         self.staff.accounts(&order.agent),
         order.account.is_some() || order.helper.is_some(),
       );
-      why.to_agent += &words::accounts(&names);
+      if !why.is_of_a_limit() {
+        why.to_agent += &words::accounts(&names);
+      }
       why
     })?;
     let keeps = seat.agent.keeps_what_was_cut_off();
@@ -1168,33 +1374,42 @@ impl Helpers {
           return Err(NotGiven::to_agent("There are no worktrees here. Leave out `worktree`."));
         }
       };
-      let prompt = match &order.role_file {
-        Some(RoleFile { role, .. }) => with_role(&role.text, &order.task),
-        None => order.task.clone(),
-      };
       return Ok(Ready {
         after,
+        with,
         seat,
         wanted,
         task: order.task.clone(),
-        prompt,
-        parts: Vec::new(),
+        name,
+        telling: Telling {
+          task: order.task.clone(),
+          role: order.role_file.as_ref().map(|file| file.role.text.clone()),
+          before: Before::Nothing,
+        },
         session: None,
       });
     };
     let session = session.filter(|_| last.account == seat.account);
-    let told = |prompt: String| match keeps {
-      true => prompt,
-      false => cut_off.clone().told_before(prompt),
+    let goes_on_with = |task: String| Telling {
+      task,
+      role: None,
+      before: match keeps {
+        true => Before::Nothing,
+        false => Before::CutOff {
+          agent: order.agent.clone(),
+          steps: cut_off,
+        },
+      },
     };
     if session.is_some() && !is_from_person {
       return Ok(Ready {
         after,
-        prompt: told(order.task.clone()),
+        with,
+        telling: goes_on_with(order.task.clone()),
+        name,
         seat,
         wanted: None,
         task: order.task.clone(),
-        parts: Vec::new(),
         session,
       });
     }
@@ -1209,39 +1424,36 @@ impl Helpers {
       keeps_what_was_cut_off: keeps,
       message: (!is_from_person).then(|| order.task.clone()),
     };
-    let Retold { task, mut parts } = mail.retold(again).await.map_err(|error| error.told())?;
+    let past = mail.past(again).await.map_err(|error| error.told())?;
     if session.is_some() && !has_begun {
       return Ok(Ready {
         after,
-        prompt: told(task.clone()),
+        with,
+        telling: goes_on_with(past.task.clone()),
+        name,
         seat,
         wanted: None,
-        task,
-        parts: Vec::new(),
+        task: past.task,
         session,
       });
     }
     // Its conversation began with the text of its role, and it has none any more.
-    if session.is_none()
-      && let Some(role) = terms.role
-      && let Some(first) = parts.first_mut()
-    {
-      first.text = match first.text == task {
-        true => with_role(&role.text, &task),
-        false => format!("{}\n\n{}", role.text.trim(), first.text),
-      };
-    }
-    let texts: Vec<_> = parts.iter().map(|part| part.text.as_str()).collect();
+    let role = terms.role.filter(|_| session.is_none());
     Ok(Ready {
       after,
-      prompt: texts.join("\n\n"),
+      with,
+      name,
       seat,
       wanted: None,
       task: match is_from_person {
-        true => task,
+        true => past.task.clone(),
         false => order.task.clone(),
       },
-      parts,
+      telling: Telling {
+        task: past.task.clone(),
+        role: role.map(|role| role.text.clone()),
+        before: Before::All(past),
+      },
       session,
     })
   }
@@ -1271,11 +1483,12 @@ impl Helpers {
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
     let number = order.helper.unwrap_or(next);
     if is_new {
-      let short = |text: &str| beginning(text, LONGEST_NAME);
-      let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
       let name = no_other_has(
         &known,
-        name.unwrap_or_else(|| models::agent_name(&order.agent, order.agent_alias.as_deref())),
+        ready
+          .name
+          .clone()
+          .unwrap_or_else(|| models::agent_name(&order.agent, order.agent_alias.as_deref())),
       );
       known.insert(number, Helper::new(&order.agent, &name));
     }
@@ -1293,6 +1506,7 @@ impl Helpers {
     helper.turn += 1;
     let terms = &mut helper.terms;
     terms.in_background = order.in_background;
+    terms.message = order.message;
     terms.read_only |= order.read_only == Some(true);
     match order.from {
       GivenBy::Agent => terms.works_for = Some(works_for),
@@ -1318,6 +1532,7 @@ impl Helpers {
       awaited,
       left_waiting: None,
       has_asked: false,
+      task: ready.task.clone(),
       place: None,
     });
     let entered = Entered {
@@ -1333,6 +1548,23 @@ impl Helpers {
       mail.begins(number, works_for.clone());
     }
     Ok(entered)
+  }
+
+  /// The model is told of its folder and its branch, and `[hidden]` is not found in them any more.
+  async fn name_of_worktree(&self, helper: &Entered, order: &Order, ready: &Ready) -> Result<String, String> {
+    let cover = self.staff.cover().await?;
+    if !helper.is_new {
+      return Ok(match helper.name.contains('…') {
+        // Of what it was cut from nothing is known here, and half a secret is not found.
+        true => format!("helper {}", helper.number),
+        false => cover(helper.name.clone()),
+      });
+    }
+    let named = order.named(&cover);
+    Ok(match named == ready.name {
+      true => helper.name.clone(),
+      false => named.unwrap_or_else(|| helper.name.clone()),
+    })
   }
 
   async fn run(
@@ -1363,6 +1595,12 @@ impl Helpers {
       && grounds.has_to_make(worktree).await
     {
       is_late = true;
+      let name = self.name_of_worktree(helper, order, &ready);
+      let name = match stop.run_until_cancelled(name).await {
+        Some(Ok(name)) => name,
+        Some(Err(why)) => return failed(Told::said(why)),
+        None => return Ended::Stopped,
+      };
       let (making, mut was_making) = tokio::sync::watch::channel(false);
       let tell_making = async {
         if was_making.changed().await.is_ok() {
@@ -1373,7 +1611,7 @@ impl Helpers {
         let announce = move |_: &Row| {
           let _ = making.send(true);
         };
-        grounds.make(worktree, &helper.name, stop, &announce).await
+        grounds.make(worktree, &name, stop, &announce).await
       };
       let (made, ()) = tokio::join!(made, tell_making);
       match made {
@@ -1386,11 +1624,7 @@ impl Helpers {
       self.tell(number, HelperNews::Stage(Stage::Works)).await;
     }
     let Ready {
-      seat,
-      prompt,
-      parts,
-      session,
-      ..
+      seat, telling, session, ..
     } = ready;
     let equipment = self
       .staff
@@ -1405,6 +1639,11 @@ impl Helpers {
       .unwrap_or_else(|| (self.desk.clone(), order.workspace.clone()));
     let tools = self.tools_of(number, &desk, &order.helper_of);
     let rights = Rights::of(&helper.terms);
+    let (prompt, parts) = match stop.run_until_cancelled(self.staff.cover()).await {
+      Some(Ok(cover)) => telling.told(&cover),
+      Some(Err(why)) => return failed(Told::said(why)),
+      None => return Ended::Stopped,
+    };
     tools.begin(
       equipment.shelves,
       crate::tools::log::By {
@@ -1426,10 +1665,15 @@ impl Helpers {
       effort: seat.effort,
       session,
       leaves_no_trace: false,
+      covers: self.desk.covers(),
       in_words: None,
       parts,
     };
-    let mail = self.mail.as_ref().map(|mail| mail.of(number)).unwrap_or_default();
+    let mail = self
+      .mail
+      .as_ref()
+      .map(|mail| mail.of(number, Arc::downgrade(&self.staff)))
+      .unwrap_or_default();
     let events = agent::start_with_mail(seat.agent, turn, mail, stop.clone());
     self.hear(number, events, said).await
   }
@@ -1487,6 +1731,9 @@ impl Helpers {
 
   /// The chat counts as working from the moment it hears that a helper has begun until it hears the end.
   async fn tell(&self, helper: u32, what: HelperNews) {
+    if let Some(mail) = &self.mail {
+      mail.knows_secrets().await;
+    }
     let is_end = matches!(what, HelperNews::Ended(_));
     if !is_end {
       self.change(helper, |helper| helper.hear(&what));
@@ -1533,7 +1780,6 @@ impl Helpers {
       "Helper {number} ({})",
       words::who(by, beside.agent_alias.as_deref(), beside.account.as_deref())
     );
-    let accounts = self.accounts_on_failure(agent, &ended);
     let has_session = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
     let has_task = said.begun || ended == Ended::Done;
     let go_on = match (has_session, has_task) {
@@ -1570,6 +1816,7 @@ impl Helpers {
       Ended::Failed(Failure { kind, told }) => {
         let sentence = words::reason(&told).trim_end_matches('.');
         let instead = self.instead_of(agent);
+        let accounts = words::instead(beside.free.as_ref(), &beside.accounts);
         let what_now = match kind {
           FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => {
             format!("{} {instead}{go_on}", words::ONLY_THE_USER)
@@ -1581,19 +1828,19 @@ impl Helpers {
           FailureKind::SessionLost => "Leave out `helper`, and give the whole task to a new one.".into(),
           FailureKind::Picture(_) | FailureKind::Other => format!("{instead}{go_on}"),
         };
-        Err(format!(
-          "{who} failed: {sentence}. {did} {what_now}{}",
-          words::accounts(&accounts)
-        ))
+        Err(format!("{who} failed: {sentence}. {did} {what_now}{accounts}"))
       }
     }
   }
 
+  /// None after a limit: only a look at each can tell which ones are free.
   fn accounts_on_failure(&self, agent: &str, ended: &Ended) -> Vec<String> {
-    if !matches!(ended, Ended::Failed(_)) {
-      return Vec::new();
+    match ended {
+      Ended::Failed(failure) if !matches!(failure.kind, FailureKind::AtLimit { .. }) => {
+        models::names(self.staff.accounts(agent), false)
+      }
+      _ => Vec::new(),
     }
-    models::names(self.staff.accounts(agent), false)
   }
 
   fn instead_of(&self, agent: &str) -> String {
@@ -1665,7 +1912,12 @@ impl Helpers {
     known.iter().map(line).collect::<Vec<_>>().join("\n")
   }
 
-  pub(crate) async fn stop_for_agent(&self, number: u32) -> Result<String, String> {
+  pub(crate) async fn stop_for_agent(&self, number: u32) -> Result<Answer, String> {
+    let answer = self.stops_for_agent(number).await;
+    self.covered(answer.map(Into::into)).await
+  }
+
+  async fn stops_for_agent(&self, number: u32) -> Result<String, String> {
     if !self.known().contains_key(&number) {
       return Err(format!(
         "There is no helper {number} in this chat.\n\n{}",
@@ -1713,6 +1965,8 @@ struct Beside {
   had_to_wait: bool,
   of_role: String,
   left: Option<Left>,
+  accounts: Vec<String>,
+  free: Option<Free>,
 }
 
 impl Beside {
@@ -1783,6 +2037,15 @@ async fn unbroken(helper: u32, work: impl Future<Output = Ended>) -> Ended {
   })
 }
 
+impl Order {
+  /// Covered before it is cut, for half a secret is not found.
+  fn named(&self, cover: &Cover) -> Option<String> {
+    let short = |text: &str| beginning(&cover(text.to_owned()), LONGEST_NAME);
+    let given = self.name.as_deref().and_then(short);
+    given.or_else(|| short(&self.task))
+  }
+}
+
 /// By its name the person knows a helper everywhere.
 fn no_other_has(known: &BTreeMap<u32, Helper>, name: String) -> String {
   let is_taken = |name: &str| {
@@ -1843,7 +2106,7 @@ impl Helper {
       },
       session: None,
       has_begun: false,
-      cut_off: CutOff::default(),
+      cut_off: Unfinished::default(),
       tools: None,
       ended: None,
       works: None,
@@ -1876,11 +2139,11 @@ impl Helper {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
       HelperNews::Step(step) => {
         self.has_begun |= shows_that_it_has_begun(step);
-        self.cut_off.hear(&self.agent, step, None);
+        self.cut_off.hear(step);
       }
       HelperNews::Ended(ended) => {
         if *ended == Ended::Done {
-          self.cut_off = CutOff::default();
+          self.cut_off = Unfinished::default();
         }
         if let Ended::Failed(failure) = ended
           && failure.kind == FailureKind::SessionLost
@@ -1915,6 +2178,7 @@ impl Helper {
       task,
       helper: Some(number),
       call,
+      message: None,
       workspace,
       helper_of: works_for.agent,
       from_account: Some(works_for.account),
@@ -1985,6 +2249,35 @@ mod tests {
   async fn delegate_ends_a_helper_whose_task_breaks() {
     let ended = unbroken(3, async { panic!("on purpose") }).await;
     assert!(matches!(ended, Ended::Failed(_)), "{ended:?}");
+  }
+
+  #[test]
+  fn delegate_knows_the_worktree_that_a_task_names() {
+    let project = Path::new(r"C:\my code\app");
+    let worktree = Path::new(r"C:\my code\app\.simpleharness\worktrees\winter");
+    for (task, folder, is_named) in [
+      (r"Work in C:\my code\app\.simpleharness\worktrees\winter.", "", true),
+      ("Work in `c:/My Code/app/.simpleharness/worktrees/winter/src`", "", true),
+      ("Work in /c/my code/app/.simpleharness/worktrees/winter", "", true),
+      (r"Work in C:\my code\other\.simpleharness\worktrees\winter", "", false),
+      ("Work in /d/other/.simpleharness/worktrees/winter", "", false),
+      ("Look at .SimpleHarness/worktrees/Winter/a.txt", "", true),
+      ("Work in ./.simpleharness/worktrees/winter", "", true),
+      ("Work in ../.simpleharness/worktrees/winter", "src", true),
+      ("Work in .simpleharness/worktrees/winter", "src", false),
+      ("Work in .simpleharness/worktrees/winter-2", "", false),
+      ("Work in .simpleharness/worktrees/winters and so on", "", false),
+      ("Write about the winter", "", false),
+    ] {
+      let folder = project.join(folder);
+      assert_eq!(names_worktree(task, &folder, worktree), is_named, "{task}");
+    }
+    let elsewhere = Path::new(r"D:\other");
+    assert!(!names_worktree(
+      "Work in .simpleharness/worktrees/winter",
+      elsewhere,
+      worktree
+    ));
   }
 
   #[test]

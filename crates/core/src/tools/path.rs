@@ -12,6 +12,8 @@ use simpleharness_link::project::FolderKind;
 use simpleharness_link::told;
 use tokio::sync::watch;
 
+use crate::worktrees::is_still;
+
 mod special;
 #[cfg_attr(windows, path = "path/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "path/mac.rs")]
@@ -24,8 +26,11 @@ pub use system::home;
 #[cfg(target_os = "macos")]
 pub(super) use system::open_real;
 pub use system::plain;
-use system::{as_the_disk_has_it, is_on_the_network, is_volume, is_volume_in_a_folder, refused, spelled};
-pub(crate) use system::{disk_of, is_device, is_junction};
+use system::{as_the_disk_has_it, is_volume, refused, spelled};
+pub(crate) use system::{
+  asks_the_person, can_be_named, disk_of, drives, is_device, is_hidden, is_junction, is_on_the_network,
+  is_volume_in_a_folder, own_folders,
+};
 
 /// As a text it is for a model, and the end of a sentence that begins with the path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -74,8 +79,53 @@ pub struct Workspace {
   /// Of `added`, those that a helper in a folder of its own has asked for.
   beside: Arc<RwLock<Vec<PathBuf>>>,
   is_beside: bool,
+  made: RwLock<Vec<MadeWorktree>>,
   /// Nothing in it is in the workspace, even if it is in one of the other folders.
-  data: Option<PathBuf>,
+  data: Option<OwnData>,
+}
+
+/// One that the agent of the chat has made with `worktree_add`. It counts as a part of the workspace, but is no folder that the
+/// person trusts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeWorktree {
+  pub top: PathBuf,
+  /// The place in it of the folder that the chat works in.
+  pub folder: PathBuf,
+  pub mark: String,
+}
+
+/// What a move has left holds the same chats and sign-ins as the folder of the runner, until it is deleted.
+#[derive(Clone, Debug)]
+pub struct OwnData {
+  folder: PathBuf,
+  left: Arc<RwLock<Vec<PathBuf>>>,
+}
+
+impl OwnData {
+  pub fn new(folder: impl Into<PathBuf>, left: Vec<PathBuf>) -> Self {
+    let as_on_disk = |folder: &PathBuf| {
+      let found = as_on_disk(folder, folder);
+      // Of one whose disk is away only the spelling is known, and it can come back at any time.
+      spelled(&found.to_string_lossy(), &found).unwrap_or(found)
+    };
+    Self {
+      folder: folder.into(),
+      left: Arc::new(RwLock::new(left.iter().map(as_on_disk).collect())),
+    }
+  }
+
+  pub fn folder(&self) -> &Path {
+    &self.folder
+  }
+
+  pub fn nothing_is_left(&self) {
+    self.left.write().unwrap_or_else(PoisonError::into_inner).clear();
+  }
+
+  fn all(&self) -> Vec<PathBuf> {
+    let left = self.left.read().unwrap_or_else(PoisonError::into_inner);
+    iter::once(&self.folder).chain(&*left).cloned().collect()
+  }
 }
 
 /// There need not be anything there.
@@ -112,16 +162,20 @@ impl Place {
 }
 
 impl Workspace {
-  /// The folder `data` is never a part of a workspace, whatever is around it and whoever trusts it. There is none only
+  /// Nothing of `data` is ever a part of a workspace, whatever is around it and whoever trusts it. There is none only
   /// where no agent gets at anything.
-  pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> io::Result<Self> {
+  pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&OwnData>) -> io::Result<Self> {
     let workspace = Self {
       root: real(folder)?,
       trusted: Arc::default(),
       added: watch::Sender::default(),
       beside: Arc::default(),
       is_beside: false,
-      data: data.map(|data| as_on_disk(data, data)),
+      made: RwLock::default(),
+      data: data.map(|data| OwnData {
+        folder: as_on_disk(&data.folder, &data.folder),
+        left: data.left.clone(),
+      }),
     };
     workspace.set_trusted(trusted, &[]);
     Ok(workspace)
@@ -135,8 +189,32 @@ impl Workspace {
       added: self.added.clone(),
       beside: self.beside.clone(),
       is_beside: true,
+      made: RwLock::default(),
       data: self.data.clone(),
     })
+  }
+
+  /// One that is gone stays among them, so that nothing is put where it was. A link that lies there by now is not followed.
+  pub fn set_made(&self, made: Vec<MadeWorktree>) {
+    let as_spelled = |path: PathBuf| spelled(&path.to_string_lossy(), &self.root).unwrap_or(path);
+    let made = made.into_iter().map(|made| MadeWorktree {
+      top: as_spelled(made.top),
+      folder: as_spelled(made.folder),
+      mark: made.mark,
+    });
+    *self.made.write().unwrap_or_else(PoisonError::into_inner) = made.collect();
+  }
+
+  pub(super) fn made_around(&self, full: &Path) -> Option<MadeWorktree> {
+    let made = self.made.read().unwrap_or_else(PoisonError::into_inner);
+    // Of several that have had this folder one after the other the last one counts.
+    made.iter().rfind(|made| full.starts_with(&made.top)).cloned()
+  }
+
+  pub(super) fn as_in_the_root(&self, full: &Path) -> Option<PathBuf> {
+    let made = self.made_around(full)?;
+    let below = full.strip_prefix(&made.folder).ok()?;
+    Some(self.root.components().chain(below.components()).collect())
   }
 
   /// Of what the person has trusted since, `saved` is among the settings by now and counts only as long as it is there;
@@ -231,7 +309,7 @@ impl Workspace {
 
   /// Those that are there, as people write them.
   pub fn trusted(&self) -> Vec<PathBuf> {
-    let folders = self.folders().into_iter().skip(1);
+    let folders = self.trusted_and_root().into_iter().skip(1);
     folders.map(|folder| plain(&folder).into()).collect()
   }
 
@@ -250,22 +328,29 @@ impl Workspace {
     &self.root
   }
 
+  /// It looks at the disk, each time: by the next call something else can lie there.
+  fn made_that_hold(&self, is_it: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let made = self.made.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let held = made.into_iter().filter(|made| is_it(&made.top));
+    let still = held.filter(|made| is_still(plain(&made.top).as_ref(), &made.mark));
+    still.map(|made| made.top).collect()
+  }
+
   /// The project first.
-  fn folders(&self) -> Vec<PathBuf> {
+  fn trusted_and_root(&self) -> Vec<PathBuf> {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
     let from_the_start = iter::once(&self.root).chain(&*trusted);
     from_the_start.chain(&*self.added.borrow()).cloned().collect()
   }
 
   pub(super) fn is_data(&self, full: &Path) -> bool {
-    self.data.as_ref().is_some_and(|data| full.starts_with(data))
+    let mut all = self.data.iter().flat_map(OwnData::all);
+    all.any(|data| full.starts_with(data))
   }
 
-  pub(super) fn data_below(&self, full: &Path) -> Option<&Path> {
-    self
-      .data
-      .as_deref()
-      .filter(|data| *data != full && data.starts_with(full))
+  pub(super) fn data_below(&self, full: &Path) -> Vec<PathBuf> {
+    let all = self.data.iter().flat_map(OwnData::all);
+    all.filter(|data| data != full && data.starts_with(full)).collect()
   }
 
   /// A person can trust a folder first and the one around it later, and then the outer one counts for what is in both.
@@ -276,7 +361,9 @@ impl Workspace {
     if full.starts_with(&self.root) {
       return Some(self.root.clone());
     }
-    let holding = self.folders().into_iter().filter(|folder| full.starts_with(folder));
+    let holds = |folder: &Path| full.starts_with(folder);
+    let trusted = self.trusted_and_root().into_iter().filter(|folder| holds(folder));
+    let holding = trusted.chain(self.made_that_hold(holds));
     // They are all on the way to the same place, so the shortest holds the others.
     holding.min_by_key(|folder| folder.components().count())
   }
@@ -336,10 +423,12 @@ impl Workspace {
   }
 
   fn as_our_folders_are_spelled(&self, path: &Path) -> Option<PathBuf> {
-    let folders = self.folders();
-    folders
-      .iter()
-      .find_map(|folder| Some(folder.join(below(path, folder)?)))
+    let as_spelled = |folder: &PathBuf| Some(folder.join(below(path, folder)?));
+    let trusted = self.trusted_and_root();
+    trusted.iter().find_map(as_spelled).or_else(|| {
+      let made = self.made_that_hold(|top| below(path, top).is_some());
+      made.iter().find_map(as_spelled)
+    })
   }
 }
 
@@ -398,6 +487,63 @@ fn walked(from: PathBuf, top: &Path, parts: &Path) -> Result<PathBuf, NoPlace> {
     }
   }
   Ok(full)
+}
+
+/// [`NoPlace::OnTheNetwork`] also if a link on the way leads there, and then no server was asked. `leads_to` says where a link leads.
+pub(crate) fn on_this_computer(
+  path: &Path,
+  leads_to: &dyn Fn(&Path) -> io::Result<Option<PathBuf>>,
+) -> Result<PathBuf, NoPlace> {
+  let spelled = |path: &Path, base: &Path| {
+    let path = by_its_letter(path).ok_or(NoPlace::ABadLink)?;
+    spelled(path.to_str().ok_or(NoPlace::ABadLink)?, base)
+  };
+  let mut path = spelled(path, path)?;
+  'links: for _ in 0..=MOST_LINKS {
+    if is_on_the_network(&path) {
+      return Err(NoPlace::OnTheNetwork);
+    }
+    let mut there = top(&path);
+    let rest = path.strip_prefix(&there).unwrap_or(Path::new("")).to_owned();
+    let mut rest = rest.components();
+    while let Some(part) = rest.next() {
+      let next = there.join(part);
+      match leads_to(&next) {
+        Ok(None) => there = next,
+        Ok(Some(target)) => {
+          path = spelled(&target, &there)?;
+          path.extend(rest);
+          continue 'links;
+        }
+        // It may be a link to a server, so nothing from here on is looked at.
+        Err(_) => break,
+      }
+    }
+    return Ok(as_on_disk(&there, &path));
+  }
+  Err(NoPlace::ABadLink)
+}
+
+/// A link can name its disk as `\\?\Volume{..}\`, which is always one of this computer.
+fn by_its_letter(path: &Path) -> Option<PathBuf> {
+  let disk = top(path);
+  if !is_volume(&disk) {
+    return Some(path.into());
+  }
+  Some(as_the_disk_has_it(&disk).ok()?.join(path.strip_prefix(&disk).ok()?))
+}
+
+pub(crate) fn leads_to(path: &Path) -> io::Result<Option<PathBuf>> {
+  is_link(path)?.then(|| fs::read_link(path)).transpose()
+}
+
+/// `Ok(false)` if nothing is there, too. Nothing behind a link is looked at.
+pub(crate) fn is_link(path: &Path) -> io::Result<bool> {
+  match fs::symlink_metadata(path) {
+    Ok(found) => Ok(found.is_symlink() && !is_volume_in_a_folder(path)),
+    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+    Err(error) => Err(error),
+  }
 }
 
 /// Up to `there` the path goes through no link.

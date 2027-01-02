@@ -12,6 +12,7 @@ use simpleharness_ui::output::{Output, Printed};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::printed::Following;
+use crate::side::tasks::shown::Which;
 use crate::story::Key;
 
 /// Without it a step that comes back into view would begin as an empty box.
@@ -26,7 +27,7 @@ pub fn forget(chat: &OpenChat, key: Key) {
 pub struct PrintingProps {
   pub chat: OpenChat,
   pub key: Key,
-  pub task: u32,
+  pub task: Which,
   pub answered: AnsweredProps,
 }
 

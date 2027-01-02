@@ -13,13 +13,16 @@ use simpleharness_link::settings::Account;
 use simpleharness_ui::accounts::{AgentHeading, Keyed, first_start_card, first_start_heading};
 use simpleharness_ui::controls::{main, scroll};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::Handle;
 use simpleharness_ui::page::{note, section};
 use simpleharness_ui::theme::{NOT_NOW, Space};
 
+use crate::computers::Computers;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Agent;
 use crate::projects;
+use crate::projects::WhereToAdd;
 use crate::settings::agents::group::{NoAccount, NoAccountProps, OnPress, id_of};
 use crate::settings::agents::stands::{Broken, Stands, press};
 
@@ -72,29 +75,49 @@ impl Component for FirstStart {
 
 struct AddsProject {
   desk: Desk,
+  computers: Computers,
+  menu: Handle,
   adds: Errand,
+  add: Arc<dyn Fn(&Desk) + Send + Sync>,
 }
 
 impl Component for AddsProject {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
+    let adds = Errand::default();
     Self {
       desk: Desk::of(ctx),
-      adds: Errand::default(),
+      computers: Computers::of_window(ctx),
+      menu: Handle::new(ctx),
+      add: {
+        let adds = adds.clone();
+        Arc::new(move |desk| projects::add(desk, &adds))
+      },
+      adds,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
-    let add = {
-      let (desk, adds) = (self.desk.clone(), self.adds.clone());
-      main(&words.t("agents.first_start.add_project"))
-        .icon("plus")
-        .id("first-project")
-        .loading(self.adds.is_busy())
-        .on_click(move |_| projects::add(&desk, &adds))
+    let has_others = self.computers.others().with(|others| !others.is_empty());
+    let add = main(&words.t("agents.first_start.add_project"))
+      .icon("plus")
+      .id("first-project")
+      .loading(self.adds.is_busy());
+    let add = match has_others {
+      true => self.menu.on(add),
+      false => {
+        let (desk, add_on) = (self.desk.clone(), self.add.clone());
+        add.on_click(move |_| add_on(&desk))
+      }
     };
+    let menu = has_others.then(|| WhereToAdd {
+      id: "first-project-menu",
+      handle: self.menu.clone(),
+      adds: self.add.clone(),
+    });
+
     let refused = self.adds.refused().map(|refusal| words.told(&refusal.told));
     let mode = self.desk.known.settings().with(|settings| settings.general.mode);
     let description = match mode {
@@ -102,12 +125,13 @@ impl Component for AddsProject {
       Mode::Write => words.t("agents.first_start.note"),
       Mode::Autopilot => words.t("agents.first_start.autopilot"),
     };
-    first_start_heading(
+    let heading = first_start_heading(
       &words.t("agents.first_start.title"),
       &description,
       add,
       refused.as_deref(),
-    )
+    );
+    Column::new().width(ALL).child(heading).with_children(menu)
   }
 }
 

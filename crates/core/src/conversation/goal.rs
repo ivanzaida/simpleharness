@@ -9,6 +9,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, 
 
 use super::alone::Reason;
 use super::database::{self, json, sql};
+use super::memory::Cover;
 use super::shared::{State, since_1970};
 use super::{Answerer, Chat, ChatError};
 use crate::clock::Clock;
@@ -282,7 +283,8 @@ impl State {
       .is_some_and(|now| now.times_changed == due.times_changed)
   }
 
-  fn goal_was_checked(&mut self, checked: Checked, files_changed: bool) {
+  fn goal_was_checked(&mut self, mut checked: Checked, files_changed: bool) {
+    checked.said = self.masks.text(checked.said);
     let said = match &checked.by {
       By::Command { .. } => same::without_times(&checked.said),
       By::Model { .. } => checked.said.trim().to_lowercase(),
@@ -435,12 +437,12 @@ impl Chat {
     });
   }
 
-  pub async fn told_to_a_judge(&self) -> Result<String, ChatError> {
+  pub async fn told_to_a_judge(&self, cover: Cover) -> Result<String, ChatError> {
     self.shared.all_saved().await;
     let begun = self.shared.state().goal.kept.as_ref().map_or(0, |kept| kept.begun);
     let chat = self.id();
     let told = self.shared.store.read(move |look| {
-      let mut transcript = Transcript::default();
+      let mut transcript = Transcript::for_a_judge(cover);
       database::between(look, chat, begun.saturating_sub(1), u64::MAX, |entry| {
         transcript.add(entry)
       })?;
@@ -569,6 +571,7 @@ mod tests {
           text: text.into(),
           images: Vec::new(),
           command,
+          device: None,
         };
         chat.say(message, by()).await.unwrap();
         is_done(&chat).await;

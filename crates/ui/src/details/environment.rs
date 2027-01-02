@@ -2,16 +2,16 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::ElementRef;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_link::visible::written_out;
 
 use super::servers::helps;
-use super::{OnPress, Press};
+use super::{FIRST, OnPress, Press};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::{from_the_left, in_one_line};
-use crate::rows::{card, card_heading, row};
+use crate::rows::{card, card_heading, folding, row};
 use crate::theme::Shade;
 use crate::words;
 use crate::worktree::Branch;
@@ -25,6 +25,8 @@ pub struct OwnWorktree {
 
 #[derive(Clone)]
 pub struct Environment {
+  /// `None` on this one.
+  pub computer: Option<Arc<str>>,
   pub folder: Arc<str>,
   pub trusted: usize,
   pub branch: Option<Arc<str>>,
@@ -39,13 +41,43 @@ impl PartialEq for Environment {
   fn eq(&self, other: &Self) -> bool {
     (&self.folder, self.trusted, &self.branch) == (&other.folder, other.trusted, &other.branch)
       && (&self.worktree, &self.instructions) == (&other.worktree, &other.instructions)
+      && self.computer == other.computer
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
 
 impl From<Environment> for Element {
   fn from(card: Environment) -> Self {
-    Element::component_keyed::<EnvironmentCard>("environment", card)
+    drawn(card, None, Vec::new())
+  }
+}
+
+impl Environment {
+  /// Each of them is or holds a [`Branch`] that is beside the chat, and has a key of its own. They render with the card.
+  pub fn with_worktrees(self, shows_all: &Signal<bool>, worktrees: Vec<Element>) -> Element {
+    drawn(self, Some(shows_all.clone()), worktrees)
+  }
+}
+
+fn drawn(card: Environment, shows_all: Option<Signal<bool>>, worktrees: Vec<Element>) -> Element {
+  let shown = Shown { card, shows_all };
+  // With children it renders each time that whoever shows it does.
+  match worktrees.is_empty() {
+    true => Element::component_keyed::<EnvironmentCard>("environment", shown),
+    false => Element::component_with::<EnvironmentCard>(shown, worktrees).key("environment"),
+  }
+}
+
+#[derive(Clone)]
+struct Shown {
+  card: Environment,
+  shows_all: Option<Signal<bool>>,
+}
+
+impl PartialEq for Shown {
+  fn eq(&self, other: &Self) -> bool {
+    let id = |own: &Self| own.shows_all.as_ref().map(Signal::id);
+    self.card == other.card && id(self) == id(other)
   }
 }
 
@@ -58,7 +90,7 @@ struct EnvironmentCard {
 }
 
 impl Component for EnvironmentCard {
-  type Props = Environment;
+  type Props = Shown;
 
   fn create(_: &mut Ctx) -> Self {
     Self {
@@ -71,7 +103,14 @@ impl Component for EnvironmentCard {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let environment = ctx.props::<Environment>().clone();
+    let Shown {
+      card: environment,
+      shows_all,
+    } = ctx.props::<Shown>().clone();
+    let worktrees = shows_all.map(|shows_all| {
+      let worktrees = ctx.children().to_vec();
+      folding(ctx, "more-worktrees", &shows_all, FIRST, worktrees)
+    });
     let (words, keys) = (Words::of(ctx), Keys::of(ctx));
     let once = |id: &str, press: Press, at: &ElementRef| {
       let (on_press, at) = (environment.on_press.clone(), at.clone());
@@ -95,6 +134,8 @@ impl Component for EnvironmentCard {
       None if parent.is_empty() => folder,
       None => folder.detail(in_one_line(parent)),
     };
+    let computer = environment.computer.as_deref();
+    let computer = computer.map(|name| row(&in_one_line(name)).id("computer").symbol("monitor"));
     let trusted = (environment.trusted > 0).then(|| {
       let says = words.t_count("details.trusted_folders", environment.trusted);
       row(&says)
@@ -153,9 +194,11 @@ impl Component for EnvironmentCard {
       .on_click(once("open-browser", Press::Browser, &self.browser));
     card()
       .child(card_heading(&words.t("details.environment")))
+      .with_children(computer)
       .child(folder)
       .with_children(trusted)
       .with_children(branch)
+      .with_children(worktrees)
       .child(instructions)
       .child(browser)
   }

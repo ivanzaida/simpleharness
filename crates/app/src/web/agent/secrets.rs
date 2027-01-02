@@ -1,8 +1,10 @@
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::sync::Mutex;
 
+use serde::Serialize;
 use serde_json::Value;
 use url::{Url, form_urlencoded};
 
@@ -13,6 +15,8 @@ const SHORTEST_IN_A_TEXT: usize = 4;
 /// Behind so many letters a longer one counts as found, for texts are cut.
 const TELLING: usize = 24;
 const MOST: usize = 200;
+/// The first eight digits of a card only name who has issued it, and fewer stand in many a date or price.
+const NUMBER: RangeInclusive<usize> = 9..=19;
 const INSTEAD: &str = "***";
 
 /// It is kept for as long as the page is open, for the next page can have it in its address.
@@ -22,6 +26,14 @@ pub struct Secrets(Mutex<VecDeque<Secret>>);
 struct Secret {
   field: String,
   value: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sought {
+  /// Only its digits, for a page groups them in its own way.
+  Number(String),
+  Text(String, String),
 }
 
 impl fmt::Debug for Secrets {
@@ -59,21 +71,25 @@ impl Secrets {
       .collect()
   }
 
-  pub fn by_telling_beginning(&self) -> Vec<(String, String)> {
-    let mut values = self.in_texts();
+  pub fn sought(&self) -> Vec<Sought> {
+    let values = self.in_texts().into_iter();
+    let mut values: Vec<_> = values.map(|value| (number_of(&value), value)).collect();
     // One can be a part of another.
-    values.sort_unstable_by_key(|value| Reverse(value.len()));
-    let written = values.iter().flat_map(|value| ways_to_write(value));
-    written
-      .map(|written| (beginning(&written).to_owned(), written))
-      .collect()
+    values.sort_by_key(|(number, value)| Reverse(number.as_ref().unwrap_or(value).len()));
+    let sought = values.into_iter().flat_map(|(number, value)| {
+      let written = ways_to_write(&value).into_iter();
+      let texts = written.map(|written| Sought::Text(beginning(&written).to_owned(), written));
+      number.map(Sought::Number).into_iter().chain(texts)
+    });
+    sought.collect()
   }
 
   pub fn hide(&self, text: &str) -> String {
-    let written = self.by_telling_beginning();
-    written
-      .iter()
-      .fold(text.to_owned(), |text, (_, written)| without(&text, written))
+    let sought = self.sought();
+    sought.iter().fold(text.to_owned(), |text, sought| match sought {
+      Sought::Number(number) => without_number(&text, number),
+      Sought::Text(_, written) => without(&text, written),
+    })
   }
 
   /// For what a page says at every letter: a short beginning is hidden as well, where it stands alone.
@@ -127,6 +143,56 @@ impl Secrets {
     let behind = self.hide(&url[url::Position::BeforePath..]);
     format!("{site}{behind}")
   }
+}
+
+/// As `numberIn` of `beside.js`.
+fn behind_what_groups(text: &str) -> &str {
+  let mut left = text;
+  loop {
+    if let Some(behind) = left.strip_prefix('%') {
+      // In an address within an address `%20` is `%2520`.
+      let behind = behind.trim_start_matches("25");
+      let byte = behind.get(..2);
+      let is_byte = byte.is_some_and(|byte| byte.bytes().all(|digit| digit.is_ascii_hexdigit()));
+      left = if is_byte { &behind[2..] } else { behind };
+    } else if let Some(behind) = left.strip_prefix(|letter: char| !letter.is_alphanumeric()) {
+      left = behind;
+    } else {
+      return left;
+    }
+  }
+}
+
+fn number_of(value: &str) -> Option<String> {
+  let is_between = |letter: char| letter.is_whitespace() || matches!(letter, '-' | '.' | '\u{2010}'..='\u{2015}');
+  let digits: String = value.chars().filter(|letter| !is_between(*letter)).collect();
+  let is_number = NUMBER.contains(&digits.len()) && digits.bytes().all(|digit| digit.is_ascii_digit());
+  is_number.then_some(digits)
+}
+
+fn without_number(text: &str, number: &str) -> String {
+  let behind = |from: usize| {
+    let mut left = &text[from..];
+    for (at, digit) in number.chars().enumerate() {
+      let next = if at == 0 { left } else { behind_what_groups(left) };
+      left = next.strip_prefix(digit)?;
+    }
+    Some(text.len() - left.len())
+  };
+  let mut shown = String::with_capacity(text.len());
+  let mut done = 0;
+  for (at, _) in text.match_indices(&number[..1]) {
+    if at < done {
+      continue;
+    }
+    if let Some(end) = behind(at) {
+      shown.push_str(&text[done..at]);
+      shown.push_str(INSTEAD);
+      done = end;
+    }
+  }
+  shown.push_str(&text[done..]);
+  shown
 }
 
 fn ways_to_write(value: &str) -> Vec<String> {
@@ -220,12 +286,52 @@ mod tests {
     ] {
       assert_eq!(secrets.hide(text), shown);
     }
+    secrets.holds("2", "123456+654321");
+    assert_eq!(secrets.hide("word=123456%2B654321"), "word=***");
     let address = "http://localhost:8080/enter?who=kim&word=F%C3%A4hre+%2277%22+%26+31%21#in";
     assert_eq!(
       secrets.hide_in_address(address),
       "http://localhost:8080/enter?who=kim&word=***#in"
     );
     assert!(!format!("{secrets:?}").contains("77"));
+  }
+
+  #[test]
+  fn browser_secrets_that_are_numbers_are_hidden_however_their_digits_are_grouped() {
+    let secrets = Secrets::default();
+    // As they come from a page that groups them while they are typed.
+    for typed in ["4929", "49291", "4929 12", "4929 1234 56787", "4929 1234 5678 7301"] {
+      secrets.holds("1", typed);
+    }
+    for left in ["4929 1234 5678 730", "**** 7301"] {
+      secrets.holds("1", left);
+    }
+    secrets.holds("2", "378282246310005");
+    secrets.holds("3", "737");
+    for (text, shown) in [
+      ("Pays 4929123456787301.", "Pays ***."),
+      ("4929 1234 5678 7301, 4929-1234-5678-7301", "***, ***"),
+      ("4929\u{a0}1234\u{a0}5678\u{a0}7301", "***"),
+      ("492912 3456787301", "***"),
+      ("3782 822463 10005 or 3782-822463-10005", "*** or ***"),
+      ("card=4929+1234+5678+7301&b=4929%201234%205678%207301", "card=***&b=***"),
+      ("4929%E2%80%911234%e2%80%915678%E2%80%917301", "***"),
+      (
+        "next=%2Fpay%3Fcard%3D4929%252012345678%25207301",
+        "next=%2Fpay%3Fcard%3D***",
+      ),
+      ("4929\u{200b}1234 / 5678_7301", "***"),
+      ("ending in 7301, 737 berths", "ending in 7301, 737 berths"),
+      ("5029 1234 5678 7301", "5029 1234 5678 7301"),
+    ] {
+      assert_eq!(secrets.hide(text), shown);
+    }
+    assert_eq!(
+      secrets.hide_in_address("http://localhost/a?card=4929-1234-5678-7301&cvc=737"),
+      "http://localhost/a?card=***&cvc=***"
+    );
+    let address = "http://localhost/a?card=4929\u{2011}1234\u{2011}5678\u{2011}7301";
+    assert_eq!(secrets.hide_in_address(address), "http://localhost/a?card=***");
   }
 
   #[test]
@@ -244,6 +350,9 @@ mod tests {
     secrets.holds("3", &long);
     let cut = format!("[4 text field = \"{}...\"]", &long[..100]);
     assert_eq!(secrets.hide(&cut), "[4 text field = \"***...\"]");
+    secrets.holds("4", &"0123456789".repeat(15));
+    let cut = format!("{}...", "0123456789".repeat(10));
+    assert_eq!(secrets.hide(&cut), "***...");
     secrets.holds("3", "another one");
     assert_eq!(secrets.hide(&format!("{long} or another one")), "*** or ***");
   }

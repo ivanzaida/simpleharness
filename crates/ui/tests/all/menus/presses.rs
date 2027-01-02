@@ -50,7 +50,9 @@ impl Component for Chat {
     let chat = ChatRow {
       id: name.into(),
       name: name.to_owned(),
+      elsewhere: None,
       mark: None,
+      agent: None,
       next_message: None,
       age: String::new(),
       is_selected: false,

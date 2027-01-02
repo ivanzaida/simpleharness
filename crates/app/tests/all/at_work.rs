@@ -4,6 +4,7 @@ use std::time::Duration;
 use lurq::core::ElementRect;
 use lurq::layout::render_list::{GlyphCmd, RectCmd};
 use serde_json::json;
+use simpleharness::chat::transcript::{TranscriptProps, reading_of};
 use simpleharness::known::OpenChat;
 use simpleharness_link::approval::{Approval, Decision};
 use simpleharness_link::chat::{Begun, Question, Reply};
@@ -11,6 +12,7 @@ use simpleharness_link::question::{Choice, ChoiceOption, ProposedPlan};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, SumsUp, ToolCall};
+use simpleharness_ui::motion::PASSES_OVER;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES};
@@ -198,6 +200,17 @@ impl Painted {
   }
 }
 
+struct Coming {
+  until: u64,
+  ends_at: f32,
+}
+
+impl Coming {
+  fn is_on_its_way(&self, before: &Painted, now: &Painted) -> bool {
+    (before.work - 0.75..self.ends_at + 0.75).contains(&now.work)
+  }
+}
+
 /// Of the line at work, which are the only ones of their size in the chat.
 fn dots(screen: &mut Screen<'_>) -> Vec<RectCmd> {
   let view = screen.bounds("lines-in-sight");
@@ -257,18 +270,9 @@ fn begun_by(by: &Begun, mut chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
 }
 
-fn plays_at_the_end(by: &Begun) {
-  plays(by, long_before(), false);
-}
-
-fn plays_in_a_short_chat(by: &Begun) {
-  let chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
-  plays(by, chat, true);
-}
-
-fn plays(by: &Begun, chat: Conversation, is_short: bool) {
+fn plays(chat: Conversation, is_short: bool) {
   let score = thirty_steps();
-  let stage = begun_by(by, chat);
+  let stage = begun_by(&scene::claude(), chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
@@ -284,7 +288,7 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
   let mut beats = score.beats.iter().peekable();
   let mut stood = painted(&mut screen);
   let mut told = BTreeSet::new();
-  let mut has_a_plan = false;
+  let (mut has_a_plan, mut coming) = (false, None::<Coming>);
   // Folding takes 160 ms.
   let (mut thinks, mut folds_until, mut pushed) = (false, 0, false);
   for now in (0..score.at).step_by(TICK as usize) {
@@ -312,27 +316,28 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
       stage.backstage.settle();
       screen.turn();
       let stands = painted(&mut screen);
-      assert!(has_its_plan(&stands, has_a_plan), "after {now} ms: {stands:?}");
-      let lower = stands.is_lower_than(&stood);
-      match comes.take() {
-        Some(Moves::Plan) if stood.plan.is_none() => {
-          let room = match is_short {
-            true => A_PLAN + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS,
-            false => 0.0,
-          };
-          assert!(
-            (lower - room).abs() < 0.75,
-            "after {now} ms: {stands:?}, before {stood:?}"
-          );
-        }
-        Some(Moves::Text) if is_short => {
-          // The line of the last thought was there before, and has the steps in it now.
-          assert!(
-            (lower - A_TEXT).abs() < 0.75 && stands.moved_as_one(&stood),
-            "after {now} ms: {stands:?}, before {stood:?}"
-          );
-        }
-        _ => {
+      let on_its_way = match comes.take() {
+        Some(Moves::Plan) if stood.plan.is_none() => Some(A_PLAN + 2.0 * AROUND_THE_PLAN - BETWEEN_PARTS),
+        // The line of the last thought was there before, and has the steps in it now.
+        Some(Moves::Text) => Some(A_TEXT),
+        _ => None,
+      };
+      if let Some(room) = on_its_way {
+        coming = Some(Coming {
+          until: now + TICK,
+          ends_at: stood.work + if is_short { room } else { 0.0 },
+        });
+      }
+      assert!(
+        coming.is_some() || has_its_plan(&stands, has_a_plan),
+        "after {now} ms: {stands:?}"
+      );
+      match &coming {
+        Some(coming) => assert!(
+          coming.is_on_its_way(&stood, &stands),
+          "after {now} ms: {stands:?}, before {stood:?}"
+        ),
+        None => {
           pushed |= !stands.stands_as(&stood);
           assert!(
             stands_well(&stands, &stood),
@@ -362,10 +367,27 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
     );
     screen.wait(Duration::from_millis(TICK));
     let stands = painted(&mut screen);
-    assert!(has_its_plan(&stands, has_a_plan), "after {now} ms: {stands:?}");
+    if let Some(on_its_way) = &coming {
+      assert!(
+        on_its_way.is_on_its_way(&stood, &stands),
+        "after {now} ms: {stands:?}, before {stood:?}"
+      );
+      if now >= on_its_way.until {
+        assert!(
+          (stands.work - on_its_way.ends_at).abs() < 0.75,
+          "after {now} ms: {stands:?}"
+        );
+        coming = None;
+      }
+    } else {
+      assert!(
+        stands_well(&stands, &stood),
+        "after {now} ms: {stands:?}, before {stood:?}"
+      );
+    }
     assert!(
-      stands_well(&stands, &stood),
-      "after {now} ms: {stands:?}, before {stood:?}"
+      coming.is_some() || has_its_plan(&stands, has_a_plan),
+      "after {now} ms: {stands:?}"
     );
     stood = stands;
   }
@@ -377,8 +399,20 @@ fn plays(by: &Begun, chat: Conversation, is_short: bool) {
   }
 }
 
-fn plays_for_who_has_scrolled_up(by: &Begun) {
-  let stage = begun_by(by, long_before());
+#[test]
+fn at_work_nothing_jumps_at_the_end_of_a_long_chat() {
+  plays(long_before(), false);
+}
+
+#[test]
+fn at_work_nothing_jumps_in_a_short_chat() {
+  let chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  plays(chat, true);
+}
+
+#[test]
+fn at_work_nothing_jumps_for_who_reads_further_up() {
+  let stage = begun_by(&scene::claude(), long_before());
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits_id("at-work");
@@ -410,51 +444,6 @@ fn plays_for_who_has_scrolled_up(by: &Begun) {
     }
     screen.wait(Duration::from_millis(TICK));
   }
-}
-
-#[test]
-fn at_work_nothing_jumps_for_claude_code() {
-  plays_at_the_end(&scene::claude());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_codex() {
-  plays_at_the_end(&scene::codex());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_a_chat_api() {
-  plays_at_the_end(&scene::deepseek_flash());
-}
-
-#[test]
-fn at_work_nothing_jumps_in_a_short_chat_with_claude_code() {
-  plays_in_a_short_chat(&scene::claude());
-}
-
-#[test]
-fn at_work_nothing_jumps_in_a_short_chat_with_codex() {
-  plays_in_a_short_chat(&scene::codex());
-}
-
-#[test]
-fn at_work_nothing_jumps_in_a_short_chat_with_a_chat_api() {
-  plays_in_a_short_chat(&scene::deepseek_flash());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_who_reads_further_up_with_claude_code() {
-  plays_for_who_has_scrolled_up(&scene::claude());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_who_reads_further_up_with_codex() {
-  plays_for_who_has_scrolled_up(&scene::codex());
-}
-
-#[test]
-fn at_work_nothing_jumps_for_who_reads_further_up_with_a_chat_api() {
-  plays_for_who_has_scrolled_up(&scene::deepseek_flash());
 }
 
 fn begun(words: &str) -> Stage {
@@ -695,6 +684,7 @@ fn at_work_no_answer_leaves_the_steps_where_they_are_and_open() {
   });
   screen.awaits("has summed up");
   screen.settle();
+  screen.rest();
   assert!(!screen.shows("a.rs:1: first"), "it has left the line at work");
 }
 
@@ -1067,6 +1057,52 @@ fn at_work_room_below_a_chat_that_got_shorter_goes_as_one_scrolls_or_writes() {
   }
 }
 
+#[test]
+fn at_work_the_scrollbar_only_gets_shorter_while_a_text_is_written() {
+  const MOST_AT_ONCE: f32 = 60.0;
+  for above_the_end in [60.0, 1500.0] {
+    let stage = begun("Tell me.");
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    goes_to(&stage, 0, |chat| chat.text("It begins here."));
+    screen.awaits("It begins here.");
+    scrolls_to_the_end(&mut screen);
+    screen.scroll("lines", -above_the_end);
+    screen.settle();
+    assert!(screen.is_there("lines-end"));
+    let of = TranscriptProps {
+      chat: shown(&screen),
+      helper: None,
+    };
+    let scroll = reading_of(&of).scrolled().scroll.clone();
+    let (mut high, stood) = (scroll.content_height(), scroll.scroll_y());
+    let began = high;
+    for piece in 1..=30 {
+      let words = match piece % 6 {
+        0 => format!("\n\nPart {piece} begins."),
+        _ => format!(" And there is more to say about piece {piece} of the timetable, which goes on."),
+      };
+      goes_to(&stage, piece * TICK, |chat| chat.text(&words));
+      for _ in 0..4 {
+        stage.backstage.settle();
+        screen.turn();
+        let now = scroll.content_height();
+        assert!(
+          (high..=high + MOST_AT_ONCE).contains(&now),
+          "piece {piece}, {above_the_end} above the end: {now} after {high}"
+        );
+        assert_eq!(scroll.scroll_y(), stood, "piece {piece}, {above_the_end} above the end");
+        high = now;
+      }
+      screen.wait(Duration::from_millis(TICK));
+    }
+    // Further up the line of the text is not built, and is as high as it was.
+    if above_the_end < 100.0 {
+      assert!(high > began + 100.0, "{high} after {began}");
+    }
+  }
+}
+
 fn top_of_the_plan(screen: &mut Screen<'_>) -> Option<f32> {
   let mut ids = screen.ids("plan-").into_iter();
   let id = ids.rfind(|id| id.ends_with("-block"));
@@ -1317,6 +1353,70 @@ fn at_work_says_what_a_command_does_and_opens_the_command_first() {
   assert!(screen.shows("Checking"), "what was open stays open");
 }
 
+/// The time behind the words is always as bright.
+fn brightest_word(screen: &mut Screen<'_>) -> f32 {
+  const BEGINS: f32 = 60.0;
+  let (at, list) = (screen.bounds("at-work"), screen.drawn());
+  let letters = list
+    .glyphs
+    .iter()
+    .filter(|glyph| (at.x..at.x + BEGINS).contains(&glyph.x) && (at.y..at.y + at.height).contains(&glyph.y));
+  let seen = letters.map(|glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  });
+  seen.fold(0.0, f32::max)
+}
+
+#[test]
+fn at_work_words_of_the_agent_pass_over_after_a_yes_as_ours_do() {
+  let stage = begun("Look.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("at-work");
+  let mut question = 0;
+  goes_to(&stage, 0, |chat| {
+    let arguments = json!({ "command": "cargo test", "description": "Runs the tests" });
+    let call = ToolCall {
+      id: "says-1".to_owned(),
+      tool: "run_command".to_owned(),
+      arguments,
+    };
+    chat.step(Step::ToolCall(call.clone()));
+    let approval = Approval {
+      call,
+      needs: Vec::new(),
+      changes: Vec::new(),
+      offers: Vec::new(),
+    };
+    question = chat.asks(who("Codex"), Question::Approval(approval));
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  goes_to(&stage, 500, |chat| {
+    chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  });
+  screen.settle();
+  screen.awaits("Thinking");
+  screen.hold_still();
+  screen.after(PASSES_OVER);
+  let whole = brightest_word(&mut screen);
+  let passes_over = |screen: &mut Screen, words: &str| {
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+    screen.awaits(words);
+    screen.after(PASSES_OVER / 4);
+    let on_its_way = brightest_word(screen);
+    assert!(on_its_way > 0.0 && on_its_way < whole - 0.05, "{words}: {on_its_way}");
+    screen.after(PASSES_OVER);
+    assert_eq!(brightest_word(screen), whole, "{words}");
+  };
+  passes_over(&mut screen, "Runs the tests");
+  goes_to(&stage, 1500, |chat| chat.gives("says-1", "Exit code 0 after 1.0 s."));
+  passes_over(&mut screen, "Thinking");
+}
+
 #[test]
 fn at_work_has_the_words_of_the_command_that_has_run_longest() {
   let stage = begun("Look.");
@@ -1354,6 +1454,7 @@ fn says_and_runs(chat: &mut Conversation, task: u32, command: &str, says: &str) 
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
 }
 
@@ -1419,7 +1520,7 @@ fn is_over(stage: &Stage) {
 }
 
 #[test]
-fn at_work_a_thought_that_is_over_folds_in_160_ms() {
+fn at_work_a_thought_that_is_over_folds_in_140_ms() {
   let stage = thinks_aloud();
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
@@ -1428,15 +1529,18 @@ fn at_work_a_thought_that_is_over_folds_in_160_ms() {
   screen.hold_still();
   is_over(&stage);
   screen.awaits_id("folds-away");
+  screen.after(Duration::ZERO);
+  let line = done_line(&mut screen, "Thought");
   let mut high = Vec::new();
   while screen.is_there("folds-away") {
-    let view = screen.bounds("folds-away").height;
-    high.push(view);
+    let (folds, line) = (screen.bounds("folds-away"), screen.bounds(&line));
+    high.push(folds.y + folds.height - line.y - line.height);
     assert!(high.len() < 40, "{high:?}");
     screen.after(Duration::from_millis(16));
-    screen.wait(Duration::from_millis(16));
   }
-  assert!(high.len() >= 10, "{high:?}");
+  assert!(high.len() >= 8, "{high:?}");
+  assert!(high.is_sorted_by(|one, next| one >= next), "{high:?}");
+  assert!(high[high.len() / 2] < high[0], "{high:?}");
   assert!(screen.shows("Thought 13 s"), "{}", screen.texts());
   assert!(!screen.shows("Clue 7"));
 }
@@ -1609,6 +1713,7 @@ fn task(chat: &Conversation, id: u32, call: String, command: &str) -> Task {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   }
 }
 

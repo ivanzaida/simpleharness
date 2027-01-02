@@ -13,10 +13,11 @@ use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::file_menu::Names;
-use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, SameBox, State, add_account, agent_picker};
+use simpleharness_ui::motion::OPENS;
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::screen::{REDO, STEERS};
+use simpleharness_ui::screen::{DELETES_WORD_AFTER, DELETES_WORD_BEFORE, REDO, STEERS};
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::controls::{Paper, rgb};
@@ -35,6 +36,7 @@ type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
 #[derive(Clone)]
 struct Draft {
   text: Signal<String>,
+  taken: Signal<u64>,
   pictures: Signal<Vec<Attached>>,
   sees_none: Signal<bool>,
   state: Signal<State>,
@@ -52,6 +54,7 @@ impl Draft {
   fn new(text: &str, pictures: usize) -> Self {
     let draft = Self {
       text: Signal::new(text.to_owned()),
+      taken: Signal::new(0),
       pictures: Signal::new(Vec::new()),
       sees_none: Signal::new(false),
       state: Signal::new(State::Ready),
@@ -137,7 +140,11 @@ impl Draft {
 
   fn shown(&self, size: (u32, u32)) -> Screen {
     let (own, agent, on_press) = (self.clone(), self.agent(), self.on_press());
-    let mut screen = Screen::of(size, move |_| own.message(own.text.clone(), &agent, &on_press).into());
+    let same = SameBox::new(self.taken.clone());
+    let mut screen = Screen::of(size, move |ctx| {
+      ctx.provide(same.clone());
+      own.message(own.text.clone(), &agent, &on_press).into()
+    });
     screen.settle();
     screen
   }
@@ -998,7 +1005,7 @@ fn message_box_that_changes_a_waiting_message_says_that_it_is_not_sent_yet() {
 }
 
 #[test]
-fn message_box_is_locked_while_the_message_is_on_its_way() {
+fn message_box_only_lets_one_write_while_the_message_is_on_its_way() {
   let _alone = alone();
   let draft = Draft::new("Where does it get lost?", 2);
   let mut screen = draft.screen();
@@ -1008,11 +1015,10 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
   assert_eq!(says(&screen, "message-note"), "Preparing 2 pictures");
   assert_eq!(screen.ids("picture-"), ["picture-0", "picture-1"], "no cross is there");
-  screen.write("x");
+  screen.key("Ctrl+End");
+  screen.write(" x");
   screen.key("Enter");
   screen.key("Shift+Enter");
-  screen.key("Ctrl+A");
-  screen.key("Ctrl+X");
   screen.paste(ClipboardContent::text("More"));
   screen.paste(ClipboardContent::image(pixels()));
   screen.click("message-attach");
@@ -1020,10 +1026,16 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   screen.drop_files("message", [PathBuf::from("map.png")]);
   assert_eq!(
     (draft.taken(), draft.written()),
-    (vec![], "Where does it get lost?".to_owned())
+    (vec![], "Where does it get lost? x\nMore".to_owned())
   );
-  screen.click("message-take-back");
-  assert_eq!(draft.taken(), [Press::TakeBack]);
+  draft.works.set(true);
+  screen.settle();
+  assert!(
+    !screen.is_there("message-send"),
+    "the agent has it, and it is still in the box"
+  );
+  screen.click("message-stop");
+  assert_eq!(draft.taken(), [Press::Stop]);
 
   draft.pictures.set(Vec::new());
   screen.settle();
@@ -1647,6 +1659,36 @@ fn message_box_suggests_in_grey_and_tab_takes_it() {
 }
 
 #[test]
+fn message_box_takes_a_suggestion_with_the_right_arrow_only_from_the_end_of_the_text() {
+  for written in ["", "Commit"] {
+    let draft = suggesting(0);
+    let mut screen = draft.screen();
+    screen.click("message-text");
+    screen.write(written);
+    screen.settle();
+    for key in ["Shift+ArrowRight", "Ctrl+ArrowRight"] {
+      screen.key(key);
+      screen.settle();
+      assert_eq!(draft.written(), written, "{key}");
+    }
+    if !written.is_empty() {
+      screen.key("ArrowLeft");
+      screen.key("ArrowRight");
+      screen.settle();
+      assert_eq!(draft.written(), written, "it only leads to the end");
+      screen.key("Ctrl+A");
+      screen.key("ArrowRight");
+      screen.settle();
+      assert_eq!(draft.written(), written, "it only lets go of what is selected");
+    }
+    screen.key("ArrowRight");
+    screen.settle();
+    assert_eq!(draft.written(), SUGGESTED);
+    assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+}
+
+#[test]
 fn message_box_gives_a_suggestion_back_with_ctrl_z() {
   let draft = suggesting(0);
   let mut screen = draft.screen();
@@ -1658,6 +1700,26 @@ fn message_box_gives_a_suggestion_back_with_ctrl_z() {
   screen.settle();
   assert_eq!(draft.written(), "");
   assert!(screen.shows(SUGGESTED) && screen.is_there(TAKES));
+}
+
+#[test]
+fn message_box_deletes_words_and_gives_each_back() {
+  let draft = suggesting(0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("Skip blank lines");
+  for (key, written) in [
+    (DELETES_WORD_BEFORE, "Skip blank "),
+    (DELETES_WORD_BEFORE, "Skip "),
+    ("Ctrl+Z", "Skip blank "),
+    ("Ctrl+Home", "Skip blank "),
+    (DELETES_WORD_AFTER, "blank "),
+    (DELETES_WORD_AFTER, ""),
+  ] {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(draft.written(), written, "{key}");
+  }
 }
 
 #[test]
@@ -1772,4 +1834,103 @@ fn message_box_shows_all_of_a_long_suggestion_in_a_narrow_window() {
   assert!(screen.sticks_out_of("message").is_empty());
   screen.picture("message-suggested-narrow");
   assert!(screen.bounds("message-text").height >= 4.0 * LINE);
+}
+
+const SIX_LINES: &str = "one\ntwo\nthree\nfour\nfive\nsix";
+
+fn held_still(text: &str) -> (Draft, Screen) {
+  let draft = Draft::new(text, 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.settle();
+  screen.hold_still();
+  (draft, screen)
+}
+
+fn high(screen: &mut Screen) -> f32 {
+  screen.bounds("message").height
+}
+
+fn is_taken(draft: &Draft, screen: &mut Screen) {
+  draft.taken.update(|taken| *taken += 1);
+  draft.text.set(String::new());
+  screen.turn();
+  screen.after(Duration::ZERO);
+}
+
+#[test]
+fn message_box_gets_lower_by_and_by_once_a_message_is_sent() {
+  let _alone = alone();
+  let low = high(&mut Draft::new("", 0).screen());
+  let (draft, mut screen) = held_still(SIX_LINES);
+  let from = high(&mut screen);
+  screen.key("Enter");
+  assert_eq!(high(&mut screen), from, "until it is taken it stays");
+  is_taken(&draft, &mut screen);
+  assert_eq!(high(&mut screen), from);
+  screen.after(OPENS / 2);
+  let half = high(&mut screen);
+  assert!(half > low + 1.0 && half < from - 1.0, "{half}");
+  screen.after(OPENS / 4);
+  assert!(high(&mut screen) > low);
+  screen.after(OPENS / 4);
+  assert_eq!(high(&mut screen), low);
+
+  let (draft, mut screen) = held_still(SIX_LINES);
+  screen.key("Enter");
+  is_taken(&draft, &mut screen);
+  screen.after(OPENS / 8);
+  let part = high(&mut screen);
+  assert!(part > low + 30.0 && part < from - 1.0, "{part}");
+
+  // It is the box that grows while one types, and it does not go up before it has to.
+  screen.write("a");
+  screen.key("Shift+Enter");
+  screen.write("b");
+  let grown = high(&mut screen);
+  assert!((grown - part).abs() < 1.0, "{grown} and not {part}");
+  screen.after(OPENS);
+  let two = high(&mut screen);
+  assert!(two > low + 1.0 && two < part, "{low}, {part}, {two}");
+  screen.draws_in(Duration::from_secs(1));
+  assert_eq!(screen.draws_in(Duration::from_secs(1)), 0);
+}
+
+#[test]
+fn message_box_gets_lower_at_once_while_one_types_and_with_less_motion() {
+  let _alone = alone();
+  let low = high(&mut Draft::new("", 0).screen());
+  let (draft, mut screen) = held_still(SIX_LINES);
+  screen.key("Enter");
+  screen.write("!");
+  screen.key("Ctrl+A");
+  screen.key("Backspace");
+  assert_eq!(high(&mut screen), low, "what is typed is at once");
+  draft.text.set(SIX_LINES.to_owned());
+  screen.turn();
+  screen.key("Enter");
+  draft.text.set(String::new());
+  screen.turn();
+  screen.after(Duration::ZERO);
+  assert_eq!(high(&mut screen), low, "nobody has said that it was taken");
+
+  let (draft, mut screen) = held_still("one\ntwo");
+  screen.key("Enter");
+  is_taken(&draft, &mut screen);
+  assert_eq!(high(&mut screen), low, "it is only a line");
+
+  draft.attach(1);
+  screen.turn();
+  screen.after(Duration::from_secs(1));
+  assert!(high(&mut screen) > low + LINE);
+  draft.pictures.set(Vec::new());
+  screen.turn();
+  screen.after(Duration::ZERO);
+  assert_eq!(high(&mut screen), low, "it was not sent with that message");
+
+  let (draft, mut screen) = held_still(SIX_LINES);
+  screen.reduce_motion();
+  screen.key("Enter");
+  is_taken(&draft, &mut screen);
+  assert_eq!(high(&mut screen), low);
 }

@@ -10,6 +10,7 @@ pub mod controls;
 pub mod details;
 pub mod dialogs;
 pub mod file_menu;
+pub mod folders;
 pub mod goal;
 pub mod helper_task;
 pub mod imports;
@@ -17,6 +18,7 @@ mod mail;
 pub mod marks;
 pub mod menus;
 pub mod message_box;
+pub mod motion;
 pub mod name_value;
 pub mod pane;
 pub mod pictures;
@@ -32,6 +34,7 @@ pub mod settings_sidebar;
 pub mod sidebar;
 pub mod spacing;
 pub mod symbols;
+pub mod terminal;
 mod time_list;
 pub mod title_bar;
 pub mod typography;
@@ -48,7 +51,13 @@ use lurq::node::Element;
 pub static PAGES: [(&str, &[Page]); 8] = [
   (
     "Foundations",
-    &[colours::PAGE, typography::PAGE, spacing::PAGE, symbols::PAGE],
+    &[
+      colours::PAGE,
+      typography::PAGE,
+      spacing::PAGE,
+      symbols::PAGE,
+      motion::PAGE,
+    ],
   ),
   ("Controls", &[controls::PAGE]),
   ("Rows", &[rows::PAGE, menus::PAGE, time_list::PAGE, agent_menu::PAGE]),
@@ -56,6 +65,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
     "Settings",
     &[
       dialogs::PAGE,
+      folders::PAGE,
       settings::PAGE,
       accounts::PAGE,
       servers::PAGE,
@@ -91,6 +101,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       pane::PAGE,
       worktree::PAGE,
       browser::PAGE,
+      terminal::PAGE,
       helper_task::PAGE,
       marks::PAGE,
     ],

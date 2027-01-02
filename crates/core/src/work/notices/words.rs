@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Failure, FailureKind};
 use simpleharness_link::visible::seen;
 
 use super::Notice;
-use super::board::Subject;
+use super::board::{About, Subject};
 
 const MOST: usize = 200;
 
@@ -102,10 +102,11 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     }
   };
   Notice {
-    chat: chat.id,
+    at: chat.id.into(),
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
+    stays: about.about() == About::Needs,
   }
 }
 
@@ -182,6 +183,7 @@ fn wants(approval: &Approval) -> Told {
       close: true,
     } if text.is_empty() => told!("notice.close_input", command),
     Need::Input { command, .. } => told!("notice.type", command),
+    Need::Terminal { .. } => told!("notice.type_in_terminal"),
     Need::Search { query, .. } => told!("notice.search_web", query),
     Need::Page { url } => told!("notice.read", file = url.as_str()),
     Need::Open { url, .. } => told!("notice.open", page = url.as_str()),
@@ -195,6 +197,7 @@ fn wants(approval: &Approval) -> Told {
     Need::Message { title, .. } => told!("notice.write_to", title),
     Need::App { name, .. } => told!("notice.use", tool = name),
     Need::MouseAndKeyboard { .. } => told!("notice.use_mouse"),
+    Need::DeleteWorktree(look) => told!("notice.delete_worktree", branch = &look.worktree.branch),
   }
 }
 
@@ -243,7 +246,7 @@ mod tests {
   use jiff::civil::date;
   use jiff::tz::TimeZone;
   use serde_json::Value;
-  use simpleharness_link::approval::Mode;
+  use simpleharness_link::approval::{Mode, Typed};
   use simpleharness_link::chat::Now;
   use simpleharness_link::later::Times;
   use simpleharness_link::question::{AskedInPage, Choice, ProposedPlan, Who};
@@ -260,14 +263,18 @@ mod tests {
       title: title.into(),
       begun: 0,
       changed: 0,
+      written: 0,
       put_away: false,
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      agent_at_work: None,
+      last_agent: None,
       over_before: 0,
       still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
+      servers: Default::default(),
       missed: None,
       worktree: None,
     }
@@ -295,8 +302,9 @@ mod tests {
   }
 
   fn of(title: &str, about: &Subject) -> [String; 3] {
-    let Notice { chat, what, of, words } = notice(&listed(title), about, &settings(), &at(13));
-    assert_eq!(chat, 12);
+    let notice = notice(&listed(title), about, &settings(), &at(13));
+    assert_eq!(notice.at, 12.into());
+    let Notice { what, of, words, .. } = notice;
     [what, of, words.unwrap_or_default()]
   }
 
@@ -526,6 +534,12 @@ mod tests {
       (
         vec![input(Part::Whole("1\n".into()), true)],
         "Wants to type into python",
+      ),
+      (
+        vec![Need::Terminal {
+          typed: Part::Whole(vec![Typed::Text("dir".into()), Typed::Key("Enter".into())]),
+        }],
+        "Wants to type in the terminal",
       ),
       (
         vec![input(Part::LeftOut { bytes: 9 }, false)],

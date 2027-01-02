@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use simpleharness::address::{Started, comes_with, listens, started};
+use simpleharness::computers::Computers;
 use simpleharness::known::Connection;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::address::of_chat;
@@ -20,7 +21,7 @@ fn now(screen: &Screen) -> Place {
 fn starts(stage: &Stage, data: &Path, argument: Option<&str>) -> Option<(Door, Option<ChatId>)> {
   match stage.block_on(started(data, argument.map(OsString::from))) {
     Started::HandedOver => None,
-    Started::AsWindow { door, chat } => Some((door.expect("it has a door"), chat)),
+    Started::AsWindow { door, chat } => Some((door.expect("it has a door"), chat.map(|chat| chat.chat()))),
   }
 }
 
@@ -32,7 +33,7 @@ fn address_opens_its_chat_in_the_window_that_is_there() {
   screen.desk.places.go(Place::Settings(Page::General));
   let (door, chat) = starts(&stage, folder.path(), None).expect("nobody else is there");
   assert_eq!(chat, None);
-  let listening = stage.runtime().spawn(listens(door, screen.desk.clone()));
+  let listening = stage.runtime().spawn(listens(door, screen.desk.clone().into()));
   let _listening = AbortOnDropHandle::new(listening);
 
   assert!(starts(&stage, folder.path(), Some(&of_chat(HEIC))).is_none());
@@ -62,11 +63,12 @@ fn address_opens_its_chat_in_the_window_that_is_there() {
 fn address_that_the_system_tells_the_window_opens_its_chat() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
-  comes_with(&screen.desk, &of_chat(HEIC));
+  let computers = Computers::from(screen.desk.clone());
+  comes_with(&computers, &of_chat(HEIC));
   screen.settle();
   assert_eq!((now(&screen), stage.came_to_front()), (Place::Chat(HEIC), 1));
   for other in ["simpleharness://chat/7/../../settings", "simpleharness:settings", ""] {
-    comes_with(&screen.desk, other);
+    comes_with(&computers, other);
     screen.settle();
     assert_eq!(now(&screen), Place::Chat(HEIC), "{other}");
   }

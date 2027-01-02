@@ -634,7 +634,7 @@ fn servers_none_leave_what_is_built_in() {
     world.servers.clear();
   });
   let mut screen = on(&stage);
-  assert!(screen.shows("No servers yet.") && screen.shows("30 tools, always on"));
+  assert!(screen.shows("No servers yet.") && screen.shows("34 tools, always on"));
   for (group, tool) in [
     ("Don’t ask", "read_file"),
     ("Ask in Workspace read", "apply_patch"),
@@ -662,10 +662,10 @@ fn servers_built_in_tools_go_by_the_programs_switch() {
     world.servers.clear();
   });
   let mut screen = on(&stage);
-  assert!(screen.shows("30 tools, always on") && !screen.shows("computer"));
+  assert!(screen.shows("34 tools, always on") && !screen.shows("computer"));
   stage.change(|world| world.settings.general.programs = true);
   screen.settle();
-  assert!(screen.shows("31 tools, always on") && screen.shows("computer"));
+  assert!(screen.shows("35 tools, always on") && screen.shows("computer"));
 }
 
 #[test]

@@ -14,10 +14,9 @@ use lurq::ui::{Button, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::tip;
-use crate::explained::scrolls;
+use crate::explained::{Explained, Holder, scrolls};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
-use crate::mail::Received;
 use crate::pane::joined;
 use crate::signals::set;
 use crate::step::{Frame, Opens, can_hold_a_card, cut, marks, whole_if_one_is_cut, whole_under_the_pointer};
@@ -50,7 +49,6 @@ pub enum Happened {
     commits: usize,
     not_committed: usize,
   },
-  Wrote(Arc<str>),
   IsFree,
   Released,
 }
@@ -72,15 +70,23 @@ pub enum Became {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Subject {
   Command(Arc<str>),
+  Said(Explained),
   Helper { name: Arc<str>, agent: Arc<str> },
-  Chat(Arc<str>),
   File(Arc<str>),
 }
 
 impl Subject {
   fn name(&self) -> &str {
     match self {
-      Self::Command(name) | Self::Helper { name, .. } | Self::Chat(name) | Self::File(name) => name,
+      Self::Command(name) | Self::Helper { name, .. } | Self::File(name) => name,
+      Self::Said(explained) => &explained.says,
+    }
+  }
+
+  fn in_one_line(&self) -> String {
+    match self {
+      Self::Said(explained) => explained.says_in_one_line(),
+      _ => written_out(&joined(self.name())).into_owned(),
     }
   }
 
@@ -88,15 +94,22 @@ impl Subject {
     matches!(self, Self::Command(_))
   }
 
+  fn is_of_a_command(&self) -> bool {
+    matches!(self, Self::Command(_) | Self::Said(_))
+  }
+
   fn drawn_as(&self) -> Type {
-    if self.is_code() { Type::Code } else { Type::Label }
+    match self {
+      Self::Command(_) => Type::Code,
+      Self::Said(_) => Type::Name,
+      Self::Helper { .. } | Self::File(_) => Type::Label,
+    }
   }
 
   fn symbol(&self) -> &'static str {
     match self {
-      Self::Command(_) => "square-terminal",
+      Self::Command(_) | Self::Said(_) => "square-terminal",
       Self::Helper { agent, .. } => agent_symbol(agent),
-      Self::Chat(_) => "messages-square",
       Self::File(_) => "lock-open",
     }
   }
@@ -104,8 +117,8 @@ impl Subject {
   fn part(&self) -> &'static str {
     match self {
       Self::Command(_) => "command",
+      Self::Said(_) => "says",
       Self::Helper { .. } => "helper",
-      Self::Chat(_) => "chat",
       Self::File(_) => "file",
     }
   }
@@ -196,24 +209,13 @@ impl Component for Line {
     let woken = ctx.props::<Woken>().clone();
     let words = Words::of(ctx);
     let mut happened = Said::of(&words, &woken.happened);
-    let (room, name) = (self.width.get(), written_out(&joined(woken.of.name())).into_owned());
+    let (room, name) = (self.width.get(), woken.of.in_one_line());
     let (app, name) = (ctx.app_ref(), wide(ctx.app_ref(), &name, woken.of.drawn_as()));
     let needs = AROUND_TEXTS + name + happened.wide(app);
     if room > 0.0 && needs > room {
       happened.cut_what_was_printed(app, room - AROUND_TEXTS - name.min(READABLE));
     }
-    let on_press = woken.on_press.clone();
-    let line = match &woken.happened {
-      Happened::Wrote(says) => Received {
-        id: &woken.id,
-        symbol: woken.of.symbol(),
-        from: woken.of.name(),
-        says,
-        on_open: (woken.opens != Opens::Nothing).then(|| Arc::new(move || on_press(Press::Opens)) as _),
-      }
-      .drawn(ctx),
-      _ => line(ctx, &woken, &happened),
-    };
+    let line = line(ctx, &woken, &happened);
     let whole = Column::new()
       .width(ALL)
       .overflow_visible()
@@ -222,24 +224,12 @@ impl Component for Line {
     let Some(untold) = &woken.untold else {
       return whole.child(line);
     };
-    let (says, why) = said_of(&words, untold);
-    let button = button(ctx, &words, &woken, untold);
-    let is_a_line = !matches!(woken.happened, Happened::Wrote(_));
-    let has_room = is_a_line && why.is_none() && needs + Space::Lg.px() + wide_of_note(ctx, &says, &button.0) <= room;
+    let on_press = woken.on_press.clone();
+    let note = Note::of(ctx, &woken.id, untold, Arc::new(move || on_press(Press::Tells)));
+    let has_room = note.why.is_none() && needs + Space::Lg.px() + note.wide(ctx) <= room;
     let is_beside = has_room && matches!(untold.why, Why::NotTold { .. });
-    let row = match is_beside {
-      true => Row::new(),
-      false => Row::new().width(ALL).wrap(),
-    };
-    let note = row
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .describe("a11y_role", "status")
-      .child(note(&says, Shade::Soft))
-      .with_children(why.map(|why| note(&why, Shade::Attention)))
-      .child(button.1);
+    let note = note.drawn(is_beside);
     match untold.why {
-      Why::NotTold { .. } if !is_a_line => whole.spacing(Space::Sm).child(line).child(note),
       _ if is_beside => whole.child(
         Row::new()
           .overflow_visible()
@@ -298,7 +288,6 @@ impl Said {
         commits,
         not_committed,
       } => return Self::of_helper(words, how, *commits, *not_committed),
-      Happened::Wrote(_) => (Vec::new(), Shade::Soft, Vec::new()),
       Happened::IsFree => (words.t_parts("woken.file.is_free"), Shade::Soft, Vec::new()),
       Happened::Released => (words.t_parts("woken.file.released"), Shade::Soft, Vec::new()),
     };
@@ -412,32 +401,33 @@ impl Said {
 }
 
 fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
-  let (name, is_code) = (woken.of.name(), woken.of.is_code());
-  let shown = written_out(&joined(name)).into_owned();
+  let (shown, is_of_a_command) = (woken.of.in_one_line(), woken.of.is_of_a_command());
   let is_open = matches!(
     woken.opens,
     Opens::Below { is_open: true } | Opens::Pane { is_open: true }
   );
   let symbol = icon(woken.of.symbol()).size(IconSize::Sm);
-  let symbol = if is_open || !is_code {
+  let symbol = if is_open || !is_of_a_command {
     symbol.color(Shade::Text)
   } else {
     symbol
   };
   let name_id = format!("{}-{}", woken.id, woken.of.part());
   let text = cut(Text::new(&shown).variant(woken.of.drawn_as()).nowrap());
-  let text = if is_code { text } else { text.color(Shade::Text) };
-  let named = whole_under_the_pointer(ctx, &name_id, name, is_code, text, |text, scrolls| {
-    let named = Row::new()
-      .flex_shrink(1.0)
-      .shrink_limit(ShrinkLimit::ContentOr(LEAST))
-      .child(text);
-    can_hold_a_card(&name_id, &shown, named, scrolls)
-  });
+  let text = if is_of_a_command { text } else { text.color(Shade::Text) };
+  let named = match &woken.of {
+    Subject::Said(explained) => {
+      let shown = shown.as_str().into();
+      explained.mount(ctx, &name_id, Holder::Woke { shown }, text)
+    }
+    of => whole_under_the_pointer(ctx, &name_id, of.name(), of.is_code(), text, |text, scrolls| {
+      can_hold_a_card(&name_id, &shown, holder().child(text), scrolls)
+    }),
+  };
   let note = happened.drawn(ctx, &format!("{}-note", woken.id));
   let inside = [symbol.into(), named, note]
     .into_iter()
-    .chain(marks(woken.opens, false, is_open));
+    .chain(marks(woken.opens, false, is_open, true));
   let inside = inside.collect();
   let on_press = woken.on_press.clone();
   let frame = Frame {
@@ -451,6 +441,10 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
   frame.around(ctx, inside)
 }
 
+pub(crate) fn holder() -> Row {
+  Row::new().flex_shrink(1.0).shrink_limit(ShrinkLimit::ContentOr(LEAST))
+}
+
 fn said_of(words: &Words, untold: &Untold) -> (Arc<str>, Option<Arc<str>>) {
   let agent = [("agent", written_out(&untold.agent))];
   match &untold.why {
@@ -462,7 +456,53 @@ fn said_of(words: &Words, untold: &Untold) -> (Arc<str>, Option<Arc<str>>) {
   }
 }
 
-fn button(ctx: &mut Ctx, words: &Words, woken: &Woken, untold: &Untold) -> (Arc<str>, Element) {
+pub(crate) struct Note {
+  says: Arc<str>,
+  why: Option<Arc<str>>,
+  label: Arc<str>,
+  button: Element,
+}
+
+impl Note {
+  pub fn of(ctx: &mut Ctx, id: &str, untold: &Untold, on_tell: Arc<dyn Fn() + Send + Sync>) -> Self {
+    let words = Words::of(ctx);
+    let (says, why) = said_of(&words, untold);
+    let (label, button) = button(ctx, &words, id, untold, on_tell);
+    Self {
+      says,
+      why,
+      label,
+      button,
+    }
+  }
+
+  fn wide(&self, ctx: &Ctx) -> f32 {
+    let wide = |text: &str, of: Type| wide(ctx.app_ref(), text, of);
+    wide(&self.says, Type::Label) + Space::Sm.px() + wide(&self.label, Type::Name) + 2.0 * Space::Sm.px()
+  }
+
+  pub fn drawn(self, is_beside: bool) -> Row {
+    let row = match is_beside {
+      true => Row::new(),
+      false => Row::new().width(ALL).wrap(),
+    };
+    row
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .describe("a11y_role", "status")
+      .child(note(&self.says, Shade::Soft))
+      .with_children(self.why.map(|why| note(&why, Shade::Attention)))
+      .child(self.button)
+  }
+}
+
+fn button(
+  ctx: &mut Ctx,
+  words: &Words,
+  id: &str,
+  untold: &Untold,
+  on_tell: Arc<dyn Fn() + Send + Sync>,
+) -> (Arc<str>, Element) {
   let label = match &untold.why {
     Why::NotTold {
       other_account: Some(account),
@@ -471,8 +511,7 @@ fn button(ctx: &mut Ctx, words: &Words, woken: &Woken, untold: &Untold) -> (Arc<
     Why::NotTold { .. } => words.t("woken.tell_now"),
     Why::WentOnAlone { .. } => words.t("woken.go_on"),
   };
-  let id = format!("{}-tell", woken.id);
-  let on_press = woken.on_press.clone();
+  let id = format!("{id}-tell");
   let button = Button::new(&label)
     .variant(ButtonVariant::Ghost)
     .size(ButtonSize::Sm)
@@ -480,7 +519,7 @@ fn button(ctx: &mut Ctx, words: &Words, woken: &Woken, untold: &Untold) -> (Arc<
     .ref_element(untold.button.clone())
     .loading(untold.tells == Tells::Already)
     .disabled(untold.tells == Tells::NotNow)
-    .on_click(Keys::of(ctx).presses().once(&id, move || on_press(Press::Tells)));
+    .on_click(Keys::of(ctx).presses().once(&id, move || on_tell()));
   let button = match untold.why {
     Why::NotTold { .. } => button.tooltip_when_cut(true),
     Why::WentOnAlone { times } => {
@@ -500,9 +539,4 @@ fn note(says: &str, shade: Shade) -> Text {
 
 pub(crate) fn wide(app: &App, text: &str, of: Type) -> f32 {
   app.measure_text(text, &of.style()).width
-}
-
-fn wide_of_note(ctx: &Ctx, says: &str, label: &str) -> f32 {
-  let wide = |text: &str, of: Type| wide(ctx.app_ref(), text, of);
-  wide(says, Type::Label) + Space::Sm.px() + wide(label, Type::Name) + 2.0 * Space::Sm.px()
 }

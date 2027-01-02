@@ -15,7 +15,7 @@ use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
-use simpleharness_link::mail::{Mail, OfFile, SuggestedChat};
+use simpleharness_link::mail::{Mail, NotRead, OfFile, SuggestedChat};
 use simpleharness_link::memory::Memory;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
@@ -33,6 +33,7 @@ use simpleharness_ui::waiting::Holds;
 use simpleharness_ui::words::ByClock;
 
 use crate::place::Pane;
+use crate::side::tasks::shown::Which;
 
 #[derive(Default)]
 pub struct Story(lines::SoFar);
@@ -50,9 +51,18 @@ impl Story {
     self.0.tasks(tasks);
   }
 
+  pub fn is_not_read_there(&mut self, all: Vec<NotRead>) -> bool {
+    self.0.is_not_read_there(all)
+  }
+
   /// A runner that is lost tells of no end. What still went on then has broken off at that time, until there is `None`.
   pub fn breaks_off(&mut self, at: Option<u64>) {
     self.0.breaks_off(at);
+  }
+
+  /// What went on may still do so, but nobody here hears of it: it is shown as it was at that time.
+  pub fn is_out_of_reach(&mut self, at: u64) {
+    self.0.is_out_of_reach(at);
   }
 
   pub fn last(&self) -> u64 {
@@ -65,6 +75,21 @@ impl Story {
   }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lost {
+  BrokeOff { at: u64 },
+  OutOfReach { at: u64 },
+}
+
+impl Lost {
+  fn last_seen(self, state: State) -> State {
+    match (self, state) {
+      (Self::OutOfReach { at }, State::Running { since }) => State::LastSeen { since, at },
+      (_, state) => state,
+    }
+  }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
   pub work: Option<Arc<AtWork>>,
@@ -72,6 +97,8 @@ pub struct Told {
   pub held: Option<Holds>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
+  pub decided: Option<Arc<Decided>>,
+  pub turn: Option<Turn>,
   pub helpers: Arc<[Arc<Helper>]>,
   /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
@@ -223,6 +250,7 @@ pub enum Says {
     is_meanwhile: bool,
     was_planned: bool,
     command: Option<Command>,
+    device: Option<Arc<str>>,
   },
   OwnMessage(OwnMessage),
   Script(Arc<Run>),
@@ -243,6 +271,7 @@ pub enum Says {
   Text(String),
   Thought(Thinking),
   Step(Step),
+  Wrote(Wrote),
   Plan(Plan),
   Answers(Answers),
   ProposedPlan(ProposedPlan),
@@ -280,6 +309,7 @@ pub enum Showed {
   Pictures(Arc<[Picture]>),
   Notice { title: String, text: String },
   Sent(String),
+  Reason(told::Told),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -330,7 +360,6 @@ pub struct Did {
 pub enum Word {
   Plain(String),
   Code(String),
-  Command(Explained),
   Said(Explained),
   Link { name: String, opens: Pane },
   Chat { chat: ChatId, title: Option<String> },
@@ -374,12 +403,7 @@ pub enum Outcome {
   OnlyReads,
   WaitsForPlace,
   HasQuestion,
-  NotReadYet,
-  StoppedUnread,
-  FailedUnread,
-  NotDelivered,
   HeldByAnother,
-  WentOnAlone,
   NotNow,
   Times(usize),
   StepsFailed(usize),
@@ -397,7 +421,8 @@ pub enum Outcome {
 pub enum Opens {
   Nothing,
   Output {
-    task: u32,
+    /// `None` if the runner does not know it any more.
+    task: Option<Which>,
     /// For when the runner has the output no longer.
     answer: Option<Arc<ToolAnswer>>,
     command: Option<Arc<str>>,
@@ -427,7 +452,7 @@ pub enum Opens {
   Pane(Pane),
   Written(Arc<str>),
   Reason(Arc<str>),
-  Message(Message),
+  Brief(Arc<str>),
 }
 impl Opens {
   pub fn is_below(&self) -> bool {
@@ -436,10 +461,24 @@ impl Opens {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Message {
+pub struct Wrote {
+  pub to: Word,
   pub text: Arc<str>,
-  pub unread: Option<Unread>,
+  pub fate: Option<Fate>,
   pub waits: Option<Waits>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fate {
+  NotReadYet,
+  Denied,
+  Stopped,
+  BrokeOff,
+  StoppedUnread,
+  FailedUnread,
+  StoppedUnanswered,
+  WentOnAlone,
+  NotDelivered { why: Unread, after_stop: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -451,8 +490,7 @@ pub enum Unread {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waits {
   pub did: Did,
-  /// In milliseconds since 1970.
-  pub since: u64,
+  pub state: State,
   pub opens: Option<Pane>,
 }
 
@@ -541,11 +579,17 @@ pub enum CompactsEnd {
   Failed(Failure),
   Stopped,
   Interrupted,
+  /// It still went on when its computer was last reached.
+  LastSeen {
+    at: u64,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Woken {
   pub by: Arc<[WokenBy]>,
+  /// `None` also where whichever agent works is told, as of a file.
+  pub waits_for: Option<Arc<str>>,
   pub untold: Option<Untold>,
 }
 
@@ -584,6 +628,9 @@ pub struct OfTask {
   /// Another runner counts its tasks from 1 again, so only both together say which one it is.
   pub begun: u64,
   pub command: Arc<str>,
+  pub said: Option<Explained>,
+  pub call: Arc<str>,
+  pub helper: Option<u32>,
   pub happened: Happened,
   /// Not all of it: what its agent had read already is missing.
   pub printed: Arc<str>,
@@ -614,6 +661,32 @@ pub struct Asked {
   pub number: u64,
   pub who: Who,
   pub question: Question,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Turn {
+  pub number: u64,
+  pub is_over: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Decided {
+  pub asked: Arc<Asked>,
+  pub edit: Edit,
+}
+
+impl PartialEq for Decided {
+  fn eq(&self, other: &Self) -> bool {
+    // Whole files are in it, and it is compared with each word that comes.
+    self.edit == other.edit && (Arc::ptr_eq(&self.asked, &other.asked) || self.asked == other.asked)
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+  Allowed,
+  Applied,
+  NotApplied,
 }
 
 impl Asked {
@@ -654,6 +727,10 @@ pub enum HelperIsAt {
   Agent,
   Work {
     since: u64,
+  },
+  /// It still worked when its computer was last reached.
+  LastSeen {
+    after: u64,
   },
   End {
     how: Ended,

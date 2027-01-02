@@ -3,11 +3,12 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Memo;
+use lurq::core::{Memo, Ref};
 use lurq::node::Element;
 use lurq::node::padding::Padding;
 use simpleharness_link::chat::Now;
 use simpleharness_link::goal::Goal;
+use simpleharness_ui::motion::Appears;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::to_the_end;
@@ -36,6 +37,9 @@ impl PartialEq for ToTheEndProps {
 pub struct ToTheEnd {
   works: Memo<Option<Arc<str>>>,
   has_new_answer: Memo<bool>,
+  appears: Appears,
+  /// At the end all is seen, and the mark would be gone before the button is.
+  shown_last: Ref<(Option<Arc<str>>, bool)>,
 }
 
 impl Component for ToTheEnd {
@@ -48,6 +52,7 @@ impl Component for ToTheEnd {
       ctx.memo(move || who_works(&known, &of))
     };
     let answered = ctx.memo(move || last_answered_turn(&of.lines()));
+    let appears = Appears::of(ctx, reading.is_away().get_untracked());
     ctx.on_effect({
       let (answered, reading) = (answered.clone(), reading.clone());
       move || {
@@ -58,6 +63,8 @@ impl Component for ToTheEnd {
       }
     });
     Self {
+      appears,
+      shown_last: Ref::new((None, false)),
       works,
       has_new_answer: ctx.memo(move || {
         let (answered, seen) = (answered.get(), reading.last_seen_answer().get());
@@ -70,18 +77,25 @@ impl Component for ToTheEnd {
     let ToTheEndProps {
       id, reading, on_press, ..
     } = ctx.props::<ToTheEndProps>().clone();
-    if !reading.is_away().get() {
+    let is_away = reading.is_away().get();
+    let Some(seen) = self.appears.seen(ctx, is_away) else {
       return Column::new();
+    };
+    if is_away {
+      self.shown_last.set((self.works.get(), self.has_new_answer.get()));
     }
+    let (works, has_new_answer) = self.shown_last.get();
     // Its shadow reaches further than it does.
     Column::new()
       .overflow_visible()
+      .opacity(seen)
+      .inert(!is_away)
       .on_wheel(reading.hears_wheel())
       .padding(Padding::new().bottom(Space::Md.px() + reading.covered_below().get()))
       .child(to_the_end::ToTheEnd {
         id,
-        works: self.works.get(),
-        has_new_answer: self.has_new_answer.get(),
+        works,
+        has_new_answer,
         on_press,
       })
   }

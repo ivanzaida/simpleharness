@@ -2,8 +2,9 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
 
-use lurq::core::Effect;
-use simpleharness::place::{Dialog, Dialogs, NamedAt, OpenPane, Opened, Page, Pane, Place, Places, Renaming, Side};
+use lurq::core::{Effect, ElementRef};
+use serde_json::json;
+use simpleharness::place::{Dialog, Dialogs, NamedAt, Opened, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
 use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, LINKS, NOTES_SITE, PARSER, PHOTO_SORTER};
@@ -86,6 +87,44 @@ fn place_of_what_is_gone_leaves_no_step_that_leads_nowhere() {
 }
 
 #[test]
+fn place_after_a_chat_that_is_gone_is_a_chat_and_no_page_of_the_settings() {
+  let gone = |place: &Place| *place == Place::Chat(2);
+  let goes_through_the_settings = |places: &Places| {
+    for page in [Page::General, Page::Agents] {
+      places.go(Place::Settings(page));
+    }
+  };
+  for (visits, before) in [(&[1, 3][..], Place::Chat(3)), (&[], new())] {
+    let places = places(visits);
+    goes_through_the_settings(&places);
+    places.go(Place::Chat(2));
+    places.forget(gone);
+    assert_eq!(now(&places), before);
+    assert_eq!(places.leads().get_untracked().back, !visits.is_empty());
+  }
+
+  let only_settings = Places::new(Place::Settings(Page::General));
+  only_settings.go(Place::Chat(2));
+  only_settings.forget(gone);
+  assert_eq!(now(&only_settings), new());
+
+  let elsewhere = places(&[1, 2]);
+  goes_through_the_settings(&elsewhere);
+  elsewhere.forget(gone);
+  assert_eq!(now(&elsewhere), Place::Settings(Page::Agents), "the chat was not shown");
+  elsewhere.back();
+  elsewhere.back();
+  assert_eq!(now(&elsewhere), Place::Chat(1));
+
+  let project = || Place::Settings(Page::Project(PHOTO_SORTER.to_owned()));
+  let of_settings = places(&[1]);
+  of_settings.go(Place::Settings(Page::Agents));
+  of_settings.go(project());
+  of_settings.forget(|place| *place == project());
+  assert_eq!(now(&of_settings), Place::Settings(Page::Agents));
+}
+
+#[test]
 fn place_of_a_new_chat_becomes_that_of_the_chat() {
   let places = places(&[1]);
   places.go(new());
@@ -151,106 +190,158 @@ fn place_of_a_new_chat_is_in_the_project_one_was_in() {
 }
 
 fn panes(side: &Side) -> Vec<Pane> {
-  let panes = side.panes().get_untracked();
-  panes.iter().map(|open| open.pane.clone()).collect()
+  side.opened().get_untracked().tabs.to_vec()
+}
+
+fn front(side: &Side) -> Option<Pane> {
+  side.opened().get_untracked().shown().cloned()
+}
+
+fn file(path: &str) -> Pane {
+  Pane::File { path: path.to_owned() }
 }
 
 const CHANGES: Pane = Pane::Changes { file: None };
 const HELPERS: Pane = Pane::Helpers { helper: None };
-const TASKS: Pane = Pane::Tasks { task: None };
+const TASKS: Pane = Pane::TASKS;
 
 #[test]
-fn place_of_a_pane_is_taken_by_the_next() {
+fn place_of_what_is_opened_is_a_tab() {
   let side = Side::default();
-  side.open(CHANGES);
-  side.open(HELPERS);
-  assert_eq!(panes(&side), [HELPERS]);
+  let (csv, readme) = (file("src/import/csv.rs"), file("README.md"));
+  for pane in [CHANGES, HELPERS, csv.clone(), readme.clone()] {
+    side.open(pane.clone());
+    assert_eq!(front(&side), Some(pane));
+  }
+  assert_eq!(panes(&side), [CHANGES, HELPERS, csv.clone(), readme.clone()]);
 
-  side.open(Pane::Helpers { helper: Some(1) });
-  assert_eq!(panes(&side), [Pane::Helpers { helper: Some(1) }]);
-  assert!(side.is_open(&HELPERS));
-
-  side.close(&HELPERS);
-  assert!(panes(&side).is_empty());
-}
-
-#[test]
-fn place_of_a_pinned_pane_is_its_own() {
-  let side = Side::default();
-  side.open(CHANGES);
-  side.pin(&CHANGES, true);
-  side.open(HELPERS);
-  assert_eq!(panes(&side), [CHANGES, HELPERS]);
-  side.open(TASKS);
-  assert_eq!(panes(&side), [CHANGES, TASKS]);
-  let pinned = OpenPane {
-    pane: CHANGES,
-    pinned: true,
-  };
-  assert_eq!(side.pinned(), [pinned]);
-
-  side.pin(&TASKS, true);
-  side.open(HELPERS);
-  assert_eq!(panes(&side), [CHANGES, HELPERS]);
-}
-
-#[test]
-fn place_of_a_proposed_change_is_given_back() {
-  let side = Side::default();
-  side.open(CHANGES);
-  let proposed = Pane::Proposed { question: 7 };
-  side.open(proposed.clone());
-  assert_eq!(panes(&side), std::slice::from_ref(&proposed));
-  side.pin(&proposed, true);
-  assert!(side.pinned().is_empty(), "it goes with its question");
-  side.close(&proposed);
-  assert_eq!(panes(&side), [CHANGES]);
-}
-
-#[test]
-fn place_of_a_proposed_change_belongs_to_the_next_pane() {
-  let proposed = Pane::Proposed { question: 7 };
-  let file = Pane::File {
-    path: "src/import/csv.rs".to_owned(),
-  };
-  let side = Side::default();
-  side.open(CHANGES);
-  side.open(proposed.clone());
-  side.open(file.clone());
-  assert_eq!(panes(&side), std::slice::from_ref(&file));
-  side.close(&proposed);
-  assert_eq!(panes(&side), [file]);
-
-  side.open(CHANGES);
-  side.open(proposed.clone());
-  side.open(CHANGES);
-  assert_eq!(panes(&side), [CHANGES]);
-}
-
-#[test]
-fn place_of_what_is_pinned_is_kept_below_a_proposed_change() {
-  let proposed = Pane::Proposed { question: 7 };
-  let side = Side::default();
-  side.open(CHANGES);
-  side.pin(&CHANGES, true);
-  side.open(HELPERS);
-  side.pin(&HELPERS, true);
-  side.open(proposed.clone());
-  assert_eq!(panes(&side), [CHANGES, proposed.clone()]);
-  assert_eq!(side.pinned().len(), 2, "both are there after the next start");
-
-  let one = Pane::Changes {
-    file: Some("src/import/csv.rs".to_owned()),
-  };
+  let one = Pane::Helpers { helper: Some(1) };
   side.open(one.clone());
-  assert_eq!(panes(&side), [one.clone(), proposed.clone()]);
-  assert!(side.is_open(&CHANGES) && side.shows(&one) && !side.shows(&CHANGES));
+  assert_eq!(panes(&side), [CHANGES, one.clone(), csv.clone(), readme.clone()]);
+  assert!(side.is_open(&HELPERS) && side.shows(&one) && !side.shows(&HELPERS));
+  assert!(!side.is_open(&CHANGES), "it is behind");
+  side.open(csv.clone());
+  assert_eq!(panes(&side), [CHANGES, one, csv.clone(), readme]);
+  assert_eq!(front(&side), Some(csv));
+}
+
+#[test]
+fn place_of_a_task_is_read_as_an_older_version_has_kept_it() {
+  let read = |kept| serde_json::from_value::<Pane>(kept).unwrap();
+  assert_eq!(read(json!({"Tasks": {"task": 3}})), Pane::of_task(3, None));
+  assert_eq!(read(json!({"Tasks": {"task": null}})), TASKS);
+  let pane = Pane::of_task(3, Some(40));
+  assert_eq!(read(serde_json::to_value(&pane).unwrap()), pane);
+}
+
+#[test]
+fn place_in_front_goes_to_the_tab_from_before() {
+  let side = Side::default();
+  for pane in [CHANGES, HELPERS, TASKS, Pane::Browser, HELPERS] {
+    side.open(pane);
+  }
+  side.close(&TASKS);
+  assert_eq!(front(&side), Some(HELPERS), "what is behind goes unnoticed");
+  side.close(&HELPERS);
+  assert_eq!(front(&side), Some(Pane::Browser));
+  side.close(&Pane::Browser);
+  assert_eq!(front(&side), Some(CHANGES));
   side.close(&CHANGES);
-  assert_eq!(panes(&side), [HELPERS, proposed.clone()]);
-  side.pin(&HELPERS, false);
-  assert_eq!(panes(&side), std::slice::from_ref(&proposed));
-  side.close(&proposed);
-  assert_eq!(panes(&side), [HELPERS]);
+  assert!(panes(&side).is_empty() && !side.opened().get_untracked().is_open);
+}
+
+#[test]
+fn place_that_is_put_away_comes_back_as_it_was() {
+  let side = Side::default();
+  for pane in [CHANGES, HELPERS, TASKS, HELPERS] {
+    side.open(pane);
+  }
+  side.enlarge(true);
+  let before = side.opened().get_untracked();
+  side.put_away();
+  assert_eq!(front(&side), None);
+  assert!(!side.is_open(&HELPERS) && !side.large().get_untracked());
+  assert_eq!(panes(&side), [CHANGES, HELPERS, TASKS]);
+  side.bring_back();
+  assert_eq!(side.opened().get_untracked(), before);
+  assert!(side.large().get_untracked());
+
+  side.put_away();
+  side.open(CHANGES);
+  assert_eq!(front(&side), Some(CHANGES));
+  assert_eq!(panes(&side).len(), 3, "the others are still there");
+  assert!(!side.large().get_untracked(), "another one was asked for");
+}
+
+#[test]
+fn place_that_one_was_led_into_and_left_is_behind_as_before() {
+  let from = ElementRef::new();
+  let leaves = |side: &Side| side.leaves(&side.led().get_untracked().unwrap());
+  let side = Side::default();
+  for pane in [CHANGES, HELPERS, TASKS] {
+    side.open(pane);
+  }
+  side.lead_into(HELPERS, &from);
+  assert_eq!(front(&side), Some(HELPERS));
+  leaves(&side);
+  assert_eq!(front(&side), Some(TASKS));
+  side.close(&TASKS);
+  assert_eq!(front(&side), Some(HELPERS));
+
+  let proposed = Pane::Proposed { question: 7 };
+  let side = Side::default();
+  for pane in [CHANGES, proposed.clone(), TASKS] {
+    side.open(pane);
+  }
+  side.lead_into(proposed.clone(), &from);
+  leaves(&side);
+  side.close(&TASKS);
+  assert_eq!(front(&side), Some(proposed));
+
+  let side = Side::default();
+  for pane in [CHANGES, HELPERS, TASKS] {
+    side.open(pane);
+  }
+  side.put_away();
+  side.lead_into(HELPERS, &from);
+  leaves(&side);
+  assert_eq!(front(&side), None);
+  side.bring_back();
+  assert_eq!(front(&side), Some(TASKS));
+}
+
+#[test]
+fn place_can_be_open_without_a_tab() {
+  let side = Side::default();
+  side.bring_back();
+  let opened = side.opened().get_untracked();
+  assert!(opened.is_open && opened.tabs.is_empty() && opened.front().is_none());
+  side.put_away();
+  assert!(!side.opened().get_untracked().is_open);
+}
+
+#[test]
+fn place_of_a_proposed_change_is_a_tab_that_is_not_kept() {
+  let side = Side::default();
+  let (first, next) = (Pane::Proposed { question: 7 }, Pane::Proposed { question: 9 });
+  side.open(CHANGES);
+  side.open(first.clone());
+  assert_eq!(panes(&side), [CHANGES, first]);
+  let kept = |side: &Side| serde_json::to_string(&side.kept().get_untracked().of_new_chats).unwrap();
+  assert!(kept(&side).contains("Changes") && !kept(&side).contains("Proposed"));
+  side.open(next.clone());
+  assert_eq!(panes(&side), [CHANGES, next.clone()]);
+  side.close(&next);
+  assert_eq!(front(&side), Some(CHANGES));
+
+  side.open(next.clone());
+  side.open(HELPERS);
+  assert_eq!(front(&side), Some(HELPERS));
+  side.close(&HELPERS);
+  assert_eq!(front(&side), Some(next.clone()));
+  side.close(&CHANGES);
+  side.close(&next);
+  assert!(!side.opened().get_untracked().is_open);
 }
 
 #[test]
@@ -264,75 +355,14 @@ fn place_of_a_pane_is_large_until_the_last_one_is_closed() {
   side.open(HELPERS);
   assert!(is_large());
   side.close(&HELPERS);
+  assert!(is_large(), "another one is still open");
+  side.close(&CHANGES);
   assert!(!is_large());
   side.open(TASKS);
   assert!(!is_large());
   side.enlarge(true);
   side.enlarge(false);
   assert!(!is_large());
-}
-
-#[test]
-fn place_of_a_pinned_file_is_in_its_project() {
-  let stage = Stage::drawn();
-  let desk = stage.desk();
-  let side = desk.side.clone();
-  let file = |path: &str| Pane::File { path: path.to_owned() };
-  let (csv, readme) = (file("src/import/csv.rs"), file("README.md"));
-  let new_in = |project: &str| Place::NewChat {
-    project: Some(project.to_owned()),
-  };
-  let shown_in = |place: Place| {
-    desk.places.go(place);
-    panes(&side)
-  };
-
-  assert_eq!(shown_in(Place::Chat(CSV)), []);
-  side.open(csv.clone());
-  side.pin(&csv, true);
-  side.open(HELPERS);
-  assert_eq!(shown_in(Place::Chat(PARSER)), std::slice::from_ref(&csv));
-  assert_eq!(shown_in(new_in(FERRY_TIMES)), std::slice::from_ref(&csv));
-  assert_eq!(shown_in(new_in(PHOTO_SORTER)), [], "the same page, in another project");
-  assert_eq!(shown_in(Place::Chat(HEIC)), []);
-  side.open(readme.clone());
-  side.pin(&readme, true);
-  side.open(CHANGES);
-  side.pin(&CHANGES, true);
-  assert_eq!(shown_in(Place::Chat(PARSER)), [CHANGES, csv.clone()]);
-  assert_eq!(shown_in(Place::Settings(Page::General)), [CHANGES, csv.clone()]);
-  assert_eq!(shown_in(Place::Chat(HEIC)), [CHANGES, readme.clone()]);
-  assert_eq!(side.pinned().len(), 1, "after the next start no file is open");
-
-  desk.places.go(Place::Chat(CSV));
-  assert_eq!(panes(&side), [CHANGES, csv.clone()]);
-  side.pin(&csv, false);
-  assert_eq!(shown_in(Place::Chat(PARSER)), [CHANGES], "it is no longer pinned");
-  assert_eq!(shown_in(Place::Chat(CSV)), [CHANGES, csv]);
-  assert_eq!(shown_in(new_in(PHOTO_SORTER)), [CHANGES, readme]);
-}
-
-#[test]
-fn place_of_a_pinned_file_waits_until_there_is_room() {
-  let stage = Stage::drawn();
-  let desk = stage.desk();
-  let side = desk.side.clone();
-  let csv = Pane::File {
-    path: "src/import/csv.rs".to_owned(),
-  };
-  desk.places.go(Place::Chat(CSV));
-  side.open(csv.clone());
-  side.pin(&csv, true);
-  desk.places.go(Place::Chat(HEIC));
-  for pane in [CHANGES, HELPERS] {
-    side.open(pane.clone());
-    side.pin(&pane, true);
-  }
-  desk.places.go(Place::Chat(CSV));
-  assert_eq!(panes(&side), [CHANGES, HELPERS]);
-  side.close(&CHANGES);
-  desk.places.go(Place::Chat(PARSER));
-  assert_eq!(panes(&side), [HELPERS, csv]);
 }
 
 #[test]
@@ -400,28 +430,59 @@ fn place_is_changed_by_several_at_once() {
 }
 
 #[test]
-fn place_of_the_panes_is_that_of_each_chat() {
+fn place_of_the_tabs_is_that_of_each_chat() {
   let stage = Stage::drawn();
   let desk = stage.desk();
+  let side = desk.side.clone();
   stage.until("the chats are there", || desk.known.has_begun().get_untracked());
+  let csv = file("src/import/csv.rs");
   desk.places.go(Place::Chat(CSV));
-  desk.side.open(CHANGES);
-  desk.side.pin(&CHANGES, true);
-  desk.side.open(Pane::File {
-    path: "src/import/csv.rs".to_owned(),
-  });
+  side.open(CHANGES);
+  side.open(csv.clone());
+  side.open(CHANGES);
 
   desk.places.go(Place::Chat(PARSER));
-  assert_eq!(panes(&desk.side), [CHANGES], "what is pinned is there in every chat");
-  desk.side.pin(&CHANGES, false);
-  desk.side.close(&CHANGES);
+  assert!(panes(&side).is_empty() && !side.opened().get_untracked().is_open);
+  side.open(HELPERS);
+  side.put_away();
 
   desk.places.go(Place::Settings(Page::General));
   desk.places.go(Place::Chat(CSV));
-  let file = Pane::File {
-    path: "src/import/csv.rs".to_owned(),
-  };
-  assert_eq!(panes(&desk.side), [file]);
+  assert_eq!(
+    (panes(&side), front(&side)),
+    (vec![CHANGES, csv.clone()], Some(CHANGES))
+  );
+  side.close(&CHANGES);
+  assert_eq!(front(&side), Some(csv));
+
+  desk.places.go(Place::Chat(PARSER));
+  assert_eq!(
+    (panes(&side), front(&side)),
+    (vec![HELPERS], None),
+    "it is put away here"
+  );
+}
+
+#[test]
+fn place_of_the_tabs_of_a_new_chat_goes_on_with_the_chat() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let side = desk.side.clone();
+  desk.new_chat();
+  side.open(Pane::Browser);
+  let new = desk.known.shown().get_untracked();
+  new.draft.text.set("Mend the last row".to_owned());
+  new.send();
+  stage.until("the chat has a number", || new.number.get_untracked().is_some());
+  stage.settle();
+  assert_eq!(front(&side), Some(Pane::Browser));
+  let number = new.number.get_untracked().unwrap();
+  assert!(side.kept().get_untracked().of_chats.contains_key(&number));
+
+  desk.new_chat();
+  assert!(panes(&side).is_empty(), "the next one is another");
+  desk.places.go(Place::Chat(number));
+  assert_eq!(front(&side), Some(Pane::Browser));
 }
 
 #[test]
@@ -498,8 +559,27 @@ fn place_of_a_chat_that_is_deleted_is_left() {
   stage.until("the chats are there", || desk.known.has_begun().get_untracked());
   desk.places.go(Place::Chat(HEIC));
   desk.places.go(Place::Chat(CSV));
+  desk.side.open(file("src/import/csv.rs"));
   stage.change(|world| world.chats.retain(|chat| chat.listed.id != CSV));
   stage.until("the person is where they were before", || {
     now(&desk.places) == Place::Chat(HEIC)
   });
+  stage.settle();
+  let has_tabs = |chat| desk.side.kept().get_untracked().of_chats.contains_key(&chat);
+  assert!(!has_tabs(CSV), "what its tabs hold goes with it");
+
+  desk.side.open(file("src/main.rs"));
+  desk.places.go(Place::Settings(Page::General));
+  stage.settle();
+  assert!(has_tabs(HEIC));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != HEIC));
+  stage.until("it is gone", || {
+    let chats = desk.known.chats().get_untracked();
+    chats.iter().all(|shown| shown.chat.id != HEIC)
+  });
+  stage.settle();
+  assert!(!has_tabs(HEIC), "also behind the settings");
+  desk.places.go(Place::Chat(PARSER));
+  stage.settle();
+  assert!(!has_tabs(HEIC), "and with the next chat they do not come back");
 }

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/link", "crates/core", "crates/ui", "crates/handbook", "crates/app"]
+members = ["crates/sealed", "crates/link", "crates/devices", "crates/core", "crates/relay", "crates/ui", "crates/handbook", "crates/app", "crates/ios"]
+exclude = ["trial"]
 
 [workspace.package]
 version = "0.9.0"
@@ -11,15 +12,22 @@ publish = false
 # Every dependency is named here once, with all its features: the crates then agree on them, and it is built once.
 [workspace.dependencies]
 simpleharness-core = { path = "crates/core" }
+simpleharness-devices = { path = "crates/devices" }
 simpleharness-link = { path = "crates/link" }
+simpleharness-sealed = { path = "crates/sealed" }
 simpleharness-ui = { path = "crates/ui" }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+alacritty_terminal = { version = "0.26.0", default-features = false }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 base64 = "0.23.1"
 # As lurq has it.
 block2 = "0.6.2"
+# As clatter has it.
+chacha20poly1305 = "0.10.1"
+# Its version is fixed, for nobody has audited it: another one is read before it is taken.
+clatter = { version = "=2.3.0", default-features = false, features = ["alloc", "getrandom", "use-25519", "use-chacha20poly1305", "use-rust-crypto-ml-kem", "use-sha"] }
 # As shipmap-sdk has it. Only tests sign something.
 ed25519-dalek = "2"
-futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "sink", "std"] }
 getrandom = "0.4.4"
 globset = "0.4.22"
 grep-matcher = "0.1.9"
@@ -31,9 +39,9 @@ image = { version = "0.25.10", default-features = false, features = ["gif", "jpe
 imara-diff = { version = "0.2.0", default-features = false }
 jiff = "1.1.1"
 libc = "0.2.192"
-lurq = { version = "0.90.0", features = ["markdown", "tokio"] }
+lurq = { version = "0.93.0", features = ["markdown", "tokio"] }
 # Always the version of lurq. For Windows, and for macOS from 14.4 on.
-lurq_browser = "0.90.0"
+lurq_browser = "0.93.0"
 # As lurq has it.
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"
@@ -43,6 +51,8 @@ objc2-foundation = "0.3.2"
 objc2-screen-capture-kit = "0.3.2"
 objc2-security = "0.3.2"
 objc2-web-kit = "0.3.2"
+# The one that Cure53 has audited. On crates.io the name `cpace` is another program.
+pake-cpace = { git = "https://github.com/1Password/cpace", rev = "7e2e42c7d359969f4356292c2bd2cf3ff6eeeecc" }
 pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
 # As lurq has it, so that both read a reply alike and it is built once.
@@ -51,6 +61,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["charset",
 rmcp = { version = "3.16.0", features = ["auth", "client", "server", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 rquickjs = { version = "0.15.0", features = ["loader"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
+# As reqwest has it.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 # As reqwest has it.
 security-framework = "3.7.0"
 # As shipmap-sdk has it.
@@ -68,9 +80,13 @@ tempfile = "3.27"
 thiserror = "2"
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
+# As axum has it.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
+webpki-roots = "1"
+zeroize = "1.9"
 # As lurq and wgpu have it. All that is COM or WinRT, which windows-sys has not.
 windows = { version = "0.62.2", features = [
   "ApplicationModel_Core",
