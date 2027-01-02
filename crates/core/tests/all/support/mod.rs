@@ -17,6 +17,7 @@ pub mod repository;
 pub mod searchers;
 #[cfg(windows)]
 pub mod share;
+pub mod shell;
 pub mod shipmap;
 pub mod windows;
 pub mod work;

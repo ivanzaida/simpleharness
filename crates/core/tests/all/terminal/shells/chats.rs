@@ -26,6 +26,7 @@ use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 use crate::support::repository::{commit, git};
 use crate::terminal::played::shell;
+use crate::terminal::played::system::CODE_OF_KILLED;
 use crate::terminal::{SIZE, lines};
 
 struct Set {
@@ -600,10 +601,16 @@ fn terminal_task_ends_with_its_program_and_has_all_of_its_output() {
     assert!(stopped.contains("Ask them to stop it"), "{stopped}");
 
     stage.kill(started(stage, 1).await);
-    // A Mac tells the code of a program only to its starter.
-    let ended_with = i32::from(cfg!(windows));
     set
-      .until_tasks(|tasks| matches!(tasks[0].state, TaskState::Ended { code, .. } if code == ended_with))
+      .until_tasks(|tasks| {
+        matches!(
+          tasks[0].state,
+          TaskState::Ended {
+            code: CODE_OF_KILLED,
+            ..
+          }
+        )
+      })
       .await;
     stage.ended(started(stage, 0).await).await;
     let output = set.output(task, "nothing of this").await;
@@ -836,7 +843,10 @@ fn terminal_in_the_background_is_told_only_if_each_secret_in_it_can_be_hidden() 
     // It stands in the command line, which was taken down before anybody called it a secret.
     set.has_secret("OTHER", "terminal_helper_that_plays").await;
     set.turn(3).await;
-    let listed = &set.answers()[5].text;
+    // What the window shows is masked once more on its way there, and what the model gets is not.
+    let asked = set.model.asked();
+    let messages = asked.last().unwrap().body["messages"].as_array().unwrap().iter();
+    let listed = messages.rev().find(|message| message["role"] == "tool").unwrap()["content"].to_string();
     assert!(
       listed.contains("[hidden]") && !listed.contains("helper_that_plays"),
       "{listed}"

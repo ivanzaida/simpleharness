@@ -220,9 +220,10 @@ There `is_possible` says no by now, and the runner tells the window. All of this
 | The tests with a shell in the runner, which are left out in one place | `crates/core/tests/all/terminal.rs` |
 | The same in the whole app | `crates/app/tests/all/whole.rs` |
 
-Where the two systems differ in these tests, `cfg!(windows)` stands beside what is typed or awaited: the shell of the person is taken for
-zsh with its own prompt, `^C` is written before what follows it, and a program that was killed gives a task the code 0. The one test with a
-program that cannot be ended is for Windows alone.
+Both suites type into a shell that is only played, `crates/core/tests/all/support/shell.rs`, with the same words and the same prompt on
+every system. In the whole app the runner that practises plays it, once a test has asked for that. What the systems do in their own way is
+in `windows.rs` and `mac.rs` of `crates/core/tests/all/terminal/played/`: also the two lines for the one test that starts the real shell of
+the person, which on a Mac can be zsh, bash or sh and not fish. The one test with a program that cannot be ended is for Windows alone.
 
 What is opened with `open` belongs to the system from the beginning, has no terminal and lives on by itself. A daemon that has called
 `setsid` has none either. A program that has a window and was started by its file stays in the terminal there, unlike on Windows, and ends

@@ -12,20 +12,9 @@ use tokio::time::sleep;
 use super::{PAUSE, started};
 use crate::runner::screen::soon;
 use crate::runner::stage::Stage;
+use crate::terminal::played::system::{LOOPS, NAMES_WHAT_IS_BROKEN, SAYS_ITS_FOLDER};
 use crate::terminal::played::{PROMPT, shell};
 use crate::terminal::{SIZE, lines};
-
-/// For the shell of the person, and both without a program of their own.
-const SAYS_ITS_FOLDER: &str = if cfg!(windows) {
-  "\"in $(Split-Path -Leaf $PWD)\"\r"
-} else {
-  "echo \"in ${PWD##*/}\"\r"
-};
-const LOOPS: &str = if cfg!(windows) {
-  "while ($true) { 'loops' }\r"
-} else {
-  "while true; do echo loops; done\r"
-};
 
 struct Set {
   live: Arc<Live>,
@@ -230,7 +219,7 @@ async fn terminal_starts_nothing_in_a_folder_that_is_gone() {
   assert!(matches!(gone, Err(StartError::FolderGone)));
   let broken = folder.path().join("broken.exe");
   std::fs::write(&broken, "no program").unwrap();
-  for (program, names_it_twice) in [(folder.path().join("nobody"), false), (broken, cfg!(windows))] {
+  for (program, names_it_twice) in [(folder.path().join("nobody"), false), (broken, NAMES_WHAT_IS_BROKEN)] {
     let says = format!("Nobody cannot be started from {}: ", program.display());
     let nobody = Shell {
       program,
@@ -283,11 +272,11 @@ async fn terminal_starts_the_shell_of_the_person_in_its_folder() {
   let folder = folder.path().join("fer[r]y 'times'");
   std::fs::create_dir(&folder).unwrap();
   let live = live(None, &folder).await.unwrap();
-  live.types(Input::Typed(SAYS_ITS_FOLDER.into()));
+  live.types(Input::Typed(format!("{SAYS_ITS_FOLDER}\r")));
   until(&live, |all| all.iter().any(|line| line == "in fer[r]y 'times'")).await;
   soon(live.runs().wait_for(|runs| *runs == Runs::Nothing)).await.unwrap();
   // No program of its own, so nobody can know of it.
-  live.types(Input::Typed(LOOPS.into()));
+  live.types(Input::Typed(format!("{LOOPS}\r")));
   until(&live, |all| all.iter().filter(|line| *line == "loops").count() > 5).await;
   assert_eq!(live.looks().await, Runs::Nothing);
   live.ends().await.map_err(|left| left.len()).unwrap();
