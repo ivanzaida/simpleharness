@@ -3,6 +3,10 @@ use std::process::{Child, Command, Stdio};
 use simpleharness_core::terminal::Shell;
 
 use crate::runner::stage::hold_on_to_the_test;
+#[cfg_attr(
+  not(windows),
+  expect(unused_imports, reason = "no terminal starts a shell on a Mac yet")
+)]
 pub use crate::support::shell::PROMPT;
 use crate::support::shell::{plays, plays_shell};
 
