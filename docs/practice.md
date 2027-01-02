@@ -33,6 +33,9 @@ For the import of MCP servers put made-up files into `target/practice/data/pract
 programs: `.claude.json`, `.codex/config.toml` and `.dsh/profiles/<name>/cordis.yml`. The window comes with the next `run`, but only as
 long as it was never shown there; the page MCP servers reads them each time it opens.
 
+The terminal has the shell of the person. With a file `target/practice/data/practice/played-shell` it is one that is only played, from the
+next `run` on, as the tests have it: `run hears` starts a program in it that repeats each line until `end`.
+
 The first word of a message says what the agent does, in every chat and with every account:
 
 | Word | What there is to see |

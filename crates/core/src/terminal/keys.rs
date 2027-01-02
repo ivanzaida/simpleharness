@@ -165,7 +165,6 @@ impl Strokes {
     shown
   }
 
-  /// One for each letter and each key.
   pub(super) fn codes(&self, arrows_of_program: bool) -> Vec<String> {
     let code = |key: Key| key.code(arrows_of_program);
     let text = self.text.chars();

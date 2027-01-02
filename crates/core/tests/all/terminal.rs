@@ -1,6 +1,6 @@
 pub mod played;
 mod screen;
-/// It names no system. For a Mac it is switched on here once `src/terminal/mac.rs` starts a shell.
+/// For a Mac it is switched on here once `src/terminal/mac.rs` starts a shell.
 #[cfg(windows)]
 mod shells;
 

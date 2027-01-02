@@ -247,6 +247,7 @@
     "no_output": "What runs in the terminal cannot go to the background, for there is no place to keep what it prints: {{why}}.",
     "not_ended": "Not everything in the terminal has ended. These programs are still running: {{programs}}.",
     "not_ended_unknown": "Not everything in the terminal has ended, and which programs are still running is not known.",
+    "not_ended_and_others": "Not everything in the terminal has ended. These programs are still running: {{programs}}, and others that are not known.",
     "not_ended_partly_unknown": "Not everything in the terminal has ended. These programs are still running: {{programs}}. What is still running is not known in these background tasks: {{tasks}}.",
     "not_ended_in_tasks": "Not everything has ended in these background tasks: {{tasks}}. Which programs are still running is not known."
   },

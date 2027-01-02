@@ -115,9 +115,13 @@ the programs in it notice nothing.
   program has drawn on the second screen, as `vim` does, is not in it. If a line above the cursor is written anew after it was told, it
   comes a second time, as it was in the end.
 - If something runs in the terminal when a task comes back, the two change places. Else the terminal ends and the task takes its place.
-- Agents find it in `list_tasks` and can read it, and neither type into it nor stop it. It wakes nobody, holds up no goal, and
+- From the moment it goes there no key of an agent gets in, not even one that waited already. The one key that is on its way cannot be
+  called back. What an agent typed before that stays dropped when the task comes back.
+- Agents find it in `list_tasks` and can read it, and neither type into it nor stop it. While a secret of the person cannot be read, its
+  output is not told, and the list names neither its command nor its folder. It wakes nobody, holds up no goal, and
   is not named in the memory of a chat that is summed up.
-- Stopping everything in a chat ends its tasks and leaves its terminal. No terminal outlives the window here, though the runner may
+- Stopping everything in a chat ends its tasks and leaves its terminal. If a program in a task does not end, the window that closes is told
+  which one and stays. No terminal outlives the window here, though the runner may
   stay for what is planned. So a window that closes asks the runner what runs, `SayWhatRuns`, for what it was told can be old. If nothing
   does, it ends the shells. Otherwise it asks the person: "Stop everything and close" ends all terminals, and "Close and keep working" makes
   a task of what runs in each. The window closes only once the runner has said of every terminal that it has ended or moved. Otherwise it
@@ -211,7 +215,15 @@ There `is_possible` says no by now, and the runner tells the window. All of this
 | `end`: `SIGKILL` to each of them until none is left, and only then the last handle closes | `Family::end` in the same file |
 | The end with a crash of the runner | the watcher in the same file ends groups. Each job of a shell is a group of its own, so it has to go by the terminal |
 | `end_left`, with the beginning of a process | |
-| The one place that leaves out the tests with a shell | `crates/core/tests/all/terminal.rs` |
+| `is_possible`, which says yes from then on | |
+| `Ending::wait` with `waitpid`, and `Held::code`, which is `None` there: the system tells it only to the starter | |
+| The tests with a shell in the runner, which are left out in one place | `crates/core/tests/all/terminal.rs` |
+| The same in the whole app | `crates/app/tests/all/whole.rs` |
+
+Both suites type into a shell that is only played, `crates/core/tests/all/support/shell.rs`, with the same words and the same prompt on
+every system. In the whole app the runner that practises plays it, once a test has asked for that. What the systems do in their own way is
+in `windows.rs` and `mac.rs` of `crates/core/tests/all/terminal/played/`: also the two lines for the one test that starts the real shell of
+the person, which on a Mac can be zsh, bash or sh and not fish. The one test with a program that cannot be ended is for Windows alone.
 
 What is opened with `open` belongs to the system from the beginning, has no terminal and lives on by itself. A daemon that has called
 `setsid` has none either. A program that has a window and was started by its file stays in the terminal there, unlike on Windows, and ends

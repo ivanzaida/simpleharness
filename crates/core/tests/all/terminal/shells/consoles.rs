@@ -12,6 +12,7 @@ use tokio::time::sleep;
 use super::{PAUSE, started};
 use crate::runner::screen::soon;
 use crate::runner::stage::Stage;
+use crate::terminal::played::system::{LOOPS, NAMES_WHAT_IS_BROKEN, SAYS_ITS_FOLDER};
 use crate::terminal::played::{PROMPT, shell};
 use crate::terminal::{SIZE, lines};
 
@@ -112,7 +113,10 @@ async fn terminal_prints_takes_keys_and_is_interrupted() {
   set.says("waits is here").await;
   set.runs(one_that("waits")).await;
   set.types("\u{3}");
-  set.says("waits ended badly").await;
+  // A Mac writes `^C` in front of it.
+  set
+    .until(|all| all.iter().any(|line| line.ends_with("waits ended badly")))
+    .await;
   set.runs(|runs| *runs == Runs::Nothing).await;
   set.types("say still here\r");
   set.says("still here").await;
@@ -215,7 +219,7 @@ async fn terminal_starts_nothing_in_a_folder_that_is_gone() {
   assert!(matches!(gone, Err(StartError::FolderGone)));
   let broken = folder.path().join("broken.exe");
   std::fs::write(&broken, "no program").unwrap();
-  for (program, names_it_twice) in [(folder.path().join("nobody"), false), (broken, true)] {
+  for (program, names_it_twice) in [(folder.path().join("nobody"), false), (broken, NAMES_WHAT_IS_BROKEN)] {
     let says = format!("Nobody cannot be started from {}: ", program.display());
     let nobody = Shell {
       program,
@@ -268,11 +272,11 @@ async fn terminal_starts_the_shell_of_the_person_in_its_folder() {
   let folder = folder.path().join("fer[r]y 'times'");
   std::fs::create_dir(&folder).unwrap();
   let live = live(None, &folder).await.unwrap();
-  live.types(Input::Typed("\"in $(Split-Path -Leaf $PWD)\"\r".into()));
+  live.types(Input::Typed(format!("{SAYS_ITS_FOLDER}\r")));
   until(&live, |all| all.iter().any(|line| line == "in fer[r]y 'times'")).await;
   soon(live.runs().wait_for(|runs| *runs == Runs::Nothing)).await.unwrap();
   // No program of its own, so nobody can know of it.
-  live.types(Input::Typed("while ($true) { 'loops' }\r".into()));
+  live.types(Input::Typed(format!("{LOOPS}\r")));
   until(&live, |all| all.iter().filter(|line| *line == "loops").count() > 5).await;
   assert_eq!(live.looks().await, Runs::Nothing);
   live.ends().await.map_err(|left| left.len()).unwrap();

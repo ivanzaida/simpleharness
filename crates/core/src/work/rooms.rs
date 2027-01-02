@@ -29,6 +29,7 @@ use crate::hidden::Hidden;
 use crate::mcp::Servers;
 use crate::mcp::servers::Hold;
 use crate::secrets::{Covers, Secrets};
+use crate::tasks::NotEnded;
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -654,18 +655,20 @@ impl Rooms {
 
   /// For good, and not only what the agents do: with the terminals of the person.
   pub async fn end_all(&self) {
-    self.stop_all().await;
+    // What does not end is in the log by then.
+    let _ = self.stop_all().await;
     self.terminals.ends_all().await;
   }
 
-  pub async fn stop_all(&self) {
+  /// Refused if a program of a terminal does not end, and everything else has stopped by then.
+  pub async fn stop_all(&self) -> Result<(), Refusal> {
     let places = self.places();
-    join_all(
-      places
-        .iter()
-        .map(async |place| drop(place.stop(What::Everything).await)),
-    )
-    .await;
+    let stop = async |place: &Arc<Place>| {
+      let _nobody = place.stop(What::Everything).await;
+      place.room()?.tasks().terminals_not_ended()
+    };
+    let left: Vec<_> = join_all(places.iter().map(stop)).await.into_iter().flatten().collect();
+    NotEnded::told_of_all(&left).map_or(Ok(()), |told| Err(refused(told)))
   }
 
   fn place(&self, chat: ChatId) -> Arc<Place> {

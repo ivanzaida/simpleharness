@@ -20,6 +20,7 @@ use self::output::Output;
 pub(crate) use self::output::cut;
 pub(crate) use self::terminal::clean;
 use self::wake::{Listener, Pace, Wake, Waker};
+use crate::conversation::Cover;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
 use crate::secrets::Covers;
@@ -447,6 +448,11 @@ impl Tasks {
     Ok(told)
   }
 
+  /// What was printed or typed in a terminal can hold any secret, also one that could not be read by then.
+  pub(crate) async fn cover(&self) -> Result<Cover, String> {
+    self.0.covers.cover().await
+  }
+
   pub(crate) async fn read_for_script(&self, id: u32) -> io::Result<String> {
     let output = self.known().entries.get(&id).map(|entry| entry.output.clone());
     match output {
@@ -504,6 +510,22 @@ impl NotEnded {
       }
     }
     (all != Self::default()).then_some(all)
+  }
+
+  /// The numbers of tasks are told only if all are of one chat, for each chat counts its own.
+  pub fn told_of_all(chats: &[Self]) -> Option<Told> {
+    if let [one] = chats {
+      return Some(one.told());
+    }
+    let programs: Vec<_> = chats.iter().flat_map(|chat| &chat.programs).cloned().collect();
+    let programs = programs.join(", ");
+    let are_all_known = chats.iter().all(|chat| chat.tasks_of_unknown.is_empty());
+    match (programs.is_empty(), are_all_known) {
+      (true, true) => None,
+      (true, false) => Some(told!("terminal.not_ended_unknown")),
+      (false, true) => Some(told!("terminal.not_ended", programs)),
+      (false, false) => Some(told!("terminal.not_ended_and_others", programs)),
+    }
   }
 
   pub fn told(&self) -> Told {
@@ -748,6 +770,31 @@ mod tests {
       assert!(told.ends_with(said), "{told}");
     }
     assert_eq!(NotEnded::of(std::iter::empty()), None);
+
+    let chat = |names: &str| NotEnded::of([(1, names.to_owned())].into_iter()).unwrap();
+    for (chats, said) in [
+      (vec![], None),
+      (
+        vec![chat("")],
+        Some("in these background tasks: 1. Which programs are still running is not known."),
+      ),
+      (
+        vec![chat("a.exe (7)"), chat("b.exe (8)")],
+        Some("still running: a.exe (7), b.exe (8)."),
+      ),
+      (
+        vec![chat(""), chat("b.exe (8)")],
+        Some("still running: b.exe (8), and others that are not known."),
+      ),
+      (
+        vec![chat(""), chat("")],
+        Some("which programs are still running is not known."),
+      ),
+    ] {
+      let told = NotEnded::told_of_all(&chats).map(|told| told.whole().sentence);
+      assert_eq!(told.is_some(), said.is_some(), "{told:?}");
+      assert!(told.is_none_or(|told| told.ends_with(said.unwrap())), "{said:?}");
+    }
   }
 
   #[tokio::test]

@@ -130,6 +130,11 @@ impl Computer {
     fs::rename(own.join("clock.new"), own.join("clock")).unwrap();
   }
 
+  /// Of every runner from now on, and its words are in `tests/all/support/shell.rs` of the core.
+  pub fn plays_the_shell(&self) {
+    fs::write(self.data().join("practice").join("played-shell"), "").unwrap();
+  }
+
   /// Another one can only be started once what this gives is dropped.
   pub fn kills_the_runner(&self) -> impl Drop + use<> {
     let running = self.door.runtime.block_on(self.door.running.clone().lock_owned());

@@ -18,6 +18,7 @@ mod stops;
 #[cfg(windows)]
 mod storage;
 mod suggesting;
+/// For a Mac it is switched on here once its runner starts a shell.
 #[cfg(windows)]
 mod terminal;
 mod usage;
