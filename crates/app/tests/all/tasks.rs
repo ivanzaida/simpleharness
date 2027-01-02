@@ -144,8 +144,8 @@ fn tasks_tell_one_from_another_that_had_its_number() {
   let third = of_agent_or_over(1, 30);
   assert_eq!(
     tab.shows(&[third], READ),
-    Row(third.which),
-    "the runner knows only this one"
+    Output(next.which),
+    "nobody has chosen the new one"
   );
 
   let other = of_agent_or_over(2, 15);
