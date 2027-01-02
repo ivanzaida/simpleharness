@@ -246,7 +246,7 @@ impl Trail {
     has_to_leave
   }
 
-  /// After a chat its last chat or new chat. Only a page of the settings that is gone itself leads to another one of them.
+  /// Only a page of the settings that is gone itself leads to another one of them.
   fn last_before(&mut self, left: &Place) -> Option<Stop> {
     let stays_in_settings = matches!(left, Place::Settings(_));
     while let Some(before) = self.back.pop() {

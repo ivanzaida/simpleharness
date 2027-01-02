@@ -571,7 +571,9 @@ fn helping_in_a_worktree_is_said_only_until_that_is_removed() {
     world.tree(12).worktree.stage = Made::Made;
     world.tree(12).stand = Stand::There(contents("winter", 2, 2, &[]));
   });
-  screen.until("it is there again", |screen| says_worktree(screen, WINTER) == Some(true));
+  screen.until("it is there again", |screen| {
+    says_worktree(screen, WINTER) == Some(true)
+  });
 
   helpers(&mut screen, Some(WINTER));
   screen.until("its page is there", |screen| {
