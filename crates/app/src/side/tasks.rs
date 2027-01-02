@@ -86,8 +86,8 @@ impl Component for Tasks {
         let now = decide(&listed, is_read, chosen, before.get(), |task| has_output(&kept, task));
         before.set(now.before);
         set(&shown, now.shown);
-        if now.forgets_the_choice {
-          side.forgets_the_chosen_task(here.here());
+        if let Some(lost) = chosen.filter(|_| now.forgets_the_choice) {
+          side.forgets_the_task(here.here(), lost);
         }
       });
     }
@@ -256,7 +256,7 @@ impl Component for OutputOfTask {
     let kept = of_output(&Kept::of(ctx), which);
     ctx.provide(kept.clone());
     Self {
-      following: Following::goes_on(&desk, number, which.number, kept.get(READ, ReadSoFar::default)),
+      following: Following::goes_on(&desk, &chat, number, which, kept.get(READ, ReadSoFar::default)),
       scroll_of_command: kept.get("command", ScrollState::new),
       brings_back: Arc::new(move || desk.terminals.brings_back(&chat, which.number)),
     }

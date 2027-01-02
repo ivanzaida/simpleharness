@@ -55,6 +55,7 @@ struct Look {
   gone_behind: Option<u64>,
   has_heard: bool,
   has_heard_of_queue: bool,
+  has_caught_up: bool,
   parts: WaitingParts,
 }
 
@@ -97,6 +98,7 @@ pub struct View {
   opening: Opening,
   told: Told,
   tasks: Arc<[Arc<Task>]>,
+  tasks_told_in: Option<u64>,
   files: Arc<[Arc<Edited>]>,
   takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
@@ -112,6 +114,7 @@ impl View {
       opening,
       told: Told::default(),
       tasks: Arc::default(),
+      tasks_told_in: None,
       files: Arc::default(),
       takes_messages: false,
       waiting: Arc::default(),
@@ -159,6 +162,8 @@ impl View {
     set(&chat.goal, self.goal);
     set(&chat.suggestion, self.suggestion);
     set(&chat.tasks, self.tasks);
+    // After them, for whoever reads it takes them for those of this connection.
+    set(&chat.tasks_told_in, self.tasks_told_in);
     set(&chat.files, self.files);
     set(&chat.surroundings, self.around);
     set(&chat.opening, self.opening);
@@ -225,7 +230,11 @@ impl Stand {
   }
 
   pub fn says(&self) -> View {
-    self.view.clone()
+    let look = self.look.as_ref().filter(|look| look.has_caught_up);
+    View {
+      tasks_told_in: look.map(|look| look.connection),
+      ..self.view.clone()
+    }
   }
 
   /// `None` if it is open already.
@@ -243,6 +252,7 @@ impl Stand {
       gone_behind: None,
       has_heard: false,
       has_heard_of_queue: false,
+      has_caught_up: false,
       parts: WaitingParts::default(),
     });
     Some((number, after))
@@ -405,6 +415,9 @@ impl Stand {
     let Some(until) = self.look.as_ref().and_then(|look| look.caught_up_to(last)) else {
       return false;
     };
+    if let Some(look) = &mut self.look {
+      look.has_caught_up = true;
+    }
     self.view.opening = Opening::There;
     self.view.told = self.story.told();
     self.view.tasks = self.tasks.clone();

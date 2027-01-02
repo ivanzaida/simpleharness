@@ -499,7 +499,7 @@ impl Terminals {
     }
     let (side, here) = (&self.0.side, own.chat.here());
     if let Some(task) = task {
-      side.opens_in(here, Pane::Tasks { task: Some(task) });
+      side.opens_new_task_in(here, task);
     }
     side.closes_in(here, &Pane::Terminal);
     own.has_no_tab_any_more();

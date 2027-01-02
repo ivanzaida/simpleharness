@@ -1,5 +1,5 @@
 use simpleharness::side::tasks::shown::Shown::{self, NotReadYet, Nothing, Output, Row};
-use simpleharness::side::tasks::shown::{Before, Listed, Which, decide};
+use simpleharness::side::tasks::shown::{Before, Choice, Listed, Which, decide};
 
 const READ: bool = true;
 const NOT_READ: bool = false;
@@ -22,9 +22,16 @@ fn of_agent_or_over(number: u32, begun: u64) -> Listed {
   }
 }
 
+fn choice(number: u32) -> Choice {
+  Choice {
+    number,
+    awaits_its_row: false,
+  }
+}
+
 #[derive(Default)]
 struct Tab {
-  chosen: Option<u32>,
+  chosen: Option<Choice>,
   before: Option<Before>,
   printed_nothing: Vec<Which>,
 }
@@ -32,7 +39,7 @@ struct Tab {
 impl Tab {
   fn with(chosen: impl Into<Option<u32>>) -> Self {
     Self {
-      chosen: chosen.into(),
+      chosen: chosen.into().map(choice),
       ..Self::default()
     }
   }
@@ -56,7 +63,7 @@ fn tasks_show_the_chosen_one_or_the_one_that_was_first() {
   assert_eq!(tab.shows(&[], READ), Nothing);
   assert_eq!(tab.shows(&[first, second], READ), Row(first.which));
   assert_eq!(tab.shows(&[second, first], READ), Row(first.which), "it stays");
-  tab.chosen = Some(2);
+  tab.chosen = Some(choice(2));
   assert_eq!(tab.shows(&[first, second], READ), Row(second.which));
   tab.chosen = None;
   assert_eq!(
@@ -64,7 +71,10 @@ fn tasks_show_the_chosen_one_or_the_one_that_was_first() {
     Row(first.which),
     "one goes to all of them"
   );
-  tab.chosen = Some(3);
+  tab.chosen = Some(Choice {
+    awaits_its_row: true,
+    ..choice(3)
+  });
   assert_eq!(
     tab.shows(&[first, second], READ),
     Row(first.which),
@@ -112,13 +122,13 @@ fn tasks_keep_the_output_of_one_that_is_over_and_gone() {
       for is_read in [READ, NOT_READ, READ] {
         assert_eq!(tab.shows(&left, is_read), Output(over.which));
       }
-      assert_eq!(tab.chosen, chosen);
+      assert_eq!(tab.chosen, chosen.map(choice));
     }
   }
   let mut tab = Tab::with(3);
   tab.shows(&[over, other], READ);
   tab.shows(&[other], READ);
-  tab.chosen = Some(1);
+  tab.chosen = Some(choice(1));
   assert_eq!(tab.shows(&[other], READ), Row(other.which));
 }
 
@@ -154,6 +164,13 @@ fn tasks_without_a_kept_output_are_an_empty_list_after_a_restart_of_the_runner()
   let mut tab = Tab::with(3);
   assert_eq!(tab.shows(&[], NOT_READ), NotReadYet);
   assert_eq!(tab.shows(&[], READ), Nothing, "it was chosen in an earlier window");
+  let (first, other) = (of_agent_or_over(1, 40), of_agent_or_over(3, 50));
+  assert_eq!(tab.shows(&[first], READ), Row(first.which));
+  assert_eq!(
+    tab.shows(&[first, other], READ),
+    Row(first.which),
+    "nobody has chosen this one"
+  );
 
   let mut tab = Tab::with(3);
   tab.printed_nothing.push(over.which);

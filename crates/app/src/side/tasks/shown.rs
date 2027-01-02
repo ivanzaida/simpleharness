@@ -12,6 +12,13 @@ pub struct Listed {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+  pub number: u32,
+  /// The answer of the runner that names a new task can come before the list that has it.
+  pub awaits_its_row: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Before {
   /// As it was listed last.
   pub task: Listed,
@@ -37,12 +44,15 @@ pub struct Decided {
 pub fn decide(
   rows: &[Listed],
   is_read: bool,
-  chosen: Option<u32>,
+  chosen: Option<Choice>,
   before: Option<Before>,
   has_output: impl Fn(Which) -> bool,
 ) -> Decided {
   let before = before.filter(|before| chosen.is_some() || !before.was_chosen);
   let number_before = before.map(|before| before.task.which.number);
+  let is_lost = |choice: Choice| !choice.awaits_its_row || Some(choice.number) == number_before;
+  let is_lost = is_read && chosen.is_some_and(is_lost);
+  let chosen = chosen.map(|choice| choice.number);
   // By the number alone, for the runner is asked by it: whoever has it now takes the place of the one before.
   let listed = |number: Option<u32>| rows.iter().find(|row| Some(row.which.number) == number);
   let row = |row: &Listed| Decided {
@@ -51,7 +61,7 @@ pub fn decide(
       task: *row,
       was_chosen: chosen == Some(row.which.number),
     }),
-    forgets_the_choice: chosen.is_some() && chosen == number_before && chosen != Some(row.which.number),
+    forgets_the_choice: is_lost && chosen != Some(row.which.number),
   };
   if let Some(stays) = listed(chosen).or_else(|| listed(number_before)) {
     return row(stays);
@@ -75,7 +85,7 @@ pub fn decide(
     Decided {
       shown: Shown::Nothing,
       before: None,
-      forgets_the_choice: gone.is_some() && chosen.is_some(),
+      forgets_the_choice: is_lost,
     },
     row,
   )

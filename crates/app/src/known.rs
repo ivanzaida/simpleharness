@@ -866,6 +866,8 @@ pub struct OpenParts {
   pub turn: Signal<Option<Turn>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
+  /// The connection whose runner has told `tasks` and still tells what changes. Another one can have given their numbers to others.
+  pub tasks_told_in: Signal<Option<u64>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
@@ -1190,6 +1192,7 @@ impl OpenChat {
       turn: Signal::new(None),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
+      tasks_told_in: Signal::new(None),
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),

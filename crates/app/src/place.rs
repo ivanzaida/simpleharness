@@ -16,6 +16,7 @@ use simpleharness_ui::kept::Kept;
 use simpleharness_ui::signals::{Truth, set};
 
 use crate::known::Attached;
+use crate::side::tasks::shown::Choice;
 use crate::story::Turn;
 use crate::way::{Computer, Way};
 
@@ -280,6 +281,8 @@ struct Tab {
   came: u64,
   #[serde(skip)]
   kept: Kept,
+  #[serde(skip)]
+  awaits_its_row: bool,
 }
 
 impl Tab {
@@ -288,6 +291,17 @@ impl Tab {
       pane,
       came,
       kept: Kept::default(),
+      awaits_its_row: false,
+    }
+  }
+
+  fn chosen_task(&self) -> Option<Choice> {
+    match self.pane {
+      Pane::Tasks { task } => task.map(|number| Choice {
+        number,
+        awaits_its_row: self.awaits_its_row,
+      }),
+      _ => None,
     }
   }
 }
@@ -323,7 +337,7 @@ impl Tabs {
 
   fn comes(&mut self, pane: Pane, came: u64) {
     match self.find(&pane) {
-      Some(tab) => (tab.pane, tab.came) = (pane, came),
+      Some(tab) => (tab.pane, tab.came, tab.awaits_its_row) = (pane, came, false),
       None => self.all.push(Tab::new(pane, came)),
     }
   }
@@ -761,26 +775,36 @@ impl Side {
     }
   }
 
+  pub(crate) fn opens_new_task_in(&self, chat: ChatHere, task: u32) {
+    self.opens_in(chat, Pane::Tasks { task: Some(task) });
+    self.change(|stand| stand.awaits_the_row_of(chat, task));
+  }
+
   pub(crate) fn closes_in(&self, chat: ChatHere, pane: &Pane) {
     self.change(|stand| stand.closes_in(chat, pane));
   }
 
   pub(crate) fn has_a_new_task(&self, chat: ChatHere, task: u32) {
-    self.change(|stand| stand.has_a_new_task(chat, task));
+    self.change(|stand| {
+      stand.has_a_new_task(chat, task);
+      stand.awaits_the_row_of(chat, task);
+    });
   }
 
   /// `None` if the chat has no tab for them.
-  pub(crate) fn task_chosen_in(&self, chat: ChatHere) -> Option<Option<u32>> {
+  pub(crate) fn task_chosen_in(&self, chat: ChatHere) -> Option<Option<Choice>> {
     self.0.opened.with(|_| ());
-    self.0.stand.look(|stand| match stand.tab_of(chat, &TASKS)?.pane {
-      Pane::Tasks { task } => Some(task),
-      _ => None,
-    })
+    self
+      .0
+      .stand
+      .look(|stand| stand.tab_of(chat, &TASKS).map(Tab::chosen_task))
   }
 
-  pub(crate) fn forgets_the_chosen_task(&self, chat: ChatHere) {
+  /// Another thread can have chosen another one since then, and that one stays.
+  pub(crate) fn forgets_the_task(&self, chat: ChatHere, lost: Choice) {
     self.change(|stand| {
-      if let Some(tab) = stand.tabs_of(chat).find(&TASKS) {
+      let tab = stand.tabs_of(chat).find(&TASKS);
+      if let Some(tab) = tab.filter(|tab| tab.chosen_task() == Some(lost)) {
         tab.pane = TASKS;
       }
     });
@@ -1086,6 +1110,13 @@ impl Stand {
       None => tabs.all.push(Tab::new(pane, BEHIND)),
     }
     tabs.has_a_new_task = true;
+  }
+
+  fn awaits_the_row_of(&mut self, chat: ChatHere, task: u32) {
+    let pane = Pane::Tasks { task: Some(task) };
+    if let Some(tab) = self.tabs_of(chat).find(&TASKS).filter(|tab| tab.pane == pane) {
+      tab.awaits_its_row = true;
+    }
   }
 
   fn closes_in(&mut self, chat: ChatHere, pane: &Pane) {

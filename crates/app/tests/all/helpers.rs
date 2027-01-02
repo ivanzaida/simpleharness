@@ -577,6 +577,45 @@ fn helpers_keep_the_output_of_a_command_that_is_gone() {
 }
 
 #[test]
+fn helpers_never_go_on_with_the_output_of_another_command_that_has_the_number_now() {
+  let stage = stage_with(with_tasks([task(1, SERVER, TaskState::Running)]));
+  stage.chat(CSV, |chat| chat.prints(1, "old\n"));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  opens(&mut screen, tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.until("it is read", |screen| screen.text("output-of-task-1").contains("old"));
+  opens(&mut screen, helpers(None));
+  screen.open(PARSER);
+  screen.settle();
+
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      begun: scene::now(),
+      background: false,
+      ..task(1, "cargo test", TaskState::Running)
+    });
+    chat.prints(1, "one, two, three\n");
+  });
+  let known = screen.desk.known.clone();
+  screen.until("the next runner is there", |screen| {
+    screen.wait(SECOND);
+    known.is_there()
+  });
+  let before = followed(&stage).len();
+  screen.open(CSV);
+  screen.desk.side.goes_to(tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.settle();
+  screen.wait(3 * SECOND);
+  screen.settle();
+  let printed = screen.text("output-of-task-1");
+  assert!(printed.contains("old") && !printed.contains("three"), "{printed}");
+  assert_eq!(followed(&stage)[before..], []);
+}
+
+#[test]
 fn helpers_show_the_command_of_a_task_that_has_words_above_its_output() {
   let says = Task {
     description: Some("Starts the server".to_owned()),

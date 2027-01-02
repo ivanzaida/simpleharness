@@ -4,11 +4,15 @@ use std::time::Duration;
 use lurq::core::Signal;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::task::Task;
 use simpleharness_ui::output::Printed;
+use simpleharness_ui::signals::until;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::desk::Desk;
-use crate::known::lock;
+use crate::known::connection::{self, No};
+use crate::known::{OpenChat, lock};
+use crate::side::tasks::shown::Which;
 
 const MOST: usize = 4 << 20;
 
@@ -46,11 +50,15 @@ pub struct Following {
 
 impl Following {
   pub fn begin(desk: &Desk, chat: ChatId, task: u32) -> Self {
-    Self::goes_on(desk, chat, task, ReadSoFar::default())
+    Self::with(desk, chat, Of::Number(task), ReadSoFar::default())
   }
 
-  pub fn goes_on(desk: &Desk, chat: ChatId, task: u32, read: ReadSoFar) -> Self {
-    let asking = desk.runtime().spawn(follow(desk.clone(), chat, task, read.clone()));
+  pub fn goes_on(desk: &Desk, of: &OpenChat, chat: ChatId, which: Which, read: ReadSoFar) -> Self {
+    Self::with(desk, chat, Of::Listed(of.clone(), which), read)
+  }
+
+  fn with(desk: &Desk, chat: ChatId, of: Of, read: ReadSoFar) -> Self {
+    let asking = desk.runtime().spawn(follow(desk.clone(), chat, of, read.clone()));
     Self {
       printed: read.printed,
       _asking: AbortOnDropHandle::new(asking),
@@ -58,11 +66,52 @@ impl Following {
   }
 }
 
-async fn follow(desk: Desk, chat: ChatId, task: u32, ReadSoFar { printed: to, next }: ReadSoFar) {
+enum Of {
+  Number(u32),
+  /// The runner is asked by the number alone, and after a restart that can be another task, whose output would go on with this one.
+  Listed(OpenChat, Which),
+}
+
+impl Of {
+  /// `None` if it is not there any more.
+  async fn asks(&self, desk: &Desk, chat: ChatId, from: u64) -> Option<Result<Reply, No>> {
+    let (of, which) = match self {
+      Self::Number(task) => {
+        let ask = Ask::Output {
+          chat,
+          task: *task,
+          from,
+        };
+        return Some(connection::asking(&desk.known, ask).await);
+      }
+      Self::Listed(of, which) => (of, *which),
+    };
+    loop {
+      let told_in = of.tasks_told_in.get_untracked();
+      if let Some(connection) = told_in.filter(|told_in| connection::number(&desk.known) == Some(*told_in)) {
+        let is_it = |task: &Arc<Task>| (task.id, task.begun) == (which.number, which.begun);
+        if !of.tasks.with_untracked(|tasks| tasks.iter().any(is_it)) {
+          return None;
+        }
+        let ask = Ask::Output {
+          chat,
+          task: which.number,
+          from,
+        };
+        if let Some(asked) = connection::asking_in(&desk.known, connection, ask) {
+          return Some(asked.await);
+        }
+      }
+      until(&of.tasks_told_in, move |now| now.is_some() && *now != told_in).await;
+    }
+  }
+}
+
+async fn follow(desk: Desk, chat: ChatId, of: Of, ReadSoFar { printed: to, next }: ReadSoFar) {
   while !to.with_untracked(|printed| printed.is_over) {
     let from = *lock(&next);
-    match desk.known.ask(Ask::Output { chat, task, from }).await {
-      Ok(Reply::Output(Some(piece))) => {
+    match of.asks(&desk, chat, from).await {
+      Some(Ok(Reply::Output(Some(piece)))) => {
         {
           let mut next = lock(&next);
           // The one that has followed it before can have had its last answer just now.
@@ -90,7 +139,7 @@ async fn follow(desk: Desk, chat: ChatId, task: u32, ReadSoFar { printed: to, ne
         }
         desk.clock.gather().await;
       }
-      Ok(_) => {
+      None | Some(Ok(_)) => {
         to.update(|printed| {
           printed.is_there = true;
           printed.is_over = true;
@@ -98,7 +147,7 @@ async fn follow(desk: Desk, chat: ChatId, task: u32, ReadSoFar { printed: to, ne
         });
         return;
       }
-      Err(_) => desk.clock.after(PAUSE).await,
+      Some(Err(_)) => desk.clock.after(PAUSE).await,
     }
   }
 }

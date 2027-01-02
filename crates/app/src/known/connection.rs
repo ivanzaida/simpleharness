@@ -135,6 +135,16 @@ pub fn asking(known: &Known, mut ask: Ask) -> impl Future<Output = Result<Reply,
   }
 }
 
+/// `None` if it may have gone to the runner of another connection than that in which the caller has heard something.
+pub fn asking_in(
+  known: &Known,
+  connection: u64,
+  ask: Ask,
+) -> Option<impl Future<Output = Result<Reply, No>> + Send + use<>> {
+  let asked = asking(known, ask);
+  (number(known) == Some(connection)).then_some(asked)
+}
+
 /// If the runner goes meanwhile the next one is asked, so it must do no harm twice. `done` is not called if one refuses it.
 /// What is written for another computer shows there from where it came.
 fn is_written_here(known: &Known, ask: &mut Ask) {
