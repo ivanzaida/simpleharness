@@ -11,6 +11,7 @@ use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused};
 use simpleharness_ui::going_back::GoingBack;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::signals::{set, until};
 
 use crate::chat::attached::{Attaching, NoLongerKept};
@@ -73,7 +74,7 @@ impl Component for GoBack {
       }
     });
     let ask = move || Some(Ask::FilesOfGoingBack { chat: id, before });
-    let following = Following::begin(ctx, &desk, &chat, ask, |reply| match reply {
+    let following = Following::begin(ctx, &desk, &Kept::default(), &chat, None, ask, |reply| match reply {
       Reply::FilesOfGoingBack(files) => Some(files.into()),
       _ => None,
     });

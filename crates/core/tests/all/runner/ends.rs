@@ -15,6 +15,7 @@ use simpleharness_core::settings::SettingsStore;
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::computer::Computer;
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::limits::Limits;
@@ -327,8 +328,10 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     git,
     computer,
     updates: _,
+    storage: _,
     others: _,
     reports: _,
+    shell: _,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
@@ -354,7 +357,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     browser: Browser::with(browser),
     pages: Arc::default(),
     search: Arc::new(WebSearch::new(searchers.unwrap())),
-    data: folder.path().join("data"),
+    data: OwnData::new(folder.path().join("data"), Vec::new()),
     logs: folder.path().join("calls"),
     home,
     outputs: Outputs::with_room(150),
@@ -402,6 +405,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
       text: "go".into(),
       images: Vec::new(),
       command: None,
+      device: None,
     };
     room
       .say(message, &with(&account), None, &CancellationToken::new())
@@ -550,6 +554,7 @@ fn runner_takes_a_picture_and_gives_it_back() {
         text: text.into(),
         images,
         command: None,
+        device: None,
       },
       with: with(&account),
       place: None,

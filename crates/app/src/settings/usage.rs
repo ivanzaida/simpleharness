@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Effect, Memo};
+use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::agent::{AccountUsage, Unsaid};
@@ -12,16 +12,20 @@ use simpleharness_link::turn::Failure;
 use simpleharness_ui::accounts::{Help, Keyed, Said, card};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::motion::{come_and_go, grows};
 use simpleharness_ui::page::{heading, note, setting, settings};
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::usage::{self, Allowance, NotAnswered, Says};
 use simpleharness_ui::words::in_one_line;
 use url::Url;
 
+use crate::computers::{Computers, key_on, mount_on};
 use crate::desk::Desk;
 use crate::known::{Agent, Known, Mend, SignInTo, SigningIn, allowances};
 use crate::place::{Page, Place};
-use crate::settings::agents::stands::press;
+use crate::settings::agents::stands::{press, to_install};
+use crate::settings::parts::Part;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -29,6 +33,67 @@ const ADD_MONEY_TO_DEEPSEEK: &str = "https://platform.deepseek.com/top_up";
 const ADD_MONEY_TO_OPENROUTER: &str = "https://openrouter.ai/settings/credits";
 
 pub struct UsagePage {
+  computers: Computers,
+}
+
+impl Component for UsagePage {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      computers: Computers::of_window(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (words, desks) = (Words::of(ctx), self.computers.all());
+    let is_alone = desks.len() == 1;
+    let accounts = desks.iter().map(|desk| {
+      let settings = desk.known.settings();
+      settings.with(|settings| settings.accounts.len())
+    });
+    let has_any = accounts.sum::<usize>() > 0;
+    let refresh = has_any.then(|| ctx.mount_keyed::<Refresh>("refresh", ()));
+    let parts: Vec<_> = desks
+      .iter()
+      .map(|desk| mount_on::<OfComputer>(ctx, "numbers", desk, OfComputerProps { is_alone }))
+      .collect();
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Xl)
+      .child(heading(&words.t("common.usage"), &words.t("usage.note"), refresh))
+      .with_children(parts)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct OfComputerProps {
+  is_alone: bool,
+}
+
+struct OfComputer(Part);
+
+impl Component for OfComputer {
+  type Props = OfComputerProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Self(Part::of(ctx, &desk))
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let numbers = |ctx: &mut Ctx| ctx.mount_keyed::<Numbers>("numbers", ());
+    match ctx.props::<OfComputerProps>().is_alone {
+      true => numbers(ctx),
+      false => {
+        let waits = Words::of(ctx).t("usage.shown_once_back");
+        self.0.section(ctx, &waits, None, numbers).into()
+      }
+    }
+  }
+}
+
+struct Numbers {
   desk: Desk,
   accounts: Memo<Accounts>,
   _asks: Effect,
@@ -69,7 +134,7 @@ fn is_told_of(known: &Known, agent: &Agent) -> bool {
   !matches!(agent.kind, AgentKind::Api { .. }) || accounts.any(|account| known.usage_of(&account.id).is_some())
 }
 
-impl Component for UsagePage {
+impl Component for Numbers {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
@@ -90,20 +155,14 @@ impl Component for UsagePage {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let Accounts { has_any, shown, silent } = self.accounts.get();
-    let page = Column::new().width(ALL).spacing(Space::Xl);
-    let title = words.t("common.usage");
     if !has_any {
-      let places = self.desk.places.clone();
-      let presses = self.desk.keys.presses();
-      let adds = quiet(&words.t("common.add_account"))
-        .id("add-account")
-        .on_click(presses.once("add-account", move || places.go(Place::Settings(Page::Agents))));
+      let (places, id) = (self.desk.places.clone(), key_on(&self.desk, "add-account"));
+      let adds = move || places.go(Place::Settings(Page::Agents));
+      let adds = self.desk.keys.presses().once(&id, adds);
+      let adds = quiet(&words.t("common.add_account")).id(id).on_click(adds);
       let none = setting(&words.t("usage.no_account"), &words.t("usage.no_account_note"), adds);
-      return page
-        .child(heading(&title, &words.t("usage.note"), None))
-        .child(settings([none]));
+      return Column::new().width(ALL).child(settings([none]));
     }
-    let refresh = ctx.mount_keyed::<Refresh>("refresh", ());
     let accounts = shown.iter().flat_map(|agent| &agent.accounts);
     let below = BelowProps {
       accounts: accounts.map(|account| account.id.clone()).collect(),
@@ -113,56 +172,63 @@ impl Component for UsagePage {
       let name: Arc<str> = agent.kind.name().into();
       let accounts = agent.accounts.into_iter().map(|account| {
         let key = account.id.clone();
-        Element::component_keyed::<UsageOfAccount>(key, AccountProps { account })
+        let line = Element::component_keyed::<UsageOfAccount>(key.clone(), AccountProps { account });
+        (key, grows("line", line))
       });
       Keyed {
         agent: Column::new()
           .width(ALL)
-          .child(usage::heading(&format!("usage-of-{name}"), &name))
-          .with_children(accounts),
+          .child(usage::heading(&key_on(&self.desk, &format!("usage-of-{name}")), &name))
+          .child(come_and_go("accounts").rows(accounts)),
         key: name,
       }
     });
     let agents: Vec<_> = agents.collect();
-    let below = Column::new()
-      .width(ALL)
-      .spacing(Space::Sm)
-      .with_children((!agents.is_empty()).then(|| card(agents)))
-      .child(ctx.mount_keyed::<Below>("below", below));
-    page
-      .child(heading(&title, &words.t("usage.note"), Some(refresh)))
-      .child(below)
+    let below = come_and_go("below")
+      .gap(Space::Sm)
+      .row_if("agents", (!agents.is_empty()).then(|| card(agents)))
+      .row("below", ctx.mount_keyed::<Below>("below", below));
+    Column::new().width(ALL).child(below)
   }
 }
 
+/// One for all computers.
 struct Refresh {
-  desk: Desk,
-  is_busy: Memo<bool>,
+  computers: Computers,
+  is_busy: Signal<bool>,
 }
 
 impl Component for Refresh {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let desk = Desk::of(ctx);
-    let known = desk.known.clone();
-    Self {
-      desk,
-      is_busy: ctx.memo(move || {
-        let is_there = known.is_there();
-        known.usage().with(|all| all.iter().any(|own| own.is_asked)) && is_there
-      }),
-    }
+    let computers = Computers::of_window(ctx);
+    let is_busy = ctx.signal(false);
+    // No memo: that would follow only the computers that were there at first.
+    ctx.on_effect({
+      let (computers, is_busy) = (computers.clone(), is_busy.clone());
+      move || {
+        let is_asked = |known: &Known| known.usage().with(|all| all.iter().any(|own| own.is_asked));
+        let desks = computers.all();
+        let mut there = desks.iter().filter(|desk| desk.known.is_there());
+        set(&is_busy, there.any(|desk| is_asked(&desk.known)));
+      }
+    });
+    Self { computers, is_busy }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let known = self.desk.known.clone();
-    let presses = self.desk.keys.presses();
+    let (computers, presses) = (self.computers.clone(), self.computers.here().keys.presses());
+    let refreshes = move || {
+      let desks = computers.all();
+      let there = desks.iter().filter(|desk| desk.known.is_there());
+      there.for_each(|desk| desk.known.refresh_usage());
+    };
     quiet(&Words::of(ctx).t("usage.refresh"))
       .icon("refresh-cw")
       .id("refresh-usage")
       .loading(self.is_busy.get())
-      .on_click(presses.once("refresh-usage", move || known.refresh_usage()))
+      .on_click(presses.once("refresh-usage", refreshes))
   }
 }
 
@@ -172,6 +238,7 @@ struct AccountProps {
 }
 
 struct UsageOfAccount {
+  desk: Desk,
   stands: Memo<Stands>,
   on_press: Arc<dyn Fn(Help) + Send + Sync>,
 }
@@ -209,6 +276,7 @@ impl Component for UsageOfAccount {
     let id = ctx.props::<AccountProps>().account.id.clone();
     let (known, own) = (desk.known.clone(), id.clone());
     Self {
+      desk: desk.clone(),
       stands: ctx.memo(move || Stands::of(&known, &own)),
       on_press: Arc::new(move |help| match help {
         Help::AddMoney => add_money(&desk, &id),
@@ -219,9 +287,14 @@ impl Component for UsageOfAccount {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let account = ctx.props::<AccountProps>().account.clone();
-    let (says, helps) = says(&Words::of(ctx), &account, self.stands.get());
+    let (says, helps) = says(
+      &Words::of(ctx),
+      &account,
+      self.stands.get(),
+      to_install(&self.desk.known, false),
+    );
     usage::AccountUsage {
-      id: format!("usage-{}", account.id).into(),
+      id: key_on(&self.desk, &format!("usage-{}", account.id)).into(),
       agent: account.agent.name().to_owned(),
       name: account.name,
       says,
@@ -232,7 +305,7 @@ impl Component for UsageOfAccount {
   }
 }
 
-fn says(words: &Words, account: &Account, stands: Stands) -> (Says, Option<Help>) {
+fn says(words: &Words, account: &Account, stands: Stands, to_install: Help) -> (Says, Option<Help>) {
   let Stands {
     usage,
     signing_in,
@@ -256,7 +329,7 @@ fn says(words: &Words, account: &Account, stands: Stands) -> (Says, Option<Help>
     Mend::SignIn => Help::SignIn,
     Mend::ReplaceKey => Help::ReplaceKey,
     Mend::AddKey => Help::AddKey,
-    Mend::Install => Help::HowToInstall,
+    Mend::Install => to_install,
   });
   match (usage.said, failed) {
     (Some(said), failed) => {

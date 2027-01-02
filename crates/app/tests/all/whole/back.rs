@@ -50,7 +50,7 @@ fn whole_goes_back_with_the_files() {
     });
     assert_eq!(read(code), before);
     assert_eq!(read(tests), b"Somebody else has written this.\n");
-    window.press("title-bar-changes");
+    window.press("changes");
     window.awaits_id("changed-file-tests/csv_rows.rs");
     assert!(!window.is_there("changed-file-src/import/csv.rs"));
 

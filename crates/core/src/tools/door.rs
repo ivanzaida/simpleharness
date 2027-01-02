@@ -20,21 +20,28 @@ use url::Url;
 use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
+use super::in_worktrees::{self, AtWork};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace, holds_keys, plain, shortened};
+use super::path::{OwnData, Place, Workspace, holds_keys, plain, shortened};
 use super::steered::Steered;
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
+use crate::conversation::WithMark;
 use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
+use crate::secrets::Covers;
 use crate::worktrees;
 
 const LONGEST_PATH: usize = 4096;
+const IS_BEING_DELETED: &str = "Somebody is just deleting the worktree in which this would work, or looks at what would be lost with it. \
+                                Nothing was done. Try it again if you still need it: if it is gone by then, the answer says so.";
 const NAMED_BY_A_SECRET: &str = "The name of the file has a secret of the user in it, and the chat would keep that name. Nothing was done; take \
                                  another name.";
+const NAMED_AS_A_COVERED_ONE: &str = "The chat shows another file by this name already, for that one has a secret of the user in its own. Nothing was done; \
+                                      take another name.";
 const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
                               place. Nothing was done; change only the other parts of the file, with `edit_file`.";
 
@@ -42,7 +49,7 @@ pub struct Setup {
   pub workspace: PathBuf,
   pub trusted: Vec<PathBuf>,
   /// The runner's own data, which is never a part of the workspace.
-  pub data: Option<PathBuf>,
+  pub data: Option<OwnData>,
   pub mode: Mode,
   pub log: ToolLog,
   pub questions: Questions,
@@ -67,13 +74,45 @@ pub struct Desk {
   /// Of all the agents of the chat. Always closed, so that it can be waited for at any time.
   working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
-  changes: Changes,
+  pub(crate) changes: Changes,
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
+  covers: Arc<OnceLock<Arc<Covers>>>,
+  covered_names: Arc<Mutex<CoveredNames>>,
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
   steered: OnceLock<Steered>,
   is_of_a_helper: bool,
+}
+
+/// By these the chat tells the files apart that are named by a secret, both from one another and from a file that is really called
+/// `[hidden].txt`. Nothing that is saved says which file it was, so after a new start it gets another one.
+#[derive(Default)]
+struct CoveredNames {
+  by_file: HashMap<(String, PathBuf), String>,
+  /// In small letters, as the next.
+  covered: HashSet<String>,
+  real: HashSet<String>,
+}
+
+impl CoveredNames {
+  fn of(&mut self, covered: String, full: &Path, root: &Path) -> String {
+    let file = (covered, full.to_owned());
+    if let Some(name) = self.by_file.get(&file) {
+      return name.clone();
+    }
+    let numbered = (2..).map(|number| format!("{} ({number})", file.0));
+    let is_free = |name: &String| {
+      let small = name.to_lowercase();
+      let is_known = self.covered.contains(&small) || self.real.contains(&small);
+      !is_known && root.join(name).symlink_metadata().is_err()
+    };
+    let name = [file.0.clone()].into_iter().chain(numbered).find(is_free);
+    let name = name.expect("there is always a next number");
+    self.covered.insert(name.to_lowercase());
+    self.by_file.insert(file, name.clone());
+    name
+  }
 }
 
 /// The text is the refusal.
@@ -89,7 +128,7 @@ impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
     let working = TaskTracker::new();
     working.close();
-    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
+    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_ref())?;
     Ok(Arc::new(Self {
       changing_folder: door_of(workspace.root()),
       workspace,
@@ -100,6 +139,8 @@ impl Desk {
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
       hidden: Hidden::default(),
+      covers: Arc::default(),
+      covered_names: Arc::default(),
       writer: Writer::default(),
       held_by_others: Arc::default(),
       steered: OnceLock::new(),
@@ -121,6 +162,8 @@ impl Desk {
       log: self.log.clone(),
       changes: self.changes.clone(),
       hidden: self.hidden.clone(),
+      covers: self.covers.clone(),
+      covered_names: self.covered_names.clone(),
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
       steered: OnceLock::new(),
@@ -188,6 +231,18 @@ impl Desk {
     &self.hidden
   }
 
+  pub(crate) fn hides_with(&self, covers: Arc<Covers>) {
+    let _ = self.covers.set(covers);
+  }
+
+  pub(crate) fn covers(&self) -> Option<Arc<Covers>> {
+    self.covers.get().cloned()
+  }
+
+  fn whole_mask(&self) -> &Hidden {
+    self.covers.get().map_or(&self.hidden, |covers| covers.whole())
+  }
+
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
   /// and commit it to the branch of the project. So nothing is changed there any more.
   pub fn works_in_worktree(&self, top: PathBuf, mark: String) {
@@ -208,6 +263,22 @@ impl Desk {
         top.display()
       )),
       _ => Ok(()),
+    }
+  }
+
+  /// As with the one that an agent works in: git would take what is put there for a part of the project around it.
+  fn has_what_it_made(&self, needs: &[Need]) -> Result<(), String> {
+    let changing = needs.iter().filter(|need| !matches!(need, Need::Read(_)));
+    let mut made = changing
+      .filter_map(Need::path)
+      .filter_map(|place| self.workspace.made_around(place));
+    match made.find(|made| !worktrees::is_still(plain(&made.top).as_ref(), &made.mark)) {
+      Some(gone) => Err(format!(
+        "The worktree `{}` that this chat had made is no longer there, so nothing was done. Make a new one with `worktree_add` if \
+         you still need one.",
+        plain(&gone.top)
+      )),
+      None => Ok(()),
     }
   }
 
@@ -274,19 +345,18 @@ impl Desk {
 
   /// In the list of the chat a path from another folder would be taken for that of its own.
   fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
+    let mask = self.whole_mask();
     let has_secret = |change: &FileChange| {
-      let mut texts = change.before.iter().chain(&change.after);
-      texts.any(|text| self.hidden.finds_something(&text.whole))
+      let texts = change.before.iter().chain(&change.after).map(|text| &text.whole);
+      let mut texts = texts.map(|text| mask.finds_something(text));
+      mask.path(&change.place.shown).is_some() || texts.any(|has| has)
     };
     if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
     }
     let named = changes.iter().map(|change| FileChange {
       place: Place {
-        shown: match self.is_of_a_helper {
-          true => plain(&change.place.full),
-          false => change.place.shown.clone(),
-        },
+        shown: self.shown_in_the_chat(&change.place),
         ..change.place.clone()
       },
       has_secret: has_secret(change),
@@ -295,12 +365,40 @@ impl Desk {
     Arc::new(named.collect())
   }
 
+  fn shown_in_the_chat(&self, place: &Place) -> String {
+    let covered = self.whole_mask().path(&place.shown);
+    let shown = |inside: Option<&str>| match (self.is_of_a_helper, inside) {
+      (true, Some(inside)) => plain(&self.workspace.root().join(inside)),
+      (true, None) => plain(&place.full),
+      (false, inside) => inside.unwrap_or(&place.shown).to_owned(),
+    };
+    match &covered {
+      Some(covered) => self
+        .covered_names()
+        .of(shown(Some(covered)), &place.full, self.workspace.root()),
+      None => shown(None),
+    }
+  }
+
+  fn covered_names(&self) -> MutexGuard<'_, CoveredNames> {
+    self.covered_names.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// What the chat has in its changes from before this runner, or from before it was closed.
+  pub(crate) fn knows_covered_names(&self, names: WithMark) {
+    let mut known = self.covered_names();
+    known.real.extend(names.real.iter().map(|name| name.to_lowercase()));
+    known
+      .covered
+      .extend(names.covered.iter().map(|name| name.to_lowercase()));
+  }
+
   pub(crate) fn record_picture(&self, record: &Record) -> bool {
     self.write_down(record.clone(), || Ok(())).is_ok()
   }
 
   fn write_down(&self, record: Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
-    let record = record.covered(&self.hidden);
+    let record = record.covered(self.whole_mask());
     let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
     log.append(&record, act)
   }
@@ -496,6 +594,9 @@ impl Inner {
     if let Some(tool) = tools.iter().find(|tool| tool.definition().name == name) {
       return Ok(tool.clone());
     }
+    if let Some(why) = self.shelves.iter().find_map(|shelf| shelf.why_not(name)) {
+      return Err(why);
+    }
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     let names: Vec<_> = offered.map(|tool| format!("`{}`", tool.definition().name)).collect();
     Err(format!(
@@ -555,6 +656,10 @@ impl Visit {
     };
     let mut said = None;
     let answer = loop {
+      // A question before this can have waited for hours.
+      if let Some(covers) = desk.covers() {
+        covers.renew().await;
+      }
       let next;
       (next, changing) = self.clone().begin(call.clone(), tool.clone(), said, changing).await;
       match next {
@@ -717,8 +822,11 @@ impl Visit {
         .iter_mut()
         .for_each(|need| need.newly_trusted_is_outside(workspace));
     }
-    if uses.is_some() && changes.iter().any(|change| self.is_named_by_a_secret(change)) {
+    if changes.iter().any(|change| self.is_named_by_a_secret(change)) {
       return Next::Answered(self.refuse(&about, NAMED_BY_A_SECRET.into()));
+    }
+    if changes.iter().any(|change| self.is_named_as_a_covered_one(change)) {
+      return Next::Answered(self.refuse(&about, NAMED_AS_A_COVERED_ONE.into()));
     }
     if self.door.script.is_none() && changes.iter().any(|change| self.would_lose_a_secret(change)) {
       return Next::Answered(self.refuse(&about, LOSES_A_SECRET.into()));
@@ -726,6 +834,12 @@ impl Visit {
     if let Some(held) = self.door.desk.held(&needs) {
       return Next::Answered(self.refuse(&about, held));
     }
+    if let Err(gone) = self.door.desk.has_what_it_made(&needs) {
+      return Next::Answered(self.refuse(&about, gone));
+    }
+    let Some(in_worktrees) = in_worktrees::begins(needs.iter().filter_map(Need::path)) else {
+      return Next::Answered(self.refuse(&about, IS_BEING_DELETED.into()));
+    };
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -769,6 +883,7 @@ impl Visit {
             let asks = Asks {
               visit: self.clone(),
               call: call.clone(),
+              said_yes: matches!(about.decided, Some(Decided::Person)),
               files_with_keys: Arc::clone(&files_with_keys),
             };
             let work = match act {
@@ -788,6 +903,7 @@ impl Visit {
               files_with_keys,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
               works: self.door.desk.working.token(),
+              _in_worktrees: in_worktrees,
             };
             Next::Run(work, open)
           }
@@ -802,9 +918,19 @@ impl Visit {
     (!place.outside && (changes_files || uses.may_read(&place.shown))).then_some(place)
   }
 
-  /// A command in JavaScript can have read a value. To go back the chat keeps the names of files as they are.
+  /// An agent may change one that is there already: a command has named it, and the chat keeps that name covered.
   fn is_named_by_a_secret(&self, change: &FileChange) -> bool {
-    self.door.desk.hidden.finds_something(&change.place.shown)
+    let mask = self.door.desk.whole_mask();
+    (change.is_newly_named() || self.door.script.is_some()) && mask.path(&change.place.shown).is_some()
+  }
+
+  fn is_named_as_a_covered_one(&self, change: &FileChange) -> bool {
+    let desk = &self.door.desk;
+    let is_marked = change.is_newly_named() && change.place.shown.contains(MARK);
+    is_marked && {
+      let shown = desk.shown_in_the_chat(&change.place).to_lowercase();
+      desk.covered_names().covered.contains(&shown)
+    }
   }
 
   /// An agent that writes a whole file writes what it has read.
@@ -813,7 +939,7 @@ impl Visit {
       return false;
     };
     let marks = |text: &str| text.matches(MARK).count();
-    marks(&after.whole) > marks(&before.whole) && self.door.desk.hidden.finds_something(&before.whole)
+    marks(&after.whole) > marks(&before.whole) && self.door.desk.whole_mask().finds_something(&before.whole)
   }
 
   fn of_commands(&self, changes: &[FileChange]) -> String {
@@ -840,7 +966,7 @@ impl Visit {
   }
 
   fn refuse_not_named(&self, about: &About, not_named: NotNamed) -> ToolAnswer {
-    let not_named = named::covered(not_named, &self.door.desk.hidden);
+    let not_named = named::covered(not_named, self.door.desk.whole_mask());
     let refusal = named::in_words(&not_named);
     self.aside().why_not = Some(WhyNot::NotNamed(not_named));
     self.refuse(about, refusal)
@@ -992,6 +1118,7 @@ pub(crate) enum Yes {
 pub struct Asks {
   visit: Arc<Visit>,
   call: Arc<ToolCall>,
+  said_yes: bool,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -1006,6 +1133,11 @@ impl Asks {
 
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
+  }
+
+  /// The person, to the needs of the plan. `false` if they were not asked.
+  pub fn has_said_yes(&self) -> bool {
+    self.said_yes
   }
 
   pub(super) fn hidden(&self) -> &Hidden {
@@ -1090,6 +1222,8 @@ struct Open {
   about: About,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
   answer: Option<ToolAnswer>,
+  _in_worktrees: AtWork,
+  /// The last to be dropped: whoever waits for it deletes the worktree then.
   works: TaskTrackerToken,
 }
 

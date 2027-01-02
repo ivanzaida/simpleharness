@@ -89,6 +89,8 @@ impl Person<'_> {
       Need::Later { .. } => (false, "I allow nothing that goes on later. Do it all now.".into()),
       Need::Message { .. } => (false, "I allow no message to another chat. This one has all that you need.".into()),
       Need::App { .. } | Need::MouseAndKeyboard { .. } => (false, "I allow no program of mine. Do it without.".into()),
+      Need::Terminal { .. } => (false, "I allow nothing to be typed into my terminal. Do it without.".into()),
+      Need::DeleteWorktree(_) => (false, "I allow no worktree to be deleted with what is in it.".into()),
       // What the task needs of files is allowed without a question.
       Need::Read { .. } | Need::Change { .. } => (
         false,

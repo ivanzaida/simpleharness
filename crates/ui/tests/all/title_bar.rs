@@ -11,6 +11,7 @@ use lurq::node::{Element, WindowControl};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::dialogs::{Dialogs, Own};
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::screen::{Backstage, Screen};
@@ -27,8 +28,8 @@ const ALL: [(Button, &str); 5] = [
   (Button::Sidebar, "title-bar-sidebar"),
   (Button::Back, "title-bar-back"),
   (Button::Forward, "title-bar-forward"),
-  (Button::Changes, "title-bar-changes"),
   (Button::Details, "title-bar-details"),
+  (Button::Panes, "title-bar-panes"),
 ];
 
 type Draws = Arc<dyn Fn(TitleBar<Own>, &Handle) -> TitleBar<Own> + Send + Sync>;
@@ -184,6 +185,33 @@ fn title_bar_says_whether_a_key_has_pressed_a_button() {
 }
 
 #[test]
+fn title_bar_has_a_dot_at_the_button_of_the_side_pane() {
+  let dot = Signal::new(None);
+  let read = dot.clone();
+  let mut stage = Stage::of(SIZE, move |bar, _| with_all(bar, State::AtRest).dot(read.get()));
+  let screen = &mut stage.screen;
+  while screen.focus().as_deref() != Some("title-bar-panes") {
+    screen.key("Tab");
+  }
+  let button = screen.bounds("title-bar-panes");
+  for (now, says) in [
+    (Some(Dot::Needs), Some("Needs you")),
+    (Some(Dot::New), Some("New")),
+    (None, Some("Side pane")),
+  ] {
+    dot.set(now);
+    screen.settle();
+    let painted = screen.painted().into_iter();
+    let dots = painted.filter(|quad| (quad.width, quad.height) == (7.0, 7.0));
+    let dots: Vec<_> = dots.map(|quad| (quad.x, quad.y)).collect();
+    let expected: Vec<_> = now.iter().map(|_| (button.x + 18.0, button.y + 3.0)).collect();
+    assert_eq!(dots, expected, "{now:?}");
+    assert_eq!(screen.said("title-bar-panes", "a11y_description").as_deref(), says);
+    assert_eq!(screen.focus().as_deref(), Some("title-bar-panes"), "{now:?}");
+  }
+}
+
+#[test]
 fn title_bar_leaves_the_focus_to_a_button_while_others_come_and_go() {
   let has_all = Signal::new(true);
   let read = has_all.clone();
@@ -308,8 +336,8 @@ fn title_bar_cuts_long_names_and_nothing_else() {
       let button = screen.bounds(id);
       assert_eq!((button.width, button.height), (28.0, 28.0), "{id}");
     }
-    assert_eq!(right(screen, "title-bar-details"), SMALL.0 as f32 - 8.0);
-    assert!(right(screen, "title-bar-name") <= screen.bounds("title-bar-changes").x - 4.0);
+    assert_eq!(right(screen, "title-bar-panes"), SMALL.0 as f32 - 8.0);
+    assert!(right(screen, "title-bar-name") <= screen.bounds("title-bar-details").x - 4.0);
     assert_eq!(screen.sticks_out_of("title-bar"), [""; 0]);
     let before = screen.texts();
     screen.hover("title-bar-name");
@@ -426,7 +454,7 @@ fn title_bar_has_the_buttons_of_the_window_beside_it() {
       SIZE.0 as f32,
       "a large window has no edge to resize it by"
     );
-    assert_eq!(right(screen, "title-bar-details"), SIZE.0 as f32 - 154.0);
+    assert_eq!(right(screen, "title-bar-panes"), SIZE.0 as f32 - 154.0);
     assert_eq!(screen.window_button(SIZE.0 as f32 - 154.0, 22.0), None);
   }
 }
@@ -462,7 +490,7 @@ fn title_bar_leaves_room_for_the_lights_of_a_mac() {
     }
     assert_eq!(screen.bounds("title-bar-sidebar").x, 86.0);
     assert_eq!(screen.bounds("title-bar-name").x, name);
-    assert_eq!(right(screen, "title-bar-details"), SIZE.0 as f32 - 8.0);
+    assert_eq!(right(screen, "title-bar-panes"), SIZE.0 as f32 - 8.0);
   }
 }
 
@@ -520,8 +548,8 @@ fn title_bar_makes_the_field_narrower_and_no_button() {
   let screen = &mut stage.screen;
   let field = screen.bounds("field");
   assert!(field.width > 100.0 && field.width < 320.0, "{field:?}");
-  assert!(field.x + field.width <= screen.bounds("title-bar-changes").x);
-  assert_eq!(right(screen, "title-bar-details"), SMALL.0 as f32 - 8.0);
+  assert!(field.x + field.width <= screen.bounds("title-bar-details").x);
+  assert_eq!(right(screen, "title-bar-panes"), SMALL.0 as f32 - 8.0);
   for (_, id) in ALL {
     assert_eq!(screen.bounds(id).width, 28.0, "{id}");
   }
@@ -569,13 +597,13 @@ fn title_bar_works_with_the_keys_alone() {
       "title-bar-sidebar",
       "title-bar-back",
       "title-bar-name",
-      "title-bar-changes",
-      "title-bar-details"
+      "title-bar-details",
+      "title-bar-panes"
     ]
   );
   assert_eq!(
     stage.pressed(),
-    [Button::Sidebar, Button::Back, Button::Changes, Button::Details]
+    [Button::Sidebar, Button::Back, Button::Details, Button::Panes]
   );
 }
 

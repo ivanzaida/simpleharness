@@ -11,15 +11,18 @@ use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
+use simpleharness_link::changes::Lines;
 
 use super::Does;
 use crate::controls::{Tipped, switch};
+use crate::dot::Dot;
 use crate::keys::Keys;
 use crate::pane::in_one_line;
-use crate::rows::{Cut, LEAST_OF_A_NAME, Tip, cut};
-use crate::theme::{Shade, Space, Type, has_symbol, icon};
+use crate::rows::{Cut, LEAST_OF_A_NAME, Tip, changed, cut};
+use crate::theme::{Shade, Space, Type, has_symbol, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
+const SYMBOL: f32 = 16.0;
 
 pub const TROUBLE: &str = "trouble";
 pub const QUIET: &str = "quiet";
@@ -38,10 +41,13 @@ const OPENS: &str = "opens";
 const NAMED: &str = "named";
 const WHY: &str = "why";
 const ABOUT: &str = "about";
+const CHANGED: &str = "changed";
+const NEEDS: &str = "needs";
+const NEW: &str = "new";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 12] = [
-  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, ABOUT, HELPS, STILL, TYPED, BEGINS, STARTS,
+pub(crate) const TOLD: [&str; 15] = [
+  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, ABOUT, HELPS, STILL, TYPED, BEGINS, STARTS, CHANGED, NEEDS, NEW,
 ];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
@@ -52,6 +58,7 @@ pub trait Line {
   fn beside(self, detail: &str) -> Self;
   /// As [`Self::beside`], for what is long: it is cut before the name is.
   fn says(self, words: &str) -> Self;
+  fn changed(self, lines: Lines) -> Self;
   fn trouble(self, detail: &str) -> Self;
   /// In place of [`Self::says`], whose tip nobody could see there.
   fn not_now(self, words: &str, why: &str) -> Self;
@@ -66,6 +73,7 @@ pub trait Line {
   fn why(self, says: &str) -> Self;
   /// Where it leads to a page of the same menu, it needs `.keeps_open(true)` too.
   fn opens(self) -> Self;
+  fn dotted(self, dot: Option<Dot>) -> Self;
 }
 
 impl Line for MenuItem {
@@ -88,6 +96,10 @@ impl Line for MenuItem {
       return self;
     }
     self.content(about(words, about_in_short(words)))
+  }
+
+  fn changed(self, lines: Lines) -> Self {
+    self.content(changed(lines)).state(CHANGED, true)
   }
 
   fn trouble(self, detail: &str) -> Self {
@@ -127,6 +139,14 @@ impl Line for MenuItem {
   fn opens(self) -> Self {
     self.state(OPENS, true)
   }
+
+  fn dotted(self, dot: Option<Dot>) -> Self {
+    match dot {
+      Some(Dot::Needs) => self.state(NEEDS, true),
+      Some(Dot::New) => self.state(NEW, true),
+      None => self,
+    }
+  }
 }
 
 pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
@@ -136,6 +156,13 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
   let (is_still, is_typed, begins, starts) = (is(STILL), is(TYPED), is(BEGINS), is(STARTS));
+  let dot = match (is(NEEDS), is(NEW)) {
+    (true, _) => Some(Dot::Needs),
+    (false, true) => Some(Dot::New),
+    _ => None,
+  };
+  // The rows around the symbol cut what stands over their edge, and the line has room for it.
+  let dot = dot.map(|dot| dot.over_symbol((0.0, (height::ROW - SYMBOL) / 2.0), SYMBOL));
   // Its content shows it already.
   let described = if is_typed || is_choice {
     line.detail.take()
@@ -147,6 +174,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     let gives = line.content.take().into_iter().collect();
     line.content = Some(Element::component_with::<Takes>(helps.clone(), gives));
   }
+  let changed = if is(CHANGED) { line.content.take() } else { None };
   let why = if is(WHY) { line.shortcut.take() } else { None };
   // In a line that is disabled lurq tells nothing of the pointer, so a tip for what is cut there has to be around the line.
   let words = if is(ABOUT) { line.detail.take() } else { None };
@@ -206,7 +234,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     }
     None => start.child(gives_way(Row::new(), ShrinkLimit::ContentOr(LEAST_OF_A_NAME)).child(line.label())),
   };
-  let mut end: Vec<Element> = Vec::new();
+  let mut end: Vec<Element> = changed.into_iter().collect();
   let (note, is_named) = match &line.reason {
     Some(reason) => (Some(reason), false),
     None => (line.detail.as_ref(), line.recipe.has(told(NAMED))),
@@ -293,6 +321,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     Some(helps) => helped(root, parts, helps).with_children(turns),
     None => root.with_children(parts),
   };
+  let root = root.with_children(dot);
   let root = root.autofocus(starts || is_chosen && !line.disabled);
   let whole = Column::new()
     .align_items(Alignment::Stretch)

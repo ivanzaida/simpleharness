@@ -1,6 +1,7 @@
 use std::ffi::{CStr, OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::{self, DirEntry, File};
 use std::io;
+use std::os::macos::fs::MetadataExt as _;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -96,6 +97,55 @@ pub fn home() -> Option<PathBuf> {
   home.is_absolute().then_some(home)
 }
 
+/// The desktop and the like, without a look at whether they are there.
+pub fn own_folders() -> Vec<PathBuf> {
+  let home = home();
+  let own = home
+    .iter()
+    .flat_map(|home| ["Desktop", "Documents"].map(|name| home.join(name)));
+  own.collect()
+}
+
+pub fn drives() -> Vec<PathBuf> {
+  let volumes = Path::new("/Volumes");
+  let mut drives: Vec<_> = mounted().into_iter().map(|disk| disk.at).collect();
+  drives.retain(|at| at.parent() == Some(volumes));
+  drives.sort_unstable();
+  drives.insert(0, "/".into());
+  drives
+}
+
+/// For a look into it macOS asks on the screen of this Mac first, and the look waits for the answer. A disk can also be on a server.
+pub fn asks_the_person(folder: &Path) -> bool {
+  let (Some(above), Some(name)) = (folder.parent(), folder.file_name()) else {
+    return false;
+  };
+  const ASKED_FOR: [&str; 7] = [
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Library",
+    "Movies",
+    "Music",
+    "Pictures",
+  ];
+  above == Path::new("/Volumes")
+    || ASKED_FOR.iter().any(|asked| name == *asked)
+      && home().is_some_and(|home| Identity::of(&home) == Identity::of(above))
+}
+
+pub fn is_hidden(entry: &DirEntry) -> bool {
+  entry.file_name().as_bytes().starts_with(b".")
+    || entry
+      .metadata()
+      .is_ok_and(|found| found.st_flags() & libc::UF_HIDDEN != 0)
+}
+
+/// What is hidden can be called so, too.
+pub fn can_be_named(name: &str) -> bool {
+  !matches!(name, "" | "." | "..") && !name.contains('/') && !name.contains(char::is_control)
+}
+
 pub fn is_volume_in_a_folder(folder: &Path) -> bool {
   let is_it = |disk: &Mounted| {
     disk.at == folder
@@ -182,7 +232,7 @@ mod tests {
 
   use simpleharness_link::project::FolderKind;
 
-  use super::super::{Workspace, is_no_more_than_a_folder, kind_beside, kind_of, open};
+  use super::super::{OwnData, Workspace, is_no_more_than_a_folder, kind_beside, kind_of, open};
   use super::*;
 
   fn real_folder() -> (tempfile::TempDir, PathBuf) {
@@ -234,7 +284,7 @@ mod tests {
     let (_place, top) = real_folder();
     let data = top.join("data");
     fs::create_dir(&data).unwrap();
-    let workspace = Workspace::open(&top, &[], Some(&data)).unwrap();
+    let workspace = Workspace::open(&top, &[], Some(&OwnData::new(&data, Vec::new()))).unwrap();
     for path in ["data/a".into(), format!("{DATA}{}/DATA/a", top.display())] {
       let place = workspace.find(&path).unwrap();
       assert!(workspace.is_data(&place.full) && place.outside, "{path}");

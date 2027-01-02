@@ -11,7 +11,8 @@ use super::back::Said;
 use super::database::{self, LONGEST_TITLE, beginning, files, insert, json, listed, name_of, raw, sql};
 use super::helpers::copy_worktrees;
 use super::kind::{self, Kind, names_pictures};
-use super::{ChatError, pieces, turns};
+use super::{ChatError, pieces, servers, turns};
+use crate::worktrees::of_chats;
 
 #[derive(Debug)]
 pub struct BegunFrom {
@@ -45,8 +46,10 @@ pub(super) fn begin_from(
   let new = database::begin(change, &chat.project, chat.mode, worktree, now)?;
   let name = "UPDATE chats SET title = ?, ended = ? WHERE id = ?";
   change.execute(name, params![title, copied.outcome.map(name_of), sql(new)])?;
+  servers::put(change, new, &chat.servers)?;
   copied.put_into(change, old, new)?;
   copy_worktrees(change, old, new)?;
+  of_chats::copy(change, old, new)?;
 
   let stopped = copied.open.iter().map(|helper| {
     What::Helped(Helped {
@@ -74,6 +77,7 @@ pub(super) fn begin_from(
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     insert(change, new, &entry)?;
     next += 1;

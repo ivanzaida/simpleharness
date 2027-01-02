@@ -130,6 +130,13 @@ const TELLS: &str = "echo \"The key is $FERRY_API_KEY\"";
 #[cfg(windows)]
 const TELLS: &str = "\"The key is $env:FERRY_API_KEY\"";
 
+/// It takes long enough for somebody to take over meanwhile.
+const TYPED: [&str; 3] = [
+  "echo 'Typed by an agent'",
+  "git status --short",
+  "echo 'And this was the last'",
+];
+
 /// Said only once they have run, for whoever gave the task goes by it.
 pub const ALL_PASS: &str = "All three tests pass.";
 
@@ -273,4 +280,19 @@ pub async fn wait(scene: &mut Scene<'_>) {
     };
     scene.say(said).await;
   }
+}
+
+pub async fn in_terminal(scene: &mut Scene<'_>) {
+  scene.say("I look at your terminal.").await;
+  if scene.try_to("terminal_output", json!({})).await.is_none() {
+    return;
+  }
+  for line in TYPED {
+    if scene.try_to("send_to_terminal", json!({"text": line})).await.is_none() {
+      return;
+    }
+  }
+  scene
+    .say("I have typed three commands there, and read what they say.")
+    .await;
 }

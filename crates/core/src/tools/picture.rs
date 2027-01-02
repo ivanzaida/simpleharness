@@ -620,12 +620,12 @@ mod tests {
   async fn picture_keeps_its_share_until_it_is_unpacked() {
     let picture: Arc<[u8]> = packed(&noise(1000, 1000), ImageFormat::Jpeg).into();
     // It has to ask for room before we do so again. Nothing tells whether it has, so more time may be needed.
-    for tries in 1..=5 {
+    for tries in 0..8 {
       let all = all_room().await;
       let stop = CancellationToken::new();
       let (bytes, stops) = (picture.clone(), stop.clone());
       let mut sees = spawn_blocking(move || super::see(&bytes, &stops));
-      assert!(timeout(Duration::from_millis(100 * tries), &mut sees).await.is_err());
+      assert!(timeout(Duration::from_millis(100 << tries), &mut sees).await.is_err());
       drop(all);
       let _all = timeout(Duration::from_secs(20), all_room()).await.unwrap();
       stop.cancel();

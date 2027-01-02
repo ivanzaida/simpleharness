@@ -16,6 +16,10 @@
   "cut": "a line is cut",
   "delete": "Delete {{file}}",
   "delete_files": "Delete {{files}}",
+  "delete_worktree": {
+    "unseen": "What in it is not committed can’t be named. All of it will be lost.",
+    "wants": "Delete the worktree {{branch}}"
+  },
   "edit": "Edit {{file}}",
   "edit_files": "Edit {{files}}",
   "far": {
@@ -69,6 +73,7 @@
   "sizes": "{{before}} before, {{after}} after",
   "start": "Start {{command}} in the background",
   "type": "Type {{text}} into {{command}}",
+  "type_in_terminal": "Type in the terminal {{text}}",
   "use": "Use {{tool}}",
   "with_account": "with {{account}}, or another account if it can’t",
   "with_secrets": {
@@ -78,5 +83,5 @@
   "with_shell": "with {{shell}}",
   "write": "Write {{file}}",
   "write_files": "Write {{files}}",
-  "write_to": "Write to {{chat}}"
+  "write_to": "Write {{chat}}"
 }

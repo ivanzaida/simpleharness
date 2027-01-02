@@ -1,0 +1,95 @@
+{
+  "goes": {
+    "read": "Reading {{what}}",
+    "list": "Listing {{what}}",
+    "search": "Searching for {{what}}",
+    "write": "Writing {{what}}",
+    "edit": "Editing {{what}}",
+    "run": "Running {{what}}",
+    "search_web": "Searching the web for {{what}}",
+    "open_page": "Opening {{what}}",
+    "browse": "Using the browser",
+    "use_computer": "Using a program",
+    "delegate": "Asking a helper",
+    "delegate_to": "Asking {{what}}",
+    "use": "Using {{what}}"
+  },
+  "went": {
+    "read": "Read {{what}}",
+    "list": "Listed {{what}}",
+    "search": "Searched for {{what}}",
+    "write": "Wrote {{what}}",
+    "edit": "Edited {{what}}",
+    "run": "Ran {{what}}",
+    "search_web": "Searched the web for {{what}}",
+    "open_page": "Opened {{what}}",
+    "browse": "Used the browser",
+    "use_computer": "Used a program",
+    "delegate": "Asked a helper",
+    "delegate_to": "Asked {{what}}",
+    "use": "Used {{what}}"
+  },
+  "first": {
+    "edited": {
+      "one": "Edited {{count}} file",
+      "other": "Edited {{count}} files"
+    },
+    "ran": {
+      "one": "Ran {{count}} command",
+      "other": "Ran {{count}} commands"
+    },
+    "read": {
+      "one": "Read {{count}} file",
+      "other": "Read {{count}} files"
+    },
+    "listed": {
+      "one": "Listed {{count}} folder",
+      "other": "Listed {{count}} folders"
+    },
+    "searched": {
+      "one": "Searched {{count}} time",
+      "other": "Searched {{count}} times"
+    },
+    "used": {
+      "one": "Used {{count}} tool",
+      "other": "Used {{count}} tools"
+    }
+  },
+  "then": {
+    "edited": {
+      "one": "edited {{count}} file",
+      "other": "edited {{count}} files"
+    },
+    "ran": {
+      "one": "ran {{count}} command",
+      "other": "ran {{count}} commands"
+    },
+    "read": {
+      "one": "read {{count}} file",
+      "other": "read {{count}} files"
+    },
+    "listed": {
+      "one": "listed {{count}} folder",
+      "other": "listed {{count}} folders"
+    },
+    "searched": {
+      "one": "searched {{count}} time",
+      "other": "searched {{count}} times"
+    },
+    "used": {
+      "one": "used {{count}} tool",
+      "other": "used {{count}} tools"
+    }
+  },
+  "both": "{{before}}, {{then}}",
+  "exit_code": "exit code {{code}}",
+  "failed": "failed",
+  "denied": "denied",
+  "stopped": "stopped",
+  "works": "Working",
+  "as_of": "{{says}}, as of {{time}}",
+  "failed_of_them": {
+    "one": "{{count}} failed",
+    "other": "{{count}} failed"
+  }
+}

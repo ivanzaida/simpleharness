@@ -9,10 +9,13 @@
   const [valueOf, typeOf] = [read("value"), read("type")];
   const attribute = (field, name) => Element.prototype.getAttribute.call(field, name) ?? "";
   const isField = (node) => node instanceof HTMLInputElement;
-  const isKind = (type, autocomplete) => type.toLowerCase() === "password" || /password|one-time-code/i.test(autocomplete);
+  const isKind = (type, autocomplete) => type.toLowerCase() === "password" || /password|one-time-code|cc-number|cc-csc/i.test(autocomplete);
+
+  const isForACard = (autocomplete) => /cc-number/i.test(autocomplete);
 
   const own = `${performance.timeOrigin}-${Math.random()}`;
   const known = new WeakSet();
+  const cards = new WeakSet();
   const numbers = new WeakMap();
   const held = new Map();
   const given = new WeakMap();
@@ -20,11 +23,19 @@
   const closed = new Set();
   let next = 1;
 
-  const isGiven = (field) => given.has(field) && given.get(field) === valueOf(field);
+  const ungrouped = (value) => (/^[\d\s.\u2010-\u2015-]+$/.test(value) ? value.replace(/\D/g, "") : value);
+  const isGiven = (field) => {
+    if (!given.has(field)) return false;
+    const [gave, holds] = [given.get(field), valueOf(field)];
+    // A page groups the digits of a card in its own way. In a password a dash more makes another one.
+    return gave === holds || (cards.has(field) && ungrouped(gave) === ungrouped(holds));
+  };
   const says = (what) => globalThis.simpleharnessHears?.(JSON.stringify(what));
   const tell = (number, value) => says({ holds: { field: `${own}-${number}`, value } });
   const holds = (field) => {
-    if (isKind(typeOf(field), attribute(field, "autocomplete"))) known.add(field);
+    const autocomplete = attribute(field, "autocomplete");
+    if (isKind(typeOf(field), autocomplete)) known.add(field);
+    if (isForACard(autocomplete)) cards.add(field);
     const value = valueOf(field);
     // What an agent has written there it knows already.
     if (!known.has(field) || !value || isGiven(field)) return;
@@ -41,6 +52,7 @@
       if (!isField(target)) continue;
       const was = attributeName === "type" ? isKind(oldValue ?? "", "") : isKind("", oldValue ?? "");
       if (was) known.add(target);
+      if (attributeName === "autocomplete" && isForACard(oldValue ?? "")) cards.add(target);
       holds(target);
     }
   });
@@ -64,18 +76,11 @@
   for (const kind of ["pointerdown", "focusin", "keydown", "input", "change"]) {
     addEventListener(kind, hears, { capture: true, passive: true });
   }
-  let draggedAt = -Infinity;
-  const isTold = (event) => {
-    if (event.type !== "pointermove") return true;
-    if (!event.buttons || event.timeStamp - draggedAt < 300) return false;
-    draggedAt = event.timeStamp;
-    return true;
+  const composes = (event) => {
+    if (event.isTrusted) says("composes");
   };
-  for (const kind of ["compositionstart", "compositionupdate", "compositionend", "input", "pointermove", "pointerup"]) {
-    const touches = (event) => {
-      if (event.isTrusted && isTold(event)) says({ touched: { surely: kind.startsWith("composition") } });
-    };
-    addEventListener(kind, touches, { capture: true, passive: true });
+  for (const kind of ["compositionstart", "compositionupdate", "compositionend"]) {
+    addEventListener(kind, composes, { capture: true, passive: true });
   }
   addEventListener("blur", () => {
     let front = document.activeElement;

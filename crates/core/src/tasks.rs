@@ -6,6 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::join_all;
 pub use simpleharness_link::task::{Printed, Task, TaskState};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
@@ -15,12 +17,16 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
+pub(crate) use self::output::cut;
+pub(crate) use self::terminal::clean;
 use self::wake::{Listener, Pace, Wake, Waker};
-use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
+use crate::secrets::Covers;
+use crate::terminal::live::Live;
 use crate::tools::steered::Steered;
 
+mod of_terminal;
 mod output;
 mod terminal;
 pub mod wake;
@@ -30,6 +36,7 @@ pub mod wake;
 const MOMENT: Duration = Duration::from_secs(2);
 const LINGER: Duration = Duration::from_secs(5);
 const PATIENCE: Duration = Duration::from_secs(5);
+const LONGEST_END_OF_TERMINAL: Duration = Duration::from_secs(10);
 const TYPED_AHEAD: usize = 16;
 const BURST: Duration = Duration::from_millis(200);
 const KEPT_TASKS: usize = 100;
@@ -56,6 +63,9 @@ pub enum TaskError {
   Closed,
   #[error("the task does not read any more: {0}")]
   Deaf(io::Error),
+  /// Only for a terminal. The names are empty if they are not known.
+  #[error("not everything in the task has ended: {0}")]
+  NotEnded(String),
 }
 
 pub struct Order {
@@ -78,7 +88,7 @@ struct Inner {
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
   outputs: Outputs,
-  hidden: Hidden,
+  covers: Arc<Covers>,
   listener: OnceLock<Arc<dyn Listener>>,
   on_end: OnceLock<Arc<Notify>>,
 }
@@ -145,6 +155,8 @@ struct Entry {
   output: Arc<Output>,
   stop: CancellationToken,
   input: Option<mpsc::Sender<Typed>>,
+  /// For as long as it is not over.
+  live: Option<Arc<Live>>,
   heard: HashMap<(String, Option<u32>), Heard>,
   waker: Option<AbortOnDropHandle<()>>,
   let_go_in_turn: Option<u64>,
@@ -170,15 +182,14 @@ impl Tasks {
   }
 
   pub fn keeping_in(outputs: &Outputs) -> Self {
-    Self::hiding(outputs, Hidden::default())
+    Self::hiding(outputs, Arc::default())
   }
 
-  /// Also what is added to `hidden` later, when a command runs already.
-  pub fn hiding(outputs: &Outputs, hidden: Hidden) -> Self {
-    let outputs = outputs.clone();
+  /// Also a secret that is added later, when a command runs already.
+  pub fn hiding(outputs: &Outputs, covers: Arc<Covers>) -> Self {
     Self(Arc::new(Inner {
-      outputs,
-      hidden,
+      outputs: outputs.clone(),
+      covers,
       ..Inner::default()
     }))
   }
@@ -277,10 +288,37 @@ impl Tasks {
   }
 
   pub async fn stop(&self, id: u32) -> Result<Task, TaskError> {
-    let stop = self.known().entries.get(&id).ok_or(TaskError::Unknown)?.stop.clone();
+    let (stop, not_ended) = {
+      let known = self.known();
+      let entry = known.entries.get(&id).ok_or(TaskError::Unknown)?;
+      (entry.stop.clone(), entry.live.as_deref().map(Live::not_ended))
+    };
     stop.cancel();
-    self.settled(id, TaskState::is_over).await;
+    let is_over = self.settled(id, TaskState::is_over);
+    match not_ended {
+      Some(mut not_ended) => tokio::select! {
+        biased;
+        () = is_over => {}
+        Ok(()) = not_ended.changed() => {
+          return Err(TaskError::NotEnded(not_ended.borrow().clone().unwrap_or_default()));
+        }
+        () = sleep(LONGEST_END_OF_TERMINAL) => {
+          return Err(TaskError::NotEnded(not_ended.borrow().clone().unwrap_or_default()));
+        }
+      },
+      None => is_over.await,
+    }
     self.get(id).ok_or(TaskError::Unknown)
+  }
+
+  /// Once all were stopped, for until then a terminal that only works is taken for one that does not end.
+  pub(crate) fn terminals_not_ended(&self) -> Option<NotEnded> {
+    let known = self.known();
+    let left = known.entries.iter().filter_map(|(id, entry)| {
+      let names = entry.live.as_ref()?.not_ended().borrow().clone();
+      Some((*id, names.unwrap_or_default()))
+    });
+    NotEnded::of(left)
   }
 
   pub(crate) async fn stop_let_go(&self, turn: u64) {
@@ -295,7 +333,7 @@ impl Tasks {
 
   /// Has to be called inside tokio.
   pub(crate) fn start(&self, launch: Launch, order: Order) -> Result<Front, TaskError> {
-    let output = Arc::new(Output::new(self.0.hidden.clone()).map_err(TaskError::NoRoom)?);
+    let output = Arc::new(Output::new(self.0.covers.clone()).map_err(TaskError::NoRoom)?);
     let (mut program, pipe) = launch.start_watched(order.background)?;
     let collected = output.clone();
     // A thread of its own: it waits for as long as the command runs.
@@ -314,7 +352,7 @@ impl Tasks {
     let mut known = self.known();
     known.last += 1;
     let id = known.last;
-    let covered = |text| self.0.hidden.text(text);
+    let covered = |text| self.0.covers.whole().text(text);
     let task = Task {
       id,
       who: order.who,
@@ -326,6 +364,7 @@ impl Tasks {
       background: order.background,
       begun: now(),
       state: TaskState::Running,
+      from_terminal: false,
     };
     self.0.list.send_modify(|list| list.push(task.clone()));
     let stop = CancellationToken::new();
@@ -346,6 +385,7 @@ impl Tasks {
         output,
         stop,
         input,
+        live: None,
         heard: HashMap::new(),
         waker: None,
         let_go_in_turn: None,
@@ -445,6 +485,36 @@ impl Tasks {
 
   fn known(&self) -> MutexGuard<'_, Known> {
     self.0.known()
+  }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct NotEnded {
+  programs: Vec<String>,
+  tasks_of_unknown: Vec<u32>,
+}
+
+impl NotEnded {
+  fn of(left: impl Iterator<Item = (u32, String)>) -> Option<Self> {
+    let mut all = Self::default();
+    for (task, names) in left {
+      match names.is_empty() {
+        true => all.tasks_of_unknown.push(task),
+        false => all.programs.push(names),
+      }
+    }
+    (all != Self::default()).then_some(all)
+  }
+
+  pub fn told(&self) -> Told {
+    let programs = self.programs.join(", ");
+    let tasks: Vec<_> = self.tasks_of_unknown.iter().map(u32::to_string).collect();
+    let tasks = tasks.join(", ");
+    match (programs.is_empty(), tasks.is_empty()) {
+      (false, true) => told!("terminal.not_ended", programs),
+      (false, false) => told!("terminal.not_ended_partly_unknown", programs, tasks),
+      (true, _) => told!("terminal.not_ended_in_tasks", tasks),
+    }
   }
 }
 
@@ -655,6 +725,29 @@ mod tests {
 
   fn kept(tasks: &Tasks) -> Vec<u32> {
     tasks.watch().borrow().iter().map(|task| task.id).collect()
+  }
+
+  #[test]
+  fn terminal_tasks_that_do_not_end_are_told_of_also_if_their_programs_are_not_known() {
+    for (left, said) in [
+      (
+        vec![(1, "a.exe (7)"), (2, "b.exe (8)")],
+        "still running: a.exe (7), b.exe (8).",
+      ),
+      (
+        vec![(1, "a.exe (7)"), (2, ""), (4, "")],
+        "still running: a.exe (7). What is still running is not known in these background tasks: 2, 4.",
+      ),
+      (
+        vec![(1, ""), (2, "")],
+        "Not everything has ended in these background tasks: 1, 2. Which programs are still running is not known.",
+      ),
+    ] {
+      let left = left.into_iter().map(|(task, names)| (task, names.to_owned()));
+      let told = NotEnded::of(left).unwrap().told().whole().sentence;
+      assert!(told.ends_with(said), "{told}");
+    }
+    assert_eq!(NotEnded::of(std::iter::empty()), None);
   }
 
   #[tokio::test]

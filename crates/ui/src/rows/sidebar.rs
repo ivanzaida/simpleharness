@@ -7,6 +7,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{self, Row, Stack, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::layout::stack_alignment::StackAlignment;
 use lurq::layout::text_style::TextAlign;
 use lurq::node::{CursorIcon, Element, Style};
@@ -19,11 +20,14 @@ use crate::clock::Clock;
 use crate::controls::{focus, icon_button, symbol, tip_beside};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::marks::{SIDE, at_work};
+use crate::motion::turned;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::split_path;
 
-/// So wide that the clocks of all chats stand below each other.
+/// So wide that the clocks of all chats stand below each other, and stay there when a mark takes the place of the age.
 const AGE: f32 = 27.0;
+const MOST_OF_A_COMPUTER: f32 = 104.0;
 
 pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
   Entry {
@@ -39,10 +43,28 @@ pub fn button(ctx: &mut Ctx, symbol_name: &'static str, label: &str) -> Button {
     .style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Elsewhere {
+  pub computer: Arc<str>,
+  pub reached: Reached,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reached {
+  Well,
+  /// It is on, but one of the two has to be updated first.
+  OtherVersion,
+  Offline,
+}
+
 pub struct ProjectRow {
   pub id: Arc<str>,
+  /// Else the folder says it.
+  pub name: Option<String>,
   pub folder: String,
   pub differs_in: Option<String>,
+  /// `None` also if it is on this computer as well.
+  pub elsewhere: Option<Elsewhere>,
   pub folded: Option<(usize, Option<Mark>)>,
   pub is_selected: bool,
   pub buttons: Vec<Element>,
@@ -51,9 +73,11 @@ pub struct ProjectRow {
 
 impl ProjectRow {
   pub fn with_open_menu(self, is_open: bool) -> Element {
+    let name = self.name.as_deref().unwrap_or(split_path(&self.folder).0);
     let shown = Shown {
       id: self.id,
-      name: written_out(split_path(&self.folder).0).into(),
+      name: written_out(name).into(),
+      elsewhere: self.elsewhere,
       differs_in: self.differs_in.map(|folder| written_out(&folder).into()),
       folder: Some(written_out(&self.folder).into()),
       sign: Sign::Folder {
@@ -61,6 +85,7 @@ impl ProjectRow {
       },
       chats: self.folded.map(|(chats, _)| chats),
       mark: self.folded.and_then(|(_, mark)| mark),
+      agent: None,
       next_message: None,
       age: String::new(),
       is_selected: self.is_selected,
@@ -81,7 +106,10 @@ impl From<ProjectRow> for Element {
 pub struct ChatRow {
   pub id: Arc<str>,
   pub name: String,
+  pub elsewhere: Option<Elsewhere>,
   pub mark: Option<Mark>,
+  /// Shown only with `Mark::Works`. Without it that is a ring with nothing in it.
+  pub agent: Option<Arc<str>>,
   /// In milliseconds since 1970.
   pub next_message: Option<u64>,
   pub age: String,
@@ -100,18 +128,20 @@ impl ChatRow {
         .align_items(Alignment::Start)
         .padding_horizontal(Space::Sm)
         .padding_vertical(Space::Xs)
-        .child(place(self.mark.map(Element::from)).height(height::PANE_BUTTON))
+        .child(place(None).height(height::PANE_BUTTON))
         .child(field)
         .into();
     }
     let shown = Shown {
       id: self.id,
       name: self.name.into(),
+      elsewhere: self.elsewhere,
       differs_in: None,
       folder: None,
-      sign: Sign::Mark(self.mark),
+      sign: Sign::Chat,
       chats: None,
-      mark: None,
+      mark: self.mark,
+      agent: self.agent,
       next_message: self.next_message,
       age: self.age,
       is_selected: self.is_selected,
@@ -133,11 +163,13 @@ impl From<ChatRow> for Element {
 struct Shown {
   id: Arc<str>,
   name: Arc<str>,
+  elsewhere: Option<Elsewhere>,
   differs_in: Option<Arc<str>>,
   folder: Option<Arc<str>>,
   sign: Sign,
   chats: Option<usize>,
   mark: Option<Mark>,
+  agent: Option<Arc<str>>,
   next_message: Option<u64>,
   age: String,
   is_selected: bool,
@@ -151,7 +183,7 @@ type OnMenu = Arc<dyn Fn((f32, f32)) + Send + Sync>;
 #[derive(Clone, Copy, PartialEq)]
 enum Sign {
   Folder { is_folded: bool },
-  Mark(Option<Mark>),
+  Chat,
 }
 
 impl PartialEq for Shown {
@@ -162,10 +194,10 @@ impl PartialEq for Shown {
     };
     on_menu
       && Arc::ptr_eq(&self.on_click, &other.on_click)
-      && (&self.id, &self.name) == (&other.id, &other.name)
+      && (&self.id, &self.name, &self.elsewhere) == (&other.id, &other.name, &other.elsewhere)
       && (&self.differs_in, &self.folder) == (&other.differs_in, &other.folder)
       && (self.sign, self.next_message, &self.age) == (other.sign, other.next_message, &other.age)
-      && (self.chats, self.mark) == (other.chats, other.mark)
+      && (self.chats, self.mark, &self.agent) == (other.chats, other.mark, &other.agent)
       && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
   }
 }
@@ -194,13 +226,11 @@ impl Component for SidebarRow {
     let buttons = ctx.children().to_vec();
     let has_buttons = !buttons.is_empty();
     let words = Words::of(ctx);
-    let marked = |mark: Option<Mark>| mark.map(|mark| mark.drawn(&words));
     let sign = match shown.sign {
-      Sign::Mark(mark) => place(marked(mark).map(Element::from)).into(),
+      Sign::Chat => place(None).into(),
       Sign::Folder { is_folded } => {
-        let chevron = if is_folded { "chevron-right" } else { "chevron-down" };
         let folder = place([symbol("folder").into()]);
-        let chevron = place([symbol(chevron).into()]);
+        let chevron = place([turned(symbol("chevron-right"), !is_folded, true).into()]);
         Element::from(Stack::with(
           StackAlignment::Center,
           [at_rest(folder, is_lit), under_pointer(chevron, is_lit)],
@@ -209,7 +239,7 @@ impl Component for SidebarRow {
     };
     let of = match shown.sign {
       Sign::Folder { .. } => Type::Strong,
-      Sign::Mark(_) => Type::Body,
+      Sign::Chat => Type::Body,
     };
     let chats = shown.chats.map(|chats| {
       let chats = format!("· {}", words.number(chats));
@@ -219,25 +249,36 @@ impl Component for SidebarRow {
         .nowrap()
         .flex_shrink(0.0)
     });
-    let age = (!shown.age.is_empty()).then(|| {
-      Text::new(&shown.age)
-        .variant(Type::Caption)
-        .color(Shade::Soft)
-        .nowrap()
-        .min_width(AGE)
-        .text_align(TextAlign::Right)
-        .flex_shrink(0.0)
-    });
+    let shade = match shown
+      .elsewhere
+      .as_ref()
+      .is_some_and(|there| there.reached != Reached::Well)
+    {
+      true => Shade::Soft,
+      false => Shade::Text,
+    };
+    let ends_with: Option<Element> = match (shown.sign, shown.mark) {
+      (Sign::Folder { .. }, mark) => mark.map(|mark| mark.drawn(&words).into()),
+      (Sign::Chat, Some(mark)) => Some(in_place_of_the_age(&shown.id, mark, shown.agent.clone(), &words).into()),
+      (Sign::Chat, None) => (!shown.age.is_empty()).then(|| age(&shown.age).into()),
+    };
     let next_message = shown.next_message.map(|at| {
       let id = format!("{}-next", shown.id);
       ctx.mount_keyed::<NextMessage>("next", Next { id, at })
     });
+    // The last to be mounted: a chat can come to another computer only with another row, but a project can.
+    let (computer, project_of) = match (shown.sign, &shown.elsewhere) {
+      (_, None) => (None, None),
+      (Sign::Chat, Some(there)) => (Some(on_computer(ctx, &shown.id, there, &words)), None),
+      (Sign::Folder { .. }, Some(there)) => (None, Some(named_computer(there, &words))),
+    };
     let mut end = vec![
       Row::new()
+        .spacing(Space::Sm)
         .align_items(Alignment::Center)
         .padding_end(Space::Xs)
-        .with_children(marked(shown.mark))
-        .with_children(age),
+        .with_children(project_of)
+        .with_children(ends_with),
     ];
     if has_buttons {
       // lurq tells the row of a press on what is in it.
@@ -253,7 +294,7 @@ impl Component for SidebarRow {
       false => (is_lit.then_some(Shade::Panel), Shade::Panel),
     };
     let name = |has: Tip| {
-      let name = cut(&shown.name, of).name().tip(has);
+      let name = cut(&shown.name, of).name().color(shade).tip(has);
       let name = match &shown.differs_in {
         Some(folder) => Row::new()
           .min_width(0.0)
@@ -261,7 +302,7 @@ impl Component for SidebarRow {
           .spacing(Space::Xs)
           .align_items(Alignment::Center)
           .child(name)
-          .child(behind(folder, Tip::Never))
+          .child(behind(folder, true, Tip::Never))
           .into(),
         None => Element::from(name),
       };
@@ -303,6 +344,7 @@ impl Component for SidebarRow {
       .child(sign)
       .child(name)
       .with_children(next_message)
+      .with_children(computer)
       .child(Stack::with(StackAlignment::CenterEnd, end))
       .id(shown.id);
     if let Some(ground) = ground {
@@ -311,8 +353,9 @@ impl Component for SidebarRow {
     if shown.is_selected {
       row = row.describe("a11y_selected", "true");
     }
-    if let Some(folder) = shown.folder {
-      row = row.describe("a11y_description", folder);
+    let there = shown.elsewhere.map(|there| there.says(&words));
+    if let Some(description) = shown.folder.or(there) {
+      row = row.describe("a11y_description", description);
     }
     if let Sign::Folder { is_folded } = shown.sign {
       row = row.describe("a11y_expanded", if is_folded { "false" } else { "true" });
@@ -322,6 +365,62 @@ impl Component for SidebarRow {
     }
     row
   }
+}
+
+impl Elsewhere {
+  fn says(&self, words: &Words) -> Arc<str> {
+    let name = written_out(&self.computer);
+    match self.reached {
+      Reached::Offline => words.t_args("rows.offline", [("computer", name)]),
+      Reached::OtherVersion | Reached::Well => name.into(),
+    }
+  }
+}
+
+fn on_computer(ctx: &mut Ctx, chat: &str, there: &Elsewhere, words: &Words) -> Element {
+  let says = there.says(words);
+  let name = match there.reached {
+    Reached::Offline => "monitor-off",
+    Reached::OtherVersion | Reached::Well => "monitor",
+  };
+  let computer = Row::new()
+    .id(format!("{chat}-computer"))
+    .flex_shrink(0.0)
+    .describe("a11y_role", "img")
+    .describe("a11y_name", &*says)
+    .child(symbol(name).size(IconSize::Sm));
+  tip_beside(ctx, &says).mount(ctx, computer)
+}
+
+fn named_computer(there: &Elsewhere, words: &Words) -> Row {
+  Row::new()
+    .max_width(MOST_OF_A_COMPUTER)
+    .child(cut(&there.says(words), Type::Caption).color(Shade::Soft))
+}
+
+fn age(says: &str) -> Text {
+  Text::new(says)
+    .variant(Type::Caption)
+    .color(Shade::Soft)
+    .nowrap()
+    .min_width(AGE)
+    .text_align(TextAlign::Right)
+    .flex_shrink(0.0)
+}
+
+fn in_place_of_the_age(chat: &str, mark: Mark, agent: Option<Arc<str>>, words: &Words) -> Row {
+  let id = format!("{chat}-mark");
+  let mark = match (mark, agent) {
+    (Mark::Works, Some(agent)) => at_work(id.into(), agent),
+    (mark, _) => mark.drawn(words).id(id).into(),
+  };
+  Row::new()
+    .size(AGE, SIDE)
+    .padding_start(AGE - SIDE)
+    .flex_shrink(0.0)
+    .align_items(Alignment::Center)
+    .justify(Justify::Center)
+    .child(mark)
 }
 
 #[derive(PartialEq)]

@@ -86,6 +86,13 @@ struct Couriers {
   out: Vec<Stop>,
 }
 
+/// By another computer that has this version already.
+pub struct Wanted {
+  pub version: String,
+  pub stops_everything: bool,
+  pub by_itself: bool,
+}
+
 pub struct Around {
   pub rooms: Arc<Rooms>,
   pub windows: Arc<Windows>,
@@ -201,6 +208,10 @@ impl Updating {
   pub fn looked(&self) -> Option<Timestamp> {
     let looked = i64::try_from(self.now.borrow().looked?).ok()?;
     Timestamp::from_millisecond(looked).ok()
+  }
+
+  pub fn is_under_way(&self) -> bool {
+    self.now.borrow().stands.is_under_way()
   }
 
   pub fn is_installing(&self) -> bool {
@@ -397,6 +408,36 @@ impl Updating {
     Ok(())
   }
 
+  /// Returns once the windows are told to close.
+  pub async fn update_to(self: &Arc<Self>, around: Around, wanted: Wanted) -> Result<(), Refusal> {
+    let Wanted {
+      version,
+      stops_everything,
+      by_itself,
+    } = wanted;
+    let has_failed = match &self.now.borrow().stands {
+      Stands::NotInstalled { version: failed, why } if by_itself && *failed == version => Some(why.clone()),
+      _ => None,
+    };
+    if let Some(why) = has_failed {
+      return Err(refused(why));
+    }
+    self.look().await?;
+    let is_offered = self.now.borrow().wanted() == Some(&*version);
+    if !is_offered {
+      return Err(refused(told!("update.not_offered", version)));
+    }
+    self.update(around, &version, stops_everything)?;
+    let mut now = self.now.subscribe();
+    let is_over = |now: &Update| !matches!(now.stands, Stands::Downloading { .. } | Stands::WhenDone { .. });
+    let became = now.wait_for(is_over).await.map(|now| now.stands.clone());
+    match became {
+      Ok(Stands::Installing { .. }) => Ok(()),
+      Ok(Stands::NotInstalled { why, .. }) => Err(refused(why)),
+      _ => Err(refused(told!("update.taken_back"))),
+    }
+  }
+
   async fn is_not_installed(&self, version: String, why: Why) {
     let (offer, why) = match why {
       Why::NotWanted => {
@@ -503,7 +544,7 @@ impl Updating {
       }
       let version = version.to_owned();
       if self.stops_everything.load(Ordering::Relaxed) {
-        around.rooms.stop_all().await;
+        around.rooms.end_all().await;
       } else if !self.stands(Stands::WhenDone { version }) {
         return Err(Why::NotWanted);
       }

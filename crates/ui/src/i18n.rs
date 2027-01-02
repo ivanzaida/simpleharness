@@ -44,9 +44,9 @@ macro_rules! texts {
 
 pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "answers", "approval", "browser", "chat", "code", "command_menu", "common", "controls", "copy", "crash_report", "details",
-  "dialog", "diff", "file_menu", "goal", "going_back", "helper_task", "imports", "keys", "mail", "marks", "memory", "menu", "message_box", "name_value", "notice", "output",
+  "dialog", "diff", "file_menu", "folders", "goal", "going_back", "helper_task", "imports", "keys", "mail", "marks", "memory", "menu", "message_box", "name_value", "notice", "output",
   "own_message", "page", "pane", "picture", "plan", "proposed_plan", "question", "reply", "rows", "search", "secrets", "send_later", "sent",
-  "servers", "settings_sidebar", "sidebar", "step", "time_list", "title_bar", "to_the_end", "under_box", "under_message", "update", "usage", "waiting",
+  "servers", "settings_sidebar", "sidebar", "step", "terminal", "time_list", "title_bar", "to_the_end", "under_box", "under_message", "update", "usage", "waiting",
   "window", "woken", "words", "worktree",
 );
 

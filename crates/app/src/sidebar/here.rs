@@ -3,20 +3,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Ref, Signal};
-use simpleharness_link::chat::ChatId;
 use simpleharness_ui::menu::OnPage;
 use simpleharness_ui::signals::set;
 
 use super::filed::Files;
-use crate::desk::Desk;
+use crate::computers::{ChatAt, Computers};
 use crate::frame::room::{Layout, Part};
 use crate::place::Place;
-use crate::projects::{fold, fold_in};
+use crate::projects::fold_in;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Row {
-  pub chat: ChatId,
-  pub project: String,
+  pub chat: ChatAt,
+  pub project: Arc<str>,
   pub is_archived: bool,
 }
 
@@ -25,12 +24,13 @@ pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   asked: Asked,
+  opened_for_a_chat: Ref<Option<Arc<str>>>,
   on_page: Option<Memo<bool>>,
 }
 
 #[derive(Clone)]
 pub struct Asked {
-  last: Signal<Option<(ChatId, u64)>>,
+  last: Signal<Option<(ChatAt, u64)>>,
   answered: Ref<u64>,
 }
 
@@ -40,18 +40,17 @@ struct Before {
 }
 
 impl Here {
-  pub fn follow(ctx: &mut Ctx, desk: &Desk, files: &Files, is_archive: &Signal<bool>) -> Self {
+  pub fn follow(ctx: &mut Ctx, computers: &Computers, files: &Files, is_archive: &Signal<bool>) -> Self {
     let row = {
-      let (now, files) = (desk.places.now().clone(), files.clone());
+      let (stop, files) = (computers.way().stop().clone(), files.clone());
       ctx.memo(move || {
-        let now = now.get();
+        let at = ChatAt::of(&stop.get());
         files.with(|files| {
-          let Place::Chat(id) = now else { return None };
-          let chat = &files.chat(id)?.chat;
+          let chat = at?;
           Some(Arc::new(Row {
-            chat: id,
-            project: chat.project.clone(),
-            is_archived: chat.put_away,
+            chat,
+            project: files.project_of(chat)?.clone(),
+            is_archived: files.chat(chat)?.shown.chat.put_away,
           }))
         })
       })
@@ -60,14 +59,17 @@ impl Here {
       row,
       folded_in_archive: Signal::new(Arc::default()),
       asked: Asked::default(),
+      opened_for_a_chat: Ref::new(None),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
-    here.asks_as_it_opens(ctx, desk);
-    let (shows, desk, is_archive) = (here.clone(), desk.clone(), is_archive.clone());
+    here.asks_as_it_opens(ctx, computers);
+    let (shows, desk, is_archive) = (here.clone(), computers.here().clone(), is_archive.clone());
+    let computers = computers.clone();
     let before: Mutex<Option<Before>> = Mutex::default();
     ctx.on_effect(move || {
-      let (has_begun, asks) = (desk.known.has_begun().get(), desk.places.asks().get());
-      let (now, row) = (desk.places.now().get(), shows.row.get());
+      let asks = computers.all().iter().map(|desk| desk.places.asks().get()).sum();
+      let has_begun = desk.known.has_begun().get();
+      let (now, row) = (computers.way().now().get(), shows.row.get());
       if !has_begun {
         return;
       }
@@ -93,10 +95,12 @@ impl Here {
       set(&is_archive, row.is_archived);
       // What the window begins with may have been folded over the chat before it was closed.
       if last.is_some() {
-        match row.is_archived {
-          true => fold_in(&shows.folded_in_archive, &row.project, false),
-          false => fold(&desk, &row.project, false),
-        }
+        shows.opened_for_a_chat.set(Some(row.project.clone()));
+        let folded = match row.is_archived {
+          true => &shows.folded_in_archive,
+          false => &desk.known.remembered().folded,
+        };
+        fold_in(folded, &row.project, false);
       }
       shows.asked.asks_for(row.chat);
     });
@@ -104,14 +108,14 @@ impl Here {
   }
 
   /// Over the page it opens where it was scrolled to, and the window can have been higher then.
-  fn asks_as_it_opens(&self, ctx: &mut Ctx, desk: &Desk) {
+  fn asks_as_it_opens(&self, ctx: &mut Ctx, computers: &Computers) {
     let Some(layout) = ctx.use_context::<Layout>() else {
       return;
     };
-    let (now, asked) = (desk.places.now().clone(), self.asked.clone());
+    let (now, asked) = (computers.way().stop().clone(), self.asked.clone());
     ctx.watch(layout.laid_over(), move |laid_over| {
       if *laid_over == Some(Part::Sidebar)
-        && let Place::Chat(id) = now.get_untracked()
+        && let Some(id) = ChatAt::of(&now.get_untracked())
       {
         asked.asks_for(id);
       }
@@ -120,6 +124,10 @@ impl Here {
 
   pub fn asked(&self) -> &Asked {
     &self.asked
+  }
+
+  pub fn is_opening(&self, project: &str) -> bool {
+    self.asked.is_waited_for() && self.opened_for_a_chat.with(|opened| opened.as_deref() == Some(project))
   }
 
   pub fn is_news(&self, asked: u64) -> bool {
@@ -138,19 +146,25 @@ impl Default for Asked {
 }
 
 impl Asked {
-  pub fn asks_for(&self, chat: ChatId) {
+  pub fn asks_for(&self, chat: ChatAt) {
     self.last.update(|last| {
       let before = last.map_or(0, |(_, number)| number);
       *last = Some((chat, before + 1));
     });
   }
 
-  pub fn waits_for(&self) -> Option<ChatId> {
+  pub fn waits_for(&self) -> Option<ChatAt> {
     let last = self.last.get().filter(|(_, number)| self.is_news(*number));
     last.map(|(chat, _)| chat)
   }
 
-  pub fn last_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
+  pub fn is_waited_for(&self) -> bool {
+    self
+      .last
+      .with_untracked(|last| last.is_some_and(|(_, number)| self.is_news(number)))
+  }
+
+  pub fn last_for(&self, ctx: &mut Ctx, chat: ChatAt) -> Memo<u64> {
     let last = self.last.clone();
     ctx.memo(move || last.with(|last| last.filter(|(of, _)| *of == chat).map_or(0, |(_, number)| number)))
   }

@@ -7,6 +7,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use simpleharness_link::approval::Typed;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press, Want, When};
 use simpleharness_ui::explained::Explained;
@@ -241,15 +242,16 @@ fn goes_on(id: &'static str, verb: &str, words: &str) -> Asks {
 
 fn writes(id: &'static str, words: &str, warns: Option<&str>) -> Asks {
   let message = About::MessageTo {
-    to: "Read the winter timetable".to_owned(),
+    to: "@Read the winter timetable".to_owned(),
+    leads: true,
     words: words.to_owned(),
     warns: warns.map(str::to_owned),
   };
   match warns {
-    Some(_) => asks(id, [want("Write to", message)], []),
+    Some(_) => asks(id, [want("Write", message)], []),
     None => asks(
       id,
-      [want("Write to", message)],
+      [want("Write", message)],
       [offer("Allow all between these two chats")],
     )
     .with(|asks| asks.instead_of_once = Some("Allow this message and its answer")),
@@ -365,6 +367,21 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       asks(
         "typed",
         [beside(want("Type", About::Typed("yes\n".to_owned())), "into npm init")],
+        [],
+      ),
+    ),
+    (
+      "Typed in the terminal, with each key that nobody sees",
+      asks(
+        "pressed",
+        [want(
+          "Type in the terminal",
+          About::Pressed(vec![
+            Typed::Key("Ctrl+C".to_owned()),
+            Typed::Text("cargo run -- import harbour.csv".to_owned()),
+            Typed::Key("Enter".to_owned()),
+          ]),
+        )],
         [],
       ),
     ),

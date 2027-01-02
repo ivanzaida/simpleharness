@@ -9,7 +9,7 @@ use simpleharness_link::changes::Stays;
 use super::super::Version;
 use super::super::kept::{KeptFile, place_of_folder, small};
 use crate::tools::log::hash;
-use crate::tools::path::{Place, Workspace, holds_keys, open};
+use crate::tools::path::{OwnData, Place, Workspace, holds_keys, open};
 use crate::tools::replacement::{is_held, open_to_replace, remove_folder};
 use crate::tools::text::Text;
 use crate::worktrees::is_place;
@@ -22,7 +22,7 @@ const PAUSE: Duration = Duration::from_millis(50);
 pub struct Reach {
   pub project: PathBuf,
   pub trusted: Vec<PathBuf>,
-  pub data: PathBuf,
+  pub data: OwnData,
 }
 
 pub(super) enum Stand {
@@ -51,6 +51,9 @@ impl Disk {
 
   pub fn stand(&self, at: &str, file: &KeptFile, is_kept: bool) -> Stand {
     let now = file.is.as_ref().or(file.was.as_ref());
+    if now.is_some_and(Version::is_named_by_a_secret) {
+      return Stand::Stays(Stays::MayHoldKeys);
+    }
     let Some(place) = now.and_then(|now| self.reach(at, &now.full)) else {
       return Stand::Stays(Stays::OutOfReach);
     };

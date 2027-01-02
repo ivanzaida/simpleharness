@@ -352,7 +352,13 @@ fn after(help: Help) -> Option<(Said, Option<Help>)> {
     Help::SignIn => Some((Said::waits("Waiting for your browser"), Some(Help::Cancel))),
     Help::Cancel => Some((Said::trouble("Signed out"), Some(Help::SignIn))),
     Help::AddKey | Help::ReplaceKey => Some((Said::quiet("Key saved"), None)),
-    Help::HowToUpdate | Help::HowToInstall | Help::AddAccount | Help::AddMoney | Help::Edit => None,
+    Help::HowToUpdate
+    | Help::HowToInstall
+    | Help::Install
+    | Help::Update
+    | Help::AddAccount
+    | Help::AddMoney
+    | Help::Edit => None,
   }
 }
 

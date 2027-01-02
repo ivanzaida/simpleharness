@@ -18,6 +18,7 @@ use simpleharness_ui::signals::set;
 use super::group::OnPress;
 use super::stands::{Stands, press};
 use crate::chat::models::{ModelMenu, ModelMenuProps};
+use crate::computers::key_on;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Dialog;
@@ -124,9 +125,13 @@ impl Component for AccountLine {
     let (words, stands) = (Words::of(ctx), self.stands.get());
     let begins = self.begins.or(begins_with(&account));
     // This row is there because another account has found the program since.
-    let helps = stands
-      .helps
-      .filter(|help| !(stands.is_asked() && matches!(help, Help::HowToInstall | Help::HowToUpdate)));
+    let helps = stands.helps.filter(|help| {
+      !(stands.is_asked()
+        && matches!(
+          help,
+          Help::HowToInstall | Help::HowToUpdate | Help::Install | Help::Update
+        ))
+    });
     let has_model = helps.is_none();
     let models = has_model.then(|| {
       let props = ModelMenuProps {
@@ -142,7 +147,7 @@ impl Component for AccountLine {
     let refused = self.begins.why_refused().or_else(|| self.moves.refused());
     let refused = refused.map(says_why);
     let row = AccountRow {
-      id: account.id.as_str().into(),
+      id: key_on(&self.desk, &account.id).into(),
       agent: account.agent.name().to_owned(),
       name: self.names.or(account.name.clone()),
       said: Some(stands.said(&account, &self.desk.clock, &words)),
@@ -151,7 +156,7 @@ impl Component for AccountLine {
       model: has_model.then(|| (self.model_and_effort(&begins, &words), self.models.clone())),
       options: self.options.clone(),
       renames: is_renamed.then(|| Rename {
-        id: format!("name-{}", account.id).into(),
+        id: key_on(&self.desk, &format!("name-{}", account.id)).into(),
         label: words.t("agents.name_of_the_account"),
         // The field takes this for no change, but it is one while another name is on its way.
         name: match self.names.is_busy() {
@@ -195,7 +200,7 @@ impl AccountLine {
       let (names, is_renamed) = (self.names.clone(), self.is_renamed.clone());
       let (begins, moves) = (self.begins.clone(), self.moves.clone());
       item(&words.t("common.rename"))
-        .id(format!("rename-{id}"))
+        .id(key_on(&self.desk, &format!("rename-{id}")))
         .disabled(self.names.is_busy())
         .on_select(move || {
           names.forget_the_refusal();
@@ -208,7 +213,7 @@ impl AccountLine {
       let (desk, account) = (self.desk.clone(), id.clone());
       let (begins, moves) = (self.begins.clone(), self.moves.clone());
       item(&words.t("agents.put_first"))
-        .id(format!("put-first-{id}"))
+        .id(key_on(&self.desk, &format!("put-first-{id}")))
         .disabled(self.moves.is_busy())
         .on_select(move || {
           let account = account.clone();
@@ -240,7 +245,9 @@ impl AccountLine {
 
   fn opens(&self, label: &str, id: String, dialog: Dialog) -> MenuItem {
     let dialogs = self.desk.dialogs.clone();
-    item(label).id(id).on_select(move || dialogs.open(dialog.clone()))
+    item(label)
+      .id(key_on(&self.desk, &id))
+      .on_select(move || dialogs.open(dialog.clone()))
   }
 }
 
