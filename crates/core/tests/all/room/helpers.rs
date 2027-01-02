@@ -591,6 +591,37 @@ async fn helper_kept_from_an_account_is_taken_as_ordered_by_those_that_are_named
 }
 
 #[tokio::test]
+async fn delegate_refused_for_want_of_money_names_only_accounts_that_are_free() {
+  let office = Office::new(&[]).await;
+  let used = second_codex(&office).await;
+  office.shows_usage(&used, used_up(None)).await;
+  let last = another_codex(&office, "Spare").await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  for free in ["Free: `Spare`.", NONE_IS_FREE] {
+    if free == NONE_IS_FREE {
+      office.shows_usage(&last, used_up(None)).await;
+    }
+    let cast = office.cast.clone();
+    office.cast.plays(
+      CLAUDE,
+      scene(async move |stage: Stage| {
+        for more in [json!({}), json!({"account": "Main"})] {
+          cast.cannot_read_models(CODEX, || AgentError::OutOfMoney { agent: "Codex".into() });
+          let answer = stage.uses("delegate", gives("Codex", "docs", more)).await;
+          assert!(answer.text.contains("no money left"), "{}", answer.text);
+          for other in ["`Work`", "Accounts in order"] {
+            assert!(!answer.text.contains(other), "{}", answer.text);
+          }
+          refused(answer, free);
+        }
+      }),
+    );
+    say(&room, "Go.", CLAUDE).await;
+    assert!(helped(&screen.done().await).is_empty());
+  }
+}
+
+#[tokio::test]
 async fn helper_that_meets_its_limit_at_work_names_only_accounts_that_take_the_same_order() {
   for (background, is_one_free) in [(false, true), (false, false), (true, true), (true, false)] {
     let office = Office::new(&[]).await;
@@ -902,7 +933,10 @@ async fn delegate_is_stopped_by_what_no_turn_could_work_with() {
     scene(async move |stage: Stage| {
       for (why, error) in cases {
         cast.cannot_read_models(CODEX, error);
-        refused(stage.uses("delegate", gives("Codex", "docs", json!({}))).await, why);
+        let answer = stage.uses("delegate", gives("Codex", "docs", json!({}))).await;
+        let is_of_a_limit = ["no money left", "It can be used again at "].contains(&why);
+        assert_eq!(answer.text.contains(NONE_IS_FREE), is_of_a_limit, "{}", answer.text);
+        refused(answer, why);
       }
     }),
   );
