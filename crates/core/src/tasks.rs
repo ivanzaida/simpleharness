@@ -308,10 +308,22 @@ impl Tasks {
   }
 
   /// Once all were stopped, for until then a terminal that only works is taken for one that does not end.
-  pub(crate) fn terminal_not_ended(&self) -> Option<String> {
+  pub(crate) fn terminals_not_ended(&self) -> Option<String> {
     let known = self.known();
-    let left = known.entries.values().find_map(|entry| entry.live.as_ref())?;
-    Some(left.not_ended().borrow().clone().unwrap_or_default())
+    let left = known.entries.iter().filter_map(|(id, entry)| {
+      let names = entry.live.as_ref()?.not_ended().borrow().clone().unwrap_or_default();
+      Some((*id, names))
+    });
+    let left: Vec<_> = left.collect();
+    if left.iter().all(|(_, names)| names.is_empty()) {
+      return (!left.is_empty()).then(String::new);
+    }
+    // Of a task whose programs are not known its command has to do.
+    let named = left.into_iter().filter_map(|(id, names)| match names.is_empty() {
+      true => Some(self.get(id)?.command),
+      false => Some(names),
+    });
+    Some(named.collect::<Vec<_>>().join(", "))
   }
 
   pub(crate) async fn stop_let_go(&self, turn: u64) {

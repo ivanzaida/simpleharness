@@ -591,6 +591,77 @@ async fn helper_kept_from_an_account_is_taken_as_ordered_by_those_that_are_named
 }
 
 #[tokio::test]
+async fn helper_that_meets_its_limit_at_work_names_only_accounts_that_take_the_same_order() {
+  for (background, is_one_free) in [(false, true), (false, false), (true, true), (true, false)] {
+    let office = Office::new(&[]).await;
+    let wanted = vec![model("astra", "Astra", &["high"])];
+    office.cast.lists(CODEX, wanted.clone());
+    let without_model = another_codex(&office, "Work").await;
+    office.cast.lists(&without_model, vec![model("b", "B", &[])]);
+    let at_limit = another_codex(&office, "Team").await;
+    office.cast.lists(&at_limit, wanted.clone());
+    office.shows_usage(&at_limit, used_up(None)).await;
+    let last = another_codex(&office, "Spare").await;
+    office.cast.lists(&last, wanted);
+    if !is_one_free {
+      office.shows_usage(&last, used_up(None)).await;
+    }
+    let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+    let later = SystemTime::now() + Duration::from_secs(3600);
+    office.cast.plays(CODEX, is_at_limit(Some(later)));
+    let (tell, answered) = tokio::sync::oneshot::channel();
+    office.cast.plays(
+      CLAUDE,
+      scene(async move |stage: Stage| {
+        let more = json!({"model": "astra", "effort": "high", "background": background});
+        let answer = stage.uses("delegate", gives("Codex", "docs", more)).await;
+        assert_eq!(answer.failed, !background, "{}", answer.text);
+        if !background {
+          let list = succeeds(stage.uses("helpers", json!({})).await);
+          assert!(list.contains("at its limit") && !list.contains("`Work`"), "{list}");
+        }
+        tell.send(answer.text).unwrap();
+      }),
+    );
+    office.cast.plays(CLAUDE, says("c", "I see."));
+    say(&room, "Go.", CLAUDE).await;
+    screen.done().await;
+    let mut told = answered.await.unwrap();
+    if background {
+      screen.done().await;
+      told = given_to(&office, CLAUDE).pop().unwrap().prompt;
+    }
+    let free = if is_one_free { "Free: `Spare`." } else { NONE_IS_FREE };
+    for part in ["at its limit", "It can be used again at ", free] {
+      assert!(told.contains(part), "{part} missing from {told}");
+    }
+    for other in ["`Work`", "`Team`", "Accounts in order"] {
+      assert!(!told.contains(other), "{told}");
+    }
+    is_quiet(&room).await;
+  }
+}
+
+#[tokio::test]
+async fn helper_at_its_limit_can_be_stopped_while_the_other_accounts_are_looked_at() {
+  let office = Office::new(&[]).await;
+  second_codex(&office).await;
+  let other = another_codex(&office, "Team").await;
+  let (asked, _never) = office.cast.hold_next_list(&other);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, is_at_limit(None));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  office.cast.plays(CLAUDE, says("c", "I see."));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  in_time(asked).await.unwrap();
+  in_time(room.stop_helper(1)).await;
+  screen.done().await;
+  let told = given_to(&office, CLAUDE).pop().unwrap().prompt;
+  assert!(told.contains("Accounts in order: `Main`, `Work`, `Team`."), "{told}");
+}
+
+#[tokio::test]
 async fn helper_is_kept_from_a_used_up_model_that_only_the_list_knows_by_the_name_of_the_account() {
   let office = Office::new(&[]).await;
   let default = simpleharness_core::agent::Model {

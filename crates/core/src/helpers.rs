@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::{BoxFuture, join_all};
+use futures_util::future::{BoxFuture, join, join_all};
 use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::helper::{Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
@@ -328,6 +328,7 @@ impl NotGiven {
 
 struct Ready {
   after: Option<u64>,
+  with: Option<With>,
   seat: Seat,
   wanted: Option<Row>,
   /// As the chat shows it.
@@ -1134,6 +1135,7 @@ impl Helpers {
       had_to_wait: place.is_none(),
       of_role: self.told_once_of_role(&order),
       left: None,
+      accounts: Vec::new(),
     };
     match order.in_background {
       true => {
@@ -1144,13 +1146,19 @@ impl Helpers {
     }
 
     let mut said = Said::default();
+    let with = ready.with.take();
     let work = self.run(&entered, &order, ready, place, &stop, &mut said);
     let ended = unbroken(number, work).await;
     let cover = self.cover().await;
     // Before it is cut, for half a secret is not found.
     said.last = cover(mem::take(&mut said.last));
     said.before = cover(mem::take(&mut said.before));
-    let left = self.left(&entered, &stop).await;
+    let own = beside.account.as_deref();
+    let (left, accounts) = join(
+      self.left(&entered, &stop),
+      self.accounts_on_failure(&order, with.as_ref(), own, &ended, &stop),
+    )
+    .await;
     let stopped_by = self
       .known()
       .get(&number)
@@ -1187,7 +1195,7 @@ impl Helpers {
       let of = OfHelper {
         account_name: beside.account.clone(),
         agent_alias: beside.agent_alias.clone(),
-        accounts: self.accounts_on_failure(&order.agent, &ended),
+        accounts: accounts.clone(),
         helper: number,
         name: entered.name.clone(),
         by: by.clone(),
@@ -1209,7 +1217,11 @@ impl Helpers {
     }
     self.tell(number, HelperNews::Ended(ended.clone())).await;
     let did = tools.map_or_else(|| NOTHING_CHANGED.into(), |tools| tools.did());
-    let beside = Beside { left, ..beside };
+    let beside = Beside {
+      left,
+      accounts,
+      ..beside
+    };
     let answer = self.answer(number, &by, ended, stopped_by, &said, &did, &beside);
     answer.map_err(NotGiven::to_agent)
   }
@@ -1348,6 +1360,7 @@ impl Helpers {
       };
       return Ok(Ready {
         after,
+        with,
         seat,
         wanted,
         task: order.task.clone(),
@@ -1375,6 +1388,7 @@ impl Helpers {
     if session.is_some() && !is_from_person {
       return Ok(Ready {
         after,
+        with,
         telling: goes_on_with(order.task.clone()),
         name,
         seat,
@@ -1398,6 +1412,7 @@ impl Helpers {
     if session.is_some() && !has_begun {
       return Ok(Ready {
         after,
+        with,
         telling: goes_on_with(past.task.clone()),
         name,
         seat,
@@ -1410,6 +1425,7 @@ impl Helpers {
     let role = terms.role.filter(|_| session.is_none());
     Ok(Ready {
       after,
+      with,
       name,
       seat,
       wanted: None,
@@ -1748,7 +1764,6 @@ impl Helpers {
       "Helper {number} ({})",
       words::who(by, beside.agent_alias.as_deref(), beside.account.as_deref())
     );
-    let accounts = self.accounts_on_failure(agent, &ended);
     let has_session = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
     let has_task = said.begun || ended == Ended::Done;
     let go_on = match (has_session, has_task) {
@@ -1785,6 +1800,7 @@ impl Helpers {
       Ended::Failed(Failure { kind, told }) => {
         let sentence = words::reason(&told).trim_end_matches('.');
         let instead = self.instead_of(agent);
+        let accounts = words::instead(&kind, beside.account.as_deref(), &beside.accounts);
         let what_now = match kind {
           FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => {
             format!("{} {instead}{go_on}", words::ONLY_THE_USER)
@@ -1796,18 +1812,32 @@ impl Helpers {
           FailureKind::SessionLost => "Leave out `helper`, and give the whole task to a new one.".into(),
           FailureKind::Picture(_) | FailureKind::Other => format!("{instead}{go_on}"),
         };
-        Err(format!(
-          "{who} failed: {sentence}. {did} {what_now}{}",
-          words::accounts(&accounts)
-        ))
+        Err(format!("{who} failed: {sentence}. {did} {what_now}{accounts}"))
       }
     }
   }
 
-  fn accounts_on_failure(&self, agent: &str, ended: &Ended) -> Vec<String> {
-    if !matches!(ended, Ended::Failed(_)) {
+  /// After a limit the free ones. Whoever stops the helper does not wait until they are known, and then it is all of them.
+  async fn accounts_on_failure(
+    &self,
+    order: &Order,
+    with: Option<&With>,
+    own: Option<&str>,
+    ended: &Ended,
+    stop: &CancellationToken,
+  ) -> Vec<String> {
+    let Ended::Failed(failure) = ended else {
       return Vec::new();
+    };
+    if let (FailureKind::AtLimit { .. }, Some(own)) = (&failure.kind, own)
+      && let Some(free) = stop.run_until_cancelled(self.free_beside(own, order, with)).await
+    {
+      return free;
     }
+    self.all_accounts(&order.agent)
+  }
+
+  fn all_accounts(&self, agent: &str) -> Vec<String> {
     models::names(self.staff.accounts(agent), false)
   }
 
@@ -1841,7 +1871,13 @@ impl Helpers {
           Stage::Works => format!("works, for {} so far", words::long(now().saturating_sub(works.since))),
         },
         (None, Some(ended)) => {
-          let accounts = self.accounts_on_failure(&helper.agent, ended);
+          let accounts = match ended {
+            // Which ones are free can have changed since, and a look at each takes too long for a list.
+            Ended::Failed(failure) if !matches!(failure.kind, FailureKind::AtLimit { .. }) => {
+              self.all_accounts(&helper.agent)
+            }
+            _ => Vec::new(),
+          };
           format!("{}{}", words::how(ended), words::accounts(&accounts))
             .trim_end_matches('.')
             .to_owned()
@@ -1933,6 +1969,7 @@ struct Beside {
   had_to_wait: bool,
   of_role: String,
   left: Option<Left>,
+  accounts: Vec<String>,
 }
 
 impl Beside {

@@ -111,6 +111,14 @@ pub(super) fn free(names: &[String]) -> String {
   }
 }
 
+/// Older chats keep all accounts for a helper that met its limit, and its own among them.
+pub(super) fn instead(kind: &FailureKind, own: Option<&str>, names: &[String]) -> String {
+  match (kind, own) {
+    (FailureKind::AtLimit { .. }, Some(own)) if !names.iter().any(|name| name == own) => free(names),
+    _ => accounts(names),
+  }
+}
+
 pub(super) fn accounts(names: &[String]) -> String {
   if names.is_empty() {
     return String::new();
@@ -198,7 +206,7 @@ fn became(of: &OfHelper) -> String {
       if let FailureKind::AtLimit { until } = failure.kind {
         failed += &reset_time(until);
       }
-      failed += &accounts(&of.accounts);
+      failed += &instead(&failure.kind, of.account_name.as_deref(), &of.accounts);
       failed.trim_end_matches('.').to_owned()
     }
   }
@@ -430,6 +438,32 @@ mod tests {
         reply.contains("refused the account key") && !reply.contains("example.org"),
         "{reply}"
       );
+    }
+  }
+
+  #[test]
+  fn helper_at_its_limit_names_what_is_free_but_not_from_an_older_chat() {
+    for (own, accounts, said) in [
+      (Some("Main"), vec!["Work"], " Free: `Work`."),
+      (Some("Main"), vec![], " None of its other accounts is free."),
+      (
+        Some("Main"),
+        vec!["Main", "Work"],
+        " Accounts in order: `Main`, `Work`.",
+      ),
+      (None, vec![], " To go on"),
+    ] {
+      let limit = OfHelper {
+        account_name: own.map(Into::into),
+        accounts: accounts.into_iter().map(Into::into).collect(),
+        ..of(Ended::Failed(Failure {
+          kind: FailureKind::AtLimit { until: None },
+          told: simpleharness_link::told!("agent.at_limit", agent = "Codex"),
+        }))
+      };
+      let told = told(&limit);
+      let after = told.split_once("The account is at its limit.").unwrap().1;
+      assert!(after.replace("It changed no files. ", "").starts_with(said), "{told}");
     }
   }
 

@@ -465,7 +465,7 @@ impl Rooms {
     let place = self.place(chat);
     let nobody = place.stop(What::Everything).await;
     let done = async {
-      if let Some(names) = place.room().and_then(|room| room.tasks().terminal_not_ended()) {
+      if let Some(names) = place.room().and_then(|room| room.tasks().terminals_not_ended()) {
         return Err(not_ended(&names));
       }
       self.terminals.ends_of(chat).await?;
