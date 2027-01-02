@@ -18,6 +18,8 @@ mod stops;
 #[cfg(windows)]
 mod storage;
 mod suggesting;
+#[cfg(windows)]
+mod terminal;
 mod usage;
 mod waiting;
 mod window;

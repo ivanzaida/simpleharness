@@ -5,8 +5,8 @@ use simpleharness_link::messages::{News, Refusal, Reply};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::terminal::{
-  Answer, Cursor, Ink, Input, Letters, Look, Modes, Piece, Row, Running, Runs, Said, Shape, Shell, Size, Terminal, TerminalId,
-  Types, View, Wish,
+  Answer, Cursor, Ink, Input, Letters, Look, Modes, Piece, Row, Running, Runs, Said, Shape, Shell, Size, Terminal,
+  TerminalId, Types, View, Wish,
 };
 
 use super::world::{World, refused};
@@ -160,9 +160,14 @@ impl Terminals {
       before.is_none_or(|before| before.terminal != open.terminal)
     });
     let changed = changed.map(|(chat, open)| (*chat, Said::Terminal(open.terminal.clone().into())));
-    let gone = before.of_chats.iter().filter(|(chat, _)| !self.of_chats.contains_key(chat));
+    let gone = before
+      .of_chats
+      .iter()
+      .filter(|(chat, _)| !self.of_chats.contains_key(chat));
     let gone = gone.map(|(chat, open)| (*chat, Said::Closed(open.terminal.id)));
-    let news = changed.chain(gone).map(|(chat, said)| News::Terminal { chat: Some(chat), said });
+    let news = changed
+      .chain(gone)
+      .map(|(chat, said)| News::Terminal { chat: Some(chat), said });
     news.collect()
   }
 }

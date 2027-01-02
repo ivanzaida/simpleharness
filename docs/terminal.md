@@ -1,8 +1,8 @@
 # The terminal
 
 Each chat can have one real terminal, in a tab of the side pane. The person types in it, and agents of the chat can read it and, once
-they may, type as well. The runner has its part of this by now, on Windows. The component, the tab and the tools of the agents are still
-to come, and so is [the Mac](#what-is-left-for-the-mac).
+they may, type as well. The runner, the component and the tab are there by now, on Windows. The tools of the agents are still to come, and so
+is [the Mac](#what-is-left-for-the-mac).
 
 ## Who has what
 
@@ -17,7 +17,7 @@ to come, and so is [the Mac](#what-is-left-for-the-mac).
 | The task of the person | `crates/core/src/tasks/of_terminal.rs` | goes on until nothing runs in it |
 | What both say to each other | `crates/link/src/terminal.rs` | plain data |
 | The drawing and the keys | `crates/ui/src/terminal.rs` | takes what `link` has, says what was typed |
-| The tab | `crates/app/src/side/terminal.rs` | fills the component |
+| The tab | `crates/app/src/side/terminal.rs` and the folder beside it | fills the component, asks before it closes, knows who has the keyboard |
 
 The screen is kept in the runner and nowhere else. So an agent reads the same as the person sees, a window that comes later sees all of
 it, and one on another computer needs no more. Only the two files of the first row know which system it is. A window asks the runner
@@ -114,7 +114,8 @@ the programs in it notice nothing.
 - If something runs in the terminal when a task comes back, the two change places. Else the terminal ends and the task takes its place.
 - Agents find it in `list_tasks` and can read it, and neither type into it nor stop it. It wakes nobody, holds up no goal, and
   is not named in the memory of a chat that is summed up.
-- Stopping everything in a chat ends its tasks and leaves its terminal. What runs in a terminal counts before the runner lets itself be
+- Stopping everything in a chat ends its tasks and leaves its terminal. "Stop everything and close" of a window ends the terminals in which
+  something runs as well, for the runner would stay for them. What runs in a terminal counts before the runner lets itself be
   closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is ended for these.
 
 ## What is shared
@@ -124,6 +125,8 @@ the programs in it notice nothing.
 - **A screen goes only to who asks for it.** A window sends `Look` with the number of the view that it has. The answer comes once there is
   something newer, and has the rows that differ. So whatever comes between two frames is left out, the last state never is, and a slow
   window makes nobody wait.
+- **No size is larger than a screen.** A window can be one on another computer, and each of the 10,000 lines takes memory for every column.
+  So the runner holds what it is asked for to 1,000 columns and 500 rows, `Size::within_a_screen`.
 - **Lines have numbers**, from the first that was printed. Somebody who has scrolled up asks for a line and not for a distance, so new
   output does not move what they read. In another width all lines are wrapped anew and numbered anew.
 - **Cells.** A `Piece` has letters that look alike. Of `Letters::Each` every `char` has one cell. A letter of two cells, or one of several

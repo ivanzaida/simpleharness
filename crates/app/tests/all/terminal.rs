@@ -81,7 +81,13 @@ fn is_there(stage: &Stage, chat: ChatId) -> bool {
 }
 
 fn typed(stage: &Stage) -> Vec<Input> {
-  stage.world(|world| world.terminals.of(CSV).map(|open| open.typed.clone()).unwrap_or_default())
+  stage.world(|world| {
+    world
+      .terminals
+      .of(CSV)
+      .map(|open| open.typed.clone())
+      .unwrap_or_default()
+  })
 }
 
 fn wishes(stage: &Stage, which: impl Fn(&Wish) -> bool) -> usize {
@@ -153,7 +159,10 @@ fn terminal_is_as_it_was_after_another_tab_another_chat_and_a_pane_put_away() {
 
   let is_as_it_was = |screen: &mut Screen<'_>| {
     screen.settle();
-    assert_eq!((shown(screen), screen.text(SCREEN)), (Some(Pane::Terminal), before.clone()));
+    assert_eq!(
+      (shown(screen), screen.text(SCREEN)),
+      (Some(Pane::Terminal), before.clone())
+    );
   };
   adds(&mut screen, "changes");
   assert!(!screen.is_there(SCREEN));
@@ -204,7 +213,10 @@ fn terminal_asks_before_it_ends_what_runs() {
   screen.settle();
   screen.click("tab-terminal");
   screen.settle();
-  assert!(!screen.is_there("terminal-closing"), "whoever turns away does not close it");
+  assert!(
+    !screen.is_there("terminal-closing"),
+    "whoever turns away does not close it"
+  );
 
   presses_the_cross(&mut screen);
   screen.awaits_id("terminal-closing");
@@ -428,7 +440,12 @@ fn terminal_is_gone_with_its_runner_and_its_window() {
   let mut screen = opened(&stage);
   screen.until("the tab is remembered", |screen| {
     screen.wait(Duration::from_secs(1));
-    stage.world(|world| world.remembered.as_ref().is_some_and(|kept| kept.to_string().contains("Terminal")))
+    stage.world(|world| {
+      world
+        .remembered
+        .as_ref()
+        .is_some_and(|kept| kept.to_string().contains("Terminal"))
+    })
   });
   let kept = stage.world(|world| world.remembered.clone());
   stage.crash();
