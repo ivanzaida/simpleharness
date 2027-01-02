@@ -51,6 +51,23 @@ fn computer_does_the_same_by_a_list() {
 }
 
 #[test]
+fn computer_lists_changes_unless_asked_for_all_controls() {
+  let world = MadeUp::new();
+  world.window(
+    &world.app("Notes"),
+    "many",
+    (0..20).map(|i| button(&format!("Button {i}"))),
+  );
+  let mut hands = Hands::new(&world);
+  let open = json!({"do":"open", "app":"Notes"});
+  let look = json!([open, {"do":"look"}]);
+  let first = list(&mut hands, look.clone()).text;
+  assert!(first.contains("Button 19"));
+  assert!(list(&mut hands, look).text.contains("[controls unchanged]"));
+  assert_eq!(list(&mut hands, json!([open, {"do":"look","full":true}])).text, first);
+}
+
+#[test]
 fn computer_goes_on_in_the_window_that_a_list_names() {
   let (world, app) = notes();
   world.when_pressed("Save", {

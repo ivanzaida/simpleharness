@@ -23,7 +23,7 @@ use crate::reach;
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
 use crate::tools::delegate::runs_beside_others;
-use crate::tools::{ToolCall, Toolbox};
+use crate::tools::{ToolCall, Toolbox, computer, find_tools};
 use message::{LeaveOut, Message};
 pub(super) use models::Maker;
 use session::{Session, SessionError};
@@ -303,6 +303,8 @@ impl ChatApi {
       if tried.contains(&less) {
         continue;
       }
+      // A retry can remove the very picture in which the next call counts its points.
+      talk.steps.tools.context_changed();
       talk.session.put(less.clone());
       tried.push(less);
       tracing::info!(
@@ -653,8 +655,11 @@ impl ChatApi {
     let calls = self.take_coming(session, steps).await?;
     // All others in the order in which the model wants them, for one can need what the one before it has done.
     let is_beside = |one: &Call, next: &Call| runs_beside_others(&one.tool) && runs_beside_others(&next.tool);
+    let mut used_computer = false;
     for calls in calls.chunk_by(is_beside) {
-      self.run_at_once(calls, session, tools, steps).await?;
+      self
+        .run_at_once(calls, session, tools, steps, &mut used_computer)
+        .await?;
     }
     Ok(())
   }
@@ -665,6 +670,7 @@ impl ChatApi {
     session: &mut Session,
     tools: &dyn Toolbox,
     steps: &Steps,
+    used_computer: &mut bool,
   ) -> Result<(), AgentError> {
     let mut running = FuturesUnordered::new();
     for call in calls.iter().cloned() {
@@ -678,6 +684,13 @@ impl ChatApi {
         tool: call.tool,
         arguments,
       };
+      if find_tools::targets(&step, computer::NAME) {
+        // The model wrote the whole batch before seeing the preceding call's new coordinate system.
+        if *used_computer {
+          tools.context_changed();
+        }
+        *used_computer = true;
+      }
       steps.send(Step::ToolCall(step.clone())).await;
       running.push(async move {
         let mut answer = tools.call(&self.name, step).await;

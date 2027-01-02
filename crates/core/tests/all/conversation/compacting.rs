@@ -344,6 +344,7 @@ async fn compact_tells_what_was_said_since_when_the_agent_has_lost_its_conversat
     fails(vec![], lost()),
     answers("s3", "The third answer."),
     fails(vec![], lost()),
+    fails(vec![], lost()),
     answers("aside", "All is well."),
   ]);
   window.ask("Fix the login.", by("Codex", &agent)).await;
@@ -361,10 +362,20 @@ async fn compact_tells_what_was_said_since_when_the_agent_has_lost_its_conversat
   }
   assert!(!told.contains("Fixed."), "{told}");
 
+  let tools = Arc::new(Views(Mutex::default()));
+  let attempt = Answerer {
+    tools: tools.clone(),
+    ..by("Codex", &agent)
+  };
+  assert!(matches!(window.compact("", attempt).await, Compacted::Failed(_)));
+  assert_eq!(*tools.0.lock().unwrap(), 1);
   let compacted = window.compact("", by("Codex", &agent)).await;
   assert_eq!(stands(&compacted), "All is well.");
-  let asked = &agent.prompts()[6];
-  assert!(asked.contains(SUMMARY) && asked.contains("The third answer.") && asked.contains("[This comes from the app"));
+  for asked in &agent.prompts()[6..=7] {
+    assert!(
+      asked.contains(SUMMARY) && asked.contains("The third answer.") && asked.contains("[This comes from the app")
+    );
+  }
 }
 
 #[tokio::test]

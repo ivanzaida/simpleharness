@@ -9,6 +9,7 @@ use super::{Area, Handle};
 
 /// As long as the line in a field is there and as long as it is gone, and it fades from one to the other.
 const BLINKS: Duration = Duration::from_millis(600);
+const FADES: Duration = Duration::from_millis(1_500);
 
 #[repr(C)]
 #[derive(Default)]
@@ -123,4 +124,9 @@ pub fn keyboard_in(process: u32) -> Option<Keyboard> {
 
 pub fn blinks_every() -> Duration {
   BLINKS
+}
+
+/// The title and the buttons of a window change their colours step by step after it is in front.
+pub fn fades_to_the_front_within() -> Duration {
+  FADES
 }

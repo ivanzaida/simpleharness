@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::hands::look::Tree;
-use crate::hands::{App, Handle, Look, Mark, Program, Seen, Since};
+use crate::hands::{App, Handle, Look, Mark, Picture, Program, Seen, Since};
 use crate::question::Who;
 
 /// After that it has broken off, or somebody has closed it before it was ready.
@@ -11,6 +11,8 @@ const LONGEST_START: Duration = Duration::from_secs(5 * 60);
 #[derive(Default)]
 pub struct Kept {
   pub look: Option<Box<dyn Look>>,
+  pub last_picture: Option<(Mark, Picture)>,
+  view_context: u64,
   known: Vec<Known>,
   starting: Vec<(Program, Instant)>,
 }
@@ -19,6 +21,7 @@ pub struct Known {
   who: Who,
   window: Handle,
   pub last: Option<Last>,
+  pub shown: Option<String>,
   /// Only one that was in an answer, for in that the model counts its points.
   pub picture: Option<Framed>,
 }
@@ -52,6 +55,14 @@ pub struct Framed {
 }
 
 impl Kept {
+  pub fn in_context(&mut self, context: u64) {
+    if context != self.view_context {
+      self.view_context = context;
+      self.known.clear();
+      self.last_picture = None;
+    }
+  }
+
   pub fn marks(&self) -> impl Iterator<Item = Mark> {
     self.known.iter().flat_map(|known| {
       let picture = known.picture.map(|framed| framed.mark);
@@ -69,6 +80,7 @@ impl Kept {
         who: who.clone(),
         window,
         last: None,
+        shown: None,
         picture: None,
       });
       known.len() - 1

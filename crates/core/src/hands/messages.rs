@@ -39,6 +39,7 @@ pub struct Run {
   /// The agents of a chat share this program. [`Scripts`](super::script::Scripts) keeps the last marks of each window by
   /// this, so that none of them clicks by what another has seen.
   pub who: Who,
+  pub view_context: u64,
   pub work: Work,
   /// While a question waits for its answer, neither side counts. The engine cannot stop everything that a script does, so
   /// the runner ends the program if there is no [`News::End`] soon after this.

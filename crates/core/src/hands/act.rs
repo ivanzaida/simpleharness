@@ -3,6 +3,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::look::cards::scroll_only;
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, CameOut, Did, Done, Handle, Look, Mark, Point, Target, Trouble,
@@ -587,6 +588,7 @@ impl Hand {
   fn press(&mut self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Went, Trouble> {
     loop {
       let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
+      require_full_card(target, &aim)?;
       match self.press_by_message(window, &aim)? {
         ByMessage::Sent => return Ok(Went::NotTold),
         ByMessage::AimAgain => {}
@@ -647,6 +649,7 @@ impl Hand {
 
   fn set(&mut self, look: &mut dyn Look, window: &Window, target: Target, value: &str) -> Result<Went, Trouble> {
     let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
+    require_full_card(target, &aim)?;
     let Spot { window: around, at } = seen_spot(&aim);
     self.shown.types(around, Some(at));
     let own = self.own_window(window, &aim)?;
@@ -798,6 +801,7 @@ impl Hand {
   }
 
   fn nothing_inside(target: Target, aim: Aim) -> Result<Aim, Trouble> {
+    require_full_card(target, &aim)?;
     match &aim.gets_its_click {
       None => Ok(aim),
       Some(inside) => Err(Trouble::Refused(format!(
@@ -1786,6 +1790,19 @@ fn seen_spot(aim: &Aim) -> Spot {
       y: at.y.clamp(y, y + (height - 1).max(0)),
     },
   }
+}
+
+// An app can accept a selection by name even if it only advertised scrolling. Its rows may have changed.
+pub(super) fn require_full_card(target: Target, aim: &Aim) -> Result<(), Trouble> {
+  if let Target::Control(number) = target
+    && let Some(control) = &aim.control
+    && scroll_only(&control.kind, &control.offers)
+  {
+    return Err(Trouble::Refused(format!(
+      "Only `scroll` can use {number}. Look inside it and use the number of the row or control you mean."
+    )));
+  }
+  Ok(())
 }
 
 fn refused(why: &str) -> Trouble {

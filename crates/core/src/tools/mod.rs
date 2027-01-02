@@ -48,6 +48,8 @@ pub use simpleharness_link::turn::{Image, ToolAnswer, ToolCall};
 pub trait Toolbox: Send + Sync + 'static {
   fn definitions(&self) -> Vec<ToolDefinition>;
 
+  fn context_changed(&self) {}
+
   /// Dropping the future gives the call up. What it had changed by then is in the log all the same.
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer>;
 }

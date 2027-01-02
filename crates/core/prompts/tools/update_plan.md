@@ -1,4 +1,4 @@
-Shows the user the steps of your work and how far you are. Use it for work of several steps, not for something quick. Every call gives the whole list in its order, with the steps that are done. Set a step to `in_progress` when you begin it and to `completed` as soon as it is done, with at most one in progress. Change the list when the work turns out to be different.
+Shows the user how far you are through work with several distinct stages. Skip this list for a short task in an app, even if it took several calls or the user approved a plan first. Every call gives the whole list in its order, with the steps that are done. Set a step to `in_progress` when you begin it and to `completed` as soon as it is done, with at most one in progress. Change the list when the work turns out to be different.
 
 ## headline
 

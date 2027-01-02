@@ -1,10 +1,14 @@
+use std::ops::Range;
+use std::rc::Weak;
+
 use serde_json::Value;
 
 use super::known::{Framed, Last};
-use super::session::{Past, Session};
+use super::session::{Outcome, Past, Session};
 use super::words::refused;
-use crate::hands::look::text::{changes, only_the_pixels_differ, what_fits};
-use crate::hands::{End, Handle, Mark, Picture, Trouble, Wanted, Way, Why, Window};
+use crate::hands::look::Tree;
+use crate::hands::look::text::{difference, only_the_pixels_differ, report, what_fits};
+use crate::hands::{End, Handle, Mark, Picture, Tells, Trouble, Wanted, Way, Why, Window};
 use crate::tools::picture::fit_together;
 
 /// Together a little less than the 40,000 characters at which Codex cuts.
@@ -26,8 +30,16 @@ pub struct Failure {
 pub struct Shown {
   text: String,
   cut: usize,
+  last_look: Option<(Handle, usize, String)>,
+  looks: Vec<(Range<usize>, Displayed)>,
   taken: Vec<Taken>,
   in_answer: Vec<usize>,
+}
+
+pub(super) struct Displayed {
+  pub window: Handle,
+  pub tree: Option<Weak<Tree>>,
+  pub full: bool,
 }
 
 pub struct Taken {
@@ -82,8 +94,26 @@ impl Shown {
     }
   }
 
-  pub fn look(&mut self, text: &str, picture: Option<usize>) {
-    self.text(text);
+  pub(super) fn show(&mut self, look: Option<Displayed>, done_before: usize, text: String, picture: Option<usize>) {
+    let window = look.as_ref().map(|look| look.window);
+    let repeated = self
+      .last_look
+      .as_ref()
+      .is_some_and(|(handle, done, previous)| Some(*handle) == window && *done == done_before && previous == &text);
+    if repeated {
+      if let Some((_, previous)) = self.looks.last_mut() {
+        previous.full |= look.is_some_and(|look| look.full);
+      }
+    } else {
+      self.text(&text);
+      if let Some(look) = look.filter(|_| self.cut == 0) {
+        let end = self.text.len();
+        self.looks.push((end - text.len()..end, look));
+      }
+      self.last_look = window
+        .filter(|_| self.cut == 0)
+        .map(|handle| (handle, done_before, text));
+    }
     if let Some(caption) = picture.and_then(|picture| self.picture(picture)) {
       self.text(&caption);
     }
@@ -126,6 +156,58 @@ impl Shown {
   }
 }
 
+impl Outcome {
+  fn confirmed(&self, before: &Tree, now: &Tree) -> bool {
+    if before.tells(None) != Tells::All || now.tells(None) != Tells::All || !now.dialogs_before.is_empty() {
+      return false;
+    }
+    let at = match self {
+      Self::Written { field, .. } => before.find_control(*field),
+      Self::State(number) => before.find(*number),
+    };
+    let Some(old) = at.map(|at| &before.nodes[at]) else {
+      return false;
+    };
+    let Some(at) = now.find_control(old.control) else {
+      return false;
+    };
+    let new = &now.nodes[at];
+    if new.seen.is_none()
+      || new.is_password
+      || !new.shows_whole_value()
+      || old.handle != new.handle
+      || new.kind != old.kind
+    {
+      return false;
+    }
+    match self {
+      Self::Written { text, replaces_all, .. } => {
+        new.value != old.value
+          && new.value.as_deref().is_some_and(|value| {
+            if *replaces_all {
+              value == text
+            } else {
+              old.value.as_deref().is_some_and(|before| inserted(before, value, text))
+            }
+          })
+      }
+      Self::State(_) => old.states_but_for_the_focus() != new.states_but_for_the_focus() || old.value != new.value,
+    }
+  }
+}
+
+fn inserted(before: &str, after: &str, typed: &str) -> bool {
+  if typed.is_empty() || before.len() + typed.len() != after.len() {
+    return false;
+  }
+  after.char_indices().any(|(at, _)| {
+    let (prefix, rest) = after.split_at(at);
+    rest
+      .strip_prefix(typed)
+      .is_some_and(|suffix| before.strip_prefix(prefix) == Some(suffix))
+  })
+}
+
 impl Session {
   pub fn end(&mut self, failure: Option<Failure>, memory: Result<Option<Value>, String>) -> End {
     // What was done in time and is late only now has not failed.
@@ -134,7 +216,10 @@ impl Session {
     self.let_go();
     // Once the call is stopped there is no time left for this, or nobody who waits for it.
     let (changes, picture) = match self.stopped {
-      None => (self.changes(failure.as_ref()), self.last_picture()),
+      None => {
+        let (changes, confirmed) = self.changes(failure.as_ref());
+        (changes, self.last_picture(confirmed, failure.is_none()))
+      }
       Some(_) => (None, None),
     };
     self.keep_what_is_left_to_tell();
@@ -144,9 +229,10 @@ impl Session {
     let failed = failure.is_some();
     let refusal = failure.as_ref().and_then(|failure| failure.refusal);
     parts.extend(failure.map(|failure| self.failed(failure)));
+    let text = self.shown_text(failed);
     let shown = &self.shown;
-    if !shown.text.is_empty() {
-      parts.push(shown.text.clone());
+    if !text.is_empty() {
+      parts.push(text);
     }
     if shown.cut > 0 {
       parts.push(format!(
@@ -179,6 +265,10 @@ impl Session {
     for (window, framed) in framed.collect::<Vec<_>>() {
       self.known(window).picture = Some(framed);
     }
+    if let Some(&at) = self.shown.in_answer.last() {
+      let last = &self.shown.taken[at];
+      self.kept.last_picture = Some((last.mark, last.picture.clone()));
+    }
     let pictures = self.shown.in_answer.iter();
     End {
       text: parts.join("\n\n"),
@@ -188,6 +278,44 @@ impl Session {
       by_esc: self.stopped == Some(Why::Esc),
       memory,
     }
+  }
+
+  // Only after checking actions and pictures against the complete text that the script saw.
+  fn shown_text(&mut self, failed: bool) -> String {
+    let mut text = std::mem::take(&mut self.shown.text);
+    let complete = !failed && self.shown.cut == 0;
+    if complete {
+      let mut replacements = Vec::new();
+      for (range, look) in std::mem::take(&mut self.shown.looks) {
+        let previous = &mut self.known(look.window).shown;
+        let now = &text[range.clone()];
+        let Some(tree) = look
+          .tree
+          .and_then(|tree| tree.upgrade())
+          .filter(|tree| tree.tells(None) == Tells::All && tree.dialogs_before.is_empty() && !tree.is_minimized)
+        else {
+          *previous = None;
+          continue;
+        };
+        if !look.full
+          && let Some(before) = previous
+          && let Some(short) = difference(before, now, &tree)
+        {
+          replacements.push((range, short));
+        }
+        *previous = Some(now.to_owned());
+      }
+      for (range, short) in replacements.into_iter().rev() {
+        text.replace_range(range, &short);
+      }
+    }
+    for at in 0..self.windows.len() {
+      let opened = &self.windows[at];
+      if opened.is_used && (!complete || opened.reported) {
+        self.known(opened.window.handle).shown = None;
+      }
+    }
+    text
   }
 
   /// Also of a script that has caught the error, or did not come to another function after it.
@@ -277,8 +405,9 @@ impl Session {
     (!said.is_empty()).then(|| said.join("\n"))
   }
 
-  fn changes(&mut self, failure: Option<&Failure>) -> Option<String> {
+  fn changes(&mut self, failure: Option<&Failure>) -> (Option<String>, Option<Handle>) {
     let mut said = Vec::new();
+    let mut confirmed = None;
     let mut room = MOST_CHANGES;
     for at in 0..self.windows.len() {
       let opened = &self.windows[at];
@@ -292,10 +421,26 @@ impl Session {
       };
       let (window, title) = (opened.window.clone(), title(&opened.window));
       let is_act_untold = opened.is_act_untold(&self.shown);
+      self.windows[at].reported = true;
       match self.look().and_then(|look| look.since(&window, Some(before.mark))) {
         Ok(since) => {
           let lines = self.windows[at].lines_in_the_answer(&self.shown, failure);
-          let mut text = changes(&before.tree, &since.tree, &lines, room);
+          let (mut text, complete) = report(&before.tree, &since.tree, &lines, room);
+          self.windows[at].reported = !text.is_empty();
+          if Some(at) == self.acted_in_last
+            && failure.is_none()
+            && complete
+            && (!text.is_empty() || !is_act_untold)
+            && self.shown.cut == 0
+            && self.came_out.is_empty()
+            && self.past.iter().filter_map(|past| past.done).all(|done| done.arrived)
+            && self
+              .outcome
+              .as_ref()
+              .is_some_and(|outcome| outcome.confirmed(&before.tree, &since.tree))
+          {
+            confirmed = Some(window.handle);
+          }
           room = room.saturating_sub(text.len());
           if text.is_empty() && since.looks_different {
             text = only_the_pixels_differ(self.sees.is_some());
@@ -321,7 +466,7 @@ impl Session {
       }
     }
     said.extend(self.new_windows());
-    (!said.is_empty()).then(|| said.join("\n\n"))
+    ((!said.is_empty()).then(|| said.join("\n\n")), confirmed)
   }
 
   /// Also of a call that was stopped: then the next answer says what is new since its first look.
@@ -357,16 +502,57 @@ impl Session {
     self.look().and_then(|look| look.windows(&app)).ok()
   }
 
-  fn last_picture(&mut self) -> Option<String> {
-    let sees = self.sees?;
-    let last = &self.windows[self.acted_in_last?];
+  fn repeats_picture(&mut self, now: &Taken) -> bool {
+    let window = now.window.handle;
+    let before = if let Some(&at) = self.shown.in_answer.last() {
+      let last = &self.shown.taken[at];
+      if last.window.handle != window || last.picture != now.picture {
+        return false;
+      }
+      last.mark
+    } else {
+      let Some(shown) = self.known(window).picture else {
+        return false;
+      };
+      let Some((mark, picture)) = &self.kept.last_picture else {
+        return false;
+      };
+      if shown.mark != *mark || *picture != now.picture {
+        return false;
+      }
+      shown.mark
+    };
+    // The same small image can hide a change at the original scale or under a point.
+    self
+      .kept
+      .look
+      .as_ref()
+      .is_some_and(|look| look.same_view(before, now.mark))
+  }
+
+  fn last_picture(&mut self, confirmed: Option<Handle>, may_skip_repeat: bool) -> Option<String> {
+    let sees = self.overview()?;
+    let last = match self.acted_in_last {
+      Some(at) => &self.windows[at],
+      None if self.shown.in_answer.is_empty() => {
+        self.windows.iter().rfind(|opened| opened.needs_picture(&self.shown))?
+      }
+      None => return None,
+    };
     let (app, handle) = (last.app, last.window.handle);
     let open = self.now_open(app)?;
     let new = open.iter().find(|window| self.is_new(app, window));
     let same = || open.iter().find(|window| window.handle == handle);
-    let window = new.or_else(same).or(open.first()).filter(|window| !window.minimized)?;
+    let window = match self.acted_in_last {
+      Some(_) => new.or_else(same).or(open.first()),
+      None => same(),
+    }
+    .filter(|window| !window.minimized)?;
     let done_before = self.past.len();
-    if self.shown.has_picture(window.handle, done_before) || self.shown.has_room().is_err() {
+    if confirmed == Some(window.handle)
+      || self.shown.has_picture(window.handle, done_before)
+      || self.shown.has_room().is_err()
+    {
       return None;
     }
     let wanted = Wanted {
@@ -381,6 +567,9 @@ impl Session {
           mark: seen.mark,
           done_before,
         };
+        if may_skip_repeat && self.repeats_picture(&taken) {
+          return Some(format!("[Picture of {} unchanged]", title(&taken.window)));
+        }
         let at = self.shown.take(taken);
         self.shown.picture(at)
       }
@@ -402,6 +591,16 @@ pub fn title(window: &Window) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn hands_confirm_only_the_text_inserted_in_the_field() {
+    assert!(inserted("країна", "Україна", "У"));
+    assert!(inserted("aβ", "aбβ", "б"));
+    assert!(inserted("aa", "aaaa", "aa"));
+    assert!(!inserted("old", "oldnew", "old"));
+    assert!(!inserted("old", "XoldY", "XY"));
+    assert!(!inserted("a", "bc", "a"));
+  }
 
   #[test]
   fn hands_know_a_look_in_an_answer_by_its_whole_lines() {

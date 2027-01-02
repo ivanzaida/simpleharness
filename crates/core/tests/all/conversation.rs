@@ -1593,6 +1593,22 @@ fn lost() -> AgentError {
   AgentError::SessionLost { agent: "Codex".into() }
 }
 
+struct Views(Mutex<usize>);
+
+impl simpleharness_core::tools::Toolbox for Views {
+  fn definitions(&self) -> Vec<simpleharness_core::tools::ToolDefinition> {
+    Vec::new()
+  }
+
+  fn context_changed(&self) {
+    *self.0.lock().unwrap() += 1;
+  }
+
+  fn call<'a>(&'a self, _: &'a str, _: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    unreachable!()
+  }
+}
+
 #[tokio::test]
 async fn conversation_goes_on_in_a_new_session_when_the_old_one_is_lost() {
   let runner = Runner::new().await;
@@ -1606,7 +1622,13 @@ async fn conversation_goes_on_in_a_new_session_when_the_old_one_is_lost() {
     fails(vec![], lost()),
   ]);
   window.ask("First.", by("Codex", &agent)).await;
-  let entries = window.ask("Second.", by("Codex", &agent)).await;
+  let tools = Arc::new(Views(Mutex::default()));
+  let second = Answerer {
+    tools: tools.clone(),
+    ..by("Codex", &agent)
+  };
+  let entries = window.ask("Second.", second).await;
+  assert_eq!(*tools.0.lock().unwrap(), 1);
   let expected = [
     What::Said("Second.".into()),
     begun("Codex"),

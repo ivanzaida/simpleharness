@@ -158,15 +158,29 @@ fn computer_says_what_is_wrong_with_an_argument() {
     ),
     (
       "win.look({ depth: 3 })",
-      "`look` knows no `depth`. It takes `inside` and `picture`.",
+      "`look` knows no `depth`. It takes `inside`, `picture` and `full`.",
     ),
     (
       "win.look(12)",
-      "`look` takes an object with `inside` or `picture`, not 12.",
+      "`look` takes an object with `inside`, `picture` or `full`, not 12.",
     ),
+    ("win.look({ full: 1 })", "`look` takes `full` as true or false, not 1."),
     (
       "win.look({ picture: 1 })",
-      "`look` takes `picture` as true or false, not 1.",
+      "`look` takes `picture` as true, false or [x, y, width, height], not 1.",
+    ),
+    (
+      "win.look({ picture: [0, 2, 0, 5] })",
+      "`picture` takes [x, y, width, height]",
+    ),
+    (
+      "win.look({ picture: [0, 2.1, 4, 5] })",
+      "`picture` takes [x, y, width, height]",
+    ),
+    ("win.look({ picture: [399, 2, 2, 5] })", "The detail must fit"),
+    (
+      "win.look({ picture: [0, -1, 4, 5] })",
+      "`picture` takes [x, y, width, height]",
     ),
     (
       "win.set(2, {})",
@@ -486,12 +500,30 @@ fn computer_lets_no_agent_click_by_what_another_has_seen() {
 fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
   let (world, _) = notes();
   let mut hands = Hands::seeing(&world);
+  let detail = format!("{WINDOW} show(win.look({{ picture: [2, 3, 30, 20] }}))");
+  assert!(hands.fails(&detail).contains("Show a picture of this window first"));
   // The model has not seen it when it writes the click.
   let said = hands.fails(&format!(
     "{WINDOW} show(win.look({{ picture: true }})); win.click([10, 10])"
   ));
   assert!(said.contains("You have seen no picture of this window yet"), "{said}");
+  assert!(hands.says(&detail).contains("30 x 20"));
+  assert!(
+    hands
+      .fails(&format!("{WINDOW} win.click([30, 10])"))
+      .contains("outside")
+  );
   hands.says(&format!("{WINDOW} win.click([10, 10])"));
+
+  for action in ["win.click([10, 10])", "win.drag([10, 10], [12, 12])"] {
+    hands.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
+    assert!(hands.says(&detail).contains("30 x 20"));
+    hands.view_context += 1;
+    let count = world.done().len();
+    let why = hands.fails(&format!("{WINDOW} {action}"));
+    assert!(why.contains("You have seen no picture"), "{why}");
+    assert_eq!(world.done().len(), count);
+  }
 
   let mut hands = Hands::seeing(&world);
   assert!(
@@ -507,6 +539,7 @@ fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
     "win.click([10, 10])",
     "win.click('Save')",
     "win.look({ picture: true })",
+    "win.look({ picture: [1, 2, 3, 4] })",
     "win.look({ deep: 1 })",
   ] {
     let said = blind.fails(&format!("{WINDOW} {code}"));
@@ -514,6 +547,70 @@ fn computer_counts_a_point_in_the_last_picture_that_was_in_an_answer() {
   }
   let end = blind.run(&format!("{WINDOW} win.look(); win.press(3)"));
   assert!(end.pictures.is_empty() && !end.failed, "{end:?}");
+}
+
+#[test]
+fn computer_sends_an_overview_unless_the_controls_confirm_the_result() {
+  let world = MadeUp::new();
+  let mut window = world.window(&world.app("Notes"), "wide", []);
+  world.closes(&window);
+  window.place.width = 1600;
+  world.has_window(window, [field("Name", "old"), button("Save")]);
+  let mut hands = Hands::seeing(&world);
+  let shown = hands.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
+  assert!(shown.contains("768 x"), "{shown}");
+  let changed = hands.run(&format!("{WINDOW} win.set(2, 'new')"));
+  assert!(
+    changed.text.contains("\"Name\" = \"new\"") && changed.pictures.is_empty() && !changed.failed,
+    "{changed:?}"
+  );
+  let stale = hands.fails(&format!("{WINDOW} win.click([10, 10])"));
+  assert!(stale.contains("The window has changed"), "{stale}");
+  hands.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
+  let mixed = hands.run(&format!("{WINDOW} win.click([10, 10]); win.set(2, 'again')"));
+  assert!(!mixed.failed && mixed.pictures.len() == 1, "{mixed:?}");
+  let unclear = hands.run(&format!("{WINDOW} win.set(2, 'more'); win.press(3)"));
+  assert!(
+    !unclear.failed && unclear.text.contains("768 x") && unclear.pictures.len() == 1,
+    "{unclear:?}"
+  );
+  let failed = hands.run(&format!("{WINDOW} win.set(2, 'other'); throw Error('oops')"));
+  assert!(failed.failed && failed.pictures.len() == 1, "{failed:?}");
+  let same = hands.run(&format!("{WINDOW} win.press(3); throw Error('oops')"));
+  assert!(same.failed && same.pictures.len() == 1, "{same:?}");
+}
+
+#[test]
+fn computer_keeps_the_last_shown_picture_for_a_point_when_the_overview_repeats() {
+  let world = MadeUp::new();
+  let window = world.window(&world.app("Notes"), "drawing", []);
+  let mut hands = Hands::seeing(&world);
+  let first = hands.run(LOOK);
+  assert_eq!(first.pictures.len(), 1);
+  let click = format!("{WINDOW} win.click([10, 10])");
+  for _ in 0..2 {
+    let end = hands.run(&click);
+    assert!(!end.failed && end.pictures.is_empty(), "{end:?}");
+    assert!(
+      end.text.contains("[Picture of \"drawing\" of Notes unchanged]"),
+      "{}",
+      end.text
+    );
+  }
+  assert_eq!(world.done()[0], world.done()[1]);
+  let explicit = format!("{WINDOW} show(win.look({{picture:true}}))");
+  assert_eq!(hands.run(&explicit).pictures, first.pictures);
+  let both = hands.run(&format!("{explicit}; win.click([10, 10])"));
+  assert!(!both.failed && both.text.contains("unchanged]"), "{both:?}");
+  assert_eq!(both.pictures, first.pictures);
+  let detail = format!("{WINDOW} show(win.look({{picture:[1,2,30,20]}}))");
+  assert!(hands.says(&detail).contains("30 x 20"));
+  assert_eq!(hands.run(LOOK).pictures, first.pictures);
+  world.is_drawn(&window, || "changed at full size".into());
+  assert!(hands.fails(&click).contains("The window has changed"));
+  assert_eq!(hands.run(LOOK).pictures, first.pictures);
+  hands.who = who("other");
+  assert_eq!(hands.run(LOOK).pictures, first.pictures);
 }
 
 #[test]
@@ -787,9 +884,15 @@ fn computer_says_once_that_there_is_no_picture_and_only_to_whoever_sees_them() {
     format!("{nothing} You cannot see it, so ask the user.\n{drawing}")
   );
   let mut seeing = Hands::seeing(&world);
+  let hidden = seeing.run(&format!("{WINDOW} win.look()"));
+  assert!(hidden.pictures.is_empty());
+  let text = seeing.run(&format!("{WINDOW} show(win.look({{picture:false}}))"));
+  assert!(text.pictures.is_empty());
+  let hidden = seeing.run(&format!("{WINDOW} show(win.look({{picture:false}})); win.look()"));
+  assert!(hidden.pictures.is_empty());
   assert_eq!(
     seeing.says(LOOK),
-    format!("{nothing} Only a picture shows it.\n{drawing}")
+    format!("{nothing} Only a picture shows it.\n{drawing}\n\n[Picture 1: \"drawing\" of Notes, 400 x 300]")
   );
   world.is_kept_from_pictures(&window);
   let said = seeing.says(&format!("{WINDOW} show(win.look({{ picture: true }}))"));
@@ -1144,7 +1247,7 @@ fn computer_tells_what_is_new_since_the_agent_and_not_the_script_has_looked() {
   let save = last_number(&hands.says(LOOK), "Save");
   let said = hands.says(&format!("{WINDOW} win.press({save}); show(win.look())"));
   assert!(
-    said.contains("\"Error\"") && said.ends_with("button \"Save\""),
+    said.contains("\"Error\"") && said.ends_with("button \"Save\" [press]"),
     "{said}"
   );
 }
@@ -1419,5 +1522,79 @@ fn computer_cuts_an_answer_that_is_too_long() {
     "{WINDOW} const look = win.look({{ picture: true }}); show(look, look);"
   ));
   assert_eq!(twice.pictures.len(), 1);
+  assert_eq!(twice.text.matches(NOTES).count(), 1);
   assert!(twice.text.ends_with("[Picture 1, as above]"), "{}", twice.text);
+}
+
+#[test]
+fn computer_shortens_only_looks_the_agent_has_seen() {
+  let world = MadeUp::new();
+  let fields = (0..50).map(|i| field(&format!("Item {i}"), "old"));
+  let window = world.window(&world.app("Notes"), "many", fields);
+  let mut hands = Hands::seeing(&world);
+  hands.says(&format!("{WINDOW} win.look();"));
+  let first = hands.says(LOOK);
+  assert!(first.contains("Item 49"), "{first}");
+  let end = hands.run(&format!("{WINDOW} return win.look({{picture:true}})"));
+  assert!(
+    end.text.contains("[controls unchanged]") && !end.text.contains("Item 49"),
+    "{}",
+    end.text
+  );
+  assert_eq!(end.pictures.len(), 1);
+  hands.view_context += 1;
+  assert_eq!(hands.says(LOOK), first);
+  assert_eq!(
+    hands.says(&format!("{WINDOW} return win.look().includes('Item 49')")),
+    "true"
+  );
+  world.sets(&window, "Item 20", "new");
+  let changed = hands.says(LOOK);
+  assert!(
+    changed.contains("[Changes") && changed.contains("Item 20\" = \"new") && !changed.contains("Item 49"),
+    "{changed}"
+  );
+  assert!(changed.contains("Item 15") && changed.contains("Item 22"), "{changed}");
+  let all = hands.says(&format!("{WINDOW} show(win.look()); show(win.look({{full:true}}))"));
+  assert!(
+    all.contains("Item 49") && !all.contains("[controls unchanged]"),
+    "{all}"
+  );
+  assert!(
+    hands
+      .says(&format!("{WINDOW} return {{view:win.look()}}"))
+      .contains("Item 49")
+  );
+  let item = last_number(&all, "Item 20");
+  assert!(
+    hands
+      .says(&format!("{WINDOW} return win.look({{inside:{item}}})"))
+      .contains("Item 20")
+  );
+  hands.says(LOOK);
+  hands.says(&format!("{WINDOW} win.set({item}, 'another')"));
+  world.sets(&window, "Item 20", "new");
+  assert!(hands.says(LOOK).contains("Item 20"));
+  hands.who = who("another");
+  assert!(hands.says(LOOK).contains("Item 49"));
+}
+
+#[test]
+fn computer_shows_the_same_controls_once_and_keeps_the_picture() {
+  let (world, _) = notes();
+  let mut hands = Hands::seeing(&world);
+  for code in [
+    "show(win.look()); show(win.look({picture:true}))",
+    "show(win.look({picture:true})); show(win.look())",
+  ] {
+    let end = hands.run(&format!("{WINDOW} {code}"));
+    assert_eq!(end.text, format!("{NOTES}\n[Picture 1: \"a.txt\" of Notes, 400 x 300]"));
+    assert_eq!(end.pictures.len(), 1);
+  }
+  let said = hands.says(&format!(
+    "{WINDOW} show('x', 'x'); show(win.look()); show(win.look()); win.set(2, 'new'); show(win.look());"
+  ));
+  assert!(said.starts_with(&format!("x\nx\n{NOTES}\n")), "{said}");
+  assert_eq!(said.matches("button \"Save\"").count(), 2, "{said}");
+  assert!(said.contains("\"Name\" = \"new\""), "{said}");
 }

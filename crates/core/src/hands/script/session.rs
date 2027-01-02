@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use simpleharness_link::on_screen;
 
-use super::answer::{Failure, Shown, Taken, title};
+use super::answer::{Displayed, Failure, Shown, Taken, title};
 use super::heard::Heard;
 use super::known::{Framed, Kept, Known, Last};
-use super::words::{Awaited, Spot, Step, refused};
+use super::words::{Awaited, Spot, Step, View, refused};
 use crate::hands::look::Tree;
 use crate::hands::look::text::{even_if_out_of_sight, numbered, usual_lines, with_its_card};
 use crate::hands::{
@@ -38,11 +38,21 @@ pub struct Session {
   pub apps: Vec<Used>,
   pub windows: Vec<Opened>,
   pub acted_in_last: Option<usize>,
+  pub(super) outcome: Option<Outcome>,
   world: Rc<dyn World>,
   heard: Rc<Heard>,
   act: Option<Box<dyn Act>>,
   who: Who,
   last_number: u32,
+}
+
+pub(super) enum Outcome {
+  Written {
+    field: u32,
+    text: String,
+    replaces_all: bool,
+  },
+  State(u32),
 }
 
 pub struct Past {
@@ -62,6 +72,8 @@ pub struct Opened {
   pub is_used: bool,
   /// If no answer has told of the window yet, it is as it was first read in this call.
   pub before: Option<Last>,
+  pub(super) reported: bool,
+  text_only: bool,
   looks: Vec<Looked>,
   cards: Vec<String>,
   done_when_acted_in: Option<usize>,
@@ -69,8 +81,10 @@ pub struct Opened {
 
 struct Looked {
   text: String,
+  full: bool,
   tree: Rc<Tree>,
   is_of_all: bool,
+  needs_picture: bool,
   done_before: usize,
 }
 
@@ -84,6 +98,15 @@ pub enum Gave {
 }
 
 impl Opened {
+  pub(super) fn needs_picture(&self, shown: &Shown) -> bool {
+    !self.text_only
+      && self
+        .looks
+        .iter()
+        .rfind(|look| shown.has(&look.text))
+        .is_some_and(|look| look.needs_picture)
+  }
+
   /// `false` as well if a look in the answer shows already what came of it.
   pub fn is_act_untold(&self, shown: &Shown) -> bool {
     let is_shown = |look: &&Looked| look.is_of_all && shown.has(&look.text);
@@ -138,6 +161,7 @@ impl Session {
       apps: Vec::new(),
       windows: Vec::new(),
       acted_in_last: None,
+      outcome: None,
       world,
       heard,
       act: None,
@@ -301,6 +325,8 @@ impl Session {
       app,
       is_used: false,
       before,
+      reported: false,
+      text_only: false,
       looks: Vec::new(),
       cards: Vec::new(),
       done_when_acted_in: None,
@@ -335,7 +361,7 @@ impl Session {
     self.call.stop.check()?;
     self.uses(window);
     match step {
-      Step::Look { inside, picture } => self.looks(at, window, inside, picture),
+      Step::Look { inside, picture, full } => self.looks(at, window, inside, picture, full),
       Step::WaitFor { what, limit } => self.waits(at, window, &what, limit),
       step => {
         self.acts(at, window, step)?;
@@ -365,13 +391,40 @@ impl Session {
     Ok(window)
   }
 
-  fn looks(&mut self, at: Option<u32>, to: usize, inside: Option<u32>, picture: bool) -> Result<Gave, Trouble> {
-    if picture {
+  fn looks(
+    &mut self,
+    at: Option<u32>,
+    to: usize,
+    inside: Option<u32>,
+    picture: View,
+    full: bool,
+  ) -> Result<Gave, Trouble> {
+    if matches!(picture, View::Overview | View::Detail(_)) {
       self.shown.has_room()?;
     }
+    let detail = if let View::Detail(area) = picture {
+      let handle = self.windows[to].window.handle;
+      let framed = self.known(handle).picture.ok_or_else(|| {
+        refused("Show a picture of this window first, then ask for a detail in the next call.".into())
+      })?;
+      if area.x as u32 + area.width as u32 > framed.width || area.y as u32 + area.height as u32 > framed.height {
+        return Err(refused(format!(
+          "The detail must fit in the last picture of {} x {} pixels.",
+          framed.width, framed.height
+        )));
+      }
+      Some((framed.mark, area))
+    } else {
+      None
+    };
     let window = self.in_sight(at, to)?;
     let wanted = Wanted {
-      picture: self.sees.filter(|_| picture),
+      picture: match picture {
+        View::Auto | View::Text => None,
+        View::Overview => self.overview(),
+        View::Detail(_) => self.sees,
+      },
+      detail,
       inside,
       ..Wanted::default()
     };
@@ -379,6 +432,7 @@ impl Session {
     let text = seen.text.trim_end().to_owned();
     let done_before = self.past.len();
     let opened = &mut self.windows[to];
+    opened.text_only |= picture == View::Text;
     opened.before.get_or_insert_with(|| Last::of(&seen));
     if opened.looks.len() == MOST_LOOKS {
       let is_shown = |look: &Looked| self.shown.has(&look.text);
@@ -387,8 +441,10 @@ impl Session {
     }
     opened.looks.push(Looked {
       text: text.clone(),
+      full,
       tree: seen.tree,
       is_of_all: inside.is_none(),
+      needs_picture: picture == View::Auto && inside.is_none() && seen.tells != Tells::All,
       done_before,
     });
     let picture_in_shown = seen.picture.map(|picture| {
@@ -401,6 +457,43 @@ impl Session {
     });
     self.windows[to].window = seen.window;
     Ok(Gave::Look { text, picture_in_shown })
+  }
+
+  pub fn show(&mut self, text: String, picture: Option<usize>) {
+    // A text-only look is a plain JS string. Only fold it when it identifies one window unambiguously.
+    let done = self.past.len();
+    let mut matching = self.windows.iter().enumerate().filter(|(_, opened)| {
+      opened
+        .looks
+        .last()
+        .is_some_and(|look| look.done_before == done && look.text == text)
+    });
+    let window = match (matching.next(), matching.next()) {
+      (Some((at, _)), None) => Some(at),
+      _ => None,
+    };
+    self.show_in(window, text, picture);
+  }
+
+  pub(super) fn show_in(&mut self, window: Option<usize>, text: String, picture: Option<usize>) {
+    let look = window.map(|at| {
+      let opened = &self.windows[at];
+      let last = opened.looks.last().expect("showing a look");
+      let full = opened.looks.iter().any(|look| look.full && look.text == text);
+      Displayed {
+        window: opened.window.handle,
+        tree: last.is_of_all.then(|| Rc::downgrade(&last.tree)),
+        full,
+      }
+    });
+    self.shown.show(look, self.past.len(), text, picture);
+  }
+
+  pub(super) fn overview(&self) -> Option<Largest> {
+    self.sees.map(|limits| Largest {
+      side: limits.side.min(768),
+      ..limits
+    })
   }
 
   fn waits(&mut self, at: Option<u32>, to: usize, what: &Awaited, limit: Duration) -> Result<Gave, Trouble> {
@@ -542,7 +635,26 @@ impl Session {
     self.came_out.extend(came_out.into_iter().map(|text| (at, text)));
     if self.hear(at).iter().any(|past| past.done.is_some()) {
       self.windows[to].done_when_acted_in = Some(self.past.len());
-      self.acted_in_last = Some(to);
+      let earlier = self.acted_in_last.replace(to);
+      self.outcome = match action {
+        _ if earlier.is_some() || went.is_err() => None,
+        Action::Set { value, .. } => field.map(|field| Outcome::Written {
+          field,
+          text: value,
+          replaces_all: true,
+        }),
+        Action::Type(text) => field.map(|field| Outcome::Written {
+          field,
+          text,
+          replaces_all: false,
+        }),
+        Action::Press(Target::Control(number))
+        | Action::Click {
+          target: Target::Control(number),
+          ..
+        } => Some(Outcome::State(number)),
+        _ => None,
+      };
     }
     if let Err(Trouble::Renumbered(why) | Trouble::LooksDifferent(why)) = &went {
       let cards = &mut self.windows[to].cards;

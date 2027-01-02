@@ -16,7 +16,7 @@ After a change, run what the project has to check it, such as its tests, and say
 
 ## update_plan
 
-For work of several steps, keep the list in `update_plan` up to date.
+For work with several distinct stages, keep the list in `update_plan` up to date. Skip the list for a short task in an app. Looking, editing, checking and saving one result count as one task, even across several calls.
 
 ## ask_user
 

@@ -3,7 +3,7 @@ use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use crate::tools::log::By;
@@ -82,6 +82,7 @@ pub struct Desk {
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
   steered: OnceLock<Steered>,
+  view_context: Arc<AtomicU64>,
   is_of_a_helper: bool,
 }
 
@@ -144,6 +145,7 @@ impl Desk {
       writer: Writer::default(),
       held_by_others: Arc::default(),
       steered: OnceLock::new(),
+      view_context: Arc::default(),
       is_of_a_helper: false,
     }))
   }
@@ -167,6 +169,7 @@ impl Desk {
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
       steered: OnceLock::new(),
+      view_context: self.view_context.clone(),
       is_of_a_helper: true,
     }))
   }
@@ -493,12 +496,17 @@ impl Door {
   }
 
   pub(crate) fn forget_what_was_read(&self) {
+    self.context_changed();
     self.inner.known().clear();
     self.inner.know_how_commands_are_made().clear();
   }
 }
 
 impl Toolbox for Door {
+  fn context_changed(&self) {
+    self.inner.desk.view_context.fetch_add(1, Ordering::Relaxed);
+  }
+
   fn definitions(&self) -> Vec<ToolDefinition> {
     let tools = self.inner.tools();
     let offered = tools.iter().filter(|tool| !tool.on_demand());
@@ -1123,6 +1131,10 @@ pub struct Asks {
 }
 
 impl Asks {
+  pub(crate) fn view_context(&self) -> u64 {
+    self.visit.door.desk.view_context.load(Ordering::Relaxed)
+  }
+
   pub fn who(&self) -> &Who {
     &self.visit.who
   }

@@ -32,6 +32,7 @@ impl Scripts {
   }
 
   pub fn run(&mut self, run: Run, call: &Call) -> End {
+    self.kept.in_context(run.view_context);
     let Run {
       who,
       work,

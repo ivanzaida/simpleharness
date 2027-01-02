@@ -1416,6 +1416,7 @@ mod tests {
     let (events, told) = mpsc::channel(8);
     let knew = Arc::<Mutex<Vec<_>>>::default();
     let steps = Steps {
+      tools: Arc::new(NoTools),
       events,
       renewed: None,
       mail: Mail::new(Asked {

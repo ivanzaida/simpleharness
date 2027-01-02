@@ -17,7 +17,10 @@ use simpleharness_core::question::Who;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::UI::Accessibility::{IUIAutomationSelectionItemPattern, UIA_SelectionItemPatternId};
-use windows::Win32::UI::Controls::{EM_LINESCROLL, TBM_SETPOS, TBM_SETRANGEMAX, TRACKBAR_CLASS};
+use windows::Win32::UI::Controls::{
+  DTM_SETFORMATW, DTS_SHOWNONE, EM_LINESCROLL, ICC_DATE_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+  TBM_SETPOS, TBM_SETRANGEMAX, TRACKBAR_CLASS,
+};
 use windows::Win32::UI::HiDpi::{
   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext,
   SetThreadDpiAwarenessContext,
@@ -267,7 +270,15 @@ fn has_lines(text: &str, lines: &[&str]) {
     .replace(", not read to its end", "");
   let mut all = of_a_quick_app.lines().map(|line| {
     let line = line.trim_start();
-    line.trim_start_matches(|sign: char| sign.is_ascii_digit()).trim_start()
+    let line = line.trim_start_matches(|sign: char| sign.is_ascii_digit()).trim_start();
+    let (body, suffix) = line
+      .strip_suffix(" out of sight")
+      .map_or((line, ""), |body| (body, " out of sight"));
+    let body = body
+      .rsplit_once(" [")
+      .filter(|(_, hint)| hint.ends_with(']'))
+      .map_or(body, |(text, _)| text);
+    format!("{body}{suffix}")
   });
   for line in lines {
     assert!(
@@ -287,6 +298,8 @@ fn look_lists_the_controls_of_a_window() {
   let window = stage.own(made.window);
   assert_eq!(window.title, "a.txt");
   let seen = stage.see(&window);
+  assert!(seen.text.contains("button \"Save\" [press]"), "{}", seen.text);
+  assert!(!seen.text.contains("button \"Send\" (disabled) ["), "{}", seen.text);
   has_lines(
     &seen.text,
     &[
@@ -322,6 +335,35 @@ fn look_lists_the_controls_of_a_window() {
   let is_numbered = numbered(&inside.text).any(|(_, line)| line.contains("\"Send\""));
   assert!(inside.text.contains("\"Send\"") && !is_numbered, "{}", inside.text);
   assert!(!inside.text.contains("\"Save\""), "{}", inside.text);
+
+  let dates = made::made(|| {
+    // SAFETY: the settings live until Windows registers the class.
+    assert!(
+      unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+          dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+          dwICC: ICC_DATE_CLASSES,
+        })
+      }
+      .as_bool()
+    );
+    let window = made::window("Dates", CORNER, (400, 250), None);
+    for (y, format, style) in [
+      (10, "yyyy-MM-dd", 0),
+      (60, "MM/dd/yyyy", 0),
+      (110, "yyyy-MM-dd", DTS_SHOWNONE),
+    ] {
+      let date = made::child(window, "SysDateTimePick32", "", style as i32, [10, y, 250, 32]);
+      made::send_text(date, DTM_SETFORMATW, 0, format);
+    }
+    window
+  });
+  let window = stage.own(dates);
+  let seen = stage.see(&window);
+  let dates: Vec<_> = seen.controls.iter().filter(|c| c.kind == "date").collect();
+  assert_eq!(dates.len(), 1, "{}", seen.text);
+  assert!(dates[0].offers.contains(&Offer::Set));
+  assert!(dates[0].value.as_ref().unwrap().parse::<jiff::civil::Date>().is_ok());
 }
 
 #[test]
@@ -508,7 +550,7 @@ fn look_compares_two_looks() {
   assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(false));
   made::send_text(made.name, WM_SETTEXT, 0, "Grace");
   stage.settle_when(&window, |seen| seen.text.contains("field \"Name\" = \"Grace\""));
-  let since = stage.since_until(&window, seen.mark, "field \"Name\" = \"Grace\"\n");
+  let since = stage.since_until(&window, seen.mark, "field \"Name\" = \"Grace\" [set]\n");
   assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(true));
   assert_eq!(stage.since(&window, since.mark), "");
   // An old mark is as good as a new one.
@@ -625,6 +667,10 @@ fn look_shows_what_an_app_draws_itself() {
   };
   assert_eq!(colours(&picture), [[255, 0, 0], [255, 255, 255]]);
 
+  let (again, _) = stage.picture(&window, LARGEST);
+  assert!(stage.look.same_view(seen.mark, again.mark));
+  assert_eq!(seen.picture, again.picture);
+
   // Something else lies over it.
   let over = made::made(move || made::window("over", CORNER, size, None));
   made::colour(over, made::BLUE);
@@ -635,6 +681,7 @@ fn look_shows_what_an_app_draws_itself() {
     pixels: 1_000_000,
   };
   let (seen, picture) = stage.picture(&window, small);
+  assert!(!stage.look.same_view(again.mark, seen.mark));
   assert_eq!(picture.width().max(picture.height()), 300);
   assert_eq!(colours(&picture), [[255, 0, 0], [255, 255, 255]]);
 
@@ -653,6 +700,36 @@ fn look_shows_what_an_app_draws_itself() {
   assert_eq!(aim.handle, handle);
   assert!(matches!(stage.aim(&window, point(width, 0)), Err(Trouble::Refused(_))));
 
+  let area = Area {
+    x: width as i32 / 8,
+    y: height as i32 * 5 / 8,
+    width: width as i32 * 3 / 4,
+    height: height as i32 / 4,
+  };
+  let detail = stage.look_at(
+    &window,
+    &Wanted {
+      picture: Some(LARGEST),
+      detail: Some((seen.mark, area)),
+      ..Wanted::default()
+    },
+  );
+  let image = image::load_from_memory(&detail.picture.unwrap().image.bytes)
+    .unwrap()
+    .into_rgb8();
+  assert!(image.width() > area.width as u32);
+  assert!(!stage.look.same_view(seen.mark, detail.mark));
+  assert_eq!(colours(&image), [[255, 0, 0], [255, 255, 255]]);
+  let in_detail = Target::Point {
+    at: Point {
+      x: image.width() as i32 / 6,
+      y: image.height() as i32 / 2,
+    },
+    seen: detail.mark,
+  };
+  let aimed = stage.aim(&window, in_detail).unwrap().point;
+  assert!((aimed.x - aim.point.x).abs() <= 3 && (aimed.y - aim.point.y).abs() <= 3);
+
   made::keep_from_pictures(over);
   let over = stage.own(over);
   let wanted = Wanted {
@@ -665,6 +742,8 @@ fn look_shows_what_an_app_draws_itself() {
   made::colour(handle, made::GREEN);
   let since = stage.until(&window, seen.mark, "the window looks different");
   assert!(since.contains("Only a picture shows it"), "{since}");
+  let (green, _) = stage.picture(&window, small);
+  assert!(!stage.look.same_view(seen.mark, green.mark));
   let nobody = Who {
     agent: String::new(),
     helper_of: None,
@@ -684,6 +763,7 @@ fn look_shows_what_an_app_draws_itself() {
     "{blind}"
   );
   assert_eq!(stage.aim(&window, drawn).unwrap_err(), looks_different());
+  assert_eq!(stage.aim(&window, in_detail).unwrap_err(), looks_different());
   assert!(stage.aim(&window, white).is_ok());
 }
 
@@ -962,7 +1042,7 @@ fn look_says_which_values_did_not_come_in_time() {
   made::tell_the_text_slowly(field, Duration::ZERO);
   for name in ["Grace", "Ada"] {
     made::send_text(field, WM_SETTEXT, 0, name);
-    let read = format!("field \"Name\" = \"{name}\"\n");
+    let read = format!("field \"Name\" = \"{name}\" [set]\n");
     stage.until(&window, since.mark, &read);
   }
   let again = stage.see(&window);

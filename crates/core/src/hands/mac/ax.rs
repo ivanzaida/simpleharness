@@ -6,8 +6,8 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use objc2_core_foundation::{
-  CFArray, CFBoolean, CFEqual, CFGetTypeID, CFHash, CFNull, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint,
-  CGRect, CGSize,
+  CFArray, CFBoolean, CFDate, CFEqual, CFGetTypeID, CFHash, CFNull, CFNumber, CFRange, CFRetained, CFString, CFType,
+  CGPoint, CGRect, CGSize,
 };
 
 use crate::hands::{Area, Handle, Point};
@@ -400,6 +400,10 @@ impl Value {
     self.number().map(|number| number != 0.0)
   }
 
+  pub fn is_a_date(&self) -> bool {
+    self.0.downcast_ref::<CFDate>().is_some()
+  }
+
   pub fn range(&self) -> Option<(usize, usize)> {
     let range = self.read::<Range>(RANGE)?;
     Some((usize::try_from(range.0).ok()?, usize::try_from(range.1).ok()?))
@@ -451,5 +455,17 @@ pub fn rounded(place: CGRect) -> Area {
     y: y as i32,
     width: ((place.origin.x + place.size.width).round() - x) as i32,
     height: ((place.origin.y + place.size.height).round() - y) as i32,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn look_knows_a_date_that_takes_no_text() {
+    let date = CFDate::new(None, 0.0).expect("there is memory for it");
+    assert!(Value::from(CFRetained::<CFType>::from(date)).is_a_date());
+    assert!(!Value::of_text("2030-08-21").is_a_date() && !Value::of_number(1.0).is_a_date());
   }
 }

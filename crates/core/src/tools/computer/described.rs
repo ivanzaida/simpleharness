@@ -12,7 +12,6 @@ const LIST_EXAMPLES: &str = prompt!("tools/computer/list-examples");
 
 const NOTHING_ELSE: &str = prompt!("tools/computer/nothing-else");
 const ANSWER: &str = prompt!("tools/computer/answer");
-const ANSWER_SEES: &str = ", with a picture if something was done";
 const RULES: &str = prompt!("tools/computer/rules");
 const RULES_SEE: &str = prompt!("tools/computer/rules-see");
 const MORE_RULES: &str = prompt!("tools/computer/more-rules");
@@ -49,9 +48,8 @@ fn as_on_windows(form: Form, sees: bool) -> String {
     (false, _) => (format!("\n{MENUS_OF_A_MAC}"), String::new()),
   };
   format!(
-    "{FOR} {functions}{}\n\n{nothing_else}{ANSWER}{}.\n{RULES}{}{of_menus}\n{MORE_RULES}\n\n{examples}{one_more}",
+    "{FOR} {functions}{}\n\n{nothing_else}{ANSWER}.\n{RULES}{}{of_menus}\n{MORE_RULES}\n\n{examples}{one_more}",
     if_sees(sees_as_well),
-    if sees { ANSWER_SEES } else { "" },
     if_sees(RULES_SEE),
   )
 }

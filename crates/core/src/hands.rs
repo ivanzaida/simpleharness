@@ -176,6 +176,8 @@ pub struct Picture {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wanted {
   pub picture: Option<Largest>,
+  /// In pixels of the last picture delivered to this agent for this window.
+  pub detail: Option<(Mark, Area)>,
   pub inside: Option<u32>,
   /// In any case of its letters, and in the whole window, whatever is looked inside.
   pub sought: Option<String>,
@@ -256,6 +258,10 @@ pub trait Look {
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble>;
 
   fn look(&mut self, window: &Window, wanted: &Wanted) -> Result<Seen, Trouble>;
+
+  fn same_view(&self, _before: Mark, _now: Mark) -> bool {
+    false
+  }
 
   /// Asked before anything else is done with a number, for whatever is read gives numbers that nobody was told of.
   fn knows(&self, window: &Window, number: u32) -> Result<(), Trouble>;

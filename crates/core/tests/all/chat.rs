@@ -45,6 +45,7 @@ struct Desk {
   answers: Mutex<VecDeque<ToolAnswer>>,
   calls: Mutex<Vec<(String, ToolCall)>>,
   busy: Mutex<bool>,
+  context_changes: Mutex<Vec<usize>>,
 }
 
 impl Desk {
@@ -61,6 +62,14 @@ impl Desk {
 }
 
 impl Toolbox for Desk {
+  fn context_changed(&self) {
+    self
+      .context_changes
+      .lock()
+      .unwrap()
+      .push(self.calls.lock().unwrap().len());
+  }
+
   fn definitions(&self) -> Vec<ToolDefinition> {
     vec![ToolDefinition {
       name: "read_file".into(),
@@ -2069,6 +2078,72 @@ async fn chat_shows_pictures_only_to_a_model_that_can_see() {
     "logo.webp, 20 x 10\n\n[There was an image here, image/webp, but you cannot look at images.]"
   );
   assert_eq!(asked[2][4], user("And now?"));
+}
+
+#[tokio::test]
+async fn chat_counts_no_point_in_a_picture_from_the_same_batch() {
+  let call = |index, name: &str, args: Value| {
+    json!({
+      "index": index, "id": format!("call_{index}"),
+      "function": {"name": name, "arguments": args.to_string()}
+    })
+  };
+  let look = json!({"code":"show(win.look({picture:[200,100,100,100]}))"});
+  let calls = json!({"tool_calls": [
+    call(0, "computer", look.clone()),
+    call(1, "call_tool", json!({"name":"read_file", "arguments":{"path":"a"}})),
+    call(2, "call_tool", json!({"name":"computer", "arguments":look})),
+    call(3, "computer", json!({"code":"win.click([10,10])"}))
+  ]});
+  let detail = || ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok("Detail")
+  };
+  let desk = Desk::with([
+    detail(),
+    ToolAnswer::ok("File"),
+    detail(),
+    ToolAnswer::failed("Look again."),
+  ]);
+  let (_, end, _) = play([answer(&chunk(calls, Some("tool_calls"))), Say::text("Done.")], &desk).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(desk.calls().len(), 4);
+  assert_eq!(*desk.context_changes.lock().unwrap(), [2, 3]);
+}
+
+#[tokio::test]
+async fn chat_keeps_the_computer_screenshots_in_the_same_prefix_even_after_resuming() {
+  let kept = Kept::new();
+  let computer = || Say::call("computer", json!({}));
+  let model = Model::start([
+    computer(),
+    computer(),
+    computer(),
+    Say::text("Done."),
+    Say::text("Still here."),
+  ])
+  .await;
+  let desk = Desk::with([6, 1, 7].map(|count| ToolAnswer {
+    images: vec![picture(); count],
+    ..ToolAnswer::ok("Window")
+  }));
+  let api = || kept.api_of_next_runner(&model.url).with_sight(true);
+  let (steps, end) = finish(api(), turn("Look.", desk.clone(), None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(desk.context_changes.lock().unwrap().is_empty());
+  let again = turn("Again.", Desk::with([]), Some(&session(&steps)));
+  let (_, end) = finish(api(), again).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+
+  let requests = sent(&model);
+  let counts: Vec<_> = requests
+    .iter()
+    .map(|r| json!(r).to_string().matches("data:image").count())
+    .collect();
+  assert_eq!(counts, [0, 6, 7, 14, 14]);
+  for pair in requests.windows(2) {
+    assert!(pair[1].starts_with(&pair[0]));
+  }
 }
 
 async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, String)>>>, AbortOnDropHandle<()>) {

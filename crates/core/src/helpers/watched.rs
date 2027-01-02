@@ -105,6 +105,10 @@ impl Watched {
 }
 
 impl Toolbox for Watched {
+  fn context_changed(&self) {
+    self.door.context_changed();
+  }
+
   fn definitions(&self) -> Vec<ToolDefinition> {
     self.door.definitions()
   }

@@ -645,7 +645,7 @@ impl Look for MadeUp {
     let picture = wanted
       .picture
       .filter(|_| !window.minimized && !is_kept)
-      .map(|largest| picture(&window, largest));
+      .map(|largest| picture(&window, largest, wanted.detail.map(|(_, area)| area)));
     let nodes = tree.nodes.iter().zip(&shown).filter(|(_, is_shown)| **is_shown);
     let controls = nodes.map(|(node, _)| node.as_control()).collect();
     let mark = self.keep(moment);
@@ -663,6 +663,12 @@ impl Look for MadeUp {
       picture,
       sought,
     })
+  }
+
+  fn same_view(&self, before: Mark, now: Mark) -> bool {
+    let scene = self.0.borrow();
+    let at = |mark| scene.marks.iter().find(|(key, _)| *key == mark).map(|(_, view)| view);
+    at(before).zip(at(now)).is_some_and(|(a, b)| a == b)
   }
 
   fn knows(&self, window: &Window, number: u32) -> Result<(), Trouble> {
@@ -878,15 +884,16 @@ fn cut(control: &Control) -> Control {
 }
 
 /// Not a real one: nobody unpacks it.
-fn picture(window: &Window, largest: Largest) -> Picture {
+fn picture(window: &Window, largest: Largest, detail: Option<Area>) -> Picture {
   let side = |side: i32| (side as u32).min(largest.side);
+  let area = detail.unwrap_or(window.place);
   Picture {
     image: Image {
       media_type: "image/png".into(),
       bytes: Arc::from(window.title.as_bytes()),
     },
-    width: side(window.place.width),
-    height: side(window.place.height),
+    width: side(area.width),
+    height: side(area.height),
   }
 }
 

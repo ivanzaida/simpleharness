@@ -171,13 +171,13 @@ struct Read {
   elements: HashMap<u32, Element>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Moment {
   window: Handle,
   popups: Vec<(Handle, Area)>,
   tree: Rc<Tree>,
   tiles: Option<Rc<Tiles>>,
-  picture_size: Option<(u32, u32)>,
+  frame: Option<picture::Frame>,
   is_front: bool,
 }
 
@@ -301,8 +301,21 @@ impl Look for Eyes {
     match scene {
       Some(Ok(scene)) => {
         moment.tiles = Some(Rc::new(scene.tiles()));
-        picture = wanted.picture.map(|largest| scene.picture(largest)).transpose()?;
-        moment.picture_size = picture.as_ref().map(|picture| (picture.width, picture.height));
+        if let Some(largest) = wanted.picture {
+          let previous = wanted.detail.map(|(mark, _)| self.then(window, mark)).transpose()?;
+          let detail = match (&previous, wanted.detail) {
+            (Some(then), Some((_, area))) if then.popups == moment.popups => Some((
+              then.tiles.as_deref().ok_or(Trouble::Changed)?,
+              then.frame.ok_or(Trouble::Changed)?,
+              area,
+            )),
+            (None, None) => None,
+            _ => return Err(Trouble::Changed),
+          };
+          let (image, frame) = scene.picture(largest, detail)?;
+          moment.frame = Some(frame);
+          picture = Some(image);
+        }
       }
       Some(Err(why)) if wanted.picture.is_some() => {
         let why = match why {
@@ -324,6 +337,14 @@ impl Look for Eyes {
       picture,
       sought,
     })
+  }
+
+  fn same_view(&self, before: Mark, now: Mark) -> bool {
+    let at = |mark| self.marks.iter().find(|(key, _)| *key == mark).map(|(_, view)| view);
+    match (at(before), at(now)) {
+      (Some(a), Some(b)) => a.frame.is_some() && a.tiles.is_some() && a == b,
+      _ => false,
+    }
   }
 
   fn knows(&self, window: &Window, number: u32) -> Result<(), Trouble> {
@@ -563,6 +584,7 @@ impl Eyes {
     self.last_aim = None;
     self.once_settled = None;
     let began = Instant::now();
+    let mut at_rest_since = began;
     let mut first = targets[0];
     let mut tried_again = false;
     loop {
@@ -576,13 +598,14 @@ impl Eyes {
       };
       let attached = popups(window)?;
       let front = is_front(window.handle, &attached);
-      let mut needs_controls = false;
+      let (mut needs_controls, mut came_to_the_front) = (false, false);
       for target in targets {
-        needs_controls |= match target {
-          Target::Point { seen, .. } => self.then(window, seen)?.is_front != front,
-          _ => true,
-        };
+        match target {
+          Target::Point { seen, .. } => came_to_the_front |= self.then(window, seen)?.is_front != front,
+          _ => needs_controls = true,
+        }
       }
+      needs_controls |= came_to_the_front;
       // A number or a foreground colour exception needs the controls checked after capture.
       let before = if needs_controls {
         let scene = self
@@ -619,6 +642,11 @@ impl Eyes {
         Some(Err(_)) if has_point => return Err(missing_picture()),
         Some(Ok(before)) => {
           if moment.tiles.as_ref().is_some_and(|after| *after != before) {
+            if came_to_the_front && began.elapsed() < window::fades_to_the_front_within() {
+              self.asker.stop.wait(BLINK_STEP)?;
+              at_rest_since = Instant::now();
+              continue;
+            }
             return Err(Trouble::Changed);
           }
           moment.tiles = Some(before);
@@ -628,7 +656,7 @@ impl Eyes {
       }
       if check.may_blink {
         let blink = window::blinks_every() + BLINK_STEP;
-        if began.elapsed() < blink {
+        if at_rest_since.elapsed() < blink {
           self.asker.stop.wait(BLINK_STEP)?;
           continue;
         }
@@ -1116,7 +1144,7 @@ impl Eyes {
       && last.popups == moment.popups
       && last.is_front == moment.is_front
       && last.tiles == moment.tiles
-      && moment.picture_size.is_none()
+      && moment.frame.is_none()
     {
       return *mark;
     }
@@ -1147,13 +1175,13 @@ impl Eyes {
   }
 
   fn aim_at_point(&mut self, then: &Moment, now: &Now, point: Point, check: &mut PointCheck) -> Result<Aim, Trouble> {
-    let (Some(tiles), Some(size)) = (&then.tiles, then.picture_size) else {
+    let (Some(tiles), Some(frame)) = (&then.tiles, then.frame) else {
       return Err(Trouble::Refused(
         "A point is counted in the last picture, and there was none. Look with a picture first.".into(),
       ));
     };
     let Some(place) = then.place(point) else {
-      let (width, height) = size;
+      let (width, height) = frame.size;
       return Err(Trouble::Refused(format!(
         "[{}, {}] is outside of the picture, which has {width} x {height} pixels.",
         point.x, point.y
@@ -1290,7 +1318,7 @@ impl Moment {
       popups: popup_places(&now.attached),
       tree: now.tree.clone(),
       tiles: None,
-      picture_size: None,
+      frame: None,
       is_front: now.is_front(),
     }
   }
@@ -1300,10 +1328,7 @@ impl Moment {
   }
 
   fn place(&self, in_the_picture: Point) -> Option<Point> {
-    self
-      .tiles
-      .as_ref()?
-      .place_in_the_window(in_the_picture, self.picture_size?)
+    self.tiles.as_ref()?.place_in_the_window(in_the_picture, self.frame?)
   }
 }
 

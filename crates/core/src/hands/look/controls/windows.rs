@@ -352,6 +352,19 @@ impl Asker {
     let mut read = 0;
     let elements = found.elements.iter().zip(told);
     for ((raw, (element, told)), is_alone) in found.raws.iter_mut().zip(elements).zip(is_alone) {
+      if raw.has_own_window && has_time() && window::is_date_picker(own_window(element).into()) {
+        // A generic UI Automation set would bypass the checks on the date fields.
+        raw.offers.retain(|offer| *offer != Offer::Set);
+        if !raw.is_password
+          && !raw.is_read_only
+          && let Some(date) = window::displayed_date(own_window(element).into())
+        {
+          raw.is_iso_date = true;
+          raw.value = Some(date.to_string());
+          raw.offers.push(Offer::Set);
+          continue;
+        }
+      }
       let has_value = has_value(raw);
       if raw.is_password || !may_have_a_value(raw) {
         continue;
@@ -456,6 +469,7 @@ impl Asker {
         lacks_some_inside: false,
         name_in_code: element.CachedAutomationId().unwrap_or_default().to_string(),
         has_own_window: !own_window(element).is_invalid(),
+        is_iso_date: false,
         place: window::area(element.CachedBoundingRectangle().unwrap_or_default()),
         offers,
         is_enabled: element.CachedIsEnabled().is_ok_and(|is| is.as_bool()),

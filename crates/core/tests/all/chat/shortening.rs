@@ -688,6 +688,36 @@ async fn chat_keeps_the_summary_but_not_a_message_the_api_refuses() {
 }
 
 #[tokio::test]
+async fn chat_sums_up_older_computer_screenshots_when_they_fill_the_context() {
+  let kept = Kept::new();
+  let call = json!({"index": 0, "id": "one", "function": {"name": "computer", "arguments": "{}"}});
+  let look = Says::Piece(json!({"tool_calls": [call]}), Some("tool_calls"));
+  // Six pictures fit below the summary threshold, seven do not.
+  let size = Size {
+    tokens: 12_500,
+    ..LISTED
+  };
+  let small = Small::start(size, [look.clone(), look, said(SUMMARY), said("Done.")]).await;
+  let screenshot = Image {
+    bytes: vec![0; 4_500].into(),
+    ..picture()
+  };
+  let desk = Desk::with([6, 1].map(|count| ToolAnswer {
+    images: vec![screenshot.clone(); count],
+    ..ToolAnswer::ok("Window")
+  }));
+  let (steps, end) = finish(kept.api(&small.url).with_sight(true), turn(WISH, desk.clone(), None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  assert_eq!(desk.context_changes.lock().unwrap().len(), 1);
+  let asked = small.asked();
+  assert_eq!(asked[1].text().matches("data:image").count(), 6);
+  assert!(asked[2].is_question());
+  assert!(asked[3].text().contains(SUMMARY));
+  assert_eq!(asked[3].text().matches("data:image").count(), 1);
+}
+
+#[tokio::test]
 async fn chat_only_tells_of_the_pictures_that_it_sums_up() {
   let kept = Kept::new();
   let answers = [
@@ -927,9 +957,11 @@ async fn chat_leaves_out_only_the_picture_of_a_tool_that_is_too_large_for_the_se
   let api = || kept.api(&small.url).with_sight(true);
   let (steps, _) = finish(api(), turn(WISH, Desk::with([a.clone()]), None)).await;
   let id = session(&steps);
-  let (steps, end) = finish(api(), turn("Look at the map.", Desk::with([map]), Some(&id))).await;
+  let desk = Desk::with([map]);
+  let (steps, end) = finish(api(), turn("Look at the map.", desk.clone(), Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(sums_up(&steps), []);
+  assert_eq!(desk.context_changes.lock().unwrap().len(), 1);
   finish(api(), turn("Go on.", Desk::with([]), Some(&id))).await;
 
   let asked = small.asked();

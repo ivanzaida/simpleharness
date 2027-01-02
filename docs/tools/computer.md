@@ -32,7 +32,23 @@ does goes through the same check as a call of any other tool.
 | act | press a control, set its value, click, type, press keys, scroll, drag, by the number of a control or by a point in the picture |
 | wait | until a text or a control is there or gone |
 
-- **What comes back.** When the script is over, the agent gets what it asked to see and what has changed in the windows that it used. It
+- **Related actions.** Get the window again in each script. A script can set several fields, check the result and continue
+  in one call. After rows move, read the row again with `win.look()` before using a cell number. For a unique button in
+  a known window, `win.waitFor({control: "Next"}, 2)` gives the current number of the first visible match.
+- **Actions.** Brackets on a numbered control show the actions the app offers. Use `set` on an editable cell without
+  clicking first. A control can offer more than one action. Some apps do not report everything they support.
+- **Scrolling.** A table, list, tree or pane with a unique ID that only offers scrolling can keep its number as the
+  scroll position and visible rows change. Its surroundings still count. Use a container marked `[scroll]` only for
+  scrolling. To select a row or edit a cell, check the row again and use the current number of that row or cell.
+- **Dates on Windows.** A native date picker showing `YYYY-MM-DD` without a checkbox can appear as `date` with its value.
+  Use `win.set(number, "2030-08-21")`. Windows can show the day before the month. If both dates are ambiguous and the
+  requested month and day differ, the tool refuses the change. A day above 12 that fits the displayed month can establish
+  the order. The tool checks each part after entering it. If a check fails, look again because a field may have changed.
+- **What comes back.** A script can read what changed and use it to decide the next step in the same call. Repeated looks at the
+  same window with identical controls and no action between them show the text once, keeping the requested pictures.
+  After the first look at a window, the answer can show just the changes and the controls near them. The script still gets
+  the full text. Use `show(win.look({ full: true }))` to see it again. A look inside one control always shows its text.
+  When the script is over, the agent gets what it asked to see and what has changed in the windows that it used. It
   stands between two lines, as with [the web](web.md), as something that does not come from you. If you said no to something, that stands
   behind them, for no program can say it in your place.
 - **The least disruptive way first.** It presses the control itself. If that is not possible it sends the input to the window, which can stay
@@ -63,7 +79,22 @@ does goes through the same check as a call of any other tool.
   you and in the log. It is not blacked out in a picture: whoever allows an app shows the agent what stands in its window.
   The memory of the chat has no picture of a window. In it, and in the end of the chat that is sent for a suggested message, every secret of
   yours is `[hidden]`, also one that you have added after the agent saw it.
-- **A picture** has the size that the model can take without loss, and its points are counted in that picture.
+- **Pictures.** `win.look()` gives text. When a shown look cannot read the whole window, the answer can add an overview.
+  For text alone on a read, use `win.look({ picture: false })`. After a single action the answer can skip the final picture
+  when a complete reading shows the new value or state of the control. A point, several actions, an uncertain result or a new
+  dialog still calls for a picture where available. If the automatic overview after a successful call matches the last
+  picture shown and the controls and positions are the same, the answer says so and points still use that picture.
+  An explicitly requested picture is sent even when unchanged.
+  `show(win.look({ picture: true }))` gives the text and an overview together, at most 768 pixels on its longer side.
+- **A closer look.** In the next call, `show(win.look({ picture: [20, 10, 120, 80] }))` takes a fresh picture of a rectangle
+  starting at (20, 10), 120 pixels wide and 80 high in the last picture shown for this window. The detail keeps the original
+  resolution up to the model's limits. Count points from the top left of the last picture shown, including a detail.
+  Ask for another overview to see the whole window again.
+- **Older pictures.** When simpleharness talks directly to a chat API that accepts pictures, it keeps all screenshots in
+  the conversation, even after you resume it. When the chat needs room, a summary replaces the older messages and their
+  pictures. If a server refuses a request, a retry can omit pictures. Other clients manage their own history.
+  After a rewind, a summary or a retry that drops part of the context, the next look shows the controls again.
+  The agent needs a fresh picture before using a point or asking for a detail.
 
 ## What you see of it
 
@@ -111,6 +142,10 @@ It is the same tool, with the same questions. What differs comes from the system
 - **Menus** stand at the upper edge of the screen and not in the window. The look at the main window of an app lists them all the same, and
   an agent presses a command in one without opening it.
 - **Shortcuts** are written with `cmd`.
+- **A window that is behind** changes its colours step by step once it is in front. A click by a point checks the place
+  again for up to a second and a half while the window still changes, and is refused if it looks different after that.
+- **Dates.** The date field of a Mac takes no text at once, so it shows no `[set]`. An agent clicks on it and types its parts.
+- **A picture** is taken with one pixel for each point of the screen, also on a Retina display, and then made smaller if it has to be.
 - **The frame, the cursor and the sign** are drawn by the same program, `simpleharness --on-screen`. A frame is there while its window is: not
   while that is minimized or on another desktop.
 
