@@ -10,6 +10,7 @@ use std::{mem, ptr, thread};
 
 use simpleharness_link::terminal::Size;
 use simpleharness_link::told;
+use simpleharness_link::told::{Told, without_number};
 use windows::Win32::System::Diagnostics::ToolHelp::{
   CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -129,7 +130,7 @@ pub fn start(
   })
   .map_err(|error| match too_deep(folder, &error) {
     Some(too_deep) => StartError::Failed(too_deep.told()),
-    None => StartError::Failed(told!("terminal.not_started", shell = &shell.name, why = &error).whole()),
+    None => StartError::Failed(not_started(&shell, &error)),
   })?;
   let process = Arc::new(process);
   let console = Console {
@@ -146,6 +147,14 @@ pub fn start(
     input: input.into(),
     ending: Ending(process),
   })
+}
+
+fn not_started(shell: &Shell, error: &io::Error) -> Told {
+  let file = shell.program.file_name().unwrap_or(shell.program.as_os_str());
+  // Windows leaves it to us to fill in the program.
+  let why = without_number(&error.to_string()).replace("%1", &file.to_string_lossy());
+  let program = shell.program.display().to_string();
+  told!("terminal.not_started", shell = &shell.name, program, why).whole()
 }
 
 impl Console {
