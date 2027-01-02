@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use simpleharness::closing;
-use simpleharness::place::{Page, Pane, Place};
+use simpleharness::place::{Pane, Place};
 use simpleharness_link::approval::{Approval, Need};
 use simpleharness_link::chat::{ChatId, Now, Outcome, Question};
 use simpleharness_link::messages::Ask;

@@ -25,8 +25,8 @@ use simpleharness_ui::step::State;
 use simpleharness_ui::terminal::AboveTask;
 use simpleharness_ui::theme::Space;
 
-use super::details::work::{of_task, place, with_you};
 use self::shown::{Listed, Shown, Which, decide};
+use super::details::work::{of_task, place, with_you};
 use super::stops::{Rows, Stops, Work, asks};
 use crate::desk::Desk;
 use crate::known::connection::last_seen;
@@ -250,10 +250,7 @@ impl Component for OutputOfTask {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let OutputProps {
-      chat,
-      number,
-      which,
-      ..
+      chat, number, which, ..
     } = ctx.props::<OutputProps>().clone();
     let kept = of_output(&Kept::of(ctx), which);
     ctx.provide(kept.clone());

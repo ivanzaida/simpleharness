@@ -59,9 +59,17 @@ fn tasks_show_the_chosen_one_or_the_one_that_was_first() {
   tab.chosen = Some(2);
   assert_eq!(tab.shows(&[first, second], READ), Row(second.which));
   tab.chosen = None;
-  assert_eq!(tab.shows(&[first, second], READ), Row(first.which), "one goes to all of them");
+  assert_eq!(
+    tab.shows(&[first, second], READ),
+    Row(first.which),
+    "one goes to all of them"
+  );
   tab.chosen = Some(3);
-  assert_eq!(tab.shows(&[first, second], READ), Row(first.which), "it is not listed yet");
+  assert_eq!(
+    tab.shows(&[first, second], READ),
+    Row(first.which),
+    "it is not listed yet"
+  );
   let third = of_terminal(3, 30);
   assert_eq!(tab.shows(&[first, second, third], READ), Row(third.which));
 }
@@ -74,11 +82,19 @@ fn tasks_show_nothing_of_one_that_went_back_into_the_terminal() {
       let mut tab = Tab::with(chosen);
       assert_eq!(tab.shows(&[goes], READ), Row(goes.which));
       assert_eq!(tab.shows(&left, READ), shown);
-      assert_eq!((tab.shows(&left, READ), tab.chosen), (shown, None), "in another chat meanwhile");
+      assert_eq!(
+        (tab.shows(&left, READ), tab.chosen),
+        (shown, None),
+        "in another chat meanwhile"
+      );
 
       let mut tab = Tab::with(chosen);
       tab.shows(&[goes], READ);
-      assert_eq!(tab.shows(&[], NOT_READ), Output(goes.which), "the window had let go of the chat");
+      assert_eq!(
+        tab.shows(&[], NOT_READ),
+        Output(goes.which),
+        "the window had let go of the chat"
+      );
       assert_eq!((tab.shows(&left, READ), tab.chosen), (shown, None));
     }
   }
@@ -115,13 +131,21 @@ fn tasks_tell_one_from_another_that_had_its_number() {
   assert_eq!(tab.shows(&[next], READ), Row(next.which));
   assert_eq!(tab.shows(&[], READ), Output(next.which));
   let third = of_agent_or_over(1, 30);
-  assert_eq!(tab.shows(&[third], READ), Row(third.which), "the runner knows only this one");
+  assert_eq!(
+    tab.shows(&[third], READ),
+    Row(third.which),
+    "the runner knows only this one"
+  );
 
   let other = of_agent_or_over(2, 15);
   let mut tab = Tab::with(1);
   tab.shows(&[taken, other], READ);
   tab.shows(&[other], READ);
-  assert_eq!(tab.shows(&[next, other], READ), Row(other.which), "nobody has chosen the new one");
+  assert_eq!(
+    tab.shows(&[next, other], READ),
+    Row(other.which),
+    "nobody has chosen the new one"
+  );
 }
 
 #[test]
