@@ -230,19 +230,31 @@ impl Trail {
       side.retain(|stop| !is_gone(stop));
       side.dedup();
     }
-    let has_to_leave = is_gone(&self.now());
+    let now = self.now();
+    let has_to_leave = is_gone(&now);
     if self.place(of).is_some_and(&gone) {
       self.stands_at(Stop {
         at: of,
         place: nowhere(),
       });
     }
-    if has_to_leave && let Some(before) = self.back.pop() {
+    if has_to_leave && let Some(before) = self.last_before(&now.place) {
       self.turns_to(before);
     }
     // What stood on both sides of a place that is gone is one page now.
     self.leads_nowhere_twice();
     has_to_leave
+  }
+
+  /// After a chat its last chat or new chat. Only a page of the settings that is gone itself leads to another one of them.
+  fn last_before(&mut self, left: &Place) -> Option<Stop> {
+    let stays_in_settings = matches!(left, Place::Settings(_));
+    while let Some(before) = self.back.pop() {
+      if stays_in_settings || !matches!(before.place, Place::Settings(_)) {
+        return Some(before);
+      }
+    }
+    None
   }
 
   fn leads_nowhere_twice(&mut self) {
