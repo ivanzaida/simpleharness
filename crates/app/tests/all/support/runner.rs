@@ -746,8 +746,8 @@ impl Here {
       Ask::HoldPlanned { chat, planned } => {
         return self.does(life, |inside| inside.holds_planned(window, chat, planned))?;
       }
-      Ask::Output { chat, task, from } => {
-        let printed = self.finds(life, |inside| inside.world.printed(chat, task, from));
+      Ask::Output { chat, task, begun, from } => {
+        let printed = self.finds(life, |inside| inside.world.printed(chat, (task, begun), from));
         return tokio::select! {
           biased;
           () = window.gone() => refused("The window is gone."),

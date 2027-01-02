@@ -288,8 +288,11 @@ impl World {
           self.terminals.begins(chat, folder, size);
         }
         let begins = self.terminals.of(chat).filter(|_| task.is_some());
+        let begun = self.chat_mut(chat)?.tasks.iter().find(|own| Some(own.id) == task);
+        let begun = begun.map(|own| own.begun);
         Answer::InBackground {
           task,
+          begun,
           begins: begins.map(|open| open.terminal.clone().into()),
         }
       }

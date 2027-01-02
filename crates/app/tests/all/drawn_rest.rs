@@ -216,7 +216,7 @@ fn drawn_rest_the_panes() {
   let several = |screen: &mut Screen<'_>| {
     let paths = ["src/import/arrivals_and_departures.rs", panes::CSV_RS];
     let files = paths.map(panes::file);
-    let [changes, tasks] = [Pane::Changes { file: None }, Pane::Tasks { task: None }];
+    let [changes, tasks] = [Pane::Changes { file: None }, Pane::TASKS];
     for pane in [changes.clone(), tasks].into_iter().chain(files).chain([changes]) {
       screen.desk.side.open(pane);
     }

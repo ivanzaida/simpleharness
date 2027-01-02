@@ -25,6 +25,7 @@ fn of_agent_or_over(number: u32, begun: u64) -> Listed {
 fn choice(number: u32) -> Choice {
   Choice {
     number,
+    begun: None,
     awaits_its_row: false,
   }
 }
@@ -156,6 +157,49 @@ fn tasks_tell_one_from_another_that_had_its_number() {
     Row(other.which),
     "nobody has chosen the new one"
   );
+}
+
+#[test]
+fn tasks_take_no_later_one_for_the_chosen_one_that_had_its_number() {
+  let (gone, later, other) = (
+    of_agent_or_over(1, 10),
+    of_agent_or_over(1, 20),
+    of_agent_or_over(2, 15),
+  );
+  let of_that_time = |task: Listed| Choice {
+    begun: Some(task.which.begun),
+    ..choice(task.which.number)
+  };
+  for rows in [vec![later], vec![later, other]] {
+    for chosen in [None, Some(of_that_time(gone))] {
+      let mut tab = Tab {
+        chosen,
+        ..Tab::default()
+      };
+      tab.shows(&[gone], READ);
+      assert_eq!(tab.shows(&rows, READ), Output(gone.which));
+      assert_eq!(tab.chosen, chosen);
+      tab.chosen = Some(of_that_time(later));
+      assert_eq!(tab.shows(&rows, READ), Row(later.which));
+    }
+  }
+
+  let mut tab = Tab {
+    chosen: Some(of_that_time(gone)),
+    ..Tab::default()
+  };
+  assert_eq!(tab.shows(&[other, later], READ), Row(other.which));
+  assert_eq!(tab.chosen, None, "it was chosen in an earlier window");
+
+  let mut tab = Tab {
+    chosen: Some(Choice {
+      awaits_its_row: true,
+      ..of_that_time(later)
+    }),
+    ..Tab::default()
+  };
+  assert_eq!(tab.shows(&[gone, other], READ), Row(gone.which), "the list is older");
+  assert_eq!(tab.shows(&[later, other], READ), Row(later.which));
 }
 
 #[test]

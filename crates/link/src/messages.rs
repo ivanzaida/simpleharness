@@ -504,6 +504,10 @@ pub enum Ask {
   Output {
     chat: ChatId,
     task: u32,
+    /// Each runner counts from 1, so there is none for a task with this number that has begun at another time. A window of an older
+    /// version does not say it, and gets that of whichever has the number.
+    #[serde(default)]
+    begun: Option<u64>,
     from: u64,
   },
   /// `helper` is the one that wrote the entry: its paths begin in its own folder.

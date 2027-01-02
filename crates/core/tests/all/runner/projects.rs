@@ -153,6 +153,7 @@ fn runner_stops_all_that_runs_in_a_removed_project() {
     let printed = Ask::Output {
       chat: first,
       task: 1,
+      begun: None,
       from: 0,
     };
     let Ok(Reply::Output(Some(_))) = screen.ask(printed).await else {

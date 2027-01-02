@@ -280,7 +280,7 @@ fn panes_open_from_the_plus_what_there_is() {
   screen.wait(TO_SEE_IT);
   screen.click("add-tasks");
   screen.settle();
-  let tasks = Pane::Tasks { task: None };
+  let tasks = Pane::TASKS;
   assert!(screen.desk.side.is_open(&tasks));
   screen.click("add-to-panes");
   screen.settle();
@@ -319,7 +319,7 @@ fn panes_without_a_tab_show_the_list_of_the_plus() {
 #[test]
 fn panes_lead_the_focus_on_when_a_tab_goes() {
   let stage = Stage::drawn();
-  let (csv, tasks) = (format!("tab-file-{CSV_RS}"), Pane::Tasks { task: None });
+  let (csv, tasks) = (format!("tab-file-{CSV_RS}"), Pane::TASKS);
   let mut screen = page_of(&stage, &[changes(None), tasks, file(CSV_RS)]);
   tabs_to(&mut screen, &csv);
   screen.key("Delete");
@@ -450,7 +450,7 @@ fn panes_are_there_after_the_next_start() {
 #[test]
 fn panes_say_how_many_helpers_and_commands_run() {
   let stage = stage_with(csv(Far::Delegated));
-  let (helpers, tasks) = (Pane::Helpers { helper: None }, Pane::Tasks { task: None });
+  let (helpers, tasks) = (Pane::Helpers { helper: None }, Pane::TASKS);
   let screen = page_of(&stage, std::slice::from_ref(&helpers));
   assert!(says(&screen, "panes").starts_with("Helpers 1 running tests"));
   drop(screen);

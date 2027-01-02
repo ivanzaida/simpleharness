@@ -1064,11 +1064,11 @@ impl World {
   }
 
   /// The outer `None` says that there is nothing new yet, the inner one that there is no such command.
-  pub(super) fn printed(&self, chat: ChatId, task: u32, from: u64) -> Option<Option<Printed>> {
+  pub(super) fn printed(&self, chat: ChatId, (task, begun): (u32, Option<u64>), from: u64) -> Option<Option<Printed>> {
     let Some(chat) = self.chat(chat) else {
       return Some(None);
     };
-    let Some(own) = chat.tasks.iter().find(|own| own.id == task) else {
+    let Some(own) = chat.tasks.iter().find(|own| own.id == task && begun.is_none_or(|begun| own.begun == begun)) else {
       return Some(None);
     };
     let all = chat.printed.get(&task).map_or("", String::as_str);

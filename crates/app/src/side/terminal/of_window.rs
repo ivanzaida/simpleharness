@@ -432,13 +432,16 @@ impl Terminals {
       own.keeps_what_is_typed();
     }
     self.leaves(own, chat, moves, move |terminals, own, answer| match answer {
-      Answer::InBackground { task: Some(task), .. } if closes => terminals.goes_by_a_press(own, Some(task)),
+      Answer::InBackground {
+        task: Some(task), begun, ..
+      } if closes => terminals.goes_by_a_press(own, Some(Pane::of_task(task, begun))),
       Answer::InBackground {
         task: Some(task),
+        begun,
         begins: Some(begins),
       } => {
         terminals.gives_what_was_typed(own, chat, &begins);
-        terminals.0.side.has_a_new_task(own.chat.here(), task);
+        terminals.0.side.has_a_new_task(own.chat.here(), Pane::of_task(task, begun));
       }
       // Nothing runs in it any more.
       Answer::InBackground { .. } if closes => terminals.ends(own, false),
@@ -493,7 +496,7 @@ impl Terminals {
     }
   }
 
-  fn goes_by_a_press(&self, own: &OfChat, task: Option<u32>) {
+  fn goes_by_a_press(&self, own: &OfChat, task: Option<Pane>) {
     if self.has_the_keys(&own.chat) {
       self.0.keys.have_lost_what_they_were_for();
     }

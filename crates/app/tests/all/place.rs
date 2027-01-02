@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::thread;
 
 use lurq::core::{Effect, ElementRef};
+use serde_json::json;
 use simpleharness::place::{Dialog, Dialogs, NamedAt, Opened, Page, Pane, Place, Places, Renaming, Side};
 use simpleharness_link::chat::ChatId;
 
@@ -202,7 +203,7 @@ fn file(path: &str) -> Pane {
 
 const CHANGES: Pane = Pane::Changes { file: None };
 const HELPERS: Pane = Pane::Helpers { helper: None };
-const TASKS: Pane = Pane::Tasks { task: None };
+const TASKS: Pane = Pane::TASKS;
 
 #[test]
 fn place_of_what_is_opened_is_a_tab() {
@@ -222,6 +223,15 @@ fn place_of_what_is_opened_is_a_tab() {
   side.open(csv.clone());
   assert_eq!(panes(&side), [CHANGES, one, csv.clone(), readme]);
   assert_eq!(front(&side), Some(csv));
+}
+
+#[test]
+fn place_of_a_task_is_read_as_an_older_version_has_kept_it() {
+  let read = |kept| serde_json::from_value::<Pane>(kept).unwrap();
+  assert_eq!(read(json!({"Tasks": {"task": 3}})), Pane::of_task(3, None));
+  assert_eq!(read(json!({"Tasks": {"task": null}})), TASKS);
+  let pane = Pane::of_task(3, Some(40));
+  assert_eq!(read(serde_json::to_value(&pane).unwrap()), pane);
 }
 
 #[test]

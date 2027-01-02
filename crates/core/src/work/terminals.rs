@@ -24,7 +24,7 @@ use super::room::{Parts, Room, kit};
 use super::rooms::{Rooms, busy};
 use super::worktrees::is_to_be_made;
 use crate::store::Store;
-use crate::tasks::Tasks;
+use crate::tasks::{Task, Tasks};
 use crate::terminal::keyboard::{NotTyped, Reached};
 use crate::terminal::keys::Strokes;
 use crate::terminal::live::{Leaves, Live, names};
@@ -342,6 +342,7 @@ impl Terminals {
     if runs == Runs::Nothing {
       return Ok(Answer::InBackground {
         task: None,
+        begun: None,
         begins: None,
       });
     }
@@ -355,7 +356,8 @@ impl Terminals {
     }
     let begins = (!closes).then(|| self.shown(chat).ok_or_else(fault)).transpose()?;
     Ok(Answer::InBackground {
-      task: Some(task),
+      task: Some(task.id),
+      begun: Some(task.begun),
       begins: begins.map(Box::new),
     })
   }
@@ -615,7 +617,7 @@ impl Terminals {
   }
 }
 
-async fn moves_to(tasks: &Tasks, live: &Arc<Live>, runs: &Runs) -> Result<u32, Refusal> {
+async fn moves_to(tasks: &Tasks, live: &Arc<Live>, runs: &Runs) -> Result<Task, Refusal> {
   live.goes_to_background();
   tasks.takes_in(live.clone(), runs).await.map_err(|why| {
     live.is_back();

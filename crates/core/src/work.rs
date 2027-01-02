@@ -904,10 +904,16 @@ impl Work {
         };
         return Ok(Reply::Terminal(answer));
       }
-      Ask::Output { chat, task, from } => {
+      Ask::Output {
+        chat,
+        task,
+        begun,
+        from,
+      } => {
         // Not the room itself, which would stay for as long as this waits.
         let tasks = self.rooms.there(chat).map(|room| room.tasks().clone());
-        let Some(tasks) = tasks else {
+        let is_it = |tasks: &Tasks| begun.is_none() || tasks.get(task).map(|task| task.begun) == begun;
+        let Some(tasks) = tasks.filter(is_it) else {
           return Ok(Reply::Output(None));
         };
         let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
@@ -1588,7 +1594,15 @@ mod tests {
       (Ask::FileChange { chat, path }, true),
       (Ask::Picture { chat, name }, true),
       // It can wait for ever, and what it says is never much.
-      (Ask::Output { chat, task: 1, from: 0 }, false),
+      (
+        Ask::Output {
+          chat,
+          task: 1,
+          begun: None,
+          from: 0,
+        },
+        false,
+      ),
       (say(), false),
       (Ask::Stop(chat), false),
     ] {
