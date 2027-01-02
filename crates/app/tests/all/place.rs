@@ -549,8 +549,12 @@ fn place_of_a_chat_that_is_deleted_is_left() {
   stage.until("the chats are there", || desk.known.has_begun().get_untracked());
   desk.places.go(Place::Chat(HEIC));
   desk.places.go(Place::Chat(CSV));
+  desk.side.open(file("src/import/csv.rs"));
   stage.change(|world| world.chats.retain(|chat| chat.listed.id != CSV));
   stage.until("the person is where they were before", || {
     now(&desk.places) == Place::Chat(HEIC)
   });
+  stage.settle();
+  let tabs = desk.side.kept().get_untracked();
+  assert!(!tabs.of_chats.contains_key(&CSV), "what its tabs hold goes with it");
 }

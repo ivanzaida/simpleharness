@@ -22,7 +22,7 @@ use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{
-  self, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, asked, csv, csv_edit_asked, csv_server_runs,
+  self, CSV, FERRY_TIMES, Far, PARSER, PHOTO_SORTER, ROUTES, asked, csv, csv_edit_asked, csv_server_runs,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -1129,6 +1129,109 @@ fn panes_are_scrolled_as_before_after_they_were_behind_or_put_away() {
   assert!(!screen.shows("another end"), "a closed one begins anew");
 }
 
+type Leaves = fn(&Desk);
+
+const TO_ANOTHER_PAGE: [Leaves; 2] = [
+  |desk| desk.places.go(Place::Chat(PARSER)),
+  |desk| desk.places.go(Place::Settings(Page::General)),
+];
+
+#[test]
+fn panes_are_scrolled_as_before_after_another_chat_or_the_settings() {
+  let line = |at: usize| match at % 3 {
+    0 => format!("line {at} {}\n", "that is too long for the pane ".repeat(at % 7)),
+    _ => format!("line {at}\n"),
+  };
+  let lines = |from: usize, to: usize| (from..=to).map(line).collect::<String>();
+  let changed = |at: usize| {
+    if at.is_multiple_of(40) {
+      format!("new {at}\n")
+    } else {
+      line(at)
+    }
+  };
+  let mut chat = many(100);
+  let after: String = (1..=1000).map(changed).collect();
+  chat.changes[0] = change("src/file1.rs", Some(&lines(1, 1000)), Some(&after));
+  let stage = stage_with(chat);
+  puts(&stage, "long.txt", text(&lines(1, 1000)));
+  puts(&stage, "other.txt", text(&lines(2001, 3000)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let desk = screen.desk.clone();
+  let goes_to = |screen: &mut Screen<'_>, pane: Pane, id: &str| {
+    desk.side.open(pane);
+    screen.awaits_id(id);
+    screen.settle();
+  };
+
+  goes_to(&mut screen, changes(Some("src/file1.rs")), "chosen-change");
+  screen.wait(TO_SEE_IT);
+  screen.click("more-changed-file");
+  screen.settle();
+  screen.scroll("changed-file-src/file3.rs", 600.0);
+  let folded = screen.ids("chosen-change-unfold-");
+  screen.wait(TO_SEE_IT);
+  screen.click(&folded[1]);
+  screen.settle();
+  for _ in 0..8 {
+    screen.scroll("chosen-change", 400.0);
+    screen.settle();
+  }
+  let list = screen.bounds("changed-file-src/file1.rs").y;
+  let change = screen.stands_in("chosen-change");
+  goes_to(&mut screen, file("long.txt"), "file-text");
+  for _ in 0..12 {
+    screen.scroll("file-text", 500.0);
+    screen.settle();
+  }
+  let long = screen.stands_in("file-text");
+  goes_to(&mut screen, file("other.txt"), "file-text");
+  screen.scroll("file-text", 2000.0);
+  screen.settle();
+  let other = screen.stands_in("file-text");
+  assert!(!long.is_empty() && !other.is_empty() && long != other);
+
+  for leaves in TO_ANOTHER_PAGE {
+    leaves(&desk);
+    screen.settle();
+    assert!(!screen.is_there("file-text"));
+    desk.places.go(Place::Chat(CSV));
+    assert_eq!(screen.stands_at_first_in("file-text"), other);
+    screen.settle();
+    assert_eq!(screen.stands_in("file-text"), other);
+    desk.side.goes_to(file("long.txt"));
+    screen.turn();
+    assert_eq!(screen.stands_at_first_in("file-text"), long);
+    desk.side.goes_to(changes(Some("src/file1.rs")));
+    assert_eq!(screen.stands_at_first_in("chosen-change"), change);
+    assert_eq!(screen.bounds("changed-file-src/file1.rs").y, list);
+    screen.settle();
+    assert_eq!(screen.stands_in("chosen-change"), change);
+    goes_to(&mut screen, file("other.txt"), "file-text");
+  }
+
+  desk.places.go(Place::Chat(PARSER));
+  screen.settle();
+  puts(&stage, "other.txt", text(&lines(2001, 2050)));
+  desk.places.go(Place::Chat(CSV));
+  screen.until("it is read again", |screen| {
+    !screen.text("file-text").contains("line 2060")
+  });
+  screen.settle();
+  let end = screen.stands_in("file-text");
+  assert!(end.iter().any(|(_, text)| text.starts_with("line 2050")), "{end:?}");
+
+  desk.side.close(&file("long.txt"));
+  desk.places.go(Place::Chat(PARSER));
+  screen.settle();
+  desk.places.go(Place::Chat(CSV));
+  goes_to(&mut screen, file("long.txt"), "file-text");
+  screen.awaits("line 1");
+  let anew = screen.stands_in("file-text");
+  assert!(anew.iter().any(|(_, text)| text == "line 1"), "{anew:?}");
+}
+
 #[test]
 fn panes_keep_the_chosen_file_of_a_proposal_that_is_not_in_sight() {
   let files = ["a.rs", "b.rs"].map(|path| change(path, None, Some("one\n")));
@@ -1142,11 +1245,13 @@ fn panes_keep_the_chosen_file_of_a_proposal_that_is_not_in_sight() {
   screen.click("proposed-file-1");
   screen.settle();
   assert!(is_chosen(&mut screen, "proposed-file-1"));
-  let hides: [fn(&Side); 2] = [Side::put_away, |side| side.open(changes(None))];
-  for hides in hides {
-    hides(&side);
+  let desk = screen.desk.clone();
+  let hides: [Leaves; 2] = [|desk| desk.side.put_away(), |desk| desk.side.open(changes(None))];
+  for hides in hides.into_iter().chain(TO_ANOTHER_PAGE) {
+    hides(&desk);
     screen.settle();
     assert_eq!(shown(&screen), None);
+    screen.open(CSV);
     side.open(proposed.clone());
     screen.settle();
     assert!(shown(&screen).is_some() && is_chosen(&mut screen, "proposed-file-1"));
