@@ -213,19 +213,22 @@ async fn terminal_starts_nothing_in_a_folder_that_is_gone() {
   let (stage, folder) = (Stage::new(), tempfile::tempdir().unwrap());
   let gone = live(Some(shell(stage.port())), &folder.path().join("gone")).await;
   assert!(matches!(gone, Err(StartError::FolderGone)));
-  let nobody = Shell {
-    program: folder.path().join("nobody"),
-    arguments: Vec::new(),
-    name: "Nobody".into(),
-  };
-  let Err(StartError::Failed(why)) = live(Some(nobody), folder.path()).await else {
-    panic!()
-  };
-  assert!(
-    why.sentence.starts_with("Nobody cannot be started: "),
-    "{}",
-    why.sentence
-  );
+  let broken = folder.path().join("broken.exe");
+  std::fs::write(&broken, "no program").unwrap();
+  for (program, names_it_twice) in [(folder.path().join("nobody"), false), (broken, true)] {
+    let says = format!("Nobody cannot be started from {}: ", program.display());
+    let nobody = Shell {
+      program,
+      arguments: Vec::new(),
+      name: "Nobody".into(),
+    };
+    let Err(StartError::Failed(why)) = live(Some(nobody), folder.path()).await else {
+      panic!()
+    };
+    let reason = why.sentence.strip_prefix(&says).expect(&why.sentence);
+    assert!(!reason.contains("%1"), "{reason}");
+    assert_eq!(reason.contains("broken.exe"), names_it_twice, "{reason}");
+  }
   assert!(stage.started().is_empty());
 }
 

@@ -234,6 +234,15 @@ fn a_copy_never_interrupts() {
   stage.hears(|screen| screen.drag(cell(0, 0), cell(5, 0)));
   assert_eq!(stage.hears(|screen| screen.hold("Ctrl+C", 3)), []);
   assert_eq!(stage.screen.copied().as_deref(), Some("first"));
+  stage.hears(|screen| screen.drag(cell(0, 0), cell(5, 0)));
+  let heard = stage.hears(|screen| {
+    for key in ["Ctrl+C", "Shift", "Ctrl+C", "Ctrl+Shift+C", "C"] {
+      screen.hold_key(key);
+    }
+    screen.let_go_of("Shift");
+    screen.let_go_of("Ctrl+C");
+  });
+  assert_eq!(heard, [], "a modifier that goes down meanwhile changes nothing");
   stage.hears(|screen| screen.drag(cell(20, 1), cell(30, 1)));
   assert_eq!(stage.stroke("Ctrl+C", IS_A_MAC), []);
   assert_eq!(stage.screen.copied().as_deref(), Some("first"));
@@ -386,6 +395,13 @@ fn closing_asks_what_becomes_of_what_runs() {
     assert!(!stage.screen.is_there("terminal-to-background"));
     assert_eq!(stage.screen.focus().as_deref(), Some("terminal-close-to-background"));
     assert_eq!(stage.hears(|screen| screen.key(key)), [Does::Closes(answer)]);
+    let (x, y) = (LEFT, HIGH as f32 - 10.0);
+    let heard = stage.hears(|screen| {
+      screen.begins_to_write_in("terminal-close-and-end");
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.key(key);
+    });
+    assert_eq!(heard, [Does::Closes(answer)], "after a press beside the question");
   }
   let mut stage = asks(runs(0, 3));
   assert!(

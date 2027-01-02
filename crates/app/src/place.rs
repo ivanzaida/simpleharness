@@ -767,6 +767,10 @@ impl Side {
     self.change(|stand| stand.has_a_new_task(chat, task));
   }
 
+  pub(crate) fn shows_task_no_more(&self, chat: ChatHere, task: u32) {
+    self.change(|stand| stand.shows_task_no_more(chat, task));
+  }
+
   pub(crate) fn has_a_page(&self, chat: ChatHere) {
     self.change(|stand| stand.has_a_page(chat));
   }
@@ -1067,6 +1071,14 @@ impl Stand {
       None => tabs.all.push(Tab::new(pane, BEHIND)),
     }
     tabs.has_a_new_task = true;
+  }
+
+  fn shows_task_no_more(&mut self, chat: ChatHere, task: u32) {
+    let gone = Pane::Tasks { task: Some(task) };
+    let tab = self.tabs_of(chat).find(&gone).filter(|tab| tab.pane == gone);
+    if let Some(tab) = tab {
+      tab.pane = Pane::Tasks { task: None };
+    }
   }
 
   fn closes_in(&mut self, chat: ChatHere, pane: &Pane) {

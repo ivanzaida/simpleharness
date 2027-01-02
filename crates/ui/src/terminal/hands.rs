@@ -37,7 +37,6 @@ pub(super) struct Hands {
   window: WindowHandle,
   /// Only what went down here counts while it is held: another one still was for what had the focus before.
   down: Mutex<HashSet<KeyCode>>,
-  has_copied: Mutex<Option<KeyCode>>,
   pointer: Mutex<Pressed>,
   /// Less than a whole line, from a touchpad.
   wheel: Mutex<f32>,
@@ -73,7 +72,6 @@ impl Hands {
         .use_context::<WindowHandle>()
         .expect("lurq gives every component its window"),
       down: Mutex::default(),
-      has_copied: Mutex::default(),
       pointer: Mutex::default(),
       wheel: Mutex::default(),
     }
@@ -93,13 +91,11 @@ impl Hands {
     let was_for_another = match event.repeat {
       true => !lock(&self.down).contains(&event.code),
       false => {
-        *lock(&self.has_copied) = None;
         lock(&self.down).insert(event.code.clone());
         self.keys.is_held()
       }
     };
-    // What is selected has gone with the copy, and while the key is held it would interrupt.
-    if was_for_another || lock(&self.has_copied).as_ref() == Some(&event.code) {
+    if was_for_another {
       return;
     }
     let is = |written: &str| Stroke::on(written, self.is_a_mac).is(event);
@@ -110,7 +106,8 @@ impl Hands {
       if !text.is_empty() {
         self.window.copy_to_clipboard(text);
       }
-      *lock(&self.has_copied) = Some(event.code.clone());
+      // What is selected goes with the copy, and while the key is held it would interrupt.
+      lock(&self.down).remove(&event.code);
       self.screen.forget_selection();
       return;
     }

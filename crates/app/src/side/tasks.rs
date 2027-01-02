@@ -1,9 +1,10 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Ref};
+use lurq::core::{Memo, Ref, Signal};
 use lurq::layout::layout_kind::ScrollState;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -55,6 +56,7 @@ pub struct Tasks {
   /// A runner that has begun anew counts from 1 again, so the number alone does not tell whose output it is. It stays when
   /// the task is gone, and with it what is printed.
   follows: Ref<Option<(u32, u64)>>,
+  in_the_terminal: Signal<BTreeSet<u32>>,
   on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
 }
 
@@ -70,6 +72,27 @@ impl Component for Tasks {
         stops.with(|stops| tasks.with(|tasks| rows(tasks, stops, last_seen)))
       })
     };
+    let kept = Kept::of(ctx);
+    let in_the_terminal = kept.get("in_the_terminal", || Signal::new(BTreeSet::new()));
+    let before = kept.get("before", || Ref::new(chat.tasks.get_untracked()));
+    // It can also have gone while another page was shown.
+    if chat.opening.get_untracked() == Opening::There {
+      let now = chat.tasks.get_untracked();
+      let gone = went_to_the_terminal(&before.get(), &now);
+      in_the_terminal.update(|all| all.extend(gone));
+      before.set(now);
+    }
+    {
+      let (side, here, went) = (desk.side.clone(), chat.clone(), in_the_terminal.clone());
+      ctx.watch(&chat.tasks, move |now| {
+        let gone = went_to_the_terminal(&before.get(), now);
+        before.set(now.clone());
+        if !gone.is_empty() {
+          went.update(|all| all.extend(&gone));
+          gone.iter().for_each(|task| side.shows_task_no_more(here.here(), *task));
+        }
+      });
+    }
     let on_press = {
       let desk = desk.clone();
       move |picked| match picked {
@@ -83,12 +106,12 @@ impl Component for Tasks {
         }
       }
     };
-    let kept = Kept::of(ctx);
     Self {
       desk,
       rows,
       first: kept.get("first", || Ref::new(None)),
       follows: kept.get("follows", || Ref::new(None)),
+      in_the_terminal,
       on_press: Arc::new(on_press),
     }
   }
@@ -97,6 +120,10 @@ impl Component for Tasks {
     let TasksProps { chat, task } = ctx.props::<TasksProps>().clone();
     let words = Words::of(ctx);
     let (rows, is_read) = (self.rows.get(), chat.opening.get() == Opening::There);
+    let in_the_terminal = self.in_the_terminal.get();
+    let is_there = |task: &u32| !in_the_terminal.contains(task) || rows.shown.iter().any(|row| row.task.id == *task);
+    self.first.set(self.first.get().filter(is_there));
+    let task = task.filter(is_there);
     let chosen = chosen(&self.first, task, rows.shown.first().map(|row| row.task.id));
     let Some((task, chat)) = chosen.zip(chat.number.get()) else {
       return match is_read {
@@ -142,6 +169,13 @@ impl Component for Tasks {
       Some(below),
     )
   }
+}
+
+/// Nothing else takes one that still runs out of the list: where the runner breaks off, it has ended before.
+fn went_to_the_terminal(before: &[Arc<task::Task>], now: &[Arc<task::Task>]) -> Vec<u32> {
+  let is_gone = |task: &&Arc<task::Task>| !now.iter().any(|now| now.id == task.id);
+  let could_go = before.iter().filter(|task| task.can_go_to_terminal());
+  could_go.filter(is_gone).map(|task| task.id).collect()
 }
 
 fn rows(tasks: &[Arc<task::Task>], stops: &Stops, last_seen: Option<u64>) -> Rows<Row> {

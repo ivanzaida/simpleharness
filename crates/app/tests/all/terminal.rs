@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 use simpleharness::closing;
-use simpleharness::place::{Pane, Place};
+use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::{Approval, Need};
 use simpleharness_link::chat::{ChatId, Now, Outcome, Question};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::terminal::{Input, Runs, Shell, Types, Wish};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Step, ToolCall};
@@ -296,6 +297,25 @@ fn terminal_goes_to_the_background_by_its_question_and_comes_back() {
   assert_eq!(stage.world(|world| world.terminals.in_background()), 0);
 }
 
+fn goes_to_the_terminal(stage: &Stage, screen: &mut Screen<'_>, command: &str) {
+  screen.awaits_id("terminal-of-task-button");
+  screen.click("terminal-of-task-button");
+  screen.until("the other one is there", |_| {
+    let shell = stage.world(|world| world.terminals.of(CSV).map(|open| open.terminal.shell.clone()));
+    shell.is_some_and(|shell| matches!(shell, Shell::Works(Runs::Programs(runs)) if runs.command == command))
+  });
+  screen.settle();
+}
+
+fn shows_only(screen: &mut Screen<'_>, task: u32, output: &str, gone: &str) {
+  screen.awaits(output);
+  screen.settle();
+  assert!(!screen.shows(gone), "{gone}");
+  let row = format!("pane-task-{task}");
+  assert_eq!(screen.said(&row, "a11y_selected").as_deref(), Some("true"), "{row}");
+  assert!(screen.is_there("terminal-of-task"));
+}
+
 #[test]
 fn terminal_changes_places_with_a_task_and_a_task_that_is_over_has_no_strip() {
   let stage = stage();
@@ -312,13 +332,7 @@ fn terminal_changes_places_with_a_task_and_a_task_that_is_over_has_no_strip() {
   screen.click("tab-tasks");
   screen.settle();
   screen.desk.side.open(Pane::Tasks { task: Some(3) });
-  screen.awaits_id("terminal-of-task-button");
-  screen.click("terminal-of-task-button");
-  screen.until("the other one is there", |_| {
-    let shell = stage.world(|world| world.terminals.of(CSV).map(|open| open.terminal.shell.clone()));
-    shell.is_some_and(|shell| matches!(shell, Shell::Works(Runs::Programs(runs)) if runs.command == SERVER))
-  });
-  screen.settle();
+  goes_to_the_terminal(&stage, &mut screen, SERVER);
   assert_eq!(shown(&screen), Some(Pane::Terminal));
 
   let task = stage.world(|world| world.chat(CSV).unwrap().tasks.last().unwrap().clone());
@@ -330,6 +344,90 @@ fn terminal_changes_places_with_a_task_and_a_task_that_is_over_has_no_strip() {
   screen.desk.side.open(Pane::Tasks { task: Some(2) });
   screen.settle();
   assert!(!screen.is_there("terminal-of-task"), "an agent has started it");
+}
+
+#[test]
+fn terminal_that_changes_places_leaves_nothing_of_the_task_that_went_into_it() {
+  const VIM: &str = "vim notes.md";
+  let stage = with_nothing_else_running();
+  let mut screen = opened(&stage);
+  something_runs(&stage);
+  change(&stage, |terminals| terminals.prints(CSV, &["48 of 128 rows"]));
+  screen.wait(Duration::from_secs(2));
+  screen.awaits_id("terminal-to-background");
+  screen.click("terminal-to-background");
+  screen.awaits_id("tab-tasks");
+  let now = stage.clock.now();
+  change(&stage, |terminals| {
+    terminals.is(CSV, Shell::Works(runs(VIM, now)));
+    terminals.prints(CSV, &["a note in vim"]);
+  });
+  let server = (SERVER, "48 of 128 rows");
+  let vim = (VIM, "a note in vim");
+  screen.click("tab-tasks");
+  shows_only(&mut screen, 1, server.1, vim.1);
+  // The first one was named to the pane, the second one only stood first.
+  for (task, goes, comes) in [(2, server, vim), (3, vim, server)] {
+    goes_to_the_terminal(&stage, &mut screen, goes.0);
+    screen.wait(TO_SEE_IT);
+    screen.click("tab-tasks");
+    shows_only(&mut screen, task, comes.1, goes.1);
+  }
+  screen.open(HEIC);
+  screen.settle();
+  screen.open(CSV);
+  shows_only(&mut screen, 3, server.1, vim.1);
+
+  change(&stage, |terminals| terminals.is(CSV, Shell::Works(Runs::Nothing)));
+  goes_to_the_terminal(&stage, &mut screen, SERVER);
+  screen.wait(TO_SEE_IT);
+  screen.click("tab-tasks");
+  screen.settle();
+  assert!(!screen.shows(server.1) && screen.ids("pane-task-").is_empty());
+}
+
+#[test]
+fn terminal_that_changes_places_while_another_page_is_shown_leaves_nothing_of_the_task_either() {
+  let mut world = world();
+  let others = scene::with_many_others(&mut world);
+  let chat = world.chat_mut(CSV).unwrap();
+  let task = Task {
+    from_terminal: true,
+    background: true,
+    state: TaskState::Running,
+    ..chat.tasks[0].clone()
+  };
+  chat.tasks.clear();
+  for id in 1..=5 {
+    chat.runs(Task { id, ..task.clone() });
+    chat.prints(id, &format!("printed by {id}\n"));
+  }
+  let stage = Stage::with(world);
+  let mut screen = screen_on(&stage);
+  let other_pages = [
+    vec![Place::Settings(Page::General)],
+    vec![Place::Chat(HEIC)],
+    others.into_iter().map(Place::Chat).collect(),
+  ];
+  for (task, pages) in (2..).zip(other_pages) {
+    let output = format!("output-of-task-{task}");
+    screen.open(CSV);
+    screen.desk.side.open(Pane::Tasks { task: Some(task) });
+    screen.awaits_id(&output);
+    for page in pages {
+      screen.desk.places.go(page);
+      screen.settle();
+    }
+    stage.chat(CSV, |chat| chat.tasks.retain(|own| own.id != task));
+    screen.settle();
+    for _ in 0..2 {
+      screen.open(CSV);
+      screen.awaits_id("output-of-task-1");
+      screen.settle();
+      assert!(!screen.is_there(&output), "{output}");
+      screen.open(PARSER);
+    }
+  }
 }
 
 #[test]
@@ -722,6 +820,36 @@ fn terminal_that_cannot_become_a_task_keeps_the_window_open_and_says_why() {
   screen.click("closing-keep");
   screen.until("it is closed", |_| window.asked() == 1);
   assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_that_cannot_become_a_task_is_named_at_once_if_another_chat_does_not_answer() {
+  for (hangs, refuses) in [(CSV, HEIC), (HEIC, CSV)] {
+    let (stage, window) = (with_nothing_else_running(), Window::new());
+    let mut screen = opened_in(&stage, &window);
+    screen.open(HEIC);
+    opens_it(&mut screen);
+    let now = stage.clock.now();
+    change(&stage, |terminals| {
+      for chat in [CSV, HEIC] {
+        terminals.is(chat, Shell::Works(runs(SERVER, now)));
+      }
+    });
+    screen.settle();
+    closing::ask(&screen.desk);
+    screen.awaits_id("closing");
+    window.asked();
+    let is_of =
+      |wanted: ChatId| move |ask: &Ask| is_move(ask) && matches!(ask, Ask::Terminal { chat, .. } if *chat == wanted);
+    let _hangs = stage.holds(is_of(hangs));
+    stage.refuses(is_of(refuses), "There is no place for its output.");
+    screen.click("closing-keep");
+    screen.awaits("There is no place for its output.");
+    screen.wait(Duration::from_secs(6));
+    screen.settle();
+    assert!(screen.shows("There is no place for its output."));
+    assert_eq!(window.asked(), 0);
+  }
 }
 
 #[test]

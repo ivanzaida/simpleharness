@@ -241,7 +241,7 @@
   },
   "terminal": {
     "not_here": "There is no terminal on this computer yet.",
-    "not_started": "{{shell}} cannot be started: {{why}}.",
+    "not_started": "{{shell}} cannot be started from {{program}}: {{why}}.",
     "no_console": "This computer gives no console for a terminal: {{why}}.",
     "no_worktree_yet": "The worktree of this chat isn’t there yet. It is made with your first message, and then the terminal can open in it.",
     "no_output": "What runs in the terminal cannot go to the background, for there is no place to keep what it prints: {{why}}.",

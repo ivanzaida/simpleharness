@@ -3,7 +3,9 @@ use std::mem;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use futures_util::future::join_all;
+use futures_util::stream::FuturesUnordered;
 use lurq::core::Signal;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
@@ -266,10 +268,15 @@ async fn have_gone(known: &Known, goes: Goes) -> Result<(), No> {
     if left.is_empty() {
       return Ok(());
     }
-    let went = left.iter().map(|(chat, terminal)| goes.now(known, *chat, *terminal));
-    for (one, went) in left.iter().zip(join_all(went).await) {
+    let went = left.into_iter().map(async |(chat, terminal)| {
+      let went = goes.now(known, chat, terminal).await;
+      ((chat, terminal), went)
+    });
+    // A refusal does not wait for a chat that never answers.
+    let mut went: FuturesUnordered<_> = went.collect();
+    while let Some((one, went)) = went.next().await {
       if went? {
-        gone.insert(*one);
+        gone.insert(one);
       }
     }
   }
