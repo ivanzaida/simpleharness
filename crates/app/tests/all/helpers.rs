@@ -579,7 +579,10 @@ fn helpers_keep_the_output_of_a_command_that_is_gone() {
 #[test]
 fn helpers_never_go_on_with_the_output_of_another_command_that_has_the_number_now() {
   let stage = stage_with(with_tasks([task(1, SERVER, TaskState::Running)]));
-  stage.chat(CSV, |chat| chat.prints(1, "old\n"));
+  stage.chat(CSV, |chat| {
+    chat.printed.clear();
+    chat.prints(1, "old\n");
+  });
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   opens(&mut screen, tasks(Some(1)));
