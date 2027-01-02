@@ -52,6 +52,7 @@ pub struct OfChat {
   closing: Signal<Option<Runs>>,
   /// The answer that something runs can be here before the news of it, and what was told earlier says nothing against it.
   has_told_that_it_runs: AtomicBool,
+  times_kept: AtomicU64,
   size: Mutex<Option<Size>>,
   tab: Mutex<Tab>,
   is_starting: AtomicBool,
@@ -93,6 +94,14 @@ impl HasKeyboard for OfChat {
   fn keyboard(&self) -> &Keyboard {
     &self.keyboard
   }
+
+  fn asks_before_it_closes(&self) -> bool {
+    self.closing.with(Option::is_some)
+  }
+
+  fn leads_the_keyboard_to_the_question(&self) {
+    self.leads_the_keyboard_here();
+  }
 }
 
 impl OfChat {
@@ -103,6 +112,7 @@ impl OfChat {
       refused: Signal::new(None),
       closing: Signal::new(None),
       has_told_that_it_runs: AtomicBool::new(false),
+      times_kept: AtomicU64::new(0),
       size: Mutex::default(),
       tab: Mutex::default(),
       is_starting: AtomicBool::new(false),
@@ -326,7 +336,10 @@ impl Terminals {
       }
       Does::ToBackground => self.to_background(own, false),
       Does::Closes(Closes::InBackground) => self.to_background(own, true),
-      Does::Closes(Closes::Keep) => own.closing.set(None),
+      Does::Closes(Closes::Keep) => {
+        own.times_kept.fetch_add(1, Ordering::Relaxed);
+        own.closing.set(None);
+      }
       Does::Closes(Closes::AndEnds) => self.ends(own, true),
     }
   }
@@ -402,7 +415,12 @@ impl Terminals {
   }
 
   pub fn closes(&self, chat: &OpenChat) {
-    self.ends(&self.of(chat), false);
+    let own = self.of(chat);
+    if own.closing.with_untracked(Option::is_some) {
+      own.leads_the_keyboard_here();
+      return;
+    }
+    self.ends(&own, false);
   }
 
   fn ends(&self, own: &Arc<OfChat>, even_if_it_runs: bool) {
@@ -415,7 +433,9 @@ impl Terminals {
       terminal: there.id,
       even_if_it_runs,
     };
-    self.leaves(own, chat, close, |terminals, own, answer| match answer {
+    let times_kept = own.times_kept.load(Ordering::Relaxed);
+    self.leaves(own, chat, close, move |terminals, own, answer| match answer {
+      Answer::StillRuns(_) if own.times_kept.load(Ordering::Relaxed) != times_kept => {}
       Answer::StillRuns(runs) => terminals.asks_before(own, runs),
       _ => terminals.goes_by_a_press(own, None),
     });

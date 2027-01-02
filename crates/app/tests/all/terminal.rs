@@ -12,7 +12,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Step, ToolCall};
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
-use crate::browser::{puts_the_pane_away, waits_for_approval};
+use crate::browser::{presses_beside_the_controls_of, puts_the_pane_away, waits_for_approval};
 use crate::closing::plans;
 use crate::panes::change as change_of_file;
 use crate::support::conversation::{Conversation, who};
@@ -256,6 +256,73 @@ fn terminal_question_goes_with_esc_after_a_second_press_on_the_cross() {
   assert!(!screen.is_there("terminal-closing") && is_there(&stage, CSV));
   assert_eq!(screen.focus().as_deref(), Some(SCREEN));
   assert_eq!(typed(&stage), []);
+}
+
+#[test]
+fn terminal_question_keeps_the_keys_after_a_press_beside_every_control() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  something_runs(&stage);
+  presses_the_cross(&mut screen);
+  screen.awaits_id("terminal-closing");
+  for beside in ["terminal-above", "tabs-of-panes"] {
+    for before in ["terminal-close-to-background", TEXT] {
+      for (key, to) in [("Tab", "terminal-keep-open"), ("Shift+Tab", "terminal-close-and-end")] {
+        screen.begins_to_write_in(before);
+        presses_beside_the_controls_of(&mut screen, beside);
+        screen.key(key);
+        screen.settle();
+        assert_eq!(
+          screen.focus().as_deref(),
+          Some(to),
+          "{key} after {beside}, from {before}"
+        );
+      }
+      screen.begins_to_write_in(before);
+      presses_beside_the_controls_of(&mut screen, beside);
+      screen.key("Esc");
+      screen.settle();
+      assert!(!screen.is_there("terminal-closing"), "{beside}, from {before}");
+      assert!(is_there(&stage, CSV));
+      assert_eq!(screen.focus().as_deref(), Some(SCREEN));
+      presses_the_cross(&mut screen);
+      screen.awaits_id("terminal-closing");
+    }
+  }
+  assert_eq!(typed(&stage), []);
+}
+
+#[test]
+fn terminal_is_asked_to_close_only_once_while_the_question_is_open() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  something_runs(&stage);
+  let is_close = |wish: &Wish| matches!(wish, Wish::Close { .. });
+  let asks_to_close = move |ask: &Ask| matches!(ask, Ask::Terminal { wish, .. } if is_close(wish));
+  let held = stage.holds_replies(asks_to_close);
+  presses_the_cross(&mut screen);
+  presses_the_cross(&mut screen);
+  screen.until("it is asked", |_| wishes(&stage, is_close) == 1);
+  assert!(!screen.is_there("terminal-closing"));
+  held.go();
+  screen.awaits_id("terminal-closing");
+
+  let held = stage.holds_replies(asks_to_close);
+  screen.click(TEXT);
+  presses_the_cross(&mut screen);
+  assert_eq!(screen.focus().as_deref(), Some("terminal-close-to-background"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("terminal-closing"));
+  held.go();
+  screen.wait(Duration::from_secs(1));
+  screen.settle();
+  assert!(!screen.is_there("terminal-closing") && is_there(&stage, CSV));
+  assert_eq!(wishes(&stage, is_close), 1);
+
+  presses_the_cross(&mut screen);
+  screen.awaits_id("terminal-closing");
+  assert_eq!(wishes(&stage, is_close), 2);
 }
 
 #[test]

@@ -25,7 +25,7 @@ use simpleharness_ui::marks;
 use simpleharness_ui::presses::DOUBLE;
 use url::Url;
 
-use super::{adds_a_page, presses_the_cross_of_the_page, puts_the_pane_away};
+use super::{adds_a_page, presses_beside_the_controls_of, presses_the_cross_of_the_page, puts_the_pane_away};
 use crate::support::conversation::{helper, who};
 use crate::support::scene::{self, CSV, HEIC, csv_server_runs};
 use crate::support::screen::Screen;
@@ -1888,6 +1888,47 @@ fn browser_agent_question_before_closing_keeps_tab_and_goes_with_esc_from_all_of
   window.screen.key("Esc");
   window.screen.settle();
   assert!(!window.screen.is_there("browser-in-use") && window.screen.is_there("browser-page"));
+}
+
+#[test]
+fn browser_agent_question_before_closing_keeps_the_keys_after_a_press_beside_every_control() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let screen = &mut window.screen;
+  presses_the_cross_of_the_page(screen);
+  for beside in ["browser-agent", "browser-address-row", "tabs-of-panes"] {
+    for before in ["browser-keep-open", "message-text"] {
+      for key in ["Tab", "Shift+Tab"] {
+        screen.begins_to_write_in(before);
+        presses_beside_the_controls_of(screen, beside);
+        screen.key(key);
+        screen.settle();
+        assert_eq!(
+          screen.focus().as_deref(),
+          Some("browser-close-anyway"),
+          "{key} after {beside}, from {before}"
+        );
+      }
+      screen.begins_to_write_in(before);
+      presses_beside_the_controls_of(screen, beside);
+      screen.key("Esc");
+      screen.settle();
+      assert!(!screen.is_there("browser-in-use"), "{beside}, from {before}");
+      assert!(screen.is_there("browser-page"), "{beside}, from {before}");
+      presses_the_cross_of_the_page(screen);
+    }
+  }
+
+  screen.click("browser-address");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-address"));
+
+  screen.click("message-text");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(screen.is_there("browser-in-use"), "that is none for the pane");
 }
 
 #[test]
