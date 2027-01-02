@@ -185,7 +185,7 @@ impl<'s> Screen<'s> {
   #[track_caller]
   fn until_in_a_frame(&mut self, id: &str) {
     let began = Instant::now();
-    while began.elapsed() < PATIENCE {
+    while began.elapsed() < Duration::from_secs(60) {
       if self.is_there(id) {
         return;
       }
