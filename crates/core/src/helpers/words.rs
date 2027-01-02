@@ -111,7 +111,7 @@ pub(super) fn free(names: &[String]) -> String {
   }
 }
 
-/// Older chats keep all accounts for a helper that met its limit, and its own among them.
+/// With its own among them they are all accounts, not the free ones: in an older chat, or if it was stopped before those were known.
 pub(super) fn instead(kind: &FailureKind, own: Option<&str>, names: &[String]) -> String {
   match (kind, own) {
     (FailureKind::AtLimit { .. }, Some(own)) if !names.iter().any(|name| name == own) => free(names),
