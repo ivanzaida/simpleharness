@@ -9,7 +9,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::terminal::{Input, Runs, Shell, Types, Wish};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Step, ToolCall};
-use simpleharness_ui::presses::TO_SEE_IT;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use crate::browser::{puts_the_pane_away, waits_for_approval};
 use crate::closing::plans;
@@ -641,15 +641,19 @@ fn terminal_that_never_opens_keeps_the_window_open_and_says_why() {
   screen.wait(TO_SEE_IT);
   screen.click("choice-terminal");
   screen.awaits_id(SCREEN);
-  for way in ["", "closing-stop", "closing-keep"] {
+  for (way, says) in [
+    ("", "A terminal is not ready yet"),
+    ("closing-stop", "A terminal is not ready yet"),
+    ("closing-keep", "has not answered for 5 seconds"),
+  ] {
     match way {
       "" => closing::ask(&screen.desk),
       button => screen.click(button),
     }
     screen.settle();
-    assert!(!screen.shows("A terminal is not ready yet"), "{way}");
+    assert!(!screen.shows(says), "{way}");
     screen.wait(Duration::from_secs(6));
-    screen.awaits("A terminal is not ready yet");
+    screen.awaits(says);
     assert!(screen.is_there("closing"), "{way}");
   }
   held.go();
@@ -718,6 +722,39 @@ fn terminal_that_cannot_become_a_task_keeps_the_window_open_and_says_why() {
   screen.click("closing-keep");
   screen.until("it is closed", |_| window.asked() == 1);
   assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_of_a_runner_that_hangs_keeps_the_window_open_only_until_the_second_press() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  something_runs(&stage);
+  screen.settle();
+  closing::ask(&screen.desk);
+  screen.awaits_id("closing");
+  window.asked();
+  let _hangs = stage.holds(|_| true);
+  for press_after_stop in [false, true] {
+    if press_after_stop {
+      screen.click("closing-stop");
+      screen.settle();
+      screen.key("Esc");
+      screen.settle();
+      closing::ask(&screen.desk);
+      screen.awaits_id("closing");
+      window.asked();
+      screen.wait(DOUBLE);
+    }
+    screen.click("closing-keep");
+    screen.settle();
+    assert!(!screen.shows("has not answered"));
+    screen.wait(Duration::from_secs(6));
+    screen.awaits("has not answered for 5 seconds");
+    assert!(window.asked() == 0 && screen.is_there("closing"));
+  }
+  screen.picture("closing-without-an-answer");
+  screen.click("closing-keep");
+  assert_eq!(window.asked(), 1);
 }
 
 #[test]

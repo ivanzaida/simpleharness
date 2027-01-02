@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -6,6 +7,7 @@ use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::chat::{ChatId, Listed, Question};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
@@ -17,6 +19,7 @@ use simpleharness_ui::signals::set;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
+use crate::known::connection::refusal;
 use crate::known::{Busy, Connection};
 use crate::place::{Dialog, Opened};
 use crate::story::Asked;
@@ -216,6 +219,7 @@ pub struct Closing {
   has_all: Signal<bool>,
   stopping: Errand,
   keeping: Errand,
+  has_no_answer: Arc<AtomicBool>,
 }
 
 impl Component for Closing {
@@ -230,6 +234,7 @@ impl Component for Closing {
       has_all: ctx.signal(false),
       stopping: Errand::default(),
       keeping: Errand::default(),
+      has_no_answer: Arc::default(),
     }
   }
 
@@ -248,12 +253,14 @@ impl Component for Closing {
     let stop = {
       let (desk, opened) = (self.desk.clone(), opened.clone());
       let (stopping, keeping) = (self.stopping.clone(), self.keeping.clone());
+      let has_no_answer = self.has_no_answer.clone();
       quiet(&words.t("closing.stop"))
         .id("closing-stop")
         .loading(is_stopping)
         .disabled(is_keeping)
         .on_click(presses.once("closing-stop", move || {
           keeping.forget();
+          has_no_answer.store(false, Ordering::Relaxed);
           set(desk.terminals.why_not_closed(), None);
           stop_all_and_close(&desk, &stopping, &opened);
         }))
@@ -261,6 +268,7 @@ impl Component for Closing {
     let keep = {
       let (desk, opened) = (self.desk.clone(), opened.clone());
       let (stopping, keeping) = (self.stopping.clone(), self.keeping.clone());
+      let has_no_answer = self.has_no_answer.clone();
       main(&words.t("closing.keep"))
         .id("closing-keep")
         .loading(is_keeping)
@@ -268,7 +276,7 @@ impl Component for Closing {
         .on_click(presses.once("closing-keep", move || {
           stopping.forget();
           set(desk.terminals.why_not_closed(), None);
-          keep_working_and_close(&desk, &keeping, &opened);
+          keep_working_and_close(&desk, &keeping, &has_no_answer, &opened);
         }))
     };
     question(ctx, &opened, &words.t("closing.title"))
@@ -282,17 +290,24 @@ impl Component for Closing {
 }
 
 /// Another window can have stopped everything, and then the last word counts.
-fn keep_working_and_close(desk: &Desk, keeping: &Errand, opened: &Opened) {
+fn keep_working_and_close(desk: &Desk, keeping: &Errand, has_no_answer: &Arc<AtomicBool>, opened: &Opened) {
   let known = desk.known.clone();
   if !known.terminals().are_there() {
     desk.spawn(async move { drop(known.ask(Ask::KeepWorking).await) });
     close(desk);
     return;
   }
-  let (closes, opened) = (desk.clone(), opened.clone());
+  // Nobody has to end the app by force because the runner hangs.
+  if has_no_answer.swap(false, Ordering::Relaxed) {
+    desk.spawn(async move { drop(known.keeps_working_without_terminals().await) });
+    close(desk);
+    return;
+  }
+  let (closes, opened, has_no_answer) = (desk.clone(), opened.clone(), has_no_answer.clone());
   let keep = async move {
-    drop(known.ask(Ask::KeepWorking).await);
-    known.leaves_the_terminals().await
+    let gone = known.keeps_working_without_terminals().await;
+    has_no_answer.store(gone.is_none(), Ordering::Relaxed);
+    gone.unwrap_or_else(|| Err(refusal(told!("terminal_of_window.no_answer"))))
   };
   keeping.run(desk, keep, move |()| {
     if closes.dialogs.all().with_untracked(|all| all.contains(&opened)) {

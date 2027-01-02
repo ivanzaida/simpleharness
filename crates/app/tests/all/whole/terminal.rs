@@ -12,10 +12,7 @@ fn whole_terminal_goes_to_the_background_comes_back_and_ends() {
     let mut window = Window::open(&computer, hands);
     window.says("read what is there");
     window.awaits_the_end();
-    window.desk.side.bring_back();
-    window.awaits_id("choice-terminal");
-    window.press("choice-terminal");
-    window.awaits_in("terminal-screen", ">");
+    opens_the_terminal(&mut window);
     window.write(WAITS);
     window.key("Enter");
     window.awaits_in("terminal-screen", "ready");
@@ -40,4 +37,40 @@ fn whole_terminal_goes_to_the_background_comes_back_and_ends() {
     window.press("close-terminal");
     window.awaits_that_it_is_gone("tab-terminal");
   });
+}
+
+#[test]
+fn whole_terminal_that_has_ended_is_gone_after_the_window_though_the_runner_goes_on() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("background");
+    window.allows();
+    window.awaits("goes on when I am done.");
+    window.awaits_the_end();
+    opens_the_terminal(&mut window);
+    window.write("exit");
+    window.key("Enter");
+    window.awaits_id("terminal-strip-button");
+    window.closes(|window| window.press("closing-keep"));
+
+    let mut window = Window::open(&computer, hands);
+    window.awaits("goes on when I am done.");
+    assert_eq!(computer.runners_so_far(), 1);
+    opens_the_terminal(&mut window);
+    assert!(!window.is_there("terminal-strip-button"));
+    window.write(WAITS);
+    window.key("Enter");
+    window.awaits_in("terminal-screen", "ready");
+    assert!(!window.text("terminal-screen").contains("exit"));
+    window.closes(|window| window.press("closing-stop"));
+    computer.comes_to_rest();
+  });
+}
+
+fn opens_the_terminal(window: &mut Window) {
+  window.desk.side.bring_back();
+  window.awaits_id("choice-terminal");
+  window.press("choice-terminal");
+  window.awaits_in("terminal-screen", ">");
 }

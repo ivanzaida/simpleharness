@@ -249,6 +249,7 @@
     "not_ended_unknown": "Not everything in the terminal has ended, and which programs are still running is not known."
   },
   "terminal_of_window": {
+    "no_answer": "The runner, which does the work, has not answered for 5 seconds. Press “Close and keep working” again to close the window without waiting for it.",
     "not_ready": "A terminal is not ready yet, so the window stays. Try again in a moment.",
     "too_slow": "A terminal has not ended yet, so the window stays. Try again in a moment.",
     "still_runs": "Something still runs in a terminal, so the window stays.",

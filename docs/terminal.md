@@ -117,9 +117,11 @@ the programs in it notice nothing.
 - Stopping everything in a chat ends its tasks and leaves its terminal. No terminal outlives the window here, though the runner may
   stay for what is planned. So a window that closes asks the runner what runs, `SayWhatRuns`, for what it was told can be old. If nothing
   does, it ends the shells. Otherwise it asks the person: "Stop everything and close" ends all terminals, and "Close and keep working" makes
-  a task of what runs in each. The window closes only once the runner has said of every terminal that it has ended or
-  moved. Otherwise it stays and says why, after 5 seconds also if no answer comes. A window for another computer leaves the terminals
-  there alone. What runs in a terminal counts before the runner lets itself be closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is ended for these.
+  a task of what runs in each. The window closes only once the runner has said of every terminal that it has ended or moved. Otherwise it
+  stays and says why, after 5 seconds also if no answer comes. A runner that hangs is not to hold it for ever: "Close and keep working"
+  once more then closes it without waiting. A window for another computer leaves the terminals there alone. What runs in a terminal counts
+  before the runner lets itself be closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is
+  ended for these.
 
 ## What is shared
 

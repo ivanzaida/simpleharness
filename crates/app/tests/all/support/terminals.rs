@@ -273,6 +273,14 @@ impl World {
           Answer::Done
         }
       },
+      Wish::ToBackground { .. }
+        if !matches!(
+          self.terminals.of(chat).expect("it is there").terminal.shell,
+          Shell::Works(_)
+        ) =>
+      {
+        Answer::Gone
+      }
       Wish::ToBackground { closes, .. } => {
         let size = self.terminals.of(chat).expect("it is there").size;
         let task = self.moves_terminal(chat, now);

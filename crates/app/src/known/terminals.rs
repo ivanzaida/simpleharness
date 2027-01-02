@@ -194,13 +194,18 @@ impl Known {
     Ok(join_all(asked).await.contains(&true))
   }
 
-  /// No terminal outlives its window. What runs in one goes on as a task.
-  pub(crate) async fn leaves_the_terminals(&self) -> Result<(), Refusal> {
-    have_gone_in_time(self, Goes::ToTheTasks).await
+  /// No terminal outlives its window. What runs in one goes on as a task. `None` if the runner does not answer in time.
+  pub(crate) async fn keeps_working_without_terminals(&self) -> Option<Result<(), Refusal>> {
+    let goes = async {
+      drop(self.ask(Ask::KeepWorking).await);
+      have_all_gone(self, Goes::ToTheTasks).await
+    };
+    in_time(&self.0.clock, goes).await
   }
 
   pub(crate) async fn ends_the_terminals_at_rest(&self) -> Result<(), Refusal> {
-    have_gone_in_time(self, Goes::IfAtRest).await
+    let gone = in_time(&self.0.clock, have_all_gone(self, Goes::IfAtRest)).await;
+    gone.unwrap_or_else(|| Err(refusal(told!("terminal_of_window.too_slow"))))
   }
 }
 
@@ -216,10 +221,8 @@ impl Goes {
   async fn now(self, known: &Known, chat: ChatId, terminal: TerminalId) -> Result<bool, No> {
     if let Self::ToTheTasks = self {
       let moves = Wish::ToBackground { terminal, closes: true };
-      if !matches!(
-        wishes(known, chat, moves).await?,
-        Answer::InBackground { task: None, .. }
-      ) {
+      // Also an ended shell is `Gone` for it, and still stands in the runner.
+      if let Answer::InBackground { task: Some(_), .. } = wishes(known, chat, moves).await? {
         return Ok(true);
       }
     }
@@ -238,12 +241,9 @@ impl Goes {
   }
 }
 
-async fn have_gone_in_time(known: &Known, goes: Goes) -> Result<(), Refusal> {
+async fn have_all_gone(known: &Known, goes: Goes) -> Result<(), Refusal> {
   let gone = also_in_the_next_runner(known, || true, || have_gone(known, goes));
-  match in_time(&known.0.clock, gone).await {
-    Some(gone) => gone.unwrap_or(Ok(())),
-    None => Err(refusal(told!("terminal_of_window.too_slow"))),
-  }
+  gone.await.unwrap_or(Ok(()))
 }
 
 async fn have_all_started(known: &Known) -> Result<(), No> {
@@ -256,7 +256,11 @@ async fn have_all_started(known: &Known) -> Result<(), No> {
 async fn have_gone(known: &Known, goes: Goes) -> Result<(), No> {
   let mut gone = BTreeSet::new();
   loop {
-    have_all_started(known).await?;
+    match goes {
+      // The limit of the whole counts here, for after that the person can close without an answer.
+      Goes::ToTheTasks => until(&known.terminals().starting, |starting| *starting == 0).await,
+      Goes::IfAtRest | Goes::InAnyCase => have_all_started(known).await?,
+    }
     let mut left = known.terminals().each();
     left.retain(|one| !gone.contains(one));
     if left.is_empty() {
