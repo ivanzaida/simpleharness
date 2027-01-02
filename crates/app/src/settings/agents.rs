@@ -1,7 +1,9 @@
 pub mod group;
 mod install;
+mod install_there;
 pub mod line;
 pub use install::Install;
+pub use install_there::InstallThere;
 pub mod remove;
 pub mod stands;
 
@@ -16,65 +18,101 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Change;
 use simpleharness_ui::accounts::{Keyed, card};
-use simpleharness_ui::controls::{main, switch};
+use simpleharness_ui::controls::{main, quiet, switch};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
-use self::group::{AgentGroup, NoAccount, NoAccountProps};
+use self::group::AgentGroup;
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
 use self::stands::{Broken, what_helps};
+use crate::computers::{Computers, key_on, mount_on};
 use crate::desk::Desk;
 use crate::known::{Agent, lock};
 use crate::place::Dialog;
-use crate::settings::choice::Choice;
+use crate::settings::choice::{Choice, with_refusal};
 use crate::settings::lines::Lines;
+use crate::settings::parts::{Part, dimmed};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct AgentsPage {
-  desk: Desk,
-  broken: Broken,
-  lines: Lines,
+  computers: Computers,
 }
 
 impl Component for AgentsPage {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let desk = Desk::of(ctx);
-    hears_of_new_lists(ctx, &desk);
     Self {
-      broken: Broken::found_among_all(ctx, &desk),
+      computers: Computers::of_window(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (words, desks) = (Words::of(ctx), self.computers.all());
+    let is_alone = desks.len() == 1;
+    let title = (!is_alone).then(|| heading(&words.t("agents.title"), &words.t("agents.note"), None));
+    let parts: Vec<_> = desks
+      .iter()
+      .map(|desk| mount_on::<OfComputer>(ctx, "accounts", desk, OfComputerProps { is_alone }))
+      .collect();
+    let delegation = mount_on::<Delegation>(ctx, "delegation", self.computers.here(), ());
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Xl)
+      .with_children(title)
+      .with_children(parts)
+      .child(dimmed(delegation, !is_alone && self.computers.here().known.is_away()))
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct OfComputerProps {
+  is_alone: bool,
+}
+
+struct OfComputer {
+  desk: Desk,
+  lines: Lines,
+  part: Part,
+}
+
+impl Component for OfComputer {
+  type Props = OfComputerProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Self {
       lines: Lines::provide(ctx),
+      part: Part::of(ctx, &desk),
       desk,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let words = Words::of(ctx);
-    let add = {
-      let (dialogs, presses) = (self.desk.dialogs.clone(), self.desk.keys.presses());
-      main(&words.t("common.add_account"))
-        .icon("plus")
-        .id("agents-add")
-        .ref_element(self.lines.adds().clone())
-        .on_click(presses.once("agents-add", move || dialogs.open(Dialog::AddAccount { agent: None })))
-    };
+    let OfComputerProps { is_alone } = *ctx.props::<OfComputerProps>();
+    let (words, id) = (Words::of(ctx), key_on(&self.desk, "agents-add"));
+    let (label, dialogs) = (words.t("common.add_account"), self.desk.dialogs.clone());
+    let adds = move || dialogs.open(Dialog::AddAccount { agent: None });
+    let adds = self.desk.keys.presses().once(&id, adds);
+    let add = if is_alone { main(&label) } else { quiet(&label) };
+    let add = add
+      .icon("plus")
+      .id(id)
+      .ref_element(self.lines.adds().clone())
+      .on_click(adds);
+    let accounts = |ctx: &mut Ctx| ctx.mount_keyed::<Accounts>("accounts", ());
+    if !is_alone {
+      let waits = words.t("agents.shown_once_back");
+      return self.part.section(ctx, &waits, Some(add), accounts);
+    }
+    let title = heading(&words.t("agents.title"), &words.t("agents.note"), Some(add.into()));
     Column::new()
       .width(ALL)
       .spacing(Space::Xl)
-      .child(heading(
-        &words.t("agents.title"),
-        &words.t("agents.note"),
-        Some(add.into()),
-      ))
-      .child(ctx.mount::<Accounts>(()))
-      .child(ctx.mount::<Delegation>(()))
-  }
-
-  fn on_mounted(&self) {
-    self.broken.ask_again();
+      .child(title)
+      .child(accounts(ctx))
   }
 }
 
@@ -92,6 +130,7 @@ fn hears_of_new_lists(ctx: &mut Ctx, desk: &Desk) {
 
 struct Accounts {
   agents: Memo<Vec<Agent>>,
+  broken: Broken,
   _leads_on: Effect,
 }
 
@@ -100,18 +139,21 @@ impl Component for Accounts {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
+    hears_of_new_lists(ctx, &desk);
+    let broken = Broken::found_among_all(ctx, &desk);
     let known = desk.known.clone();
     let as_listed = move || {
       let accounts = known.agents().into_iter().flat_map(|agent| agent.accounts);
       accounts.map(|account| account.id).collect()
     };
     let leads_on = Lines::of(ctx).leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
-      Dialog::RemoveAccount { account } => Some(account),
+      Dialog::RemoveAccount { account } => Some(account.clone()),
       _ => None,
     });
     let known = desk.known.clone();
     Self {
       agents: ctx.memo(move || known.agents()),
+      broken,
       _leads_on: leads_on,
     }
   }
@@ -124,17 +166,20 @@ impl Component for Accounts {
     };
     let agents = agents.into_iter().map(|agent| {
       let key: Arc<str> = agent.kind.name().into();
-      let agent = match agent.accounts.is_empty() {
-        true => Element::component_keyed::<NoAccount>(key.clone(), NoAccountProps { agent: agent.kind }),
-        false => Element::component_keyed::<AgentGroup>(key.clone(), agent),
-      };
-      Keyed { key, agent }
+      Keyed {
+        agent: Element::component_keyed::<AgentGroup>(key.clone(), agent),
+        key,
+      }
     });
     Column::new()
       .width(ALL)
       .spacing(Space::Sm)
       .child(card(agents))
       .child(Element::component_keyed::<Note>(note.accounts.join(" "), note))
+  }
+
+  fn on_mounted(&self) {
+    self.broken.ask_again();
   }
 }
 
@@ -208,6 +253,9 @@ impl Component for Delegation {
         })
     };
     let setting = setting(&name, &words.t("agents.delegation.note"), turn);
-    section(&words.t("agents.delegation.title"), None, settings([setting])).with_children(self.turns.refused(&words))
+    with_refusal(
+      section(&words.t("agents.delegation.title"), None, settings([setting])),
+      self.turns.refused(&words),
+    )
   }
 }

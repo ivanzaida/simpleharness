@@ -166,6 +166,7 @@ pub fn became(
     account_name: None,
     agent_alias: None,
     accounts: Vec::new(),
+    free: None,
     helper: number,
     name: order.name.to_owned(),
     by: order.by.clone(),
@@ -308,6 +309,7 @@ fn works_on_the_winter(chat: &mut Conversation) {
       background: false,
       begun: chat.at,
       state: TaskState::Running,
+      from_terminal: false,
     });
     chat.prints(9, WINTER_PRINTED);
     chat.wait(8);

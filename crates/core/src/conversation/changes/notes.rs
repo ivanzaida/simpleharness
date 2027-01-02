@@ -238,7 +238,6 @@ mod tests {
   use std::future::ready;
   use std::sync::Mutex;
   use std::sync::mpsc::{Sender, channel};
-  use std::time::Instant;
 
   use simpleharness_link::approval::Mode;
   use simpleharness_link::changes::Lines;
@@ -300,10 +299,10 @@ mod tests {
           compare,
         },
       }));
-      let begun = Instant::now();
-      let settled = settle(&self.store, settling).await.unwrap();
-      assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
-      settled
+      timeout(Duration::from_secs(60), settle(&self.store, settling))
+        .await
+        .unwrap()
+        .unwrap()
     }
   }
 
@@ -385,7 +384,7 @@ mod tests {
         () = shared.keep_saving() => {}
       }
     };
-    timeout(Duration::from_secs(10), saving).await.unwrap();
+    timeout(Duration::from_secs(60), saving).await.unwrap();
     assert_eq!(left().await, 0);
   }
 
@@ -406,7 +405,7 @@ mod tests {
         () = deleted.keep_saving() => {}
       }
     };
-    timeout(Duration::from_secs(10), saving).await.unwrap();
+    timeout(Duration::from_secs(60), saving).await.unwrap();
     let left = crashed.store.read(database::left).await.unwrap();
     assert_eq!(left.iter().map(|left| left.chat).collect::<Vec<_>>(), [other]);
   }

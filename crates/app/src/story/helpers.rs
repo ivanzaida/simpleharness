@@ -9,7 +9,7 @@ use crate::story::lines::lane::Lane;
 use crate::story::lines::thinking::Activity;
 use crate::story::lines::{at_work, work};
 use crate::story::steps::{Handed, sum};
-use crate::story::{Helper, HelperIsAt, Key, Says};
+use crate::story::{Helper, HelperIsAt, Key, Lost, Says};
 
 pub struct Helping {
   pub lane: Lane,
@@ -21,7 +21,7 @@ pub struct Helping {
   begun: u64,
   stopped_by: Option<Stopper>,
   changed: Option<Lines>,
-  broke_off: Option<u64>,
+  lost: Option<Lost>,
   told: Option<Arc<Helper>>,
 }
 
@@ -59,13 +59,13 @@ impl Helping {
       begun: 0,
       stopped_by: None,
       changed: None,
-      broke_off: None,
+      lost: None,
       told: None,
     }
   }
 
   pub fn begins(&mut self, number: u64, at: u64, order: &Order<'_>, works_for: String) {
-    self.lane.begins(order.by, at);
+    self.lane.begins(number, order.by, at);
     self.activity = Activity::begun(number, at);
     let task = match order.is_message {
       true => Says::Written([order.task.into()].into()),
@@ -122,9 +122,9 @@ impl Helping {
     self.now.over = Some((at, how.clone()));
   }
 
-  pub fn breaks_off(&mut self, at: Option<u64>) {
-    self.lane.breaks_off(at.is_some());
-    self.broke_off = at;
+  pub fn is_lost(&mut self, lost: Option<Lost>) {
+    self.lane.is_lost(lost);
+    self.lost = lost;
   }
 
   pub fn remember(&mut self, before: &Self) {
@@ -139,12 +139,22 @@ impl Helping {
       Some(does)
     });
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
-    let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
+    let (broke_off, last_seen) = match self.lost {
+      Some(Lost::BrokeOff { at }) => (Some((at, &Ended::Interrupted)), None),
+      Some(Lost::OutOfReach { at }) => (None, Some(at)),
+      None => (None, None),
+    };
+    let is_at = match over.or(broke_off) {
       None => match self.now.stage {
         Stage::WaitsForPlace => HelperIsAt::Place,
         Stage::WaitsForAgent => HelperIsAt::Agent,
         Stage::MakesWorktree => HelperIsAt::Worktree,
-        Stage::Works => HelperIsAt::Work { since: self.now.since },
+        Stage::Works => match last_seen {
+          Some(at) => HelperIsAt::LastSeen {
+            after: at.saturating_sub(self.now.since),
+          },
+          None => HelperIsAt::Work { since: self.now.since },
+        },
       },
       Some((at, how)) => HelperIsAt::End {
         how: how.clone(),

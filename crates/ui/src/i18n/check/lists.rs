@@ -1,10 +1,15 @@
-pub(super) const FOR_NO_PERSON: &[&str] = &["app/src/web/agent/words.rs", "app/src/web/system/inside.rs"];
+pub(super) const FOR_NO_PERSON: &[&str] = &[
+  "app/src/web/agent/words.rs",
+  "app/src/web/system/inside.rs",
+  "ui/src/terminal/typed.rs",
+];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
   ("app/src/chat/approval/words.rs", &["PowerShell"]),
   ("app/src/chat/transcript.rs", &["{chat} waits"]),
   ("app/src/chat/transcript/lines.rs", &["bottom", "covered", "lines"]),
+  ("app/src/chats/menu.rs", &["R", "A", "D"]),
   (
     "app/src/frame/shortcuts.rs",
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
@@ -57,16 +62,24 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     ],
   ),
   (
-    "app/src/side/browser.rs",
-    &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
+    "app/src/place.rs",
+    &["changes", "proposed", "helpers", "tasks", "browser", "terminal"],
   ),
+  ("app/src/side/browser.rs", &["Ctrl+Enter"]),
+  ("app/src/side/panes.rs", &["panes"]),
+  ("app/src/sidebar/project.rs", &["N", "S"]),
   (
     "app/src/start.rs",
     &["simpleharness (practice)", "Library/Application Support"],
   ),
   (
     "app/src/story/steps/mail.rs",
-    &["Nobody can answer you now", "You were stopped."],
+    &[
+      "Nobody can answer you now",
+      "You were stopped.",
+      "The call was stopped before it was over.",
+      "That chat was stopped before the message was there.",
+    ],
   ),
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
@@ -75,7 +88,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   ("app/src/web/agent/secrets.rs", &["Secrets"]),
   ("app/src/web/rules.rs", &["yours"]),
-  ("app/src/web/system.rs", &["Tab"]),
+  ("app/src/web/system.rs", &["EBWebView", "Tab"]),
   (
     "app/src/web/system/complaints/mac.rs",
     &["Uncaught: {first}{}", "the server responded with a status of {status}"],
@@ -113,6 +126,10 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
     ],
   ),
+  ("ios/src/simulator.rs", &["C", "C-unwind"]),
+  ("ios/src/start.rs", &["Library/Application Support/simpleharness"]),
+  ("ios/src/system/ios.rs", &["C", "CGSize", "CGRect", "CGPoint"]),
+  ("ios/src/system/ios/camera.rs", &["BGRA", "C"]),
   ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
   ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
   ("ui/src/clock.rs", &["C"]),
@@ -145,11 +162,14 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "Enter",
     ],
   ),
+  ("ui/src/pane/tabs.rs", &["Ctrl+Enter"]),
   ("ui/src/picture/over.rs", &["Left", "Right"]),
   (
     "ui/src/sent/fold.rs",
     &["[Cut here", "[This is the first ", "[This is part "],
   ),
+  ("ui/src/terminal.rs", &["terminal {}"]),
+  ("ui/src/terminal/hands.rs", &["Ctrl+C", "Ctrl+V"]),
   ("ui/src/theme.rs", &["Inter Variable", "JetBrains Mono"]),
   ("ui/src/usage.rs", &["CNY"]),
 ];

@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::Signal;
+use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::server::{self, ServerStatus};
@@ -17,6 +17,7 @@ use crate::known::{SignInTo, SigningIn};
 pub struct ServersOfChat {
   desk: Desk,
   kept: Kept,
+  on: Memo<BTreeSet<String>>,
 }
 
 impl Component for ServersOfChat {
@@ -24,25 +25,38 @@ impl Component for ServersOfChat {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let kept = Kept::with(&ctx.props::<CardProps>().chat);
-    Self { desk, kept }
+    let chat = ctx.props::<CardProps>().chat.clone();
+    let kept = Kept::with(&chat);
+    let on = {
+      let known = desk.known.clone();
+      ctx.memo(move || {
+        let (settings, switches) = (known.settings().get(), chat.switches());
+        let on = settings.servers.iter().filter(|server| server.is_on_in(&switches));
+        on.map(|server| server.name.clone()).collect()
+      })
+    };
+    Self { desk, kept, on }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (known, words) = (&self.desk.known, Words::of(ctx));
     let (all, signing_in) = (known.servers().get(), known.signing_in().get());
+    let on = self.on.get();
     let mut servers: Vec<(u8, Server)> = self.kept.helped.0.with(|helped| {
-      let shown = all.iter().filter_map(|status| {
-        let to = SignInTo::Server(status.name.clone());
-        let signing_in = signing_in.iter().find(|signing_in| signing_in.to == to);
-        let help = helped.get(&*status.name);
-        let state = match help {
-          Some(help) => help.state(&words, status, signing_in)?,
-          None => state(&words, status, signing_in)?,
-        };
-        let name = status.name.as_str().into();
-        Some((place(&state, help.is_some()), Server { name, state }))
-      });
+      let shown = all
+        .iter()
+        .filter(|status| on.contains(&status.name))
+        .filter_map(|status| {
+          let to = SignInTo::Server(status.name.clone());
+          let signing_in = signing_in.iter().find(|signing_in| signing_in.to == to);
+          let help = helped.get(&*status.name);
+          let state = match help {
+            Some(help) => help.state(&words, status, signing_in)?,
+            None => state(&words, status, signing_in)?,
+          };
+          let name = status.name.as_str().into();
+          Some((place(&state, help.is_some()), Server { name, state }))
+        });
       shown.collect()
     });
     servers.sort_by_key(|(place, _)| *place);

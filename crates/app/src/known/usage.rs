@@ -185,7 +185,7 @@ impl Known {
       let Some(known) = known.upgrade().map(Self) else {
         return;
       };
-      let can_be_seen = known.is_there() && known.0.places.in_front().get();
+      let can_be_seen = known.is_there() && known.0.places.is_seen().get();
       let shown = if can_be_seen { shown() } else { Vec::new() };
       let settings = known.0.settings.get();
       let mut now: Vec<SignedIn> = Vec::new();

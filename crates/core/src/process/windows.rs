@@ -3,6 +3,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::{io, ptr};
 
@@ -10,7 +11,8 @@ use process_wrap::tokio::{ChildWrapper, CommandWrap, CommandWrapper, CreationFla
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_DIRECTORY, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
   AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+  JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+  SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetThreadPriority, THREAD_PRIORITY_IDLE};
 
@@ -73,13 +75,39 @@ pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
 /// Nobody closes it before we end.
 static ENDS_WITH_US: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
+/// Held while somebody changes what the job of [`ENDS_WITH_US`] does.
+static CHANGES_OUR_JOB: Mutex<()> = Mutex::new(());
+
 /// Those that run by now too.
-pub(crate) fn let_children_outlive_this_program() -> io::Result<()> {
-  let job = ENDS_WITH_US.load(Ordering::Relaxed);
+pub fn let_children_outlive_this_program() -> io::Result<()> {
+  let _alone = CHANGES_OUR_JOB.lock().unwrap_or_else(PoisonError::into_inner);
+  // Nobody is to bring its limits back.
+  let job = ENDS_WITH_US.swap(ptr::null_mut(), Ordering::Relaxed);
   if job.is_null() {
     return Ok(());
   }
   set_limits(job, &JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default())
+}
+
+/// What is started in `start` does not end with us. What another thread starts meanwhile would not either, but each program of an
+/// agent gets a job of its own right after that.
+pub(crate) fn outside_our_job<T>(start: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+  let _alone = CHANGES_OUR_JOB.lock().unwrap_or_else(PoisonError::into_inner);
+  let job = ENDS_WITH_US.load(Ordering::Relaxed);
+  if job.is_null() {
+    return start();
+  }
+  let with = |flags| {
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = flags;
+    set_limits(job, &limits)
+  };
+  with(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)?;
+  let started = start();
+  if let Err(error) = with(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) {
+    tracing::error!(%error, "what the runner starts may not end with it any more");
+  }
+  started
 }
 
 fn set_limits(job: HANDLE, limits: &JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> io::Result<()> {

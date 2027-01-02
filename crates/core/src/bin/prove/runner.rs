@@ -140,8 +140,10 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     git: None,
     computer: instead.computer.map(computer::means).transpose()?.unwrap_or_default(),
     updates: None,
+    storage: None,
     others: Others::default(),
     reports: None,
+    shell: None,
   })
 }
 

@@ -17,6 +17,7 @@ async fn conversation_says_something_in_the_place_of_a_message() {
     text: text.into(),
     images: images.iter().map(|bytes| image(bytes)).collect(),
     command: None,
+    device: None,
   };
   let two = window.say(with("Two?", &[b"kept", b"gone"]), by("Codex", &agent)).await;
   let three = window.ask("Three?", by("Codex", &agent)).await;

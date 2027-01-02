@@ -23,7 +23,9 @@ pub mod path_of_shell;
 
 use system::file_of;
 #[cfg(windows)]
-pub(crate) use system::let_children_outlive_this_program;
+pub use system::let_children_outlive_this_program;
+#[cfg(windows)]
+pub(crate) use system::outside_our_job;
 pub(crate) use system::{
   allow_to_run, end_as_one, let_others_go_first, limit_this_program, names_a_file, program_at, too_deep,
 };

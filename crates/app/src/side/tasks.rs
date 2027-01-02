@@ -17,11 +17,13 @@ use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
 use simpleharness_ui::sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::terminal::AboveTask;
 use simpleharness_ui::theme::Space;
 
-use super::details::work::{of_task, place};
+use super::details::work::{of_task, place, with_you};
 use super::stops::{Rows, Stops, Work, asks, chosen};
 use crate::desk::Desk;
+use crate::known::connection::last_seen;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
 use crate::printed::Following;
@@ -40,7 +42,8 @@ struct Row {
   task: Task,
   who: Who,
   begun: u64,
-  has_shell: bool,
+  shows_its_command: bool,
+  can_go_to_terminal: bool,
 }
 
 pub struct Tasks {
@@ -59,8 +62,11 @@ impl Component for Tasks {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<TasksProps>().chat.clone());
     let rows = {
-      let (tasks, stops) = (chat.tasks.clone(), Stops::of(&chat));
-      ctx.memo(move || stops.with(|stops| tasks.with(|tasks| rows(tasks, stops))))
+      let (tasks, stops, known) = (chat.tasks.clone(), Stops::of(&chat), desk.known.clone());
+      ctx.memo(move || {
+        let last_seen = last_seen(&known);
+        stops.with(|stops| tasks.with(|tasks| rows(tasks, stops, last_seen)))
+      })
     };
     let on_press = {
       let desk = desk.clone();
@@ -70,7 +76,7 @@ impl Component for Tasks {
           let tasks = chat.tasks.get_untracked();
           if let Some(task) = tasks.iter().find(|task| task.id == id) {
             let ask = |chat| Ask::StopTask { chat, task: id };
-            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task)), ask);
+            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task, None)), ask);
           }
         }
       }
@@ -104,12 +110,16 @@ impl Component for Tasks {
     self.follows.set(Some(follows));
     let label = words.t("helpers.output");
     let shown = rows.shown.iter().find(|row| row.task.id == task);
-    let command = shown.filter(|row| row.has_shell).map(|row| row.task.command.clone());
+    let command = shown
+      .filter(|row| row.shows_its_command)
+      .map(|row| row.task.command.clone());
     let props = OutputProps {
-      chat,
+      chat: ctx.props::<TasksProps>().chat.clone(),
+      number: chat,
       task,
       label,
       command,
+      can_go_to_terminal: shown.is_some_and(|row| row.can_go_to_terminal) && !self.desk.known.is_away(),
     };
     let below = ctx.mount_keyed::<OutputOfTask>(&format!("{}-{}", follows.0, follows.1), props);
     if rows.shown.is_empty() {
@@ -130,9 +140,9 @@ impl Component for Tasks {
   }
 }
 
-fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
+fn rows(tasks: &[Arc<task::Task>], stops: &Stops, last_seen: Option<u64>) -> Rows<Row> {
   let in_background = tasks.iter().filter(|task| task.background);
-  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops)).collect();
+  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops, last_seen)).collect();
   rows.sort_by_key(|row| place(row.task.state));
   let refused = rows.iter().filter_map(|Row { task, .. }| {
     let why = stops.refused(Work::StopTask(task.id), runs_since(task))?;
@@ -147,17 +157,19 @@ fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
 fn runs_since(task: &Task) -> Option<u64> {
   match task.state {
     State::Running { since } => Some(since),
-    State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
+    State::LastSeen { .. } | State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
   }
 }
 
 impl Row {
-  fn of(task: &task::Task, stops: &Stops) -> Self {
-    let shown = of_task(task);
+  fn of(task: &task::Task, stops: &Stops, last_seen: Option<u64>) -> Self {
+    let shown = of_task(task, last_seen);
     Self {
       who: task.who.clone(),
       begun: task.begun,
-      has_shell: !task.shell.is_empty(),
+      // What came from the terminal has printed it.
+      shows_its_command: !task.shell.is_empty() && !task.from_terminal,
+      can_go_to_terminal: task.can_go_to_terminal(),
       task: Task {
         is_stopping: stops.is_on_its_way(Work::StopTask(task.id), runs_since(&shown)),
         ..shown
@@ -166,7 +178,7 @@ impl Row {
   }
 
   fn says(&self, words: &Words) -> Task {
-    let task = self.task.clone();
+    let task = with_you(words, self.task.clone());
     Task {
       agent: words.asked_by(&self.who).unwrap_or(task.agent),
       ..task
@@ -176,29 +188,38 @@ impl Row {
 
 #[derive(Clone, PartialEq)]
 struct OutputProps {
-  chat: ChatId,
+  chat: OpenChat,
+  number: ChatId,
   task: u32,
   label: Arc<str>,
   command: Option<Arc<str>>,
+  can_go_to_terminal: bool,
 }
 
 struct OutputOfTask {
   following: Following,
+  brings_back: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for OutputOfTask {
   type Props = OutputProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (desk, OutputProps { chat, task, .. }) = (Desk::of(ctx), ctx.props::<OutputProps>().clone());
+    let desk = Desk::of(ctx);
+    let OutputProps { chat, number, task, .. } = ctx.props::<OutputProps>().clone();
     Self {
-      following: Following::begin(&desk, chat, task),
+      following: Following::begin(&desk, number, task),
+      brings_back: Arc::new(move || desk.terminals.brings_back(&chat, task)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let OutputProps {
-      task, label, command, ..
+      task,
+      label,
+      command,
+      can_go_to_terminal,
+      ..
     } = ctx.props::<OutputProps>().clone();
     let id = format!("output-of-task-{task}");
     let command = command.map(|command| {
@@ -220,6 +241,15 @@ impl Component for OutputOfTask {
       stands: Stands::InPane,
     };
     let output = Column::new().width(ALL).flex(1.0).min_height(0.0).child(output);
-    Column::new().size(ALL, ALL).with_children(command).child(output)
+    let above = can_go_to_terminal.then(|| {
+      Element::from(AboveTask {
+        on_press: self.brings_back.clone(),
+      })
+    });
+    Column::new()
+      .size(ALL, ALL)
+      .with_children(above)
+      .with_children(command)
+      .child(output)
   }
 }

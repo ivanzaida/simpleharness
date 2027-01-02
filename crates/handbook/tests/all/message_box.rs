@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lurq::app::events::{ClipboardContent, ClipboardImage};
+use simpleharness_ui::motion::OPENS;
 use simpleharness_ui::screen::Screen;
 
 use crate::support::{handbook, turn_to};
@@ -130,4 +131,48 @@ fn handbook_lets_one_change_what_stands_with_the_box() {
   assert!(screen.text("row-tools").contains("33 tools on"));
   screen.click("row-tools-0");
   assert!(screen.text("row-tools").contains("45 tools on"));
+}
+
+fn writes_six_lines(screen: &mut Screen, id: &str) {
+  screen.click(&format!("{id}-text"));
+  screen.key("Ctrl+A");
+  screen.write("1");
+  for line in 2..=6 {
+    screen.key("Shift+Enter");
+    screen.write(&line.to_string());
+  }
+}
+
+#[test]
+fn handbook_lowers_only_the_box_whose_message_is_taken_by_and_by() {
+  let mut screen = handbook((1200, 6000));
+  turn_to(&mut screen, "message_box");
+  let high = |screen: &mut Screen, id: &str| screen.bounds(id).height;
+  let low = high(&mut screen, "message");
+  writes_six_lines(&mut screen, "message-edited");
+  writes_six_lines(&mut screen, "message");
+  screen.hold_still();
+  let (from, other) = (high(&mut screen, "message"), high(&mut screen, "message-edited"));
+  assert!(from > low + 60.0, "{from} and {low}");
+
+  screen.key("Enter");
+  screen.after(Duration::ZERO);
+  assert_eq!(screen.value("message-text"), "");
+  assert_eq!(high(&mut screen, "message"), from);
+  screen.after(OPENS / 2);
+  let half = high(&mut screen, "message");
+  assert!(half > low + 1.0 && half < from - 1.0, "{half}");
+  assert_eq!(high(&mut screen, "message-edited"), other);
+  screen.after(OPENS / 2);
+  assert_eq!(high(&mut screen, "message"), low);
+  assert_eq!(high(&mut screen, "message-edited"), other);
+
+  screen.click("message-edited-text");
+  screen.key("Escape");
+  screen.after(Duration::ZERO);
+  assert_eq!(screen.value("message-edited-text"), "");
+  let left = high(&mut screen, "message-edited");
+  assert!(left < other - 60.0, "{left} and {other}: nothing was taken");
+  screen.after(OPENS);
+  assert_eq!(high(&mut screen, "message-edited"), left);
 }

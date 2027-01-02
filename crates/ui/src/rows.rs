@@ -12,20 +12,23 @@ use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::border::Border;
+use lurq::node::dimension::Dimension;
 use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
-use self::cut::Whole;
 pub use self::cut::{Cut, cut};
 pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP, Tip};
-pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
+use self::cut::{LEAST_OF_A_TITLE, Whole};
+pub use self::sidebar::{ChatRow, Elsewhere, ProjectRow, Reached, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{HoldsStill, unfolds};
 use crate::sight::InPlace;
-use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
+use crate::theme::{Radius, Shade, Space, Type, even_digits, height, icon, pointed_in_pane};
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
 const LEAST_CONTROL: f32 = 72.0;
@@ -117,9 +120,11 @@ pub struct Entry {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   leading: Option<Element>,
+  gives_way: Option<(String, String)>,
   name: String,
   is_code: bool,
   detail: Option<String>,
+  is_a_value: bool,
   whole: Option<Arc<str>>,
   is_whole_code: bool,
   said: Option<Arc<str>>,
@@ -140,7 +145,9 @@ pub struct Entry {
   is_quiet: bool,
   is_soft: bool,
   has_the_name_cut_last: bool,
+  shares_with_its_detail: bool,
   has_one_gap_before_its_note: bool,
+  note_stands_still: bool,
   is_heading: bool,
   is_in_sidebar: bool,
   is_tip_disabled: bool,
@@ -179,6 +186,18 @@ impl Entry {
   pub fn detail(mut self, detail: impl Into<String>) -> Self {
     self.detail = Some(detail.into());
     self
+  }
+
+  /// `first` is cut before the name is, and `between` never.
+  pub(crate) fn behind(mut self, first: String, between: String) -> Self {
+    self.gives_way = Some((first, between));
+    self
+  }
+
+  /// A detail that the name reads on into, without a dot between them.
+  pub fn value(mut self, value: impl Into<String>) -> Self {
+    self.is_a_value = true;
+    self.detail(value)
   }
 
   pub fn lines(mut self, lines: Option<Lines>) -> Self {
@@ -292,6 +311,17 @@ impl Entry {
     self
   }
 
+  pub(crate) fn shares_with_its_detail(mut self) -> Self {
+    self.shares_with_its_detail = true;
+    self
+  }
+
+  /// It does not count, so its digits need no more room than they have by themselves.
+  pub(crate) fn note_stands_still(mut self) -> Self {
+    self.note_stands_still = true;
+    self
+  }
+
   pub(crate) fn with_one_gap_before_its_note(mut self) -> Self {
     self.has_one_gap_before_its_note = true;
     self
@@ -384,6 +414,7 @@ impl From<Entry> for Element {
     }
     values.extend(entry.note.map(|note| match note {
       Note::Says(says, shade) if entry.is_in_sidebar => noted(&says, Type::Caption, shade).into(),
+      Note::Says(says, shade) if entry.note_stands_still => said(&says, Type::Label, shade).into(),
       Note::Says(says, shade) => noted(&says, Type::Label, shade).into(),
       Note::Drawn(note) => note,
     }));
@@ -527,6 +558,10 @@ impl From<Entry> for Element {
 }
 
 pub(crate) fn noted(says: &str, of: Type, shade: Shade) -> Text {
+  even_digits(said(says, of, shade))
+}
+
+fn said(says: &str, of: Type, shade: Shade) -> Text {
   Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0)
 }
 
@@ -535,9 +570,14 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     Some(_) => Tip::Never,
     None => Tip::WhenCut,
   };
+  let gives_way = entry.gives_way.as_ref().map(|(first, between)| {
+    let between = Text::new(between).variant(of).nowrap().flex_shrink(0.0);
+    [cut(first, of).before_a_name().tip(tip).into(), Element::from(between)]
+  });
   let name = cut(&entry.name, of);
-  let name = match entry.has_the_name_cut_last {
+  let name = match entry.has_the_name_cut_last || gives_way.is_some() {
     true => name.last(),
+    false if entry.shares_with_its_detail => name.shares(),
     false => name.name(),
   };
   let name = name.tip(tip);
@@ -548,17 +588,32 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     false => ShrinkLimit::MinSize,
   };
   let detail = entry.detail.as_ref();
-  let detail = detail.map(|detail| behind(detail, tip).shrink_limit(least));
+  let detail = detail.map(|detail| {
+    let detail = behind(detail, !entry.is_a_value, tip);
+    match entry.shares_with_its_detail {
+      true => detail
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_TITLE))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      false => detail.shrink_limit(least),
+    }
+  });
+  let gap = match (&gives_way, entry.is_quiet) {
+    (Some(_), _) => 0.0,
+    (None, true) => Space::Sm.px(),
+    (None, false) => Space::Xs.px(),
+  };
   components::Row::new()
-    .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
+    .spacing(gap)
     .align_items(Alignment::Center)
     .min_width(0.0)
     .flex_shrink(1.0)
+    .with_children(gives_way.into_iter().flatten())
     .child(name)
     .with_children(detail)
 }
 
-fn behind(detail: &str, tip: Tip) -> components::Row {
+fn behind(detail: &str, has_dot: bool, tip: Tip) -> components::Row {
+  let dot = has_dot.then(|| middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3));
   components::Row::new()
     .spacing(Space::Xs)
     .align_items(Alignment::Center)
@@ -566,7 +621,7 @@ fn behind(detail: &str, tip: Tip) -> components::Row {
     .flex_shrink(1.0)
     .shrink_order(1)
     // Where there is no room for the detail, there is none for its dot.
-    .child(middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3))
+    .with_children(dot)
     .child(cut(detail, Type::Label).detail().tip(tip))
 }
 
@@ -647,24 +702,75 @@ pub(crate) fn folding_away(
   mut rows: Vec<Element>,
 ) -> Column {
   let is_open = open.get();
-  if !is_open {
-    rows.truncate(first);
+  let rest = rows.split_off(first.min(rows.len()));
+  // Also where nothing is behind it yet: only a press opens it, and what comes later is there at once.
+  let behind = ctx.element_ref();
+  let rest = is_open.then(|| Column::new().ref_element(behind.clone()).with_children(rest).into());
+  let folds = (hidden > 0).then(|| {
+    let folds = Folds {
+      id: id.into(),
+      behind,
+      hidden: (!is_open).then_some(hidden),
+      open: open.clone(),
+    };
+    ctx.mount_keyed::<FoldsRows>(id, folds)
+  });
+  Column::new()
+    .child(unfolds("rows", rest).below(rows))
+    .with_children(folds)
+}
+
+#[derive(Clone)]
+struct Folds {
+  id: Arc<str>,
+  behind: ElementRef,
+  hidden: Option<usize>,
+  open: Signal<bool>,
+}
+
+impl PartialEq for Folds {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.hidden) == (&other.id, other.hidden) && self.open.id() == other.open.id()
   }
-  let list = Column::new().with_children(rows);
-  if hidden == 0 {
-    return list;
+}
+
+struct FoldsRows {
+  at: ElementRef,
+}
+
+impl Component for FoldsRows {
+  type Props = Folds;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self { at: ElementRef::new() }
   }
-  let (control, open) = (Keys::of(ctx).presses().control(id), open.clone());
-  list.child(show_more(
-    &Words::of(ctx),
-    id,
-    (!is_open).then_some(hidden),
-    move || {
-      if control.hears() {
-        open.set(!is_open);
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Folds {
+      id,
+      behind,
+      hidden,
+      open,
+    } = ctx.props::<Folds>().clone();
+    let (control, holds, at) = (
+      Keys::of(ctx).presses().control(&id),
+      ctx.use_context::<HoldsStill>(),
+      self.at.clone(),
+    );
+    let more = show_more(&Words::of(ctx), &id, hidden, move || {
+      if !control.hears() {
+        return;
       }
-    },
-  ))
+      let is_open = hidden.is_none();
+      match &holds {
+        Some(holds) if is_open => holds.folds(&at),
+        Some(holds) => holds.opens(&at, &behind),
+        None => {}
+      }
+      open.set(!is_open);
+    });
+    Column::new().width(ALL).ref_element(self.at.clone()).child(more)
+  }
 }
 
 pub fn show_more(

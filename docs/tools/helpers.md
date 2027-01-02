@@ -33,7 +33,8 @@ Both tools accept the names they show. A name already used in a chat stays with 
 If a new settings name would take that name, the chat keeps the previous name or gives the newcomer an alias. Removing the original account leaves its name reserved.
 An API named by its address has a stable alias beginning with `API`. The same agent and account names work in discovery, replies, background notices and replay. Use them again to continue a helper.
 The helper uses the actual model and effort ids even when replies and logs hide addresses in them.
-An account that is signed out, whose key is refused, that has no money left or whose program is missing is refused before work starts, and so is one at its limit while the time at which that ends is known and still ahead. The agent hears why, when the limit resets and which accounts it can choose instead. Connection details stay in the local diagnostic.
+An account that is signed out, whose key is refused, that has no money left or whose program is missing is refused before work starts, and so is one at its limit while the time at which that ends is known and still ahead. The agent hears why and which accounts there are. At a limit it hears when that resets and which other accounts are free for the same order: signed in, with the model and the effort, and at no limit that is known. Connection details stay in the local diagnostic.
+The usage figures count as well: a limit that they show used up, with a reset still ahead, is refused like one that a turn has met, and a limit of one model stops only that model. They stop nobody once they are older than five minutes, or than one with an API, nor while the account has extra usage or credits left.
 With a limit without a known end the helper is tried, for only that shows whether it is over. If you let a helper go on yourself, no limit keeps it from trying.
 A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history.
 If the new account lacks the previous model, name a model that it has. A different model keeps the old effort if it takes it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
@@ -106,16 +107,17 @@ changed by then, and what else can be done.
 With [`send_message`](chats.md#send_message), `helper` and `message` the agent writes to one of its helpers. That asks you nothing, for a
 helper never may do more than its agent, and it does not count as your word.
 
-- A helper that works gets the message before its next step, once. In the chat stands "Wrote to winter" and, until the helper has it, "not
-  read yet". A press shows the message.
+- A helper that works gets the message before its next step, once. In the chat stands "@winter" and the message, and below it "Not
+  read yet" until the helper has it. A press on the name leads into the pane of the helper.
 - One that is done begins again with it, in the background, as with `delegate` and `helper`. So does one that was just saying its last words.
-- One that you have stopped, or that has failed, before it read the message does not get it later. The line says "stopped before it read
-  this" or that it failed first, and the agent is told.
+- One that you have stopped, or that has failed, before it read the message does not get it later. Below it stands "Stopped before it
+  read this", or that it failed first, and the agent is told.
 
 ### A helper asks its agent
 
 A helper has a `send_message` of its own, with nothing but `message`. It waits for the answer and is not one of the six that work
-meanwhile. You need do nothing: its row says that it waits for its agent, and the question stands in the chat as "From tests".
+meanwhile. You need do nothing: its row says that it waits for its agent, and the question stands in the chat under
+the name of the helper, as what one chat writes to another does.
 
 - **If the agent waits for this helper**, its call of `delegate` ends with the question: "Helper 1, `tests`, is not done. It has a
   question, ...". It answers with `send_message`, and that call waits for the helper again, until it is done or asks the next thing.
@@ -130,7 +132,8 @@ So an agent and a helper never wait for each other for good. Helpers cannot writ
 ### In a worktree of its own
 
 It begins at the commit that the folder of the agent is at, also if that is a worktree itself. What is not committed there is not in it.
-The branch is called as the helper. The answer names the folder, the branch, the newest commits and what is not committed:
+The branch is called as the helper, but with `hidden` for a secret that you have added by then. If the name of a helper that goes on was
+cut, its branch is `helper-3`. The answer names the folder, the branch, the newest commits and what is not committed:
 
 ```
 Helper 3 (`Codex`) is done. To go on with it, call `delegate` with `helper` 3. Its worktree is
