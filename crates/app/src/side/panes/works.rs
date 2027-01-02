@@ -126,7 +126,7 @@ impl Component for Works {
     let OnePaneProps { chat, pane: shown } = ctx.props::<OnePaneProps>().clone();
     let works = match shown {
       Pane::Helpers { helper } => ctx.mount_keyed::<Helpers>("helpers", HelpersProps { chat, helper }),
-      Pane::Tasks { task } => ctx.mount_keyed::<Tasks>("tasks", TasksProps { chat, task }),
+      Pane::Tasks { .. } => ctx.mount_keyed::<Tasks>("tasks", TasksProps { chat }),
       _ => unreachable!("the other panes have a component of their own"),
     };
     let note = self.count.get().says(&Words::of(ctx));

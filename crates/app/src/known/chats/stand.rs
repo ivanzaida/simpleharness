@@ -55,6 +55,9 @@ struct Look {
   gone_behind: Option<u64>,
   has_heard: bool,
   has_heard_of_queue: bool,
+  has_heard_of_tasks: bool,
+  /// The answer that it is open can come before the list, and then those from before are still shown.
+  shows_its_tasks: bool,
   parts: WaitingParts,
 }
 
@@ -97,6 +100,7 @@ pub struct View {
   opening: Opening,
   told: Told,
   tasks: Arc<[Arc<Task>]>,
+  tasks_told_in: Option<u64>,
   files: Arc<[Arc<Edited>]>,
   takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
@@ -112,6 +116,7 @@ impl View {
       opening,
       told: Told::default(),
       tasks: Arc::default(),
+      tasks_told_in: None,
       files: Arc::default(),
       takes_messages: false,
       waiting: Arc::default(),
@@ -159,6 +164,8 @@ impl View {
     set(&chat.goal, self.goal);
     set(&chat.suggestion, self.suggestion);
     set(&chat.tasks, self.tasks);
+    // After them, for whoever reads it takes them for those of this connection.
+    set(&chat.tasks_told_in, self.tasks_told_in);
     set(&chat.files, self.files);
     set(&chat.surroundings, self.around);
     set(&chat.opening, self.opening);
@@ -225,7 +232,11 @@ impl Stand {
   }
 
   pub fn says(&self) -> View {
-    self.view.clone()
+    let look = self.look.as_ref().filter(|look| look.shows_its_tasks);
+    View {
+      tasks_told_in: look.map(|look| look.connection),
+      ..self.view.clone()
+    }
   }
 
   /// `None` if it is open already.
@@ -243,6 +254,8 @@ impl Stand {
       gone_behind: None,
       has_heard: false,
       has_heard_of_queue: false,
+      has_heard_of_tasks: false,
+      shows_its_tasks: false,
       parts: WaitingParts::default(),
     });
     Some((number, after))
@@ -384,6 +397,7 @@ impl Stand {
         OfLook::Tasks(tasks) => {
           self.story.tasks(&tasks);
           self.tasks = as_before(&self.tasks, tasks);
+          self.look.as_mut()?.has_heard_of_tasks = true;
         }
         OfLook::Files(files) => self.files = as_before(&self.files, files),
         OfLook::Lost(why) => {
@@ -405,6 +419,9 @@ impl Stand {
     let Some(until) = self.look.as_ref().and_then(|look| look.caught_up_to(last)) else {
       return false;
     };
+    if let Some(look) = &mut self.look {
+      look.shows_its_tasks = look.has_heard_of_tasks;
+    }
     self.view.opening = Opening::There;
     self.view.told = self.story.told();
     self.view.tasks = self.tasks.clone();

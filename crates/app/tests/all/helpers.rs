@@ -36,7 +36,7 @@ fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       let key = chat.identity.to_string();
       let works = match *open {
         Pane::Helpers { helper } => ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
-        Pane::Tasks { task } => ctx.mount_keyed::<Tasks>(&key, TasksProps { chat, task }),
+        Pane::Tasks { .. } => ctx.mount_keyed::<Tasks>(&key, TasksProps { chat }),
         _ => unreachable!("no other pane is opened here"),
       };
       pane::pane(Sum::default()).holds(works)
@@ -576,15 +576,88 @@ fn helpers_keep_the_output_of_a_command_that_is_gone() {
   assert!(!is_busy(&mut screen, "stop-pane-task-1"));
 }
 
-#[test]
-fn helpers_say_that_an_output_is_no_longer_there() {
+fn stage_with_a_server() -> Stage {
   let stage = stage_with(with_tasks([task(1, SERVER, TaskState::Running)]));
-  let mut screen = page(&stage, tasks(Some(9)));
-  screen.awaits("The output is no longer there");
-  assert!(!is_chosen(&mut screen, "pane-task-1"));
-  let stage = stage_with(with_tasks([]));
-  let mut screen = page(&stage, tasks(Some(9)));
-  screen.awaits("The output is no longer there");
+  stage.chat(CSV, |chat| {
+    chat.printed.clear();
+    chat.prints(1, "old\n");
+  });
+  stage
+}
+
+fn has_read_it_and_left(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.open(CSV);
+  opens(&mut screen, tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.until("it is read", |screen| screen.text("output-of-task-1").contains("old"));
+  opens(&mut screen, helpers(None));
+  screen.open(PARSER);
+  screen.settle();
+  screen
+}
+
+#[test]
+fn helpers_ask_for_no_output_before_the_list_of_this_look_is_there() {
+  let stage = stage_with_a_server();
+  let mut screen = has_read_it_and_left(&stage);
+  stage.chat(CSV, |chat| {
+    chat.tasks.clear();
+    chat.printed.clear();
+    chat.runs(Task {
+      begun: scene::now(),
+      ..task(1, "npm start", TaskState::Running)
+    });
+    chat.prints(1, "one, two, three\n");
+  });
+  let before = followed(&stage).len();
+  let news = stage.holds_news();
+  screen.open(CSV);
+  screen.desk.side.goes_to(tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.settle();
+  screen.wait(3 * SECOND);
+  screen.settle();
+  assert_eq!(
+    followed(&stage)[before..],
+    [],
+    "the runner has only said that it is open"
+  );
+  news.go();
+  screen.until("the new one is read", |screen| screen.shows("one, two, three"));
+  assert!(!screen.text("output-of-task-1").contains("old"));
+  assert_eq!(followed(&stage)[before], (1, 0));
+}
+
+#[test]
+fn helpers_never_go_on_with_the_output_of_another_command_that_has_the_number_now() {
+  let stage = stage_with_a_server();
+  let mut screen = has_read_it_and_left(&stage);
+
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      begun: scene::now(),
+      background: false,
+      ..task(1, "cargo test", TaskState::Running)
+    });
+    chat.prints(1, "one, two, three\n");
+  });
+  let known = screen.desk.known.clone();
+  screen.until("the next runner is there", |screen| {
+    screen.wait(SECOND);
+    known.is_there()
+  });
+  let before = followed(&stage).len();
+  screen.open(CSV);
+  screen.desk.side.goes_to(tasks(Some(1)));
+  screen.awaits_id("output-of-task-1");
+  screen.settle();
+  screen.wait(3 * SECOND);
+  screen.settle();
+  let printed = screen.text("output-of-task-1");
+  assert!(printed.contains("old") && !printed.contains("three"), "{printed}");
+  assert_eq!(followed(&stage)[before..], []);
 }
 
 #[test]
