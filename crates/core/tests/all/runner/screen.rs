@@ -90,6 +90,7 @@ pub struct Screen {
   pub worktrees_changed: usize,
   pub origins: BTreeMap<String, Option<Origin>>,
   pub notices: BTreeMap<ChatId, Option<Notice>>,
+  pub marks: BTreeMap<ChatId, u64>,
   pub terminals: BTreeMap<ChatId, Terminal>,
   pub terminal_is_possible: bool,
   pub update: Option<Update>,
@@ -197,6 +198,7 @@ impl Screen {
       worktrees_changed: 0,
       origins: BTreeMap::new(),
       notices: BTreeMap::new(),
+      marks: BTreeMap::new(),
       terminals: BTreeMap::new(),
       terminal_is_possible: false,
       update: None,
@@ -384,7 +386,12 @@ impl Screen {
       News::NotRead(all) => self.not_read = all,
       News::WorktreesChanged => self.worktrees_changed += 1,
       News::Origins(origins) => self.origins = origins,
-      News::Notice { chat, notice } => _ = self.notices.insert(chat, notice),
+      News::Notice { chat, notice, mark } => {
+        if notice.is_some() {
+          self.marks.insert(chat, mark);
+        }
+        self.notices.insert(chat, notice);
+      }
       News::Update(update) => self.update = Some(update),
       News::Storage(_) => {}
       News::Crash(crash) => self.crash = crash,

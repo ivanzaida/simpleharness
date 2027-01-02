@@ -886,6 +886,8 @@ What the screens share:
     needs you. It goes as well when the question is answered in any window, when the next turn begins, when a goal that
     stood still goes on and when the chat is deleted.
     When the runner ends, a notice that something is done stays there, and one that needs you goes, also that an agent has stopped.
+    If it crashes, they all stay. The next one takes away those that no longer hold: every question, for its turn was broken off. That an
+    agent has stopped still holds, so that notice stays, does not come again, and goes as it would have before.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
     `simpleharness://chat/12`, or `simpleharness://chat/12/on/<id>` for a chat of another computer. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
     an address, it opens a chat and nothing else. If the chat is no longer there, the window stays as it was.
@@ -1721,8 +1723,10 @@ that they belong to. The two meet over the relay.
     sent. Its runner keeps them for its window alone, those about the chats of other computers as well.
   - A notice comes only at the PC that was used last, and at none if somebody looks at the chat in any window. To come at another PC it
     needs the window open there; else it comes at the one where the agent works.
-    One that needs you stays there as well, and goes when it is over or when the runner of either PC ends. If the two lose each other
-    before that, it stays until you close it or open its chat.
+    One that needs you stays there as well, and goes when it is over or when the runner of either PC ends. While the two are not
+    connected it stays, for nobody knows better. Each time that they come together they compare, and what is over by then goes. For that
+    each notice has a mark of its own, so two computers or two windows never take away each other's. A runner that does not know this yet
+    is asked in vain, and there a notice stays until you close it or open its chat.
 - **Agents there** can be installed from the page Agents: the command of their maker runs on that computer once you have seen it and say so.
   The runner there knows these few commands itself, so nothing else can be run this way. If one fails, its output is shown.
 - **Signing in there** opens the page in the browser of the PC at which you sit, and its answer goes on to the computer that waits for it.

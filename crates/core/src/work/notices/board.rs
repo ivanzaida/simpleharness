@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::mem;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{ChatId, Compacted, Now, Question, What};
 use simpleharness_link::goal::{By, Goal, State, Why};
 use simpleharness_link::question::Who;
@@ -23,7 +24,8 @@ pub enum News {
   LooksAt { window: u64, chat: Option<ChatId> },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Subject {
   Asks {
     who: Who,
@@ -171,6 +173,13 @@ fn of_goal(goal: Goal) -> Option<Subject> {
 }
 
 impl Board {
+  /// Shown by an earlier runner, which has crashed, and it still holds.
+  pub fn still_shows(&mut self, chat: ChatId, stop: Subject) {
+    let own = self.chats.entry(chat).or_default();
+    own.shown = Shown::End(stop.about());
+    own.stop = Some(stop);
+  }
+
   pub fn hear(&mut self, news: News, now: Instant, notify: &dyn Fn() -> Notify) -> Option<Act> {
     let (chat, happened) = match news {
       News::LooksAt { window, chat } => {
