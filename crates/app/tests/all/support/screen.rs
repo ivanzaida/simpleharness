@@ -156,7 +156,6 @@ impl<'s> Screen<'s> {
     });
   }
 
-  /// Each text that is seen in it, with how far it stands below its upper edge.
   #[track_caller]
   pub fn stands_in(&mut self, id: &str) -> Vec<(i32, String)> {
     let region = self.bounds(id);

@@ -133,7 +133,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
   ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
   ("ui/src/clock.rs", &["C"]),
-  ("ui/src/code/lines.rs", &["folded {}", "note {number}"]),
+  ("ui/src/code/lines.rs", &["folded {begins}", "note {number}"]),
   (
     "ui/src/i18n.rs",
     &[

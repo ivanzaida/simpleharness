@@ -503,7 +503,6 @@ struct Stand {
 #[derive(Default)]
 struct Change {
   shown: Option<ShownChange>,
-  /// Of this question.
   kept: Option<(u64, Kept)>,
   turn: Option<u64>,
   closed_in: Option<Option<u64>>,
@@ -825,7 +824,6 @@ impl Side {
     });
   }
 
-  /// What holds the place in a tab, until that is closed.
   pub(crate) fn kept_in(&self, chat: ChatHere, pane: &Pane) -> Kept {
     let kept = self.0.stand.look(|stand| stand.kept_in(chat, pane));
     kept.unwrap_or_default()

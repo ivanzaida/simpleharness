@@ -64,7 +64,6 @@ impl From<Diff> for Element {
   }
 }
 
-/// Made once by whoever shows the change, and kept as long as it is to be scrolled and opened as it was.
 #[derive(Clone)]
 pub struct Shown {
   source_only: bool,
