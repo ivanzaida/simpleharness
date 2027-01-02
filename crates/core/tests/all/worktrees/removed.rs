@@ -65,6 +65,41 @@ async fn worktree_goes_only_with_what_the_person_was_told_of() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn worktree_with_a_new_file_in_a_folder_that_was_named_as_a_whole_is_not_removed() {
+  let desk = Desk::new().await;
+  let other = desk.folder.path().join("other");
+  write(&other, &[("lib.rs", "")]);
+  git(&other, &["init", "--quiet"]);
+  commit(&other, &[]);
+  commit(&desk.project, &[(".gitignore", "exports/\n")]);
+  git(
+    &desk.project,
+    &["submodule", "--quiet", "add", other.to_str().unwrap(), "vendor"],
+  );
+  commit(&desk.project, &[]);
+  let row = desk.make("One").await;
+  let elsewhere = desk.folder.path().join("elsewhere");
+  write(&elsewhere, &[("one.txt", "1")]);
+  write(top(&row), &[("exports/deep/one.csv", "1"), ("vendor/one.rs", "1")]);
+  junction(&top(&row).join("exports/link"), &elsewhere);
+
+  for name in ["exports/two.csv", "exports/deep/two.csv", "vendor/two.rs"] {
+    let told = desk.contents(row.id).await;
+    assert_eq!(told.ignored.first, ["exports/"]);
+    assert_eq!(told.uncommitted.first, ["vendor/"]);
+    write(top(&row), &[(name, "2")]);
+    let refused = desk.worktrees.remove(row.id, &told.seen).await.unwrap_err();
+    assert!(matches!(refused, WorktreeError::ChangedSince), "{name}: {refused:?}");
+    assert!(top(&row).join(name).exists());
+  }
+  let told = desk.contents(row.id).await;
+  write(&elsewhere, &[("two.txt", "2")]);
+  desk.worktrees.remove(row.id, &told.seen).await.unwrap();
+  nothing_is_left(&desk).await;
+  assert!(elsewhere.join("one.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn worktree_leaves_its_branch_as_long_as_something_is_only_there() {
   let desk = Desk::new().await;
   let row = desk.make("One").await;

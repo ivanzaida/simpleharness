@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Project;
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::dot::Dot;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::menu::Handle;
@@ -17,11 +18,13 @@ use simpleharness_ui::window::HasLights;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
 use crate::closing;
+use crate::computers::Computers;
 use crate::desk::Desk;
 use crate::frame::room::{Layout, Part, View};
 use crate::frame::shortcuts::step;
 use crate::known::OpenChat;
-use crate::place::{Dialog, NamedAt, Pane, Renaming};
+use crate::place::{Dialog, NamedAt, Renaming};
+use crate::way::Computer;
 
 const ID: &str = "title-bar";
 
@@ -39,18 +42,13 @@ impl Component for TitleBar {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, layout) = (Desk::of(ctx), Layout::of(ctx));
     let on_press = {
-      let (desk, layout) = (desk.clone(), layout.clone());
+      let (computers, layout) = (Computers::of_window(ctx), layout.clone());
       Arc::new(move |press: Press| match press.button {
         Button::Sidebar => layout.press(Part::Sidebar, &press),
-        Button::Back => drop(step(&desk, NavigationCommand::Back)),
-        Button::Forward => drop(step(&desk, NavigationCommand::Forward)),
-        Button::Changes => {
-          let has_opened = show_changes(&desk);
-          if has_opened {
-            layout.focus().opens(Part::Panes, &press);
-          }
-        }
+        Button::Back => drop(step(&computers, NavigationCommand::Back)),
+        Button::Forward => drop(step(&computers, NavigationCommand::Forward)),
         Button::Details => layout.press(Part::Details, &press),
+        Button::Panes => layout.press(Part::Panes, &press),
       })
     };
     Self {
@@ -67,7 +65,11 @@ impl Component for TitleBar {
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
     let is_away = desk.known.is_away();
     let leads = desk.places.leads().get();
-    let can_lead = |is_there: bool| match is_there && view != View::NothingYet && !is_away {
+    let can_go = match desk.computer {
+      Computer::THIS => view != View::NothingYet && !is_away,
+      _ => true,
+    };
+    let can_lead = |is_there: bool| match is_there && can_go {
       true => State::AtRest,
       false => State::Dimmed,
     };
@@ -75,17 +77,26 @@ impl Component for TitleBar {
       .beside_sidebar(layout.has_sidebar())
       .sidebar_over(laid_over == Some(Part::Sidebar))
       .beside_lights(self.has_lights.get())
+      .before_title(layout.sliding().before_title())
       .button(Button::Back, can_lead(leads.back))
       .button(Button::Forward, can_lead(leads.forward));
+    let panes = || match desk.side.opened().with(|opened| opened.is_open) {
+      true => State::Marked,
+      false => State::AtRest,
+    };
     let words = Words::of(ctx);
     let whole = Column::new().width(Dimension::Pct(100.0));
     let bar = match view {
       View::NothingYet => bar,
-      View::Settings => bar.title(Title::of(&words.t("frame.settings")).symbol("settings")),
-      View::NoProject => bar.title(Title::of(&words.t("frame.no_project"))),
+      View::Settings => {
+        let title = Title::of(&words.t("frame.settings"));
+        bar.title(on_its_computer(desk, title).symbol("settings"))
+      }
+      View::NoProject | View::Removed => bar.title(on_its_computer(desk, Title::of(&words.t("frame.no_project")))),
       View::NewChat => {
         let title = Title::of(&words.t("frame.new_chat"));
-        bar.title(within(&desk.known.shown().get(), title))
+        let bar = bar.button(Button::Panes, panes());
+        bar.title(within(&words, desk, &desk.known.shown().get(), title))
       }
       View::Chat => {
         let chat = desk.known.shown().get();
@@ -93,13 +104,8 @@ impl Component for TitleBar {
           true => State::Marked,
           false => State::AtRest,
         };
-        let is_open = [Pane::Changes { file: None }, Pane::Proposed { question: 0 }];
-        let changes = match is_open.iter().any(|pane| desk.side.is_open(pane)) {
-          true => State::Marked,
-          false if layout.can_open_changes() => State::AtRest,
-          false => State::Dimmed,
-        };
-        let bar = bar.button(Button::Changes, changes).button(Button::Details, details);
+        let bar = bar.button(Button::Details, details).button(Button::Panes, panes());
+        let bar = bar.dot(dot(desk, &chat));
         let (Some(id), Some(listed)) = (chat.number.get(), chat.listed.get()) else {
           return whole.child(bar);
         };
@@ -121,41 +127,50 @@ impl Component for TitleBar {
           at: here.at,
         };
         let menu = ctx.mount_keyed::<ChatMenu>(&format!("menu-{id}"), menu);
-        return whole.child(bar.title(within(&chat, title)).renaming(field)).child(menu);
+        let title = within(&words, desk, &chat, title);
+        return whole.child(bar.title(title).renaming(field)).child(menu);
       }
     };
     whole.child(bar)
   }
 }
 
+fn dot(desk: &Desk, chat: &OpenChat) -> Option<Dot> {
+  let (is_open, has_an_unseen_change, has_a_new_task) =
+    (desk.side.opened()).with(|opened| (opened.is_open, opened.has_an_unseen_change, opened.has_a_new_task));
+  match has_an_unseen_change {
+    _ if is_open => None,
+    true => Some(Dot::Needs),
+    false => (has_a_new_task || desk.pages.has_a_new_one_in(chat)).then_some(Dot::New),
+  }
+}
+
 /// Also of a project that was removed: a chat of it can still be open.
-fn within(chat: &OpenChat, title: Title) -> Title {
+fn within(words: &Words, desk: &Desk, chat: &OpenChat, title: Title) -> Title {
   match chat.project.get() {
     Some(folder) => {
       let project = Project {
         folder,
         ..Project::default()
       };
-      title.in_project(&written_out(project.name()))
+      let project = written_out(project.name());
+      match desk.known.elsewhere() {
+        Some(computer) => {
+          let names = [("project", &*project), ("computer", &*written_out(computer))];
+          title.in_project(&words.t_args("devices.there", names))
+        }
+        None => title.in_project(&project),
+      }
     }
-    None => title,
+    None => on_its_computer(desk, title),
   }
 }
 
-fn show_changes(desk: &Desk) -> bool {
-  let changes = Pane::Changes { file: None };
-  let open = desk.side.panes().get_untracked();
-  let proposed = open.iter().find(|open| matches!(open.pane, Pane::Proposed { .. }));
-  if proposed.is_none() && !open.iter().any(|open| open.pane.is_like(&changes)) {
-    desk.side.open(changes);
-    return true;
+fn on_its_computer(desk: &Desk, title: Title) -> Title {
+  match desk.known.elsewhere() {
+    Some(computer) => title.in_project(&written_out(computer)).symbol("monitor-smartphone"),
+    None => title,
   }
-  // The changes can have been open before those that are proposed took their place, and would come back.
-  desk.side.close(&changes);
-  if let Some(proposed) = proposed {
-    desk.side.close(&proposed.pane);
-  }
-  false
 }
 
 /// By themselves, because they render with whatever happens to the window.

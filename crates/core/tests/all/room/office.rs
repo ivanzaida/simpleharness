@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError};
 use simpleharness_core::agent::{
-  self, Agent, AgentError, Fullness, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel,
+  self, Agent, AgentError, Fullness, Meanwhile, Ran, Source, Standing, Steps, Turn, UsedUpModel,
 };
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
@@ -24,6 +24,7 @@ use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::computer::{Computer, Means};
 use simpleharness_core::tools::log::Record;
+use simpleharness_core::tools::path::OwnData;
 use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
 use simpleharness_core::work::limits::Limits;
@@ -31,6 +32,7 @@ use simpleharness_core::work::room::{Agents, Parts, Room};
 use simpleharness_core::work::searching::Searching;
 use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_core::worktrees::Worktrees;
+use simpleharness_link::agent::{AccountUsage, Quota};
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{Begun, ChatId, Message, Next, Question, Reply, Waiting, What};
 use simpleharness_link::messages::With;
@@ -97,7 +99,7 @@ pub fn says(session: &'static str, text: &'static str) -> Scene {
 pub struct Stage {
   name: String,
   pub turn: Turn,
-  steps: Steps,
+  pub steps: Steps,
   calls: AtomicU32,
 }
 
@@ -108,6 +110,10 @@ impl Stage {
 
   pub async fn uses(&self, tool: &str, arguments: Value) -> ToolAnswer {
     let id = format!("call_{}", self.calls.fetch_add(1, Ordering::Relaxed));
+    self.uses_with(id, tool, arguments).await
+  }
+
+  pub async fn uses_with(&self, id: String, tool: &str, arguments: Value) -> ToolAnswer {
     let call = ToolCall {
       id: id.clone(),
       tool: tool.into(),
@@ -152,6 +158,7 @@ impl Stage {
 #[derive(Clone, Debug)]
 pub struct Given {
   pub account: String,
+  pub workspace: PathBuf,
   pub prompt: String,
   pub instructions: String,
   pub model: Option<String>,
@@ -165,9 +172,11 @@ pub struct Cast(Arc<Mutex<Script>>);
 #[derive(Default)]
 struct Script {
   signed_out: Option<String>,
+  tells_balance: Option<String>,
   refused: HashMap<String, AgentError>,
   unreachable: Option<String>,
   unread: HashMap<String, fn() -> AgentError>,
+  used: HashMap<String, Quota>,
   models: HashMap<String, Vec<agent::Model>>,
   held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
@@ -196,6 +205,11 @@ impl Cast {
 
   pub fn sign_out(&self, account: &str) {
     self.0.lock().unwrap().signed_out = Some(account.into());
+  }
+
+  /// With a balance that is enough, so that each look at the account takes back a limit without an end.
+  pub fn tells_balance(&self, account: &str) {
+    self.0.lock().unwrap().tells_balance = Some(account.into());
   }
 
   pub fn hold_next_list(&self, account: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
@@ -268,6 +282,19 @@ impl Agent for Player {
     true
   }
 
+  fn standing_knows_the_balance(&self) -> bool {
+    self.cast.0.lock().unwrap().tells_balance.as_ref() == Some(&self.account)
+  }
+
+  fn source_of_usage(&self) -> Source {
+    Source::Program
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    let used = self.cast.0.lock().unwrap().used.get(&self.account).cloned();
+    Box::pin(async { Ok(used) })
+  }
+
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
       if let Some(error) = self.cast.0.lock().unwrap().refused.remove(&self.account) {
@@ -319,6 +346,7 @@ impl Agent for Player {
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {
       account: self.account.clone(),
+      workspace: turn.workspace.clone(),
       prompt: turn.prompt.clone(),
       instructions: turn.instructions.clone(),
       model: turn.model.clone(),
@@ -487,7 +515,7 @@ impl Office {
       browser: Browser::with(options),
       pages: Arc::default(),
       search: Arc::new(WebSearch::new(Arc::new(searching))),
-      data: folder.path().join("data"),
+      data: OwnData::new(folder.path().join("data"), Vec::new()),
       logs: path("logs"),
       home: Some(path("home")),
       outputs: Outputs::default(),
@@ -542,6 +570,14 @@ impl Office {
     agent.standing().await.unwrap_err();
   }
 
+  pub async fn shows_usage(&self, account: &str, quota: Quota) {
+    self.cast.0.lock().unwrap().used.insert(account.into(), quota);
+    let mut usage = self.parts.usage.follow();
+    self.parts.usage.ask(account, true);
+    let is_said = |own: &AccountUsage| own.account == account && own.said.is_some();
+    in_time(usage.wait_for(|all| all.iter().any(is_said))).await.unwrap();
+  }
+
   pub async fn change(&self, change: Change) {
     self.parts.settings.change(change).await.unwrap();
   }
@@ -576,6 +612,7 @@ pub fn message(text: &str) -> Message {
     text: text.into(),
     images: Vec::new(),
     command: None,
+    device: None,
   }
 }
 

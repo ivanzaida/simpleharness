@@ -6,6 +6,7 @@ use simpleharness_link::goal::{By, Check, Checked, Run, Why};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -28,7 +29,9 @@ pub struct AtCheck {
 }
 
 fn work(tasks: &[Task]) -> bool {
-  tasks.iter().any(|task| task.background && !task.state.is_over())
+  tasks
+    .iter()
+    .any(|task| task.background && !task.from_terminal && !task.state.is_over())
 }
 
 /// Ends with the room, for that has the tasks.
@@ -56,7 +59,7 @@ impl Room {
       return;
     };
     let ready = async {
-      let ready = self.ready(&with(&due.by)).await?;
+      let ready = self.ready(&with(&due.by), given_up).await?;
       self.has_room_for(&due.by)?;
       self.wants_plan_as_before().await.map_err(of_chat)?;
       Ok(ready)
@@ -164,9 +167,11 @@ impl Room {
   async fn asks_judge(&self, due: &Due) -> Result<Checked, Why> {
     let agent = self.kit.agent(&due.by.account).await;
     let agent = agent.map_err(|error| refusal(due, of_settings(error)))?;
-    let transcript = self.chat.told_to_a_judge().await;
+    let cover = self.kit.chat_history.cover().await;
+    let cover = cover.map_err(|why| Why::CannotCheck(Told::said(why)))?;
+    let transcript = self.chat.told_to_a_judge(cover.clone()).await;
     let transcript = transcript.map_err(|error: ChatError| Why::Failed(error.told()))?;
-    judge::asks(agent, due, &transcript, self.kit.folder.as_ref()).await
+    judge::asks(agent, due, &transcript, &cover, self.kit.folder.as_ref()).await
   }
 
   async fn files(&self, known: Option<&Files>) -> Option<Files> {

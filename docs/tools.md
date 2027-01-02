@@ -24,6 +24,8 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `send_to_task` | types into a running command | 2 |
 | `list_tasks` | lists what runs in the background | 2 |
 | `stop_task` | ends a task | 2 |
+| `terminal_output` | reads the terminal that you have open beside the chat | 4 |
+| `send_to_terminal` | types into it, and asks you each time | 4 |
 | **Web** | | |
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
@@ -41,7 +43,8 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `list_chats` | lists the chats of the project: who works there, on what, and which files each holds | 4 |
 | `start_chat` | suggests a new chat with a brief. It begins if you say so | 4 |
 | `hold_file` | keeps files for this chat, so that no other one changes them, and releases them | 4 |
-| `worktree` | makes, enters and leaves a separate copy of the project. Until then you choose [a worktree](worktrees.md) for a chat, an agent gives one to a helper with `delegate`, and neither needs a tool for it | later |
+| `worktree_add` | makes [a worktree](worktrees.md#one-that-an-agent-makes) beside the chat, on a new branch, and says where it is. The chat stays in its folder | 4 |
+| `worktree_delete` | deletes one that was made so in the same chat, and asks you first if something would be lost | 4 |
 | `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
@@ -77,7 +80,8 @@ is offered. That is so for a helper, which has no `schedule`, and `chat_history`
   Of [`chat_history`](tools/history.md) neither the words nor the answer are logged.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
-  to an agent of that chat, and so in the log.
+  to an agent of that chat, and so in the log. What it is told of a chat, of a helper or of another chat has none of them at all, also
+  none that no command was given yet.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
   chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
   [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it,
@@ -108,11 +112,13 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Writing files](tools/writing.md): `edit_file`, `write_file`, `apply_patch`
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
+- [The terminal of a chat](tools/terminal.md): `terminal_output`, `send_to_terminal`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
 - [Using the apps on your computer](tools/computer.md): `computer`
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`, and `send_message` between an agent and its helpers
 - [Other chats](tools/chats.md): `list_chats`, `send_message`, `start_chat`, `hold_file`
+- [Worktrees](worktrees.md#one-that-an-agent-makes): `worktree_add`, `worktree_delete`
 - [Skills, and what every agent is told](tools/skills.md): `skill`, `use_command`
 - [What was said earlier in the chat](tools/history.md): `chat_history`
 - [Messages sent later](tools/later.md): `schedule`, and what a goal of yours is
@@ -139,7 +145,7 @@ leads to that of Grok Build, which describes tools without naming them; each kin
 | `computer` | DeepSeek Harness `cua_run_code`; the desktop apps of Codex and Claude have it as well |
 | `ask_user`, `update_plan`, `present_plan` | Codex `request_user_input`; Gemini `write_todos`, `exit_plan_mode`; Claude Code `TaskCreate` |
 | `delegate`, `helpers`, `send_message`, `send_to_task` | Claude Code `Agent`, `SendMessage`; Codex `spawn_agent`, `send_message`, `wait_agent` |
-| `worktree` | Claude Code `EnterWorktree`; OpenCode `worktree_create` |
+| `worktree_add`, `worktree_delete` | Claude Code `EnterWorktree`; OpenCode `worktree_create` |
 | `run_script` | Codex `exec`; OpenCode `execute`; Copilot `run_program`; Claude Code `REPL` and `Workflow` |
 | `skill`, `remember` | `skill` nearly everywhere; Copilot has a permission for memory, Claude Code and Codex keep memory files |
 | `goal`, `schedule` | Codex `create_goal`; Claude Code `CronCreate`, `ScheduleWakeup` |

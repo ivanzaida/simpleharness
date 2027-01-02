@@ -55,6 +55,17 @@ pub fn world() -> World {
   world_with(csv(Far::Passed))
 }
 
+/// So many that the window lets go of the one it has shown before them.
+pub fn with_many_others(world: &mut World) -> Vec<ChatId> {
+  let others: Vec<_> = (100..112).collect();
+  for id in &others {
+    let mut other = world.chat(PARSER).expect("it is there").clone();
+    other.listed.id = *id;
+    world.chats.push(other);
+  }
+  others
+}
+
 pub fn world_with(csv: Conversation) -> World {
   World {
     settings: settings(),
@@ -223,6 +234,7 @@ fn settings() -> Settings {
     ..Project::default()
   };
   Settings {
+    server_marks: Default::default(),
     general: General {
       start_with: Some(CLAUDE.to_owned()),
       mode: Mode::Write,
@@ -868,6 +880,7 @@ fn runs_the_tests(chat: &mut Conversation, until: Far) {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   chat.prints(1, "   Compiling ferry-times v0.4.0\n");
   chat.wait(4);
@@ -984,6 +997,7 @@ pub fn csv_server_runs() -> Conversation {
     background: true,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
   chat.prints(2, SERVER_PRINTED);
   chat.gives(

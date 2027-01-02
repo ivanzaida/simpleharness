@@ -23,6 +23,7 @@ fn entry(number: u64, text: &str) -> Next {
     planned_by: None,
     was_planned: false,
     command: None,
+    device: None,
   }])
 }
 

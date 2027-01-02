@@ -74,6 +74,32 @@ show(await page.evaluate((name) => log.filter(([, , of]) => of === name).map(([,
 
 #[tokio::test]
 #[ignore = "needs a browser"]
+async fn live_browser_presses_what_stands_in_elements_without_a_box() {
+  let site = Site::of(&[("/", include_str!("boxless.html"))]).await;
+  let chat = Chat::new(Mode::Write);
+  chat.shows(&(goto(&site, "/") + "show(1);")).await;
+  for words in [
+    "Edit",
+    "Save it",
+    "Deeper",
+    "Slotted",
+    "Whole card",
+    "Far below",
+    "In a box",
+  ] {
+    let code = format!("await page.click('text={words}'); show(await page.evaluate(() => said.textContent));");
+    assert_eq!(shown(&chat.shows(&code).await), format!("Pressed {words}"));
+  }
+  for hidden in 1..=14 {
+    let why = chat
+      .fails(&format!("await page.click('text=Gone {hidden}', {{ timeout: 300 }});"))
+      .await;
+    assert!(why.contains("It is there but hidden"), "{hidden}: {why}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
 async fn live_browser_says_why_a_control_cannot_be_used_and_what_is_there() {
   let page = r##"<title>Traps</title><style>#over { position: fixed; inset: 0; background: #fff8 }
     #moves { position: absolute; animation: go 1s infinite linear } @keyframes go { to { transform: translateX(400px) } }</style>
@@ -138,6 +164,10 @@ async fn live_browser_says_why_a_control_cannot_be_used_and_what_is_there() {
     ),
     ("page.press('Entr')", &["Entr"]),
     ("page.press('Control+v')", &["Control+v"]),
+    (
+      "page.press('Alt+ArrowLeft')",
+      &["`page.evaluate(() => history.back())`"],
+    ),
     (
       "page.waitForSelector('text=Saved', QUICK)",
       &["Nothing in the page fits `text=Saved`. It was waited for 0.3 seconds."],
@@ -333,4 +363,21 @@ async fn live_browser_finds_its_controls_again_in_a_page_that_builds_itself_anew
     "{other}"
   );
   assert!(other.contains("2 was button \"More\"."), "{other}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_knows_a_number_from_an_error_after_the_page_has_changed() {
+  let page = "<title>Two</title><button>Edit</button><button>Edit</button>";
+  let site = Site::of(&[("/", page), ("/next", "<title>Next</title><button>Save</button>")]).await;
+  let chat = Chat::new(Mode::Write);
+  let several = chat
+    .fails(&(goto(&site, "/") + "await page.click('text=Edit', { timeout: 300 });"))
+    .await;
+  assert!(several.contains("[1 button \"Edit\"]"), "{several}");
+  let other = chat
+    .fails(&(goto(&site, "/next") + "await page.look(); await page.click(1);"))
+    .await;
+  assert!(other.contains("The number 1 is from another page"), "{other}");
+  assert!(other.contains("1 was button \"Edit\"."), "{other}");
 }

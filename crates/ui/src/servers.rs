@@ -14,11 +14,12 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::tools::BuiltIn;
 use simpleharness_link::visible::written_out;
 
-use crate::accounts::{NAMES_BEGIN, Said, lined, refusal};
+use crate::accounts::{NAMES_BEGIN, Said, lined, refused_below};
 use crate::code::Stands;
 use crate::controls::{focus, quiet, switch, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::motion::{OPENS, come_and_go, grows, turned, unfolds};
 use crate::output::{Output, Printed};
 use crate::presses::Presses;
 use crate::rows::cut;
@@ -182,8 +183,8 @@ impl Component for Server {
     Column::new()
       .width(ALL)
       .child(self.row(&words, &server, &presses, is_open))
-      .with_children(server.refused.as_deref().map(|why| refusal(why).key("refused")))
-      .with_children(details)
+      .child(unfolds("refused", server.refused.as_deref().map(refused_below)))
+      .child(unfolds("details", details))
   }
 }
 
@@ -307,7 +308,6 @@ impl Server {
       Some(Press::Remove),
     ];
     let buttons = Row::new()
-      .key("buttons")
       .width(ALL)
       .wrap()
       .spacing(Space::Sm)
@@ -319,18 +319,20 @@ impl Server {
           .map(|press| self.button(words, server, presses, press)),
       );
     let gap = if tools.is_some() { Space::Lg } else { Space::Md };
+    let tools = tools.map(|tools| grows("grid", tools).within(OPENS));
+    let parts = come_and_go("parts")
+      .gap(gap)
+      .row_if("trouble", trouble)
+      .row_if("output", output)
+      .row_if("tools", tools)
+      .row_if("left-out", left_out)
+      .row("buttons", buttons);
     Column::new()
-      .key("details")
       .width(ALL)
-      .spacing(gap)
       .padding_left(NAMES_BEGIN)
       .padding_right(Space::Lg)
       .padding_bottom(Space::Lg)
-      .with_children(trouble)
-      .with_children(output)
-      .with_children(tools)
-      .with_children(left_out)
-      .child(buttons)
+      .child(parts)
       .into()
   }
 }
@@ -354,10 +356,9 @@ pub fn what_it_said(words: &Words, id: &str, printed: Signal<Printed>) -> Output
   }
 }
 
-fn arrow(is_open: bool) -> Stack {
-  let name = if is_open { "chevron-down" } else { "chevron-right" };
-  let drawn = |shade: Shade| Row::new().child(symbol(name).size(IconSize::Xs).color(shade));
-  Stack::new()
+fn arrow(is_open: bool) -> Row {
+  let drawn = |shade: Shade| Row::new().child(symbol("chevron-right").size(IconSize::Xs).color(shade));
+  let both = Stack::new()
     .size(ARROW, ARROW)
     .stack_align(StackAlignment::Center)
     .child(drawn(Shade::Soft))
@@ -365,7 +366,8 @@ fn arrow(is_open: bool) -> Stack {
       drawn(Shade::Text)
         .opacity(0.0)
         .within_hovered_style(Style::new().opacity(1.0)),
-    )
+    );
+  turned(both, is_open, true)
 }
 
 #[derive(Clone, PartialEq)]
@@ -419,7 +421,7 @@ pub fn card<Line: Into<Element>>(
 ) -> Column {
   let mut lines: Vec<_> = servers
     .into_iter()
-    .map(|(key, server)| (key, Column::new().child(server)))
+    .map(|(key, server)| (format!("server:{key}").into(), Column::new().child(server)))
     .collect();
   if lines.is_empty() {
     let empty = words.t("servers.none_yet");
@@ -430,8 +432,20 @@ pub fn card<Line: Into<Element>>(
   lined(lines)
 }
 
-pub fn built_in_tools(words: &Words, tools: &[BuiltIn]) -> Column {
-  let many = words.t_count("servers.built_in_tools", tools.len());
+/// On which computers they are, if the window works with several.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum On {
+  TheOnlyOne,
+  Every,
+  One(Arc<str>),
+}
+
+pub fn built_in_tools(words: &Words, on: &On, tools: &[BuiltIn]) -> Column {
+  let many = match on {
+    On::TheOnlyOne => words.t_count("servers.built_in_tools", tools.len()),
+    On::Every => words.t_count("servers.built_in_tools_on_every", tools.len()),
+    On::One(computer) => words.t_count_args("servers.built_in_tools_on_one", tools.len(), [("computer", computer)]),
+  };
   let heading = Row::new()
     .width(ALL)
     .spacing(Space::Sm)

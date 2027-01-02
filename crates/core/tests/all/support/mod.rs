@@ -17,6 +17,7 @@ pub mod repository;
 pub mod searchers;
 #[cfg(windows)]
 pub mod share;
+pub mod shell;
 pub mod shipmap;
 pub mod windows;
 pub mod work;
@@ -84,6 +85,7 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
     effort: None,
     session: None,
     leaves_no_trace: false,
+    covers: None,
     in_words: None,
     parts: Vec::new(),
   }

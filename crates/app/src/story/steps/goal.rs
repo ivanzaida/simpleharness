@@ -2,7 +2,6 @@ use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_ui::step::State;
 
-use crate::story::steps::FORGOTTEN;
 use crate::story::steps::tested::tested;
 use crate::story::steps::words::one_line;
 use crate::story::{Did, Opens, Outcome, Step, Word};
@@ -25,7 +24,7 @@ pub fn checked(checked: &Checked) -> Step {
         false => ToolAnswer::failed(says),
       };
       let opens = Opens::Output {
-        task: FORGOTTEN,
+        task: None,
         answer: Some(answer.into()),
         command: None,
       };

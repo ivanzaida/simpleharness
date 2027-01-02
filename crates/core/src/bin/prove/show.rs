@@ -203,6 +203,7 @@ fn need(need: &Need) -> String {
     Need::Change { path, special, .. } => format!("changes {path}{}", because(special.as_ref())),
     Need::Command { command, shell, .. } => format!("{shell}: {}", short(command)),
     Need::Input { command, .. } => format!("types into {}", short(command)),
+    Need::Terminal { .. } => "types in the terminal".into(),
     Need::Search { query, .. } => format!("searches the web for {}", short(query)),
     Need::Page { url } | Need::Open { url, .. } => format!("opens {url}"),
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
@@ -211,6 +212,7 @@ fn need(need: &Need) -> String {
     Need::Message { title, text, .. } => format!("writes to {title}: {}", short(text)),
     Need::App { name, file, .. } => format!("uses {} ({})", short(name), short(file)),
     Need::MouseAndKeyboard { .. } => "uses the mouse and the keyboard".into(),
+    Need::DeleteWorktree(look) => format!("deletes the worktree {}", look.worktree.branch),
   }
 }
 

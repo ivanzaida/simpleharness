@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lurq_browser::agent::{AgentOptions, Desk, Tool};
+use lurq_browser::agent::{AgentOptions, Answer, Desk, Tool, Why};
 use lurq_browser::{Settle, Watch, WebPage};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ use self::own::{CONTROL_OR_META, Eye, TOOLS, listens};
 use super::engine::Arrivals;
 use crate::known::lock;
 use crate::web::agent::hands::Hands;
+use crate::web::agent::trace::site_of;
 use crate::web::agent::words;
 use crate::web::{Act, Aim, NotDone, Read, Reading, Spot, What};
 
@@ -46,8 +47,17 @@ struct Inner {
   runtime: Handle,
   /// No element ever gets the number of another, also not in the next document.
   next: AtomicU64,
-  names: Mutex<HashMap<u64, (String, String)>>,
+  names: Mutex<HashMap<u64, Named>>,
   watch: Mutex<Option<Watch>>,
+  falls: AtomicU64,
+}
+
+#[derive(Clone)]
+struct Named {
+  kind: String,
+  name: String,
+  /// The page can have been at one where no agent may be, and the script says the name at no other.
+  site: String,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +118,7 @@ impl Inside {
       next: AtomicU64::new(1),
       names: Mutex::default(),
       watch: Mutex::default(),
+      falls: AtomicU64::new(0),
     }));
     listens(page, hands);
     own.watches_from_the_start();
@@ -118,19 +129,28 @@ impl Inside {
   /// after [`NotDone::ByPerson`] nothing of it was done, so after all else it is not tried again.
   async fn by_the_desk(&self, tool: Tool, args: Value) -> Result<Value, NotDone> {
     let (desk, name) = (self.0.desk.clone(), format!("page_{}", tool.name()));
-    let done = self.0.runtime.spawn(async move { desk.call(&name, args).await });
+    let falls = || self.0.falls.load(Ordering::Relaxed);
+    let before = falls();
+    let done = self.0.runtime.spawn(async move { desk.run(&name, args).await });
     match done.await {
-      Ok(Ok(lurq_browser::agent::Answer::Json(mut said))) => Ok(said["value"].take()),
+      Ok(Ok(Answer::Json(mut said))) => Ok(said["value"].take()),
       Ok(Ok(_)) => Ok(Value::Null),
-      Ok(Err(why)) if why.starts_with("a person is working") || why.contains("did not allow") => Err(NotDone::ByPerson),
-      Ok(Err(why)) if why.contains("does not answer") => Err(NotDone::Never(words::NO_ANSWER.into())),
+      Ok(Err(failure)) if matches!(failure.why, Why::ByPerson | Why::NotAllowed) => Err(NotDone::ByPerson),
+      // Nor does one that crashed answer, but no script of it is to blame.
+      Ok(Err(failure)) if failure.why == Why::NoAnswer && falls() == before => {
+        Err(NotDone::Never(words::NO_ANSWER.into()))
+      }
       _ => Err(NotDone::Never(words::BROKE_OFF.into())),
     }
   }
 
+  pub fn has_fallen(&self) {
+    self.0.falls.fetch_add(1, Ordering::Relaxed);
+  }
+
   fn script(&self, call: &str) -> String {
     let next = self.0.next.load(Ordering::Relaxed);
-    let typed = json!(self.0.hands.secrets.by_telling_beginning());
+    let typed = json!(self.0.hands.secrets.sought());
     format!(
       "((globalThis.harness ??= {INSIDE}({BESIDE})).begin({next}, {typed}),\
        Promise.resolve(globalThis.harness.{call}).then((said) => ({{said, now: globalThis.harness.now()}})))"
@@ -151,12 +171,24 @@ impl Inside {
       title: String,
       address: String,
     }
-    let (now, said) = (ran["now"].take(), ran["said"].take());
+    let (now, mut said) = (ran["now"].take(), ran["said"].take());
     let Ok(now) = Now::deserialize(now) else {
       return Err(between_two_documents());
     };
     if let Some(next) = said["next"].as_u64() {
       self.0.next.fetch_max(next, Ordering::Relaxed);
+    }
+    if let Some(Ok(new)) = said.get_mut("names").map(|names| Vec::deserialize(names.take())) {
+      let mut names = lock(&self.0.names);
+      if names.len() > MOST_NAMES {
+        names.clear();
+      }
+      let site = site_of(&now.address).unwrap_or_default();
+      let named = |(number, kind, name): (u64, String, String)| {
+        let site = site.clone();
+        (number, Named { kind, name, site })
+      };
+      names.extend(new.into_iter().map(named));
     }
     if let Some(Ok(fault)) = said.get("fault").map(Fault::deserialize) {
       return Err(fault.into());
@@ -172,7 +204,7 @@ impl Inside {
     match on {
       On::Number(number) => {
         let was = lock(&self.0.names).get(number).cloned();
-        let was = was.map(|(kind, name)| json!({"kind": kind, "name": name}));
+        let was = was.map(|Named { kind, name, site }| json!({"kind": kind, "name": name, "site": site}));
         format!("{number}, {}", was.unwrap_or_default())
       }
       On::Text(words) => format!("{}, null", json!(format!("text={words}"))),
@@ -182,8 +214,9 @@ impl Inside {
   pub async fn finds(self, aim: Aim) -> Result<Spot, NotDone> {
     let (call, is_field) = match &aim {
       Aim::Press(on) => (format!("ready({}, true)", self.meant(on)), false),
-      Aim::Field(on) => (format!("field({}, null)", self.meant_alone(on)), true),
-      Aim::Focus(on) | Aim::List(on) => (format!("ready({}, false)", self.meant(on)), false),
+      Aim::Field(on) => (format!("field({})", self.meant(on)), true),
+      Aim::Focus(on) => (format!("ready({}, false)", self.meant(on)), false),
+      Aim::List(on) => (format!("list({})", self.meant(on)), false),
       Aim::Middle => ("middle()".into(), false),
     };
     let found = self.run(&call).await?.what;
@@ -212,7 +245,7 @@ impl Inside {
         }
         if let Some(number) = on {
           self
-            .run_unless_the_person_is_there(&format!("focus({number}, null)"))
+            .run_unless_the_person_is_there(&format!("focus({})", self.meant(&On::Number(number))))
             .await?;
         }
         self.key(&keys).await
@@ -222,6 +255,7 @@ impl Inside {
         self.run_unless_the_person_is_there(&choose).await.map(drop)
       }
       Act::Scroll { spot, right, down } => self.scrolls(spot, (right, down)).await,
+      Act::Leave(_) => Err(NotDone::Never(words::NOT_KNOWN.into())),
     }
   }
 
@@ -265,7 +299,7 @@ impl Inside {
   }
 
   async fn writes(&self, number: u64, text: &str) -> Result<(), NotDone> {
-    let field = self.run(&format!("field({number}, null)")).await?;
+    let field = self.run(&format!("field({})", self.meant(&On::Number(number)))).await?;
     let written = json!(text);
     match field.what["way"].as_str() {
       Some("date" | "slider") => {
@@ -322,14 +356,7 @@ impl Inside {
 
   async fn looks(&self, of: Option<On>) -> Result<(Said, String), NotDone> {
     let of = of.map_or("null, null".into(), |on| self.meant(&on));
-    let mut looked = self.run(&format!("look({of})")).await?;
-    let mut names = lock(&self.0.names);
-    if names.len() > MOST_NAMES {
-      names.clear();
-    }
-    let new = Vec::<(u64, String, String)>::deserialize(looked.what["names"].take()).unwrap_or_default();
-    names.extend(new.into_iter().map(|(number, kind, name)| (number, (kind, name))));
-    drop(names);
+    let looked = self.run(&format!("look({of})")).await?;
     let text = looked.what["text"].as_str().unwrap_or_default().to_owned();
     Ok((looked, text))
   }
@@ -344,6 +371,8 @@ impl Inside {
   }
 
   async fn picture(&self, shot: Shot) -> Result<Read, NotDone> {
+    // A page that nobody sees draws nothing, and a picture of it would never come.
+    let _awake = self.0.page.stay_awake();
     let is_whole = shot != Shot::InSight;
     let part = match &shot {
       Shot::InSight => None,
@@ -352,7 +381,14 @@ impl Inside {
     };
     let before = self.may_be_shown(is_whole).await?;
     let ratio = self.run("ratio()").await?.what.as_f64().filter(|ratio| *ratio > 0.0);
-    let (picture, is_cut) = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await?;
+    let taken = self.takes(part.as_ref(), ratio.unwrap_or(1.0)).await;
+    let (picture, is_cut) = match taken {
+      Err(why) if why == NotDone::Never(words::NO_ANSWER.into()) => {
+        self.run("now()").await?;
+        return Err(NotDone::Never(words::NOT_DRAWN.into()));
+      }
+      taken => taken?,
+    };
     // The page can have shown it since, or be another one by now.
     let after = self.may_be_shown(is_whole).await?;
     if after.address != before.address {
@@ -380,13 +416,6 @@ impl Inside {
     let settled = watch.settled(Settle::default()).await;
     settled.map(drop).map_err(|_| NotDone::Never(words::BROKE.into()))
   }
-
-  fn meant_alone(&self, on: &On) -> String {
-    match on {
-      On::Number(number) => number.to_string(),
-      On::Text(words) => json!(format!("text={words}")).to_string(),
-    }
-  }
 }
 
 struct Said {
@@ -411,14 +440,13 @@ fn is_told(hands: &Hands, said: &str) {
   #[serde(rename_all = "snake_case")]
   enum Heard {
     Holds { field: String, value: String },
-    Touched { surely: bool },
+    Composes,
   }
   match serde_json::from_str(said) {
     Ok(Heard::Holds { field, value }) => hands.secrets.holds(&field, &value),
-    // What comes by an input method and what is dragged the window hands over without a word. No agent writes in the first way.
-    Ok(Heard::Touched { surely: true }) => hands.is_pressed_or_written_in(),
-    Ok(Heard::Touched { surely: false }) if !hands.is_acting() => hands.is_touched(),
-    _ => {}
+    // Of what comes by an input method the window hears no key, and no agent writes in this way.
+    Ok(Heard::Composes) => hands.is_pressed_or_written_in(),
+    Err(_) => {}
   }
 }
 

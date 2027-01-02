@@ -45,6 +45,7 @@ fn put_entries(runner: &Runner, chat: ChatId) {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     };
     let entry = serde_json::to_string(&entry).unwrap();
     let mut insert = change

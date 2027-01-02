@@ -8,6 +8,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, ScrollPhase};
 use lurq::app::runtime::ClipboardWriter;
 use lurq::app::{App, Tree};
+use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::approval::{FileChange, Part};
@@ -17,6 +18,7 @@ use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::output::{Output, Printed, in_place_of_output};
 use simpleharness_ui::screen::{Backstage, now, zone};
@@ -880,6 +882,80 @@ fn code_output_stays_at_its_end_when_its_beginning_is_dropped() {
   screen.settle();
   assert_eq!(read(&screen), before, "somebody reads there");
   assert!(!screen.shows("seventh"));
+}
+
+#[derive(Clone)]
+struct ShownAgain {
+  kept: Kept,
+  is_there: Signal<bool>,
+  output: Output,
+}
+
+impl PartialEq for ShownAgain {
+  fn eq(&self, other: &Self) -> bool {
+    self.output == other.output
+  }
+}
+
+struct Again;
+
+impl Component for Again {
+  type Props = ShownAgain;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let kept = ctx.props::<ShownAgain>().kept.clone();
+    ctx.provide(kept);
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let ShownAgain { is_there, output, .. } = ctx.props::<ShownAgain>().clone();
+    match is_there.get() {
+      true => output.into(),
+      false => Element::from(Column::new()),
+    }
+  }
+}
+
+#[test]
+fn code_output_stands_where_it_was_although_a_page_was_cut() {
+  let part = |from: usize| -> String { (from..from + 400).map(|at| format!("line {at}\n")).collect() };
+  let printed = Signal::new(Printed {
+    pieces: vec![numbered(31).into(), part(32).into(), part(432).into()],
+    is_there: true,
+    ..Printed::default()
+  });
+  let again = ShownAgain {
+    kept: Kept::default(),
+    is_there: Signal::new(true),
+    output: Output {
+      id: "output".into(),
+      label: "Output".into(),
+      heading: None,
+      printed: printed.clone(),
+      stands: Stands::InPane,
+    },
+  };
+  let is_there = again.is_there.clone();
+  let mut screen = Screen::of((720, 640), move |ctx| ctx.mount::<Again>(again.clone()));
+  screen.settle();
+  goes_on(&printed, &part(832));
+  screen.settle();
+  screen.scroll("output", -8000.0);
+  screen.settle();
+  screen.hold_still();
+  let stands = |screen: &Screen| {
+    let glyphs = &screen.drawn().glyphs;
+    (screen.text("output"), glyphs.first().map(|glyph| glyph.y))
+  };
+  let before = stands(&screen);
+  assert!(!screen.shows("line 1231"));
+  is_there.set(false);
+  screen.settle();
+  assert!(!screen.is_there("output"));
+  is_there.set(true);
+  screen.settle();
+  assert_eq!(stands(&screen), before);
 }
 
 #[test]

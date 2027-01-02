@@ -13,13 +13,14 @@ pub struct BuiltIn {
 }
 
 /// The settings show them in this order. Not all of them are [on](on).
-pub const BUILT_IN: [BuiltIn; 31] = [
+pub const BUILT_IN: [BuiltIn; 35] = [
   tool("read_file", None),
   tool("list_files", None),
   tool("search", None),
   tool("task_output", None),
   tool("list_tasks", None),
   tool("stop_task", None),
+  tool("terminal_output", None),
   tool("ask_user", None),
   tool("present_plan", None),
   tool("update_plan", None),
@@ -30,12 +31,15 @@ pub const BUILT_IN: [BuiltIn; 31] = [
   tool("list_chats", None),
   tool("start_chat", None),
   tool("hold_file", None),
+  tool("worktree_add", None),
+  tool("worktree_delete", None),
   tool("find_tools", None),
   tool("write_file", Some(Mode::Read)),
   tool("edit_file", Some(Mode::Read)),
   tool("apply_patch", Some(Mode::Read)),
   tool("run_command", Some(Mode::Write)),
   tool("send_to_task", Some(Mode::Write)),
+  tool("send_to_terminal", Some(Mode::Write)),
   tool("web_search", Some(Mode::Write)),
   tool("web_fetch", Some(Mode::Write)),
   tool("browser", Some(Mode::Write)),

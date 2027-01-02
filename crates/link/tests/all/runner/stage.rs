@@ -113,6 +113,21 @@ impl Stage {
   }
 }
 
+#[allow(dead_code, reason = "only the tests of the core need it")]
+impl Stage {
+  pub fn port(&self) -> u16 {
+    self.port
+  }
+
+  pub fn works(&self, number: u32) -> bool {
+    let program = self.program(number);
+    program.line.set_nonblocking(true).unwrap();
+    let said = program.line.peek(&mut [0]);
+    program.line.set_nonblocking(false).unwrap();
+    said.is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+  }
+}
+
 impl Drop for Stage {
   fn drop(&mut self) {
     self.over.store(true, Ordering::SeqCst);

@@ -21,6 +21,7 @@ use crate::support::project::{refused, succeeds};
 
 mod begun;
 mod held;
+mod without_secrets;
 
 /// Each chat has an account of its own, so that a scene is played in the chat that it is for.
 struct Two {
@@ -253,6 +254,7 @@ fn between_chats_a_message_asks_the_person_and_its_answer_comes_by_itself() {
     let from = Party::Chat {
       chat: winter,
       title: "Winter".into(),
+      agent: "Scripted".into(),
     };
     assert_eq!((&question.from, question.is_task), (&from, false));
     let [answer] = &mail(&two.told(0))[..] else { panic!() };
@@ -828,8 +830,10 @@ fn between_chats_an_unread_message_goes_back_from_one_that_is_archived_or_delete
           away: true,
         },
       };
+      assert_eq!(two.screen.not_read.len(), 1);
       two.screen.done(goes).await;
       two.ended(0, 2).await;
+      two.screen.until(|screen| screen.not_read.is_empty()).await;
       let [back] = &mail(&two.told(0))[..] else { panic!() };
       let key = if deletes { "mail.deleted" } else { "mail.put_away" };
       assert_eq!(back.unread.as_ref().unwrap().key, key);
@@ -911,6 +915,7 @@ fn between_chats_a_message_is_told_once_after_a_restart_and_is_never_in_two() {
     two.play(0, scene(writes));
     two.say(0, "Write.").await;
     two.ended(0, 1).await;
+    two.screen.until(|screen| screen.not_read.len() == 2).await;
     kept = (two.chats, two.accounts.clone());
   });
   let ([winter, ferries], accounts) = kept;
@@ -951,10 +956,17 @@ fn between_chats_a_message_is_told_once_after_a_restart_and_is_never_in_two() {
     assert_eq!(texts(&screen, winter), ["The first."]);
     assert_eq!(texts(&screen, ferries), ["The second."]);
     assert_eq!(screen.open[&ferries].untold[0].held, Some(Held::UntilAWord));
+    let [left] = &screen.not_read[..] else {
+      panic!("{:?}", screen.not_read)
+    };
+    let mail = screen.open[&ferries].untold[0].of.mail().unwrap();
+    assert_eq!((left.from, left.to), (winter, ferries));
+    assert_eq!((&left.written_by, left.at), (&mail.written_by, mail.at));
     cast.plays(&accounts[1], says("other", "I see."));
     screen.say(ferries, &accounts[1], "Go on.").await;
     screen.until_ended(ferries, 2).await;
     assert_eq!(cast.last().prompt.matches("The second.").count(), 1);
+    screen.until(|screen| screen.not_read.is_empty()).await;
     assert!(screen.open[&ferries].untold.is_empty());
   });
 }

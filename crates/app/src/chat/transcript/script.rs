@@ -18,10 +18,13 @@ use super::{ALL, OnPress};
 use crate::chat::asking::script_name;
 use crate::chat::picture::small;
 use crate::chat::step::{StepLine, StepLineProps};
-use crate::known::{Fold, OpenChat};
+use crate::desk::Desk;
+use crate::known::connection::last_seen;
+use crate::known::{Fold, Known, OpenChat};
 use crate::story::{Key, Says, Showed};
 
 pub struct ScriptLine {
+  known: Known,
   fold: Signal<Fold>,
   toggle: Arc<dyn Fn() + Send + Sync>,
 }
@@ -34,6 +37,7 @@ impl Component for ScriptLine {
     let fold = props.chat.fold(props.line.key);
     let toggle = fold.clone();
     Self {
+      known: Desk::of(ctx).known.clone(),
       fold,
       toggle: Arc::new(move || {
         toggle.update(|fold| {
@@ -61,10 +65,17 @@ impl Component for ScriptLine {
     let failed = State::Failed { after };
     let (state, verb, result) = match run.end.as_ref().map(|(_, end)| end) {
       None => match run.began {
-        Some(since) => (State::Running { since }, "scripts.running", None),
+        Some(since) => match last_seen(&self.known) {
+          Some(at) => (State::LastSeen { since, at }, "scripts.running", None),
+          None => (State::Running { since }, "scripts.running", None),
+        },
         None => (done, "scripts.run", None),
       },
       Some(ScriptEnded::Done) => (done, "scripts.ran", None),
+      Some(ScriptEnded::Stopped) if run.began.is_none() => {
+        (State::Stopped { after }, "scripts.run", Some("scripts.not_started"))
+      }
+      Some(ScriptEnded::Interrupted) if run.began.is_none() => (failed, "scripts.run", Some("scripts.interrupted")),
       Some(ScriptEnded::Stopped) => (State::Stopped { after }, "scripts.ran", Some("scripts.stopped")),
       Some(ScriptEnded::Interrupted) => (failed, "scripts.ran", Some("scripts.interrupted")),
       Some(ScriptEnded::Denied) => (done, "scripts.run", Some("scripts.denied")),
@@ -73,11 +84,6 @@ impl Component for ScriptLine {
         FaultKind::Denied => (failed, "scripts.ran", Some("scripts.denied")),
         _ => (failed, "scripts.ran", Some("scripts.failed")),
       },
-    };
-    let reason = match run.end.as_ref().map(|(_, end)| end) {
-      Some(ScriptEnded::Unusable(why)) => Some(words.told(why)),
-      Some(ScriptEnded::Failed(fault)) => (!fault.words.trim().is_empty()).then(|| fault.words.as_str().into()),
-      _ => None,
     };
     let is_open = self.fold.get() == Fold::Open;
     let mut row = step(id.as_str(), state, &words.t(verb))
@@ -107,12 +113,7 @@ impl Component for ScriptLine {
       }
       row = row.below(below);
     }
-    Column::new()
-      .width(ALL)
-      .overflow_visible()
-      .spacing(Space::Sm)
-      .child(Element::from(row))
-      .with_children(reason.map(|reason: Arc<str>| Element::from(body(&reason)).id(format!("{id}-reason"))))
+    Column::new().width(ALL).overflow_visible().child(Element::from(row))
   }
 }
 
@@ -197,6 +198,7 @@ impl Component for FromScript {
         on_press,
       }
       .into(),
+      Showed::Reason(why) => Element::from(body(&words.told(&why))).id(format!("script-{}-reason", script.run)),
       Showed::Pictures(pictures) => small(&chat, &id, &pictures, Whose::Tool),
     };
     Column::new()

@@ -19,13 +19,14 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonSize};
+use simpleharness_link::approval::Typed;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::scrolled::WheelWithin;
 use crate::controls::{dimmed_if, focus, plain, split_button, tip};
-use crate::explained::Explained;
+use crate::explained::{Explained, Holder, KeptClear};
 use crate::i18n::Words;
 use crate::keys::{CTRL_ENTER, Keys, Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
@@ -35,6 +36,7 @@ use crate::sight::Sight;
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
+use crate::worktree::LostFiles;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: f32 = 14.0;
@@ -76,12 +78,20 @@ pub enum About {
   /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
   Code(String),
   Typed(String),
+  /// As `Typed`, where each key that writes no letter stands at its place.
+  Pressed(Vec<Typed>),
   ToolWith {
     tool: String,
     sent: Vec<Listed>,
   },
   Link(String),
   Words(String),
+  Worktree {
+    branch: String,
+    unseen: Option<String>,
+    lost: Vec<LostFiles>,
+    stays: Option<String>,
+  },
   Program {
     name: String,
     by: Option<String>,
@@ -97,6 +107,7 @@ pub enum About {
   },
   MessageTo {
     to: String,
+    leads: bool,
     words: String,
     warns: Option<String>,
   },
@@ -297,6 +308,7 @@ struct Asking {
   guard: Guard,
   _key: Listening,
   focus: FocusHandle,
+  frame: ElementRef,
   menu: Handle,
   has_focus: Arc<AtomicBool>,
   comes_back: Arc<AtomicBool>,
@@ -327,6 +339,8 @@ impl Component for Asking {
         true
       })
     };
+    let high = ctx.signal(window.info().logical_height());
+    let frame = KeptClear::provide(ctx, window);
     let (menu, comes_back) = (Handle::new(ctx), Arc::new(AtomicBool::new(false)));
     ctx.on_effect({
       let (arrow, comes_back) = (menu.button.focus_signal(), comes_back.clone());
@@ -340,10 +354,11 @@ impl Component for Asking {
       guard,
       _key: key,
       focus: ctx.focus_handle(),
+      frame,
       menu,
       has_focus: Arc::default(),
       comes_back,
-      high: ctx.signal(window.info().logical_height()),
+      high,
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
       unfolded: ctx.signal(Unfolded::default()),
@@ -428,6 +443,7 @@ impl Component for Asking {
     let [comes, goes] = [(); 2].map(|()| self.has_focus.clone());
     Column::new()
       .id(&*approval.id)
+      .ref_element(self.frame.clone())
       .on_focus(move || comes.store(true, Ordering::Relaxed))
       .on_blur(move || goes.store(false, Ordering::Relaxed))
       .width(ALL)
@@ -453,6 +469,18 @@ impl Component for Asking {
       on_lost_focus(number);
     }
   }
+}
+
+pub(crate) fn holder(id: &str, name: &str) -> Row {
+  Row::new()
+    .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
+    .align_items(Alignment::Start)
+    .id(id)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus()))
+    .tab_index(0)
+    .describe("a11y_role", "group")
+    .describe("a11y_name", name)
 }
 
 impl Asking {
@@ -621,12 +649,20 @@ impl Asking {
         let text = Pieces::from_the_left(words).typed(text);
         (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
       }
+      About::Pressed(typed) => {
+        let typed = Pieces::from_the_left(words).pressed(typed);
+        (spelled(&look, &typed, Type::Code, Shade::Text).into(), Type::Code)
+      }
       About::ToolWith { tool, sent } => {
         let letter = texts
           .ctx
           .app_ref()
           .measure_text("0", &look.typography_style(Type::Code));
         (list(&look, words, letter.width, tool, sent).into(), Type::Code)
+      }
+      About::Worktree { branch, .. } => {
+        let branch = Pieces::from_the_left(words).of(branch);
+        (spelled(&look, &branch, Type::Code, Shade::Text).into(), Type::Code)
       }
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
@@ -660,6 +696,10 @@ impl Asking {
           .align_items(Alignment::Start)
           .child(verb)
           .child(message(words, texts, text, end.as_deref()));
+      }
+      About::MessageTo { to, leads: false, .. } => {
+        let name = says(&look, words, to, Shade::Text).flex_shrink(1.0);
+        (name.into(), Type::Label)
       }
       About::Link(name) | About::MessageTo { to: name, .. } => {
         let (guard, own) = (self.guard.clone(), texts.ctx.element_ref());
@@ -718,19 +758,34 @@ impl Asking {
           .child(Row::new().width(ALL).child(text))
           .with_children(warns.map(|warns| Row::new().width(ALL).child(warns)))
       }
+      About::Worktree {
+        unseen, lost, stays, ..
+      } => {
+        let mut says = |text: &Option<String>, shade| {
+          let text = text.as_deref()?;
+          Some(texts.in_front(Type::Label, says(&look, words, text, shade)))
+        };
+        let (unseen, stays) = (says(unseen, Shade::Attention), says(stays, Shade::Soft));
+        let lost: Vec<_> = lost
+          .iter()
+          .map(|lost| texts.unpadded(Type::Label, lost.clone()).width(ALL))
+          .collect();
+        let below = unseen.into_iter().chain(lost).chain(stays);
+        let below = below.map(|below| Row::new().width(ALL).child(below).into());
+        // What was unfolded in the question before is folded in this one.
+        let below = Column::new()
+          .key(generation.to_string())
+          .width(ALL)
+          .with_children(below.collect::<Vec<Element>>());
+        about.child(below)
+      }
       _ => about,
     };
     let about = match &want.explained {
       Some(explained) => {
         let id = approval.part(&format!("command-{at}"));
-        let about = about
-          .id(&*id)
-          .rounded(Radius::Sm)
-          .focus_visible(|style| style.outline(focus()))
-          .tab_index(0)
-          .describe("a11y_role", "group")
-          .describe("a11y_name", &*written_out(&explained.command));
-        explained.mount(texts.ctx, &id, true, about)
+        let name = written_out(&explained.command).into();
+        explained.mount(texts.ctx, &id, Holder::Asked { name }, about)
       }
       None => about.into(),
     };
@@ -1163,6 +1218,24 @@ impl<'w> Pieces<'w> {
     }
     self.line(last);
     self.gap(self.words.t("keys.enter"));
+    self.all
+  }
+
+  /// What comes after an Enter begins a line.
+  fn pressed(mut self, all: &[Typed]) -> Vec<Piece> {
+    let mut all = all.iter().peekable();
+    while let Some(typed) = all.next() {
+      match typed {
+        Typed::Text(text) => self.lines(text),
+        Typed::Key(name) => {
+          self.gap(written_out(name).into());
+          if name == "Enter" && all.peek().is_some() {
+            self.text.push('\n');
+          }
+        }
+      }
+    }
+    self.end();
     self.all
   }
 

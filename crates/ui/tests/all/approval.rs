@@ -1,10 +1,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
+use simpleharness_link::approval::Typed;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press, Want, When};
 use simpleharness_ui::clock::Clock;
@@ -102,6 +104,10 @@ impl Shown {
 }
 
 fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
+  row_below(0.0, size, wants)
+}
+
+fn row_below(above: f32, size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
   let (pressed, lost) = (Pressed::default(), Arc::<Mutex<Vec<u64>>>::default());
   let on_press = {
     let pressed = pressed.clone();
@@ -131,6 +137,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
   let (shown, shows) = (asks.clone(), is_there.clone());
   let screen = Screen::of(size, move |_| {
     Column::new()
+      .padding_top(above)
       .with_children(shows.get().then(|| shown.get()))
       .child(quiet("Other").id("other").on_click(|_| {}))
       .into()
@@ -517,11 +524,15 @@ fn approval_scrolls_with_the_keys() {
 }
 
 fn explained(command: &str) -> Want {
+  explained_as(command, "Runs the tests")
+}
+
+fn explained_as(command: &str, says: &str) -> Want {
   Want {
     explained: Some(Explained {
       command: command.to_owned(),
       agent: "Codex".to_owned(),
-      says: "Runs the tests".to_owned(),
+      says: says.to_owned(),
     }),
     ..code("Run", command)
   }
@@ -567,6 +578,175 @@ fn approval_says_what_the_agent_says_of_its_command() {
       shown.takes(|screen| screen.key("Tab"), &[]);
     }
     assert_eq!(shown.screen.focus().as_deref(), Some("asks-deny"), "{name}");
+  }
+}
+
+const COMMAND: &str = "asks-command-0";
+const CARD: &str = "card-asks-command-0";
+
+fn waits_long(shown: &mut Shown) {
+  for _ in 0..4 {
+    shown.screen.wait(HALF_A_SECOND);
+  }
+}
+
+#[test]
+fn approval_shows_no_card_for_what_moves_under_a_pointer_that_rests() {
+  for command in [numbered(30), numbered(5), "cargo test".to_owned()] {
+    let mut shown = row((720, 480), [explained(&command)]);
+    shown.is_there.set(false);
+    shown.screen.settle();
+    shown.screen.hover_at(120.0, 22.0);
+    shown.is_there.set(true);
+    shown.screen.settle();
+    waits_long(&mut shown);
+    let place = shown.screen.bounds(COMMAND);
+    assert!(place.x < 120.0 && place.y < 22.0, "{place:?}");
+    assert!(!shown.screen.is_there(CARD), "{command}");
+    shown.screen.hover_at(121.0, 22.0);
+    waits_long(&mut shown);
+    assert!(shown.screen.is_there(CARD), "{command}");
+  }
+}
+
+#[test]
+fn approval_shows_no_card_after_more_lines_until_the_pointer_moves() {
+  let mut shown = row_below(400.0, (720, 900), [explained(&numbered(30))]);
+  shown.screen.hover("asks-more-0");
+  waits_long(&mut shown);
+  assert!(shown.screen.is_there(CARD), "as before the press");
+  let more = shown.screen.bounds("asks-more-0");
+  let (x, y) = (more.x + 40.0, more.y + more.height / 2.0);
+  shown.screen.click_at(x, y, MouseButton::Left, 1);
+  waits_long(&mut shown);
+  assert_eq!(shown.screen.label("asks-more-0"), "Show less");
+  assert!(!shown.screen.is_there(CARD));
+  shown.screen.hover_at(x + 1.0, y);
+  assert!(!shown.screen.is_there(CARD), "a hand is not still as it presses");
+  waits_long(&mut shown);
+  assert!(shown.screen.is_there(CARD));
+}
+
+#[test]
+fn approval_keeps_the_card_while_the_pointer_goes_into_it_and_back() {
+  let mut shown = row((720, 480), [explained(&numbered(30))]);
+  shown.screen.hover(COMMAND);
+  waits_long(&mut shown);
+  let command = shown.screen.bounds(COMMAND);
+  let card = shown.screen.bounds(CARD);
+  for (x, y) in [
+    (card.x + 40.0, card.y + 20.0),
+    (command.x + 40.0, command.y + command.height - 5.0),
+  ] {
+    shown.screen.hover_at(x, y);
+    assert!(shown.screen.is_there(CARD));
+    waits_long(&mut shown);
+    assert!(shown.screen.is_there(CARD));
+  }
+}
+
+#[test]
+fn approval_lets_the_pointer_read_the_card_of_a_command_that_is_scrolled() {
+  const WHOLE: &str = "whole-asks-command-0";
+  for (above, free) in [(0.0, 690.0), (400.0, 10.0)] {
+    for down in [0.0, 60.0, 100_000.0] {
+      let case = format!("{above} below the top, scrolled {down}");
+      let mut shown = row_below(above, (720, 700), [explained(&numbered(300))]);
+      shown.screen.click("asks-more-0");
+      shown.screen.settle();
+      shown.screen.scroll("asks-body", down);
+      shown.screen.settle();
+      let body = shown.screen.bounds("asks-body");
+      for x in [90.0, 91.0] {
+        shown.screen.hover_at(body.x + x, body.y + body.height / 2.0);
+      }
+      waits_long(&mut shown);
+      let (x, y) = shown.screen.bounds(WHOLE).center();
+      shown.screen.hover_at(x, y);
+      waits_long(&mut shown);
+      assert!(shown.screen.is_there(CARD), "{case}");
+      let top = shown.screen.bounds("whole-asks-command-0-says").y;
+      shown.screen.turn_wheel(WHOLE, 100.0);
+      waits_long(&mut shown);
+      let now = shown.screen.bounds("whole-asks-command-0-says").y;
+      assert!(now < top - 50.0, "{case}: {top} to {now}");
+      shown.screen.hover_at(710.0, free);
+      waits_long(&mut shown);
+      assert!(!shown.screen.is_there(CARD), "{case}");
+      shown.screen.hover_at(body.x + 90.0, body.y + body.height / 2.0);
+      waits_long(&mut shown);
+      assert!(shown.screen.is_there(CARD), "{case}");
+      shown.screen.key("Escape");
+      waits_long(&mut shown);
+      assert!(!shown.screen.is_there(CARD), "{case}");
+    }
+  }
+}
+
+#[test]
+fn approval_is_never_covered_by_the_card_of_its_command() {
+  is_never_covered((1100, 800));
+}
+
+#[test]
+fn approval_is_never_covered_in_a_narrow_window() {
+  is_never_covered((420, 640));
+}
+
+#[test]
+fn approval_is_never_covered_in_a_low_window() {
+  is_never_covered((720, 480));
+}
+
+fn is_never_covered(size: (u32, u32)) {
+  let says = "Runs the tests of the import again and again ".repeat(4);
+  for (named, command) in [
+    ("one line", "cargo test".to_owned()),
+    ("small", numbered(12)),
+    ("one long line", "cargo test --workspace ".repeat(25)),
+    ("long", numbered(300)),
+  ] {
+    for share in [0.0, 0.3, 0.6] {
+      for (is_open, scrolled) in [(false, 0.0), (true, 0.0), (true, 60.0), (true, 100_000.0)] {
+        let case = format!("{named} in {size:?}, {share} down, open: {is_open}, scrolled: {scrolled}");
+        let mut shown = row_below(size.1 as f32 * share, size, [explained_as(&command, &says)]);
+        if is_open {
+          if !shown.screen.is_there("asks-more-0") {
+            continue;
+          }
+          shown.screen.click("asks-more-0");
+          shown.screen.settle();
+          shown.screen.scroll("asks-body", scrolled);
+          shown.screen.settle();
+        }
+        shown.is_seen();
+        let body = shown.screen.bounds("asks-body");
+        shown.screen.hover_at(body.x + 90.0, body.y + 14.0);
+        shown.screen.hover_at(body.x + 91.0, body.y + 14.0);
+        waits_long(&mut shown);
+        assert!(shown.screen.is_there(CARD), "{case}");
+        let (asks, card) = (shown.screen.bounds("asks"), shown.screen.bounds(CARD));
+        let away = (card.y - asks.y - asks.height).max(asks.y - card.y - card.height);
+        assert!((8.0..80.0).contains(&away), "{case}: {card:?} {asks:?}");
+        assert!(
+          card.y >= 0.0 && card.y + card.height <= size.1 as f32 && card.x + card.width <= size.0 as f32,
+          "{case}: {card:?}"
+        );
+        assert!(card.height >= 16.0, "{case}: {card:?}");
+        if named == "long" {
+          let command = shown.screen.bounds("whole-asks-command-0");
+          assert!(command.height >= 18.0, "{case}: {command:?}");
+        }
+        if share == 0.3 {
+          shown.screen.picture(&format!(
+            "approval-card-{}-{}-{is_open}-{scrolled}",
+            named.replace(' ', "-"),
+            size.0
+          ));
+        }
+        shown.takes(|screen| screen.click("asks-deny"), &[(1, Press::Deny)]);
+      }
+    }
   }
 }
 
@@ -731,6 +911,26 @@ fn approval_shows_the_enter_at_the_end_of_what_is_typed() {
   assert_eq!(typed("y\n\n"), "y\n\u{fffc} Enter");
   let long = typed("y\n\n\n\n\n");
   assert!(long.ends_with("3 empty lines Enter"), "{long}");
+}
+
+#[test]
+fn approval_shows_each_key_at_its_place_and_tells_it_from_the_same_text() {
+  let pressed = |typed: &[Typed]| {
+    let shown = row((760, 900), [want("Type", About::Pressed(typed.to_vec()))]);
+    let says = shown.screen.text("asks-body");
+    says.strip_prefix("Type ").unwrap().to_owned()
+  };
+  let (text, key) = (
+    |text: &str| Typed::Text(text.into()),
+    |name: &str| Typed::Key(name.into()),
+  );
+  assert_eq!(pressed(&[text("dir"), key("Enter")]), "dir\u{fffc} Enter");
+  assert_eq!(pressed(&[key("Ctrl+C")]), "\u{fffc} Ctrl+C");
+  assert_eq!(pressed(&[text("Ctrl+C")]), "Ctrl+C");
+  assert_eq!(
+    pressed(&[text("a"), key("Enter"), text("b\u{202e}"), key("Tab"), key("Enter")]),
+    "a\u{fffc}\nb\\u{202E}\u{fffc}\u{fffc} Enter Tab Enter"
+  );
 }
 
 fn listed(name: &str, text: &str) -> Listed {
@@ -1511,6 +1711,7 @@ fn approval_of_a_message_to_another_chat_shows_it_whole_and_leads_there() {
       "Write to",
       About::MessageTo {
         to: "Winter timetable".to_owned(),
+        leads: true,
         words: "Is the feed done?\nTell me.".to_owned(),
         warns: warns.map(str::to_owned),
       },

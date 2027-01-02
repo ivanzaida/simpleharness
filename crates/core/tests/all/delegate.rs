@@ -1122,10 +1122,13 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
   ];
   for (error, said) in cases {
     let lost = matches!(error, AgentError::SessionLost { .. });
+    let is_at_limit = matches!(error, AgentError::AtLimit { .. });
     let mut chat = Chat::new([fails(error)]);
     let answer = chat.give(to_codex("Try.")).await;
     refused(answer.clone(), said);
     assert_eq!(answer.text.contains("To go on with it"), !lost, "{}", answer.text);
+    let none_is_free = answer.text.contains("None of its other accounts is free.");
+    assert_eq!(none_is_free, is_at_limit, "{}", answer.text);
     assert!(matches!(chat.end_of(1).await, Ended::Failed(_)));
   }
 

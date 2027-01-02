@@ -57,10 +57,10 @@ class Github(unittest.TestCase):
         self.assertEqual([program.filters for program in local], [["whole::"], ["--skip", "whole::"], ()])
         programs, output = self.run_suite("--ci", sources=sources)
         self.assertEqual(len(programs), 4)
-        self.assertEqual(programs[0].filters, ["--exact", dev.ALONE[dev.APP_TESTS]])
+        self.assertEqual(programs[0].filters, ["--exact", dev.FIRST_ON_GITHUB[dev.APP_TESTS]])
         for program, ordinary in zip(programs[1:], local):
             skipped = dev.NEED_CAPTURE[program.name]
-            separate = ["--skip", dev.ALONE[dev.APP_TESTS]] if ordinary.waits else []
+            separate = ["--skip", dev.FIRST_ON_GITHUB[dev.APP_TESTS]] if ordinary.waits else []
             self.assertEqual(program.filters, [*ordinary.filters, *separate, *(part for name in skipped for part in ("--skip", name))])
             for name in skipped:
                 self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
@@ -168,7 +168,7 @@ test result: FAILED. 1 passed; 2 failed"""
             "test claude_code::search::live_claude_code_search ... ignored, runs the installed Claude Code",
         ])
         self.assertEqual([program.filters for program in programs], [
-            ["--exact", dev.ALONE[dev.CORE_TESTS]], ["--skip", dev.ALONE[dev.CORE_TESTS]], (),
+            ["--exact", dev.FIRST_ON_GITHUB[dev.CORE_TESTS]], ["--skip", dev.FIRST_ON_GITHUB[dev.CORE_TESTS]], (),
         ])
         self.assertEqual([line for line in output if line.startswith("test: skipped")], [
             "test: skipped chat::live_deepseek: needs a key",
@@ -176,6 +176,116 @@ test result: FAILED. 1 passed; 2 failed"""
             "test: skipped server::wait: takes ten minutes",
             "test: skipped hands::act: takes the mouse",
         ])
+
+
+def is_there(file, path):
+    text, folder = file.read_text(encoding="utf-8"), file.parent
+    for at, name in enumerate(path):
+        if at == len(path) - 1 and re.search(rf"^ *(async )?fn {name}\(", text, re.M):
+            return True
+        module = re.search(rf"^((?: *#\[.*\]\n)*) *(?:pub(?:\(\w+\))? )?mod {name}( \{{|;)", text, re.M)
+        if not module:
+            return False
+        attributes, begins = module.groups()
+        if begins != ";":
+            text = text[module.end():]
+            continue
+        named = re.search(r'#\[(?:cfg_attr\(windows, )?path = "([^"]+)"', attributes)
+        file = file.parent / named[1] if named else folder / f"{name}.rs"
+        folder = file.with_suffix("")
+        file = file if file.exists() else folder / "mod.rs"
+        text = file.read_text(encoding="utf-8")
+    return True
+
+
+class Alone(unittest.TestCase):
+    NAMES = ["door::opens", "hands_act::live::live_types", "hands_act::presses", "room::hands_act_alike", "steered::waits"]
+
+    def counted(self, *filters):
+        built = {"executable": "all.exe", "manifest_path": "Cargo.toml"}
+        tests = dev.Tests("core", built, filters, {}, waits=True, apart=("hands_act::", "steered::waits"))
+
+        def lists(command, **_):
+            names = [name for name in self.NAMES if "live_" in name or "--ignored" not in command]
+            named = [each for each in command[2:] if re.match(r"[a-z_:]+$", each) and each != "never"]
+            return mock.Mock(stdout="".join(f"{name}: test\n" for name in names if not named or any(part in name for part in named)))
+
+        with mock.patch.object(dev.subprocess, "run", side_effect=lists):
+            tests.count()
+        return tests
+
+    def groups(self, tests):
+        return [group.filters for group in tests.those_alone()]
+
+    def test_group_is_left_out_of_the_others_and_runs_after_them(self):
+        skipped = ["--skip", "hands_act::", "--skip", "steered::waits"]
+        for filters, others, alone in [
+            ((), ["door::opens", "room::hands_act_alike"], ["hands_act::presses", "steered::waits"]),
+            (("steered", "door"), ["door::opens"], ["steered::waits"]),
+            (("hands_act::presses",), [], ["hands_act::presses"]),
+        ]:
+            with self.subTest(filters):
+                tests = self.counted(*filters)
+                self.assertEqual((tests.names, tests.left, tests.alone), (others, len(others), alone))
+                self.assertEqual(tests.filters, [*filters, *skipped])
+                self.assertEqual(self.groups(tests), [["--exact", *alone]])
+
+    def test_only_what_fails_beside_others_runs_one_at_a_time(self):
+        with mock.patch.dict(dev.ONE_AT_A_TIME, {"core": ("steered::waits",)}):
+            one_by_one = ["--exact", "--test-threads=1", "steered::waits"]
+            self.assertEqual(self.groups(self.counted()), [["--exact", "hands_act::presses"], one_by_one])
+            self.assertEqual(self.groups(self.counted("steered", "--test-threads=8")), [one_by_one])
+        for source, names in dev.ONE_AT_A_TIME.items():
+            for name in names:
+                self.assertTrue(any(part in name for part in dev.ALONE[source]), name)
+
+    def test_group_follows_the_options_of_libtest(self):
+        tests = self.counted("--exact", "hands_act::presses", "--nocapture", "--test-threads", "4")
+        self.assertEqual(tests.filters[-2:], ["--skip", "hands_act::presses"], "it is exact there too")
+        self.assertEqual(self.groups(tests), [["--exact", "--nocapture", "--test-threads", "4", "hands_act::presses"]])
+        ignored = self.counted("--ignored", "live_types")
+        self.assertEqual(self.groups(ignored), [["--exact", "--ignored", "hands_act::live::live_types"]])
+        for given, kept in [
+            (["--color", "never"], ["--color", "never"]),
+            (["--color=never", "-q"], ["--color=never", "-q"]),
+            (["-Z", "unstable-options", "--format", "json"], ["-Z", "unstable-options", "--format", "json"]),
+            (["--skip", "door", "--logfile", "a.txt", "--skip=room"], ["--logfile", "a.txt"]),
+        ]:
+            with self.subTest(given):
+                self.assertEqual(self.groups(self.counted("hands_act::", *given)), [["--exact", *kept, "hands_act::presses"]])
+
+    def test_call_without_a_test_of_a_group_waits_for_nobody(self):
+        for filters in [("door",), ("live_types",)]:
+            tests = self.counted(*filters)
+            self.assertEqual((tests.alone, tests.filters), ([], filters))
+            with mock.patch.object(dev, "turn") as turn:
+                self.assertEqual(dev.run_alone([tests]), ([], 0))
+            turn.assert_not_called()
+
+    def test_second_call_waits_for_the_group_of_the_first_and_says_so(self):
+        tests, ran = [self.counted("presses"), self.counted("steered")], []
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(dev, "git", return_value=folder),
+            mock.patch.object(dev, "run_tests", side_effect=ran.append),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            with dev.turn(["alone"]), dev.turn():
+                second = threading.Thread(target=dev.run_alone, args=[tests])
+                second.start()
+                self.assertTrue(dev.comes_true(output.getvalue))
+                self.assertEqual(ran, [])
+            second.join(10)
+        self.assertEqual([len(some) for some in ran], [1, 1])
+        self.assertEqual(output.getvalue().count("another call"), 1)
+
+    def test_every_name_in_a_group_is_there(self):
+        for source, parts in [*dev.ALONE.items(), *dev.ONE_AT_A_TIME.items(), *((source, [name]) for source, name in dev.FIRST_ON_GITHUB.items())]:
+            for part in parts:
+                with self.subTest(part):
+                    self.assertTrue(is_there(dev.ROOT / source, part.strip(":").split("::")))
+        self.assertFalse(is_there(dev.ROOT / dev.CORE_TESTS, ["rooms", "room_can_be_made_anew_after_a_program_was_killed"]))
+        self.assertFalse(is_there(dev.ROOT / dev.CORE_TESTS, ["room_can_be_made_anew_after_a_program_was_killed"]))
 
 
 class Answers(http.server.BaseHTTPRequestHandler):
@@ -243,11 +353,44 @@ class Ui(unittest.TestCase):
         self.assertEqual(self.window.begun, 1)
 
 
+class Practice(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.data = self.folder / "practice/data"
+        self.data.mkdir(parents=True)
+        for name, value in (("PRACTICE_DATA", self.data), ("APP_STATE", self.folder / "app.json")):
+            patched = mock.patch.object(dev, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_practice_data_are_found_where_they_were_moved(self):
+        self.assertEqual(dev.practice_data(), self.data)
+        moved = self.folder / "elsewhere"
+        (self.data / "data-folder.json").write_text(json.dumps({"folder": str(moved)}), encoding="utf-8")
+        self.assertEqual(dev.practice_data(), moved)
+
+    def test_practice_runner_is_known_wherever_its_data_are(self):
+        lines = {1: f'runner --home "{self.data}" "E:\\data"', 2: f"runner {self.data}", 3: f"runner {self.data}-of-a-test"}
+        with mock.patch.object(dev.system, "processes", return_value=lines):
+            self.assertEqual(dev.practice_runners(), [1, 2])
+
+    def test_window_that_opened_again_is_the_one_to_drive(self):
+        dev.APP_STATE.write_text(json.dumps({"pid": 1, "url": "old", "token": "t", "session": "s"}))
+        (self.folder / "2.json").write_text(json.dumps({"url": "new", "token": "u"}))
+        with mock.patch.object(dev.system, "OF_LURQ", self.folder):
+            for there, url in (([1, 2], "old"), ([], "old"), ([2], "new")):
+                with mock.patch.object(dev.system, "processes", return_value=dict.fromkeys(there, "")):
+                    dev.follow_the_window()
+                self.assertEqual(json.loads(dev.APP_STATE.read_text())["url"], url)
+
+
 class Open(unittest.TestCase):
     def test_open_puts_all_that_the_program_needs_beside_it(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
             (Path(folder) / "debug").mkdir()
-            programs = ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands")
+            programs = ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands", "simpleharness-remote")
             for program in programs:
                 (Path(folder) / f"debug/{program}{dev.system.EXE}").touch()
             with mock.patch.object(dev.subprocess, "Popen") as started, contextlib.redirect_stdout(io.StringIO()):
@@ -256,6 +399,24 @@ class Open(unittest.TestCase):
             symbol = program.with_name("simpleharness.png").read_bytes()
             self.assertTrue(all(program.with_name(f"{other}{dev.system.EXE}").exists() for other in programs))
         self.assertEqual(symbol, (dev.ROOT / "designs/icon/256.png").read_bytes())
+
+    def test_open_leaves_data_that_were_moved_into_an_earlier_copy(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
+            programs = [f"{program}{dev.system.EXE}" for program in ("simpleharness", "simpleharness-runner", "simpleharness-pdf", "simpleharness-hands", "simpleharness-remote")]
+            copies = Path(folder) / "open"
+            kept = [copies / place / "simpleharness.db" for place in ("simpleharness/data", "with/data", "with/simpleharness/data")]
+            for file in [*kept, *(Path(folder) / "debug" / program for program in programs)]:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("chats")
+            for copy in ("with", "without"):
+                (copies / copy).mkdir(exist_ok=True)
+                for program in [*programs, "simpleharness.png"]:
+                    (copies / copy / program).touch()
+            with mock.patch.object(dev.subprocess, "Popen"), contextlib.redirect_stdout(io.StringIO()):
+                dev.open_app()
+            self.assertEqual([file.read_text() for file in kept], ["chats"] * 3)
+            self.assertFalse((copies / "without").exists())
+            self.assertFalse(any((copies / "with" / program).exists() for program in programs))
 
 
 class Stacks(unittest.TestCase):

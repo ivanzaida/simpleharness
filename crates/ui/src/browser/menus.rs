@@ -54,7 +54,6 @@ pub(super) fn who_may_work(words: &Words, handle: &Handle, is_shared: bool, on_p
 pub(super) struct OfPage {
   pub has_page: bool,
   pub zoom: Option<u16>,
-  pub can_be_closed: bool,
 }
 
 pub(super) fn of_the_page(words: &Words, handle: &Handle, of: &OfPage, on_press: &OnPress) -> Menu {
@@ -89,21 +88,12 @@ pub(super) fn of_the_page(words: &Words, handle: &Handle, of: &OfPage, on_press:
     };
     menu = menu.child(Element::component_keyed::<Zoom>("browser-zoom", zoom));
   }
-  menu = menu.item(line(
+  menu.item(line(
     "log-out",
     "browser-sign-out",
     &words.t("browser.menu.sign_out"),
     Press::SignOut,
-  ));
-  match of.can_be_closed {
-    true => menu.item(line(
-      "x",
-      "browser-close-page",
-      &words.t("browser.menu.close"),
-      Press::Close,
-    )),
-    false => menu,
-  }
+  ))
 }
 
 #[derive(Clone)]

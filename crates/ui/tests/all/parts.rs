@@ -570,6 +570,68 @@ fn parts_your_message_keeps_a_long_name_within_it() {
 }
 
 #[test]
+fn parts_your_message_shows_a_link_on_its_last_line_whole() {
+  let line = naming("one", &Pressed::default()).bounds("message").height - AROUND_A_MESSAGE;
+  let whole = [
+    ("https://example.com/winter", "message-page-0"),
+    ("@src/a.rs", "message-file-0"),
+  ];
+  for (link, id) in whole {
+    for lines in 1..=3 {
+      let text = match lines {
+        1 => format!("Look at {link}"),
+        _ => format!("{}{link}", "Look at this.\n".repeat(lines - 1)),
+      };
+      let mut screen = naming(&text, &Pressed::default());
+      let (message, link) = (screen.bounds("message"), screen.bounds(id));
+      assert_eq!(message.height, lines as f32 * line + AROUND_A_MESSAGE, "{text}");
+      let below = message.y + message.height - link.y - link.height;
+      assert!(below >= AROUND_A_MESSAGE / 2.0 - 0.5, "{text}: {link:?} in {message:?}");
+      assert_eq!(screen.sticks_out_of("message"), [""; 0], "{text}");
+    }
+  }
+  for (folders, lines) in [(1, 1), (5, 2), (10, 3)] {
+    let link = format!("https://example.com/{}winter", "timetables/".repeat(folders));
+    let mut screen = naming(&format!("Look at this.\n{link}"), &Pressed::default());
+    let message = screen.bounds("message");
+    assert_eq!(message.height, (1 + lines) as f32 * line + AROUND_A_MESSAGE, "{link}");
+    let parts = (1..lines).map(|part| format!("message-page-0-part-{part}"));
+    let parts: Vec<_> = ["message-page-0".to_owned()].into_iter().chain(parts).collect();
+    let text = message.y + AROUND_A_MESSAGE / 2.0;
+    for (at, id) in parts.iter().enumerate() {
+      let part = screen.bounds(id);
+      let top = text + (1 + at) as f32 * line;
+      assert!(
+        part.y >= top - 0.5 && part.y + part.height <= top + line + 0.5,
+        "{id}: {part:?} in {message:?}"
+      );
+    }
+    assert!(!screen.is_there(&format!("message-page-0-part-{lines}")), "{link}");
+  }
+}
+
+#[test]
+fn parts_a_notice_that_ends_in_a_path_is_as_high_as_its_lines() {
+  let high = |text: &str| {
+    let says = text.to_owned();
+    let mut screen = Screen::of((800, 400), move |ctx| {
+      let notice = Row::new().id("notice").child(refused(ctx, "close", &says, || {}));
+      Column::new().width(Dimension::Pct(100.0)).child(notice).into()
+    });
+    assert_eq!(screen.sticks_out_of("notice"), [""; 0], "{text}");
+    screen.bounds("notice").height
+  };
+  let words = ["It is gone:"; 3];
+  for lines in 1..=3 {
+    let before = words[1..lines].join("\n");
+    let (path, plain) = [r"E:\code\web", "code"]
+      .map(|last| high(format!("{before}\n{last}").trim_start()))
+      .into();
+    assert_eq!(path, plain, "{lines} lines");
+  }
+}
+
+#[test]
 fn parts_your_message_that_names_files_is_folded_as_well() {
   let lines = |many: usize| vec!["Look at @src/a.rs please."; many].join("\n");
   let line = naming("one", &Pressed::default()).bounds("message").height - AROUND_A_MESSAGE;
@@ -762,10 +824,13 @@ fn parts_a_time_counts_and_renders_only_itself() {
       .child(tests("running", State::Running { since }))
       .child(tests("done", State::Done { after: Some(4000) }))
       .child(tests("not-counted", State::Running { since: 0 }).counts(false))
+      .child(tests("last-seen", State::LastSeen { since, at: now() }))
       .into()
   });
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 4 s");
   assert_eq!(says(&screen, "not-counted"), "Ran cargo test 3 passed");
+  let last_seen = says(&screen, "last-seen");
+  assert!(last_seen.starts_with("Ran cargo test 3 passed, as of "), "{last_seen}");
   let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 5 s");
   rendered(&renders, &[("Counting", 1)]);
@@ -997,6 +1062,38 @@ fn parts_what_an_agent_says_of_its_command_stands_with_the_whole_command() {
   assert!(screen.shows("Codex: Runs the tests"));
   screen.click("short-0");
   assert_eq!(pressed.take(), ["line"]);
+}
+
+#[test]
+fn parts_a_command_that_comes_under_a_pointer_at_rest_shows_no_card() {
+  let long = "cargo test --test csv_rows\n".repeat(30);
+  for word in [
+    code(long.trim_end()),
+    code("cd src\ncargo test"),
+    code(&"cargo test ".repeat(20)),
+    explained(&long, "Runs the tests"),
+    explained("cargo test", "Runs the tests"),
+  ] {
+    let above = Signal::new(100.0);
+    let moved = above.clone();
+    let mut screen = Screen::of((600, 700), move |_| {
+      let ran = step("ran", DONE, "Ran").about([word.clone()]);
+      Column::new().padding_top(moved.get()).child(ran).into()
+    });
+    let place = screen.bounds("ran");
+    let before = screen.texts();
+    screen.hover_at(place.x + 60.0, 10.0);
+    above.set(0.0);
+    screen.settle();
+    for _ in 0..3 {
+      screen.wait(REST);
+    }
+    assert_eq!(screen.bounds("ran").y, place.y - 100.0);
+    assert_eq!(screen.texts(), before);
+    screen.hover_at(place.x + 61.0, 10.0);
+    screen.wait(REST);
+    assert_ne!(screen.texts(), before);
+  }
 }
 
 #[test]

@@ -23,6 +23,7 @@ use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
 use simpleharness_ui::theme::Shade;
 
 use crate::support::conversation::{Conversation, who};
+use crate::support::helping::{self, Order, delegates};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -89,6 +90,7 @@ fn runs(chat: &mut Conversation, task: u32, command: &str) {
     background: false,
     begun: chat.at,
     state: TaskState::Running,
+    from_terminal: false,
   });
 }
 
@@ -318,6 +320,68 @@ fn transcript_waits_quietly_for_a_chat_and_says_why_one_is_lost() {
 }
 
 #[test]
+fn transcript_opens_a_helper_inside_the_line_that_it_has_folded_into() {
+  let names = [
+    "1280 px · 1",
+    "1280 px · 2",
+    "480 px · 1",
+    "544 px · 1",
+    "544 px · 2",
+    "544 px · 3",
+  ];
+  let order = |name| Order::of(name, scene::codex()).only_reads().waited_for();
+  let mut chat = begun("Measure it at every width.");
+  chat.uses("a", "read_file", json!({"path": "a.rs"}), "");
+  chat.uses("b", "read_file", json!({"path": "b.rs"}), "");
+  let calls: Vec<_> = (1..)
+    .zip(names)
+    .map(|(number, name)| {
+      let call = format!("d{number}-{}", chat.last());
+      delegates(&mut chat, number, &order(name));
+      (number, call)
+    })
+    .collect();
+  let is_done = |chat: &mut Conversation, at: usize| {
+    let (number, call) = &calls[at];
+    helping::ended(chat, *number, Ended::Done, None);
+    chat.gives(call, "It fits.");
+  };
+  chat.wait(21);
+  for at in [0, 1, 3, 4] {
+    is_done(&mut chat, at);
+  }
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("480 px · 1 to Codex");
+  screen.settle();
+  screen.picture("helpers-that-are-done");
+
+  let folded = all(&screen, "step-").into_iter();
+  let folded: Vec<_> = folded
+    .filter(|id| screen.text(id).contains("Delegated 2 tasks to Codex"))
+    .collect();
+  let [_, folded] = &*folded else {
+    panic!("{}", screen.texts());
+  };
+  assert!(!screen.shows("544 px · 2"));
+  screen.click(folded);
+  screen.awaits("544 px · 2 to Codex");
+  let one = step(&mut screen, "544 px · 2");
+  screen.click(&one);
+  screen.settle();
+  assert!(screen.desk.side.shows(&Pane::Helpers { helper: Some(5) }));
+  screen.desk.side.close(&Pane::Helpers { helper: None });
+
+  stage.chat(CSV, |chat| is_done(chat, 2));
+  let all_done = step(&mut screen, "Delegated 5 tasks to Codex");
+  assert_eq!(screen.said(&all_done, "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("544 px · 2 to Codex"), "what was opened stays open");
+  assert!(screen.shows("Delegating 544 px · 3"), "{}", screen.texts());
+}
+
+#[test]
 fn transcript_keeps_answers_between_other_steps_after_reopening() {
   let mut chat = begun("Check it.");
   let question = "Which cases should the tests cover? ".repeat(9);
@@ -432,11 +496,6 @@ fn transcript_opens_no_step_that_has_failed() {
     ("edit", "edit_file", json!({"path": "src/a.rs"})),
     ("server", "github__create_issue", json!({"title": "A"})),
     ("own", "use_command", json!({"name": "image"})),
-    (
-      "mail",
-      "send_message",
-      json!({"chat": ROUTES, "message": "the reason why I ask"}),
-    ),
   ];
   for (call, tool, arguments) in calls {
     let mut chat = long(12);
@@ -451,7 +510,7 @@ fn transcript_opens_no_step_that_has_failed() {
     all_are_folded(&mut screen, &[]);
     let (text, work) = (screen.bounds(&read), screen.bounds("at-work"));
     stage.chat(CSV, |chat| chat.fails(call, "the reason"));
-    let result = if call == "mail" { "not delivered" } else { "failed" };
+    let result = "failed";
     screen.wait(Duration::from_secs(2));
     all_are_folded(&mut screen, &[]);
     assert_eq!(screen.bounds("at-work").y, work.y, "{call}");
@@ -905,6 +964,48 @@ fn transcript_says_that_an_output_went_with_its_runner() {
 }
 
 #[test]
+fn transcript_never_goes_on_with_the_output_of_another_command_that_has_the_number_now() {
+  let mut chat = begun("Check it.");
+  runs(&mut chat, 1, "cargo test");
+  chat.prints(1, "line 1.\n");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let running = step(&mut screen, "cargo test");
+  screen.click(&running);
+  screen.awaits("line 1.");
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Open { .. }));
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      id: 1,
+      call: "another".to_owned(),
+      who: who("Codex"),
+      command: "npm start".to_owned(),
+      shell: "PowerShell".to_owned(),
+      folder: FERRY_TIMES.to_owned(),
+      description: None,
+      background: true,
+      begun: chat.at,
+      state: TaskState::Running,
+      from_terminal: false,
+    });
+    chat.prints(1, "Compiled\nListening on port 80\n");
+  });
+  stage.forget_asked();
+  screen.until("the next runner is asked", |screen| {
+    screen.wait(Duration::from_secs(1));
+    !outputs(&stage).is_empty()
+  });
+  screen.settle();
+  assert!(!screen.shows("port 80"), "{:?}", outputs(&stage));
+  held.go();
+  screen.settle();
+  assert!(!screen.shows("port 80"));
+}
+
+#[test]
 fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
   let mut chat = begun("Start the server.");
   runs(&mut chat, 4, "npm run dev");
@@ -919,10 +1020,8 @@ fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
   let started = step(&mut screen, "Started npm run dev");
   screen.click(&started);
   screen.settle();
-  let is_open = |screen: &Screen<'_>| {
-    let panes = screen.desk.side.panes().get_untracked();
-    panes.iter().any(|open| open.pane == Pane::Tasks { task: Some(4) })
-  };
+  let begun = stage.world(|world| world.chat(CSV).unwrap().tasks[0].begun);
+  let is_open = |screen: &Screen<'_>| screen.desk.side.shows(&Pane::of_task(4, Some(begun)));
   assert!(is_open(&screen), "as long as the runner knows it");
 
   stage.chat(CSV, |chat| chat.tasks.clear());
@@ -1516,6 +1615,7 @@ fn transcript_goes_through_thousands_of_lines_with_the_wheel_held_down() {
       assert!(frames < 500, "{until} does not come: {before:?}");
     }
     assert!(before.contains_key(&until), "{before:?}");
+    screen.rest();
     assert_eq!(screen.is_there("lines-end"), up);
     screen.release_wheel();
   }
@@ -1633,7 +1733,7 @@ fn transcript_does_nothing_but_scroll_when_the_wheel_is_pressed() {
     (last.x + last.width - 1.0, last.y + 10.0),
   );
   let focused = screen.focus();
-  for id in [&passed, "message-attach", "title-bar-changes", "sidebar-settings"] {
+  for id in [&passed, "message-attach", "title-bar-panes", "sidebar-settings"] {
     screen.press_wheel(id);
     screen.release_wheel();
     screen.settle();
@@ -1717,8 +1817,9 @@ fn transcript_renders_only_the_reply_that_grows() {
     stage.chat(CSV, |chat| chat.text(" and goes on"));
     screen.awaits("It begins and goes on");
   });
-  assert_eq!(rendered.len(), 3, "{rendered:?}");
+  assert_eq!(rendered.len(), 4, "{rendered:?}");
   assert_eq!((rendered["LineRow"], rendered["ReplyText"]), (1, 1), "{rendered:?}");
+  assert_eq!(rendered["Growing"], 1, "{rendered:?}");
   assert!(rendered["Markdown"] <= 2, "{rendered:?}");
 }
 
@@ -1840,7 +1941,7 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
   assert!(
     screen.desk.side.shows(&pane),
     "{:?}",
-    screen.desk.side.panes().get_untracked()
+    screen.desk.side.opened().get_untracked()
   );
 }
 
@@ -1870,10 +1971,9 @@ fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
   assert!(presses_until.is_some(), "Tab leads to it");
   screen.key("Enter");
   screen.settle();
-  let view = screen.bounds("lines");
   let open = screen.bounds(&message);
   assert!(open.height > 60.0 * 18.0);
-  assert!(open.y >= view.y, "it goes on where one has read: {open:?} in {view:?}");
+  assert!(!screen.is_there("lines-end"), "at the end one stays at the end");
 
   screen.scroll("lines", -9000.0);
   screen.settle();
@@ -1965,6 +2065,9 @@ fn transcript_keeps_a_selection_while_a_long_message_unfolds() {
     while screen.focus().as_ref() != Some(&more) {
       screen.key("Tab");
     }
+    // Tab has led to what stands further up, and only at the end does the view go along.
+    screen.scroll("lines", 9000.0);
+    screen.settle();
     screen.key("Enter");
     screen.settle();
     let moved = stood.y - screen.bounds(&message).y;
@@ -2780,6 +2883,44 @@ fn thought_being_read_stays_in_view_when_it_joins_a_group() {
 }
 
 #[test]
+fn thought_held_below_a_group_folds_from_where_it_stood() {
+  let mut chat = long(30);
+  chat.said("Check.");
+  chat.begins(&scene::codex());
+  for path in ["0.rs", "1.rs"] {
+    chat.uses(path, "read_file", json!({ "path": path }), "1");
+  }
+  chat.step(Step::Thought(clues(0, 12)));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Clue 11 ");
+  screen.settle();
+  screen.scroll("lines", -100.0);
+  screen.awaits_id("lines-end");
+  stage.chat(CSV, |chat| chat.text("Found it."));
+  screen.awaits("Found it.");
+  screen.settle();
+  let group = step(&mut screen, "Explored 2 files");
+  let words = screen.ids("step-").into_iter().find(|id| id.ends_with("-words-0"));
+  let words = words.expect("they are held");
+  let reply = reply(&mut screen, "Found it.");
+  let [line, held, below] = [&group, &words, &reply].map(|id| screen.bounds(id));
+  assert_eq!(held.y - line.y - line.height, BETWEEN_PARTS);
+  assert_eq!(below.y - held.y - held.height, BETWEEN_PARTS);
+  screen.hold_still();
+  screen.click("lines-end");
+  screen.until("they fold", |screen| {
+    screen.after(Duration::from_millis(16));
+    !screen.is_there(&words)
+  });
+  let apart = screen.bounds(&reply).y - screen.bounds(&group).y;
+  let stood = below.y - line.y;
+  assert!((apart - stood).abs() < 1.0, "{stood}, then {apart}");
+}
+
+#[test]
 fn thought_that_is_open_opens_no_group_and_stands_next_to_it_until_that_is_opened() {
   let mut chat = begun("Check.");
   chat.step(Step::Thought(clues(0, 5)));
@@ -3337,6 +3478,78 @@ fn transcript_stays_at_its_end_when_visible_output_gains_a_parent() {
     screen.settle();
     assert!(!screen.shows(&report));
   }
+}
+
+#[test]
+fn transcript_keeps_open_readings_of_an_output_in_place_when_more_join_them() {
+  let serve = json!({"command": "serve", "run_in_background": true});
+  let reads = |chat: &mut Conversation, id: usize| {
+    let (id, answer) = (format!("read-{id}"), format!("report {id}"));
+    chat.uses(&id, "task_output", json!({"task": 4}), &answer);
+  };
+  let mut chat = before_group();
+  chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
+  reads(&mut chat, 1);
+  reads(&mut chat, 2);
+  chat.calls("read-3", "task_output", json!({"task": 4}));
+  chat.text("More to come.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "2 times");
+  screen.click(&group);
+  screen.settle();
+  let inside = all(&screen, "step-");
+  let second = inside.last().unwrap().clone();
+  assert_ne!(second, group);
+  screen.wait(Duration::from_secs(1));
+  screen.click(&second);
+  screen.awaits("report 2");
+  screen.settle();
+  let y = screen.bounds(&second).y;
+
+  stage.chat(CSV, |chat| chat.gives("read-3", "report 3"));
+  let joined = step(&mut screen, "3 times");
+  screen.settle();
+  assert_eq!(joined, group, "it is the same line");
+  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.shows("report 2") && !screen.shows("report 3"));
+  assert_eq!(screen.bounds(&second).y, y);
+}
+
+#[test]
+fn transcript_keeps_a_reading_open_when_a_failed_one_divides_the_run() {
+  let serve = json!({"command": "serve", "run_in_background": true});
+  let mut chat = before_group();
+  chat.uses("s", "run_command", serve, "It runs in the background, as task 4.");
+  for id in ["1", "2"] {
+    chat.uses(id, "task_output", json!({"task": 4}), &format!("report {id}"));
+  }
+  chat.calls("3", "task_output", json!({"task": 4}));
+  chat.text("More to come.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "2 times");
+  screen.click(&group);
+  screen.settle();
+  let second = all(&screen, "step-").last().unwrap().clone();
+  assert_ne!(second, group);
+  screen.wait(Duration::from_secs(1));
+  screen.click(&second);
+  screen.awaits("report 2");
+  screen.settle();
+
+  stage.chat(CSV, |chat| chat.fails("3", "It did not answer."));
+  screen.awaits("3 times");
+  screen.settle();
+  assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
+  assert!(
+    screen.shows("report 2") && screen.shows("2 times"),
+    "{}",
+    screen.texts()
+  );
+  assert!(screen.in_view(&second));
 }
 
 #[test]
