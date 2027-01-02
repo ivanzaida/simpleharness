@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::select;
 use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
@@ -203,8 +204,11 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
         terminal.is_some_and(|terminal| terminal.types == Types::OnlyThePerson)
       })
       .await;
+    assert_eq!(set.wishes(Wish::SayWhatRuns(id)).await, Answer::Runs(Runs::Nothing));
     set.types(id, "start waits\r").await;
     set.until_runs().await;
+    let runs = set.wishes(Wish::SayWhatRuns(id)).await;
+    assert!(matches!(runs, Answer::Runs(Runs::Programs(_))), "{runs:?}");
     let close = |even_if_it_runs| Wish::Close {
       terminal: id,
       even_if_it_runs,
@@ -218,7 +222,9 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
     for program in stage.started() {
       stage.ended(program).await;
     }
-    assert_eq!(set.wishes(close(true)).await, Answer::Gone);
+    for wish in [close(true), Wish::SayWhatRuns(id)] {
+      assert_eq!(set.wishes(wish).await, Answer::Gone);
+    }
 
     let next = set.opens().await.id;
     assert!(next > id);
@@ -226,6 +232,29 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
     set.until_shell(|shell| *shell == Shell::Ended(Some(4))).await;
     set.says(next, "ferries> exit 4").await;
     assert!(set.opens().await.id > next);
+  });
+}
+
+#[test]
+fn terminal_keeps_one_look_of_a_window_waiting() {
+  with_shell(async |near, _| {
+    let set = Set::up(near, []).await;
+    let id = set.opens().await.id;
+    set.types(id, "say one\r").await;
+    set.says(id, "one").await;
+    let seen = Some(set.view(id, None).await.number);
+    let look = || {
+      let look = Look {
+        terminal: id,
+        seen,
+        top: None,
+      };
+      Box::pin(set.wishes(Wish::Look(look)))
+    };
+    let (answer, waits) = soon(select(look(), look())).await.factor_first();
+    assert!(matches!(answer, Answer::View(_)), "{answer:?}");
+    set.types(id, "say two\r").await;
+    assert!(matches!(soon(waits).await, Answer::View(_)));
   });
 }
 

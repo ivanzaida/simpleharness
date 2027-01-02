@@ -19,7 +19,6 @@ pub struct Terminals {
   last: TerminalId,
   of_chats: BTreeMap<ChatId, Open>,
   in_background: BTreeMap<(ChatId, u32), Open>,
-  /// Instead of a shell that works.
   pub starts_as: Option<Shell>,
 }
 
@@ -240,6 +239,7 @@ impl World {
       | Wish::Type { terminal, .. }
       | Wish::TakeOver(terminal)
       | Wish::GiveBack(terminal)
+      | Wish::SayWhatRuns(terminal)
       | Wish::Close { terminal, .. }
       | Wish::ToBackground { terminal, .. }
         if !is_there(self, *terminal) =>
@@ -254,6 +254,10 @@ impl World {
         self.terminals.change(chat, |open| open.typed.push(input.clone()));
         Answer::Done
       }
+      Wish::SayWhatRuns(_) => match &self.terminals.of(chat).expect("it is there").terminal.shell {
+        Shell::Works(runs) => Answer::Runs(runs.clone()),
+        _ => Answer::Runs(Runs::Nothing),
+      },
       Wish::TakeOver(_) => {
         self.terminals.is_typed_in_by(chat, Types::OnlyThePerson);
         Answer::Done

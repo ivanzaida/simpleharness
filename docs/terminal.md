@@ -114,8 +114,10 @@ the programs in it notice nothing.
 - If something runs in the terminal when a task comes back, the two change places. Else the terminal ends and the task takes its place.
 - Agents find it in `list_tasks` and can read it, and neither type into it nor stop it. It wakes nobody, holds up no goal, and
   is not named in the memory of a chat that is summed up.
-- Stopping everything in a chat ends its tasks and leaves its terminal. "Stop everything and close" of a window ends the terminals in which
-  something runs as well, for the runner would stay for them. What runs in a terminal counts before the runner lets itself be
+- Stopping everything in a chat ends its tasks and leaves its terminal. No terminal outlives the window here, though the runner may
+  stay for what is planned. So a window that closes asks the runner what runs, `SayWhatRuns`, for what it was told can be old. If nothing
+  does, it ends the shells. Otherwise it asks the person: "Stop everything and close" ends all terminals, and "Close and keep working" makes
+  a task of what runs in each. A window for another computer leaves the terminals there alone. What runs in a terminal counts before the runner lets itself be
   closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is ended for these.
 
 ## What is shared
@@ -124,7 +126,7 @@ the programs in it notice nothing.
   In `Ask`, `Reply` and `News` of `messages.rs` the chat stands beside them.
 - **A screen goes only to who asks for it.** A window sends `Look` with the number of the view that it has. The answer comes once there is
   something newer, and has the rows that differ. So whatever comes between two frames is left out, the last state never is, and a slow
-  window makes nobody wait.
+  window makes nobody wait. Of one window only one `Look` at a terminal waits: a newer one has the one before answered at once.
 - **No size is larger than a screen.** A window can be one on another computer, and each of the 10,000 lines takes memory for every column.
   So the runner holds what it is asked for to 1,000 columns and 500 rows, `Size::within_a_screen`.
 - **Lines have numbers**, from the first that was printed. Somebody who has scrolled up asks for a line and not for a distance, so new

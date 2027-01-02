@@ -26,7 +26,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
 use crate::known::{
-  Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered,
+  Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered, terminals,
 };
 use crate::other_version;
 use crate::web::agent::{InPage, Wanted};
@@ -189,7 +189,14 @@ pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool) -> Result<boo
     let mut not_reached = known.0.line.times_not_reached.subscribe();
     let another = another(known);
     let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
-    match asking(known, Ask::StopAll).await {
+    let stops = async {
+      asking(known, Ask::StopAll).await?;
+      match is_wanted() {
+        true => terminals::end_all(known).await,
+        false => Ok(()),
+      }
+    };
+    match stops.await {
       Ok(_) => break Ok(()),
       Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => break Ok(()),
       Err(No::Lost(_)) => tokio::select! {

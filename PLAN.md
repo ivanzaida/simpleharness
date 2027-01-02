@@ -930,7 +930,8 @@ What the screens share:
     the chat 440. The width is kept for all chats, the tabs for each one.
   - The cross of the pane and its button in the title bar only put it away: a terminal, a page and what runs in them go on.
 - Terminal: a real one in the side pane, one for each chat, in the folder of the chat. Opened in a new chat it begins that chat, and what is
-  written stays in the message box. It ends with the runner, and its tab is not there after a restart. The cross on its tab ends it, and asks
+  written stays in the message box. It ends with the window and with the runner, and its tab is not there after a restart; if the window closes
+  and all goes on, what runs in it becomes a background task. The cross on its tab ends it, and asks
   first if something still runs. Agents of the chat can read it, which stands above it. Before they type they ask each time, but not in Autopilot. While one
   types a line says so, and after "Take over" none does until you give it back.
   - Once something has run for two seconds, "Run in background" above it makes one background task of what runs, and the terminal begins anew in

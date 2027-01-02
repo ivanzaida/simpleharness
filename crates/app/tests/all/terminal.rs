@@ -4,7 +4,7 @@ use serde_json::Value;
 use simpleharness::closing;
 use simpleharness::place::{Pane, Place};
 use simpleharness_link::approval::{Approval, Need};
-use simpleharness_link::chat::{ChatId, Question};
+use simpleharness_link::chat::{ChatId, Now, Outcome, Question};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::terminal::{Input, Runs, Shell, Types, Wish};
 use simpleharness_link::told::Told;
@@ -12,10 +12,11 @@ use simpleharness_link::turn::{Step, ToolCall};
 use simpleharness_ui::presses::TO_SEE_IT;
 
 use crate::browser::{puts_the_pane_away, waits_for_approval};
+use crate::closing::plans;
 use crate::panes::change as change_of_file;
 use crate::support::conversation::{Conversation, who};
 use crate::support::keeper::{MINI, connected};
-use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, csv_server_runs};
+use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, csv_server_runs, stands};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 use crate::support::terminals::{self, runs};
@@ -510,26 +511,218 @@ fn terminal_begins_a_new_chat_and_leaves_what_is_written() {
   assert_eq!(screen.value(TEXT), "Look at the build");
 }
 
-#[test]
-fn terminal_is_counted_before_the_window_closes_and_ends_with_everything() {
-  let (stage, window) = (stage(), Window::new());
+fn with_nothing_else_running() -> Stage {
+  let stage = stage();
   stage.change(|world| {
     for chat in [CSV, PARSER] {
-      world.chat_mut(chat).unwrap().tasks.clear();
+      let chat = world.chat_mut(chat).unwrap();
+      chat.tasks.clear();
+      stands(chat, Now::Idle, Some(Outcome::Done));
     }
   });
-  let mut screen = Screen::with(&stage, window.handle());
+  stage
+}
+
+fn opened_in<'s>(stage: &'s Stage, window: &Window) -> Screen<'s> {
+  let mut screen = Screen::with(stage, window.handle());
   screen.desk.side.widen(520.0, true);
   screen.open(CSV);
   opens_it(&mut screen);
+  window.asked();
+  screen
+}
+
+fn goes_on(stage: &Stage) -> usize {
+  stage.asked(|ask| matches!(ask, Ask::KeepWorking).then_some(())).len()
+}
+
+fn is_close(ask: &Ask) -> bool {
+  matches!(
+    ask,
+    Ask::Terminal {
+      wish: Wish::Close { .. },
+      ..
+    }
+  )
+}
+
+#[test]
+fn terminal_at_rest_ends_with_the_window_though_the_runner_goes_on() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  stage.chat(HEIC, |chat| {
+    plans(chat, "2026-03-13 09:00", None);
+  });
+  let mut screen = opened_in(&stage, &window);
+  closing::ask(&screen.desk);
+  closing::ask(&screen.desk);
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert!(!screen.is_there("closing") && !is_there(&stage, CSV));
+  drop(screen);
+
+  let mut screen = screen_on(&stage);
+  assert!(!has_tab(&screen));
+  opens_it(&mut screen);
+  assert_eq!(wishes(&stage, |wish| matches!(wish, Wish::Open(_))), 2);
+}
+
+#[test]
+fn terminal_is_counted_before_the_window_closes_also_if_the_news_of_it_are_late() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  let news = stage.holds_news();
   something_runs(&stage);
-  screen.settle();
   closing::ask(&screen.desk);
   screen.awaits_id("closing");
   let asks = screen.text("closing");
   assert!(asks.contains("1 command"), "{asks}");
+  window.asked();
+  drop(news);
   screen.click("closing-stop");
-  screen.until("it has ended", |_| !is_there(&stage, CSV));
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_is_waited_for_if_the_window_closes_while_it_opens() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = Screen::with(&stage, window.handle());
+  screen.desk.side.widen(520.0, true);
+  screen.open(CSV);
+  let held = stage.holds(|ask| matches!(ask, Ask::Terminal { .. }));
+  screen.desk.side.bring_back();
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  screen.click("choice-terminal");
+  screen.awaits_id(SCREEN);
+  window.asked();
+  closing::ask(&screen.desk);
+  screen.settle();
+  assert_eq!(window.asked(), 0);
+  held.go();
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_that_is_slow_to_end_leaves_the_window_open_after_esc() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  something_runs(&stage);
+  screen.settle();
+  closing::ask(&screen.desk);
+  screen.awaits_id("closing");
+  window.asked();
+  let held = stage.holds_replies(is_close);
+  screen.click("closing-stop");
+  screen.until("its tab is gone", |screen| !has_tab(screen));
+  screen.until("it is to end", |_| {
+    stage.asked(|ask| is_close(ask).then_some(())).len() == 1
+  });
+  screen.key("Esc");
+  screen.settle();
+  held.go();
+  screen.until("all goes on", |_| goes_on(&stage) == 1);
+  assert_eq!((window.asked(), screen.focus().as_deref()), (0, Some(TEXT)));
+}
+
+#[test]
+fn terminal_that_does_not_end_keeps_the_window_open_and_says_why() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  something_runs(&stage);
+  screen.settle();
+  closing::ask(&screen.desk);
+  screen.awaits_id("closing");
+  window.asked();
+  stage.refuses(is_close, "The server does not end.");
+  screen.click("closing-stop");
+  screen.awaits("The server does not end.");
+  screen.until("all goes on", |_| goes_on(&stage) == 1);
+  assert_eq!(window.asked(), 0);
+  stage.obeys();
+  screen.click("closing-stop");
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_becomes_a_task_if_all_is_to_go_on_without_the_window() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  something_runs(&stage);
+  screen.settle();
+  closing::ask(&screen.desk);
+  screen.awaits_id("closing");
+  window.asked();
+  screen.click("closing-keep");
+  screen.until("it is closed", |_| window.asked() == 1);
+  let in_background = change(&stage, |terminals| terminals.in_background());
+  assert_eq!((is_there(&stage, CSV), in_background, goes_on(&stage)), (false, 1, 1));
+}
+
+fn types(screen: &mut Screen<'_>, keys: &[&str]) {
+  for key in keys {
+    screen.key(key);
+  }
+  screen.settle();
+}
+
+fn letters(letters: &[&str]) -> Vec<Input> {
+  let letters = letters.iter().map(|&letter| Input::Typed(letter.into()));
+  letters.collect()
+}
+
+#[test]
+fn terminal_gets_all_that_was_typed_before_it_was_there() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  let held = stage.holds(|ask| {
+    matches!(
+      ask,
+      Ask::Terminal {
+        wish: Wish::Open(_),
+        ..
+      }
+    )
+  });
+  let news = stage.holds_news();
+  screen.desk.side.bring_back();
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  screen.click("choice-terminal");
+  screen.awaits_id(SCREEN);
+  types(&mut screen, &["d", "i"]);
+  held.go();
+  screen.until("it is typed", |_| typed(&stage) == letters(&["d", "i"]));
+  types(&mut screen, &["r"]);
+  screen.until("the rest as well", |_| typed(&stage) == letters(&["d", "i", "r"]));
+  drop(news);
+}
+
+#[test]
+fn terminal_that_begins_anew_gets_what_was_typed_since_the_press() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  something_runs(&stage);
+  screen.wait(Duration::from_secs(3));
+  screen.awaits_id("terminal-to-background");
+  let held = stage.holds(|ask| {
+    matches!(
+      ask,
+      Ask::Terminal {
+        wish: Wish::ToBackground { .. },
+        ..
+      }
+    )
+  });
+  screen.click("terminal-to-background");
+  screen.settle();
+  screen.click(SCREEN);
+  types(&mut screen, &["l", "s"]);
+  held.go();
+  screen.until("the new one has it", |_| {
+    change(&stage, |terminals| terminals.in_background()) == 1 && typed(&stage) == letters(&["l", "s"])
+  });
 }
 
 #[test]

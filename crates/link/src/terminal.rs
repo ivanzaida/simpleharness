@@ -37,7 +37,8 @@ impl Size {
 pub enum Wish {
   /// Gives the one that the chat has, in this size. If there is none, or its shell has ended or was never started, a new one begins.
   Open(Size),
-  /// Answered with [`Answer::View`] once there is something that is newer than `seen`. What came between is left out.
+  /// Answered with [`Answer::View`] once there is something that is newer than `seen`. What came between is left out. The next one of
+  /// the same window has the one before answered at once.
   Look(Look),
   /// If several windows show it, the last one that has said this counts.
   Resize {
@@ -52,6 +53,8 @@ pub enum Wish {
   /// From the answer on no agent types, also not with a yes that it has already.
   TakeOver(TerminalId),
   GiveBack(TerminalId),
+  /// Answered with [`Answer::Runs`]. What is told by itself can be older than that.
+  SayWhatRuns(TerminalId),
   /// Answered once nothing of it is left.
   Close {
     terminal: TerminalId,
@@ -114,6 +117,7 @@ pub enum Answer {
   /// closed.
   InBackground(Option<u32>),
   StillRuns(Runs),
+  Runs(Runs),
   Gone,
 }
 

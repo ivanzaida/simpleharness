@@ -214,7 +214,13 @@ impl Desk {
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
     let pages = Pages::new(web, &known, (&side, &places), &keys, clock.clone(), runtime.clone());
-    let terminals = Terminals::new(&known, (&side, &places), &keys, clock.clone(), runtime.clone());
+    let terminals = Terminals::new(
+      &known,
+      (&side, &places, &dialogs),
+      &keys,
+      clock.clone(),
+      runtime.clone(),
+    );
     let folders = {
       let settings = known.settings().clone();
       Memo::new(move || {

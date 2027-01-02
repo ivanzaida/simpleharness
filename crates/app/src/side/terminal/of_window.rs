@@ -6,18 +6,18 @@ use std::time::Duration;
 use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Refusal;
-use simpleharness_link::terminal::{Answer, Runs, Shell, Size, Terminal, TerminalId, Wish};
+use simpleharness_link::terminal::{Answer, Input, Runs, Shell, Size, Terminal, TerminalId, Wish};
 use simpleharness_link::told::Told;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::signals::set;
+use simpleharness_ui::signals::{set, until};
 use simpleharness_ui::terminal::{Closes, Does, Screen};
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::known::{Connection, Known, OpenChat, lock};
-use crate::place::{Pane, Places, Side};
+use crate::place::{Dialogs, Pane, Places, Side};
 use crate::side::browser::HasKeyboard;
 use crate::web::keyboard::Keyboard;
 
@@ -32,12 +32,14 @@ struct Inner {
   known: Known,
   side: Side,
   places: Places,
+  dialogs: Dialogs,
   keys: Keys,
   clock: Clock,
   runtime: Handle,
   of_chats: Mutex<HashMap<u64, Arc<OfChat>>>,
   looking: Mutex<Option<Looking>>,
   rules: Mutex<Vec<Effect>>,
+  closes: Arc<()>,
 }
 
 pub struct OfChat {
@@ -50,6 +52,7 @@ pub struct OfChat {
   size: Mutex<Option<Size>>,
   tab: Mutex<Tab>,
   is_starting: AtomicBool,
+  early: Mutex<Early>,
   /// What the runner tells meanwhile comes of this, and the answer says what becomes of the tab.
   is_leaving: AtomicBool,
   has_focus: AtomicBool,
@@ -58,6 +61,19 @@ pub struct OfChat {
   led_before: AtomicU64,
   scrolls: Notify,
   told_anew: AtomicU64,
+}
+
+/// What is typed before its shell is there, which then gets it in the same order.
+#[derive(Default)]
+struct Early {
+  waits_for: Option<Next>,
+  typed: Vec<Input>,
+}
+
+#[derive(Clone, Copy)]
+enum Next {
+  Any,
+  After(TerminalId),
 }
 
 #[derive(Default)]
@@ -99,6 +115,7 @@ impl OfChat {
       size: Mutex::default(),
       tab: Mutex::default(),
       is_starting: AtomicBool::new(false),
+      early: Mutex::default(),
       is_leaving: AtomicBool::new(false),
       has_focus: AtomicBool::new(false),
       keyboard: Keyboard::default(),
@@ -150,6 +167,7 @@ impl OfChat {
   fn has_no_tab_any_more(&self) {
     let before = std::mem::take(&mut *lock(&self.tab));
     drop(before);
+    *lock(&self.early) = Early::default();
     self.closing.set(None);
     set(&self.refused, None);
     self.screen.set(Screen::default());
@@ -160,7 +178,7 @@ impl OfChat {
 impl Terminals {
   pub(crate) fn new(
     known: &Known,
-    (side, places): (&Side, &Places),
+    (side, places, dialogs): (&Side, &Places, &Dialogs),
     keys: &Keys,
     clock: Clock,
     runtime: Handle,
@@ -169,12 +187,14 @@ impl Terminals {
       known: known.clone(),
       side: side.clone(),
       places: places.clone(),
+      dialogs: dialogs.clone(),
       keys: keys.clone(),
       clock,
       runtime,
       of_chats: Mutex::default(),
       looking: Mutex::default(),
       rules: Mutex::default(),
+      closes: Arc::default(),
     }));
     let go_with_the_runner = {
       let (terminals, all) = (Arc::downgrade(&terminals.0), known.terminals().all().clone());
@@ -220,6 +240,12 @@ impl Terminals {
       }
     });
     terminals
+  }
+
+  /// `None` while somebody still has what this gave before.
+  pub(crate) fn looked_into_once(&self) -> Option<Arc<()>> {
+    let closes = &self.0.closes;
+    (Arc::strong_count(closes) == 1).then(|| closes.clone())
   }
 
   pub fn of(&self, chat: &OpenChat) -> Arc<OfChat> {
@@ -278,7 +304,16 @@ impl Terminals {
         }
       }
       Does::Types(input) => {
-        if let (Some(chat), Some(there)) = (own.chat.number.get_untracked(), self.there(own)) {
+        let mut early = lock(&own.early);
+        let there = own.chat.number.get_untracked().zip(self.there(own));
+        let id = there.as_ref().map(|(_, there)| there.id);
+        let is_to_come = id.is_none() && own.has_a_tab() && own.refused.with_untracked(Option::is_none);
+        if early.waits_for.is_none() && (is_to_come || own.is_starting.load(Ordering::Relaxed)) {
+          early.waits_for = Some(id.map_or(Next::Any, Next::After));
+        }
+        if early.waits_for.is_some() {
+          early.typed.push(input);
+        } else if let Some((chat, there)) = there {
           let terminal = there.id;
           self.tells(chat, Wish::Type { terminal, input });
         }
@@ -304,6 +339,24 @@ impl Terminals {
       .tells(simpleharness_link::messages::Ask::Terminal { chat, wish });
   }
 
+  fn gives_what_was_typed_early(&self, own: &OfChat) {
+    let mut early = lock(&own.early);
+    let there = own.chat.number.get_untracked().zip(self.there(own));
+    let (Some(next), Some((chat, there))) = (early.waits_for, there) else {
+      return;
+    };
+    if matches!(next, Next::After(before) if before == there.id) {
+      return;
+    }
+    let typed = std::mem::take(&mut *early).typed;
+    if matches!(there.shell, Shell::Works(_)) {
+      let terminal = there.id;
+      for input in typed {
+        self.tells(chat, Wish::Type { terminal, input });
+      }
+    }
+  }
+
   fn starts_if_there_is_none(&self, own: &Arc<OfChat>) {
     if own.has_a_tab() && self.there(own).is_none() {
       self.starts(own);
@@ -317,8 +370,9 @@ impl Terminals {
     }
     set(&own.refused, None);
     let (terminals, own) = (Arc::downgrade(&self.0), own.clone());
-    let known = self.0.known.clone();
+    let (known, starts) = (self.0.known.clone(), self.0.known.terminals().starts());
     self.0.known.spawn(async move {
+      let _starts = starts;
       let opened = async {
         let chat = own.chat.begin_unsaid().await?;
         Ok((chat, known.wishes(chat, Wish::Open(size)).await?))
@@ -341,9 +395,11 @@ impl Terminals {
             let terminal = opened.id;
             terminals.tells(chat, Wish::Resize { terminal, size: now });
           }
+          terminals.waits_for_no_other(&own);
         }
         Ok(_) => {}
         Err(why) => {
+          *lock(&own.early) = Early::default();
           if own.has_a_tab() {
             own.refused.set(Some(why.told));
           }
@@ -379,13 +435,23 @@ impl Terminals {
       terminal: there.id,
       closes,
     };
+    if !closes && !own.is_leaving.load(Ordering::Relaxed) {
+      lock(&own.early).waits_for = Some(Next::After(there.id));
+    }
     self.leaves(own, chat, moves, move |terminals, own, answer| match answer {
       Answer::InBackground(Some(task)) if closes => terminals.goes_by_a_press(own, Some(task)),
       Answer::InBackground(Some(task)) => terminals.0.side.has_a_new_task(own.chat.here(), task),
       // Nothing runs in it any more.
       Answer::InBackground(None) if closes => terminals.ends(own, false),
-      _ => {}
+      _ => terminals.waits_for_no_other(own),
     });
+  }
+
+  fn waits_for_no_other(&self, own: &OfChat) {
+    if let Some(next) = &mut lock(&own.early).waits_for {
+      *next = Next::Any;
+    }
+    self.gives_what_was_typed_early(own);
   }
 
   fn leaves(
@@ -410,6 +476,7 @@ impl Terminals {
         Err(why) => {
           own.closing.set(None);
           own.chat.refused.set(Some(why.into()));
+          terminals.waits_for_no_other(&own);
         }
       }
       terminals.settles(&own);
@@ -459,6 +526,7 @@ impl Terminals {
 
   /// With what the runner tells. Another window can have closed the terminal, and a new runner has none.
   fn settles(&self, own: &OfChat) {
+    self.gives_what_was_typed_early(own);
     if own.is_leaving.load(Ordering::Relaxed) {
       return;
     }
@@ -489,12 +557,12 @@ impl Terminals {
         Shell::Works(_) if !own.has_told_that_it_runs.load(Ordering::Relaxed) => {}
         _ => {
           let had_the_keys = self.has_the_keys(&own.chat);
-          if had_the_keys {
+          if had_the_keys && !self.is_below_a_dialog() {
             self.0.keys.have_lost_what_they_were_for();
           }
           own.closing.set(None);
           if had_the_keys {
-            self.0.places.to_message_box();
+            self.gives_the_keyboard_to_the_message_box();
           }
         }
       }
@@ -503,15 +571,33 @@ impl Terminals {
 
   fn goes_by_itself(&self, own: &OfChat) {
     let had_the_keys = self.has_the_keys(&own.chat);
-    if had_the_keys {
+    if had_the_keys && !self.is_below_a_dialog() {
       self.0.keys.have_lost_what_they_were_for();
     }
     self.0.side.closes_in(own.chat.here(), &Pane::Terminal);
     own.has_no_tab_any_more();
     if had_the_keys {
       // What is behind it nobody has pressed.
-      self.0.places.to_message_box();
+      self.gives_the_keyboard_to_the_message_box();
     }
+  }
+
+  fn is_below_a_dialog(&self) -> bool {
+    self.0.dialogs.all().with_untracked(|all| !all.is_empty())
+  }
+
+  /// Not while a dialog has it: its Esc would not reach it any more.
+  fn gives_the_keyboard_to_the_message_box(&self) {
+    let places = self.0.places.clone();
+    if !self.is_below_a_dialog() {
+      places.to_message_box();
+      return;
+    }
+    let dialogs = self.0.dialogs.clone();
+    self.0.runtime.spawn(async move {
+      until(dialogs.all(), |all| all.is_empty()).await;
+      places.to_message_box();
+    });
   }
 
   /// Whoever turns to something else does not want to close it now.

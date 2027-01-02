@@ -24,10 +24,34 @@ const AT_FIRST: usize = 3;
 
 pub fn ask(desk: &Desk) {
   // What goes on there is up to that computer, and this window is not the one that keeps it.
-  if desk.known.elsewhere().is_some() || !GoesOn::now(desk).is_asked_about {
+  if desk.known.elsewhere().is_some() {
     close(desk);
-    return;
+  } else if GoesOn::now(desk).is_asked_about {
+    asks(desk);
+  } else if !desk.known.is_there() || !desk.known.terminals().are_there() {
+    close(desk);
+  } else {
+    looks_into_the_terminals_and_closes(desk);
   }
+}
+
+fn looks_into_the_terminals_and_closes(desk: &Desk) {
+  let Some(one_at_a_time) = desk.terminals.looked_into_once() else {
+    return;
+  };
+  let (desk, known) = (desk.clone(), desk.known.clone());
+  desk.clone().spawn(async move {
+    let _one_at_a_time = one_at_a_time;
+    let runs = known.something_runs_in_a_terminal().await;
+    let goes_on = runs || GoesOn::now(&desk).is_asked_about || !known.ends_the_terminals_at_rest().await;
+    match goes_on && known.is_there() {
+      true => asks(&desk),
+      false => close(&desk),
+    }
+  });
+}
+
+fn asks(desk: &Desk) {
   desk.window.set_minimized(false);
   desk.dialogs.open_over(Dialog::Closing);
   // This one question is about all of it.
@@ -183,6 +207,7 @@ pub struct Closing {
   goes_on: Memo<GoesOn>,
   has_all: Signal<bool>,
   stopping: Errand,
+  keeping: Errand,
 }
 
 impl Component for Closing {
@@ -196,6 +221,7 @@ impl Component for Closing {
       goes_on: ctx.memo(move || GoesOn::now(&now)),
       has_all: ctx.signal(false),
       stopping: Errand::default(),
+      keeping: Errand::default(),
     }
   }
 
@@ -203,6 +229,7 @@ impl Component for Closing {
     let opened = ctx.props::<ClosingProps>().opened.clone();
     let words = Words::of(ctx);
     let (is_stopping, refusal) = (self.stopping.is_busy(), self.stopping.refused());
+    let is_keeping = self.keeping.is_busy();
     let goes_on = self.goes_on.get();
     let rows = goes_on.chats.iter().map(|chat| chat.row(&words, &self.desk.clock));
     let rows: Vec<_> = rows.collect();
@@ -213,14 +240,16 @@ impl Component for Closing {
       quiet(&words.t("closing.stop"))
         .id("closing-stop")
         .loading(is_stopping)
+        .disabled(is_keeping)
         .on_click(presses.once("closing-stop", move || stop_all_and_close(&desk, &stopping, &opened)))
     };
     let keep = {
-      let desk = self.desk.clone();
+      let (desk, keeping, opened) = (self.desk.clone(), self.keeping.clone(), opened.clone());
       main(&words.t("closing.keep"))
         .id("closing-keep")
+        .loading(is_keeping)
         .disabled(is_stopping)
-        .on_click(presses.once("closing-keep", move || keep_working_and_close(&desk)))
+        .on_click(presses.once("closing-keep", move || keep_working_and_close(&desk, &keeping, &opened)))
     };
     question(ctx, &opened, &words.t("closing.title"))
       .id("closing")
@@ -233,10 +262,24 @@ impl Component for Closing {
 }
 
 /// Another window can have stopped everything, and then the last word counts.
-fn keep_working_and_close(desk: &Desk) {
+fn keep_working_and_close(desk: &Desk, keeping: &Errand, opened: &Opened) {
   let known = desk.known.clone();
-  desk.spawn(async move { drop(known.ask(Ask::KeepWorking).await) });
-  close(desk);
+  if !known.is_there() || !known.terminals().are_there() {
+    desk.spawn(async move { drop(known.ask(Ask::KeepWorking).await) });
+    close(desk);
+    return;
+  }
+  let (closes, opened) = (desk.clone(), opened.clone());
+  let keep = async move {
+    drop(known.ask(Ask::KeepWorking).await);
+    known.leaves_the_terminals().await;
+    Ok(())
+  };
+  keeping.run(desk, keep, move |()| {
+    if closes.dialogs.all().with_untracked(|all| all.contains(&opened)) {
+      close(&closes);
+    }
+  });
 }
 
 fn stop_all_and_close(desk: &Desk, stopping: &Errand, opened: &Opened) {

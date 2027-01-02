@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::messages::Refusal;
+use simpleharness_link::messages::{Messages, Refusal};
+use simpleharness_link::serve::Window;
 use simpleharness_link::terminal::{Answer, Look, Runs, Shell, Size, Terminal, TerminalId, Types, Wish};
 use simpleharness_link::told;
 use tokio::sync::watch;
@@ -42,6 +43,24 @@ pub struct Terminals {
   /// Of two who want something of the same terminal, one is done before the other begins.
   turns: Mutex<HashMap<ChatId, Arc<tokio::sync::Mutex<()>>>>,
   last: AtomicU64,
+  lookers: Mutex<Vec<Arc<Looker>>>,
+}
+
+struct Looker {
+  window: Window<Messages>,
+  terminal: TerminalId,
+  has_asked_anew: CancellationToken,
+}
+
+struct Looks<'a> {
+  lookers: &'a Mutex<Vec<Arc<Looker>>>,
+  looker: Arc<Looker>,
+}
+
+impl Drop for Looks<'_> {
+  fn drop(&mut self) {
+    locked(self.lookers).retain(|looker| !Arc::ptr_eq(looker, &self.looker));
+  }
 }
 
 struct Slot {
@@ -76,6 +95,7 @@ impl Terminals {
       slots: Mutex::default(),
       turns: Mutex::default(),
       last: AtomicU64::new(0),
+      lookers: Mutex::default(),
     })
   }
 
@@ -90,7 +110,7 @@ impl Terminals {
     }
     match wish {
       Wish::Type { terminal, input } => Ok(self.done(chat, terminal, |live| live.types(input))),
-      Wish::Look(look) => Ok(self.look(chat, look).await),
+      Wish::SayWhatRuns(terminal) => Ok(self.says_what_runs(chat, terminal).await),
       Wish::Resize { terminal, size } => {
         let Some(live) = self.live(chat, terminal) else {
           return Ok(Answer::Gone);
@@ -140,15 +160,49 @@ impl Terminals {
     }
   }
 
-  pub async fn look(&self, chat: ChatId, look: Look) -> Answer {
+  async fn says_what_runs(&self, chat: ChatId, terminal: TerminalId) -> Answer {
+    match self.live(chat, terminal) {
+      Some(live) if self.works(chat) => Answer::Runs(live.looks().await),
+      _ if self.is_there(chat, terminal) => Answer::Runs(Runs::Nothing),
+      _ => Answer::Gone,
+    }
+  }
+
+  pub async fn look(&self, window: &Window<Messages>, chat: ChatId, look: Look) -> Answer {
     let Some(live) = self.live(chat, look.terminal) else {
       return Answer::Gone;
     };
+    let looks = self.looks_from(window, look.terminal);
     let mut all = self.follow();
     let is_gone = all.wait_for(|all| all.get(&chat).is_none_or(|now| now.id != look.terminal));
     tokio::select! {
       view = live.view(look) => Answer::View(Box::new(view)),
+      // Two can overtake each other, and then somebody still waits for this one.
+      view = async {
+        looks.looker.has_asked_anew.cancelled().await;
+        live.view(Look { seen: None, ..look }).await
+      } => Answer::View(Box::new(view)),
       _ = is_gone => Answer::Gone,
+    }
+  }
+
+  /// Who gives up an answer tells nobody, and would leave one waiting here with each line that they scroll.
+  fn looks_from(&self, window: &Window<Messages>, terminal: TerminalId) -> Looks<'_> {
+    let looker = Arc::new(Looker {
+      window: window.clone(),
+      terminal,
+      has_asked_anew: CancellationToken::new(),
+    });
+    let mut lookers = locked(&self.lookers);
+    let before = lookers.iter().filter(|before| before.terminal == terminal);
+    before
+      .filter(|before| before.window.is(window))
+      .for_each(|before| before.has_asked_anew.cancel());
+    lookers.push(looker.clone());
+    drop(lookers);
+    Looks {
+      lookers: &self.lookers,
+      looker,
     }
   }
 

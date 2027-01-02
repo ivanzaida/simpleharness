@@ -293,7 +293,6 @@ pub struct Tabs {
   /// It was open without a tab as the first one came behind, and goes on so until one comes to the front.
   #[serde(skip)]
   has_none_in_front: bool,
-  /// A task that came behind, and nobody has turned to it.
   #[serde(skip)]
   has_a_new_task: bool,
 }
@@ -740,7 +739,6 @@ impl Side {
     self.change(|stand| stand.closes_in(chat, pane));
   }
 
-  /// It comes behind what is in front.
   pub(crate) fn has_a_new_task(&self, chat: ChatHere, task: u32) {
     self.change(|stand| stand.has_a_new_task(chat, task));
   }

@@ -557,7 +557,7 @@ fn closing_page_says_what_an_older_version_means() {
 
 const PLANNED: &str = "If you stop everything, they are not sent until you open simpleharness again.";
 
-fn plans(chat: &mut Conversation, next: &str, agent: Option<&str>) -> u64 {
+pub fn plans(chat: &mut Conversation, next: &str, agent: Option<&str>) -> u64 {
   let times = Times {
     next: time(next),
     every: None,

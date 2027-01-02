@@ -301,11 +301,7 @@ impl Known {
 
   /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
   pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
-    let is_stopped = connection::stop_all(self, is_wanted).await?;
-    if is_stopped && self.is_there() {
-      terminals::end_all(self).await?;
-    }
-    Ok(is_stopped)
+    connection::stop_all(self, is_wanted).await
   }
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
