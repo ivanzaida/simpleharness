@@ -74,6 +74,7 @@ impl Component for Tasks {
     let shown = Signal::new(Shown::NotReadYet);
     {
       let (kept, side, rows, here) = (Kept::of(ctx), desk.side.clone(), rows.clone(), chat.clone());
+      ctx.provide(kept.clone());
       let (before, shown) = (kept.get("before", || Ref::new(None)), shown.clone());
       // No memo, for a choice that is not kept any more is taken back, and what is listed can change twice before a render.
       ctx.on_effect(move || {
