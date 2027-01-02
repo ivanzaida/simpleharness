@@ -17,7 +17,8 @@ pub enum Goes {
 
 #[derive(Clone, Default)]
 pub struct Followed {
-  pub place: ElementRef,
+  /// If there is no room for all of them, the last one is seen.
+  pub places: Vec<ElementRef>,
   pub goes: Goes,
   pub times: usize,
 }
@@ -34,6 +35,7 @@ pub struct Follows {
   /// `None` once they have opened.
   passed: Arc<Mutex<Option<Duration>>>,
   moved: Signal<u32>,
+  went_along: Ref<u32>,
   frames: FrameCallback,
 }
 
@@ -56,24 +58,29 @@ impl Component for Follows {
       followed: Ref::new(0),
       passed,
       moved,
+      went_along: Ref::new(0),
       frames,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    self.moved.get();
-    let Followed { place, goes, times } = ctx.props::<Followed>().clone();
+    let moved = self.moved.get();
+    let Followed { places, goes, times } = ctx.props::<Followed>().clone();
     let begins = self.followed.get() != times;
     self.followed.set(times);
-    let mut passed = self.passed.lock().unwrap_or_else(PoisonError::into_inner);
+    // Also in the last frame, for a slow one can be the only one in which they open.
+    let goes_along = self.went_along.get() != moved;
+    self.went_along.set(moved);
     if begins && !ctx.reduced_motion() {
-      *passed = Some(Duration::ZERO);
+      *self.passed.lock().unwrap_or_else(PoisonError::into_inner) = Some(Duration::ZERO);
       self.frames.start();
     }
-    if begins || passed.is_some() {
-      match goes {
-        Goes::IntoView => ctx.scroll_into_view(&place),
-        Goes::ToTheTop => ctx.scroll_into_view_start(&place),
+    if begins || goes_along {
+      for place in &places {
+        match goes {
+          Goes::IntoView => ctx.scroll_into_view(place),
+          Goes::ToTheTop => ctx.scroll_into_view_start(place),
+        }
       }
     }
     Column::new()

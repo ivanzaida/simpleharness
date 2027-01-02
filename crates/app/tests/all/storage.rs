@@ -3,14 +3,15 @@ use std::time::Duration;
 
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::chat::{Now, Outcome};
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::storage::{Stands, Storage, Target};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
-use simpleharness_ui::theme::Type;
+use simpleharness_link::turn::FailureKind;
+use simpleharness_ui::theme::{Space, Type};
 
 use crate::support::scene::{CSV, DUPLICATES, LINKS, PARSER, SEARCH, stands};
-use crate::support::screen::Screen;
+use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::window::Window;
 
@@ -165,6 +166,170 @@ fn storage_says_why_a_folder_will_not_do() {
   screen.settle();
   screen.picture("storage-refused");
   assert!(screen.desk.dialogs.all().get_untracked().is_empty());
+}
+
+fn all_reasons_of_core() -> Vec<Told> {
+  let folder = r"H:\Backups of the harbour office\Sailings of the last ten years\Programs\Timetables";
+  let why = "Access is denied. (os error 5)";
+  vec![
+    told!("storage.network", folder),
+    told!("storage.not_a_folder", folder),
+    told!("storage.leads_elsewhere", folder),
+    told!("storage.not_private", folder),
+    told!("storage.same", folder),
+    told!("storage.inside", folder),
+    told!("storage.in_project", project = folder),
+    told!("storage.in_trusted", folder),
+    told!("storage.other_copy", folder),
+    told!("storage.not_empty", folder),
+    told!("storage.not_writable", folder, why),
+    told!("storage.not_read", file = folder, why),
+    told!("storage.no_room", folder),
+  ]
+}
+
+fn refuses_folders(stage: &Stage, why: &Told) {
+  let refusal = Refusal {
+    kind: FailureKind::Other,
+    told: why.clone(),
+  };
+  stage.obeys();
+  stage.answers(move |ask| matches!(ask, Ask::LookAtFolder(_)).then(|| Err(refusal.clone())));
+}
+
+fn brings_button_to(screen: &mut Screen, top: f32) {
+  let now = screen.bounds("move-data").y;
+  screen.scroll("move-data", now - top);
+  screen.settle();
+}
+
+fn view_of_the_page(screen: &mut Screen, height: u32) -> (f32, f32) {
+  let top = screen.bounds("settings-page").y - Space::Section.px();
+  (top, height as f32 - Space::Sm.px())
+}
+
+#[track_caller]
+fn is_seen_whole(screen: &mut Screen, id: &str, view: (f32, f32)) {
+  let bounds = screen.bounds(id);
+  let (top, bottom) = (bounds.y, bounds.y + bounds.height);
+  assert!(
+    bounds.height > 0.0 && top >= view.0 - 0.5 && bottom <= view.1 + 0.5,
+    "`{id}` is at {top} to {bottom}, and {view:?} is seen"
+  );
+}
+
+#[test]
+fn storage_brings_into_sight_why_a_folder_will_not_do() {
+  for size in [SIZE, (720, 480)] {
+    let stage = idle();
+    let mut screen = general(&stage);
+    screen.resize(size.0, size.1);
+    screen.settle();
+    let view = view_of_the_page(&mut screen, size.1);
+    // Nothing is chosen, and the button keeps the focus.
+    screen.click("move-data");
+    screen.settle();
+    let height = screen.bounds("move-data").height;
+    for why in all_reasons_of_core() {
+      for (top, is_in_sight) in [
+        (view.1 - height, true),
+        (view.1 + 200.0, false),
+        (view.0 - 200.0, false),
+      ] {
+        brings_button_to(&mut screen, top);
+        // All of the large window shows more than there is below the button.
+        if size != SIZE {
+          assert_eq!(screen.in_view("move-data"), is_in_sight, "the button at {top}");
+        }
+        refuses_folders(&stage, &why);
+        stage.picks(r"H:\");
+        let looked = stage
+          .asked(|ask| matches!(ask, Ask::LookAtFolder(_)).then_some(()))
+          .len();
+        screen.key("Enter");
+        screen.until("the folder was looked at", |_| {
+          stage
+            .asked(|ask| matches!(ask, Ask::LookAtFolder(_)).then_some(()))
+            .len()
+            > looked
+        });
+        screen.awaits(&why.sentence);
+        screen.settle();
+        screen.wait(Duration::from_secs(1));
+        is_seen_whole(&mut screen, "move-refused", view);
+        is_seen_whole(&mut screen, "move-data", view);
+        assert_eq!(screen.said("move-refused", "a11y_role").as_deref(), Some("alert"));
+        assert_eq!(screen.focus().as_deref(), Some("move-data"));
+      }
+    }
+    screen.picture(&format!("storage-refused-in-sight-{}", size.0));
+  }
+}
+
+#[test]
+fn storage_scrolls_no_further_than_to_why_a_folder_will_not_do() {
+  let stage = idle();
+  let mut screen = general(&stage);
+  screen.resize(720, 480);
+  screen.settle();
+  let (_, bottom) = view_of_the_page(&mut screen, 480);
+  stage.change(|world| world.room_there = None);
+  screen.click("move-data");
+  screen.settle();
+
+  brings_button_to(&mut screen, 200.0);
+  let before = screen.bounds("move-data").y;
+  stage.picks(r"Z:\");
+  screen.click("move-data");
+  screen.awaits(r"Z:\ is on a network drive.");
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(screen.bounds("move-data").y, before, "it was in sight already");
+
+  let height = screen.bounds("move-data").height;
+  brings_button_to(&mut screen, bottom - height);
+  stage.picks(r"Y:\");
+  screen.click("move-data");
+  screen.awaits(r"Y:\ is on a network drive.");
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  let why = screen.bounds("move-refused");
+  assert!((why.y + why.height - bottom).abs() < 1.0, "{why:?}");
+
+  brings_button_to(&mut screen, 100.0);
+  let before = screen.bounds("move-data").y;
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(
+    screen.bounds("move-data").y,
+    before,
+    "whoever scrolls on is not brought back"
+  );
+}
+
+#[test]
+fn storage_brings_it_into_sight_in_a_single_slow_frame_and_without_motion() {
+  for is_reduced in [false, true] {
+    let stage = idle();
+    let mut screen = general(&stage);
+    screen.resize(720, 480);
+    if is_reduced {
+      screen.reduce_motion();
+    }
+    screen.settle();
+    let view = view_of_the_page(&mut screen, 480);
+    stage.change(|world| world.room_there = None);
+    screen.click("move-data");
+    screen.settle();
+    let height = screen.bounds("move-data").height;
+    brings_button_to(&mut screen, view.1 - height);
+    screen.frames_take(Duration::from_millis(400));
+    stage.picks(r"Z:\");
+    screen.click("move-data");
+    screen.awaits(r"Z:\ is on a network drive.");
+    screen.settle();
+    is_seen_whole(&mut screen, "move-refused", view);
+    is_seen_whole(&mut screen, "move-data", view);
+  }
 }
 
 #[test]
