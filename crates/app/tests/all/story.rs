@@ -725,6 +725,12 @@ fn tools() -> Vec<ToolSays> {
     ),
     (
       "send_to_terminal",
+      json!({"text": "vim", "enter": true, "keys": ["Down"]}),
+      "Typing `vim` in the terminal and pressing Enter, Down",
+      "Typed `vim` in the terminal and pressed Enter, Down",
+    ),
+    (
+      "send_to_terminal",
       json!({"text": "", "enter": true}),
       "Pressing Enter in the terminal",
       "Pressed Enter in the terminal",

@@ -2,8 +2,8 @@
 
 Part of [the built-in tools](../tools.md).
 
-Each chat can have [one real terminal](../terminal.md), which you open in the side pane. It is yours. The agents of the chat can read it, and type
-into it when you allow it. Their own commands run elsewhere, with [`run_command`](commands.md), and never in your terminal.
+Each chat can have [one real terminal](../terminal.md), which you open in the side pane. It is yours. The agents of the chat can read
+it, and type into it when you allow it. Their own commands run elsewhere, with [`run_command`](commands.md), and never in your terminal.
 
 ## What is true for both
 
@@ -57,6 +57,6 @@ The agent is told in words that you have taken over, and that it is not to look 
 
 ## What you have sent to the background
 
-"Run in background" makes [a background task](../terminal.md#the-background) of what runs in the terminal. Agents find it in `list_tasks`, which says that it is from your
-terminal, and read it with `task_output`. `send_to_task` and `stop_task` refuse it and say why: you have started it, so you end it. To
+"Run in background" makes [a background task](../terminal.md#the-background) of what runs in the terminal. Agents find it in
+`list_tasks`, which says that it is from your terminal, and read it with `task_output`. `send_to_task` and `stop_task` refuse it and say why: you have started it, so you end it. To
 bring it back into the terminal is for you alone, and no tool does it.

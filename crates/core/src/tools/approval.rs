@@ -201,8 +201,8 @@ impl Need {
     )
   }
 
-  /// Typing into a command or the terminal is never granted: whoever could type anything would no longer be asked about anything. Neither is a
-  /// message for later: each has other words.
+  /// Typing into a command or the terminal is never granted: whoever could type anything would no longer be asked about
+  /// anything. Neither is a message for later: each has other words.
   fn grants(&self, tool: &str) -> Vec<Grant> {
     let tool = || Grant::Tool(tool.into());
     match self.clone() {

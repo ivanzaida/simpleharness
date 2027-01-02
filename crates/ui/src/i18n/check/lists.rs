@@ -84,7 +84,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",
-    &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
+    &["*** Delete File: ", "*** Update File: ", "*** Add File: ", "Enter"],
   ),
   ("app/src/web/agent/secrets.rs", &["Secrets"]),
   ("app/src/web/rules.rs", &["yours"]),

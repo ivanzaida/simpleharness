@@ -380,7 +380,10 @@ fn says(call: &Call, is_done: bool) -> Says {
 fn types_in_terminal(call: &Call, typed: Option<&str>) -> Says {
   let keys = call.arguments.get("keys").and_then(Value::as_array);
   let keys = keys.into_iter().flatten().filter_map(Value::as_str);
-  let keys = keys.map(one_line).collect::<Vec<_>>().join(", ");
+  let keys = keys.map(one_line).collect::<Vec<_>>();
+  let enter = call.arguments.get("enter") == Some(&Value::Bool(true)) && !keys.is_empty();
+  let keys = enter.then(|| "Enter".to_owned()).into_iter().chain(keys);
+  let keys = keys.collect::<Vec<_>>().join(", ");
   let typed = typed.filter(|typed| !typed.is_empty());
   let typed = typed.map(|typed| ("text", Word::Code(in_lines(typed))));
   match (typed, keys.is_empty()) {
