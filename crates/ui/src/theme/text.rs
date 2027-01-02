@@ -16,6 +16,8 @@ use crate::reply::block;
 const NOTHING: Color = Color::new(0, 0, 0, 0);
 pub const APART: Space = Space::Sm;
 pub const SMALL: &str = "small";
+/// lurq cuts a wider number: "44." in `Type::Body` and the gap behind it have just room.
+const ROOM_FOR_A_NUMBER: f32 = 28.0;
 
 /// lurq draws a document with the parts of its editor.
 pub fn look(look: &mut ThemeDefinition) {
@@ -48,7 +50,9 @@ fn document(rules: Recipe) -> Recipe {
     .base(Part::BulletMark, |part| {
       part.width(Space::Xs.px()).foreground(Shade::Soft)
     })
-    .base(Part::Ordered, |part| part.gap(Space::Xs))
+    .base(Part::Ordered, |part| {
+      part.padding_start(ROOM_FOR_A_NUMBER).gap(Space::Xs)
+    })
     .base(Part::OrderedMark, |part| part.foreground(Shade::Soft))
     .base(Part::Checklist, |part| part.gap(Space::Xs))
     .base(Part::ChecklistChecked, |part| {

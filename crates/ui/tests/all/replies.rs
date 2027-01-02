@@ -17,7 +17,9 @@ use simpleharness_link::messages::ReplyPicture;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::{quiet, scroll, tip};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::message_box::agent_picker;
+use simpleharness_ui::proposed_plan::opened;
 use simpleharness_ui::reply::{NoPagesBeside, Pressed, Reply, ReplyPictures};
 use simpleharness_ui::rows::cut;
 use simpleharness_ui::sent::{Sent, command, sent};
@@ -330,6 +332,48 @@ fn replies_begin_a_list_with_a_number() {
     panic!()
   };
   assert!(text < a, "{text} {a}");
+}
+
+fn left_of(text: &str, is_small: bool, scale: f32) -> f32 {
+  let text: Arc<str> = text.into();
+  let mut screen = Screen::of((800, 6000), move |ctx| {
+    let on_press: Arc<dyn Fn(Pressed) + Send + Sync> = Arc::new(|_| {});
+    match is_small {
+      true => opened(&Words::of(ctx), "reply", text.clone(), None, on_press),
+      false => Reply {
+        id: "reply".into(),
+        text: text.clone(),
+        grows: false,
+        on_press,
+      }
+      .into(),
+    }
+  });
+  screen.scale(scale);
+  screen.hold_still();
+  let letters = screen.drawn().glyphs;
+  letters.iter().map(|letter| letter.x).fold(f32::INFINITY, f32::min)
+}
+
+#[test]
+fn replies_show_numbers_of_two_digits_whole() {
+  let mut cut = Vec::new();
+  for is_small in [false, true] {
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+      for (first, others) in [("", ""), ("> ", "> "), ("- ", "  ")] {
+        let words = format!("{first}H\n{others}\n");
+        let numbers: String = (1..=99).map(|number| format!("{others}{number}. H\n")).collect();
+        let edge = left_of(&words, is_small, scale);
+        let begins = left_of(&(words + &numbers), is_small, scale);
+        if begins < edge {
+          cut.push(format!(
+            "after {first:?}, small {is_small}, at {scale}: {begins} left of {edge}"
+          ));
+        }
+      }
+    }
+  }
+  assert!(cut.is_empty(), "{}", cut.join("\n"));
 }
 
 #[test]
