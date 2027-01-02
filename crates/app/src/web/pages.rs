@@ -934,8 +934,7 @@ impl Pages {
     self.brings_what_waits_if_nobody_decides(&own);
   }
 
-  /// Whether it was there.
-  pub fn dismisses_the_question(&self, chat: &OpenChat) -> bool {
+  pub fn has_dismissed_the_question(&self, chat: &OpenChat) -> bool {
     let own = self.of(chat);
     own.asks_no_more_about_what_nobody_uses();
     let is_asked = own.closing.with_untracked(Option::is_some);

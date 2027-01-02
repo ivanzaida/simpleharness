@@ -85,12 +85,12 @@ impl Component for Panes {
       pages: desk.pages.of(&chat),
       keys_of_pages: {
         let (pages, chat) = (desk.pages.clone(), chat.clone());
-        KeysOfPane::new(&desk, pages.of(&chat), move || pages.dismisses_the_question(&chat))
+        KeysOfPane::new(&desk, pages.of(&chat), move || pages.has_dismissed_the_question(&chat))
       },
       keys_of_terminal: {
         let (terminals, chat) = (desk.terminals.clone(), chat.clone());
         KeysOfPane::new(&desk, terminals.of(&chat), move || {
-          terminals.dismisses_the_question(&chat)
+          terminals.has_dismissed_the_question(&chat)
         })
       },
       layout: ctx.use_context::<Layout>(),
