@@ -10,7 +10,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Interval};
 use lurq::app::events::{HistoryEvent, KeyboardEvent, MouseEvent, NavigationSource, TouchEvent};
 use lurq::components::{Column, Row, Stack};
-use lurq::core::{Ref, Signal};
+use lurq::core::{Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{AddressRow, Does, Instead, NewPage, Press, Who, Why};
@@ -168,11 +168,23 @@ impl Component for Browser {
 
 pub trait HasKeyboard: Send + Sync {
   fn keyboard(&self) -> &Keyboard;
+
+  fn asks_before_it_closes(&self) -> bool;
+
+  fn leads_the_keyboard_to_the_question(&self);
 }
 
 impl HasKeyboard for OfChat {
   fn keyboard(&self) -> &Keyboard {
     self.keyboard()
+  }
+
+  fn asks_before_it_closes(&self) -> bool {
+    self.closing().with(Option::is_some)
+  }
+
+  fn leads_the_keyboard_to_the_question(&self) {
+    self.keyboard().leads_to_the_page();
   }
 }
 
@@ -181,17 +193,32 @@ pub struct KeysOfPane {
   places: Places,
   keys: Keys,
   is_in: Arc<AtomicBool>,
+  asks: Memo<bool>,
   has_dismissed_the_question: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl KeysOfPane {
   pub fn new(
+    ctx: &mut Ctx,
     desk: &Desk,
     of: Arc<dyn HasKeyboard>,
     has_dismissed_the_question: impl Fn() -> bool + Send + Sync + 'static,
   ) -> Self {
+    let asks = {
+      let of = of.clone();
+      ctx.memo(move || of.asks_before_it_closes())
+    };
+    ctx.on_effect({
+      let (of, has_focus) = (of.clone(), of.keyboard().pane().focus_signal());
+      move || {
+        if has_focus.get() {
+          of.leads_the_keyboard_to_the_question();
+        }
+      }
+    });
     Self {
       of,
+      asks,
       has_dismissed_the_question: Arc::new(has_dismissed_the_question),
       places: desk.places.clone(),
       keys: desk.keys.clone(),
@@ -235,6 +262,11 @@ impl KeysOfPane {
           event.prevent_default();
         }
       });
+    // A press beside every control would leave the focus nowhere. An `on_focus` here misses those in a part with its own.
+    let pane = match self.asks.get() {
+      true => pane.focusable(true).tab_stop(false),
+      false => pane,
+    };
     pane
       .ref_element(self.of.keyboard().pane().clone())
       .on_key_down(begins)

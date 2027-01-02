@@ -108,6 +108,13 @@ pub fn presses_the_cross_of_the_page(screen: &mut Screen<'_>) {
   screen.settle();
 }
 
+/// At its lower left corner.
+pub fn presses_beside_the_controls_of(screen: &mut Screen<'_>, id: &str) {
+  let at = screen.bounds(id);
+  screen.click_at(at.x + 2.0, at.y + at.height - 2.0, MouseButton::Left, 1);
+  screen.settle();
+}
+
 fn symbols(screen: &Screen<'_>) -> Vec<String> {
   let first = |tab: &String| screen.text(tab).chars().next().map(String::from);
   screen.ids("tab-page-").iter().filter_map(first).collect()
