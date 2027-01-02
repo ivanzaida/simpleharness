@@ -211,7 +211,11 @@ impl Output {
   fn shown(&self, from: u64, most: usize, hidden: Hidden) -> io::Result<Printed> {
     let part = self.read(from, most)?;
     let before = self.read(part.from.saturating_sub(BEFORE), part.from.min(BEFORE) as usize)?;
-    let before = if before.end() == part.from { before.bytes } else { Vec::new() };
+    let before = if before.end() == part.from {
+      before.bytes
+    } else {
+      Vec::new()
+    };
     let mut covered = Covered::behind(hidden, before);
     let mut text = covered.add(&part.bytes);
     let mut next = part.end();

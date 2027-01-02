@@ -790,7 +790,17 @@ async fn no_secret_that_no_command_has_had_is_in_the_list_of_tasks_or_in_what_a_
   knows_both(&office).await;
   starts(&office, &room, "/tidy").await.unwrap();
   allows(&room, &mut screen, Allows::Once).await;
-  let seen = screen.until(|what| matches!(what, What::OfScript { what: ScriptNews::Ended(_), .. })).await;
+  let seen = screen
+    .until(|what| {
+      matches!(
+        what,
+        What::OfScript {
+          what: ScriptNews::Ended(_),
+          ..
+        }
+      )
+    })
+    .await;
   let seen = format!("{seen:?}");
   is_hidden(&seen);
   has(&seen, "Shows(\"[hidden]\")");
@@ -840,7 +850,9 @@ async fn no_secret_is_in_the_name_of_a_file_that_an_agent_makes_or_that_the_chat
 
     succeeds(stage.uses("edit_file", edit(&of_edited, "one", "two")).await);
     succeeds(stage.uses("edit_file", edit("own.txt", "one", "two")).await);
-    let away = patch(format!("*** Update File: {of_moved}\n*** Move to: moved.txt\n@@\n-here\n+there"));
+    let away = patch(format!(
+      "*** Update File: {of_moved}\n*** Move to: moved.txt\n@@\n-here\n+there"
+    ));
     succeeds(stage.uses("apply_patch", away).await);
   });
   office.cast.plays(CLAUDE, works);
@@ -857,11 +869,14 @@ async fn no_secret_is_in_the_name_of_a_file_that_an_agent_makes_or_that_the_chat
 
   room.chat().refresh_changes();
   let changed = room.chat().changed_files().borrow().clone();
-  let changed: Vec<_> = changed.iter().map(|file| (&*file.path, file.from.as_deref(), file.how)).collect();
+  let changed: Vec<_> = changed
+    .iter()
+    .map(|file| (&*file.path, file.from.as_deref(), file.how))
+    .collect();
   let expected = [
     ("[hidden].txt", None, How::Changed),
     ("own.txt", None, How::Changed),
-    ("moved.txt", Some("[hidden].txt"), How::Changed),
+    ("moved.txt", Some("[hidden].txt (2)"), How::Changed),
   ];
   assert_eq!(changed, expected);
   is_nowhere_saved(&office, &room).await;

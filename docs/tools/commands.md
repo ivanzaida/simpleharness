@@ -135,7 +135,7 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
   chat keeps no text of a file with a secret of the project or of every project in it, also if no command has had that one, and shows none
   of it in the changes. So when you go back that file stays as it is.
 - No agent makes a file with one of these secrets in its name: that is refused. A command can. If an agent then changes that file, the chat
-  has its name with `[hidden]`, and when you go back it stays as it is. After a crash in the middle of such a change a file
+  has its name with `[hidden]`, and a number behind it if there are two such names. When you go back it stays as it is. After a crash in the middle of such a change a file
   `.simpleharness-…` can be left beside it.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
 - It takes away too much rather than too little: a value that is also an ordinary word is hidden wherever that word stands. A value of fewer

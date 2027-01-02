@@ -75,6 +75,8 @@ pub struct Desk {
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
   covers: Arc<OnceLock<Arc<Covers>>>,
+  /// By their covered name, in the order in which the chat got to know them.
+  named_by_secrets: Arc<Mutex<HashMap<String, Vec<PathBuf>>>>,
   writer: Writer,
   held_by_others: Arc<OnceLock<Box<Holds>>>,
   steered: OnceLock<Steered>,
@@ -106,6 +108,7 @@ impl Desk {
       changes: setup.changes,
       hidden: Hidden::default(),
       covers: Arc::default(),
+      named_by_secrets: Arc::default(),
       writer: Writer::default(),
       held_by_others: Arc::default(),
       steered: OnceLock::new(),
@@ -128,6 +131,7 @@ impl Desk {
       changes: self.changes.clone(),
       hidden: self.hidden.clone(),
       covers: self.covers.clone(),
+      named_by_secrets: self.named_by_secrets.clone(),
       writer: self.writer.clone(),
       held_by_others: self.held_by_others.clone(),
       steered: OnceLock::new(),
@@ -320,18 +324,42 @@ impl Desk {
     }
     let named = changes.iter().map(|change| FileChange {
       place: Place {
-        shown: match mask.text(change.place.shown.clone()) {
-          // The mask knows a secret with a `/` in it only as it stands in `shown`.
-          covered if self.is_of_a_helper && covered != change.place.shown => plain(&self.workspace.root().join(covered)),
-          _ if self.is_of_a_helper => plain(&change.place.full),
-          covered => covered,
-        },
+        shown: self.shown_in_the_chat(&change.place),
         ..change.place.clone()
       },
       has_secret: has_secret(change),
       ..change.clone()
     });
     Arc::new(named.collect())
+  }
+
+  fn shown_in_the_chat(&self, place: &Place) -> String {
+    // A secret with a `/` in it is found only in what is shown, for Windows has a `\` there in the whole path.
+    let covered = self.whole_mask().text(place.shown.clone());
+    let is_covered = covered != place.shown;
+    let shown = match self.is_of_a_helper {
+      true if is_covered => plain(&self.workspace.root().join(covered)),
+      true => plain(&place.full),
+      false => covered,
+    };
+    match is_covered {
+      true => self.told_apart(shown, &place.full),
+      false => shown,
+    }
+  }
+
+  /// Or else the chat would take two files whose names differ only in the secret for one.
+  fn told_apart(&self, covered: String, full: &Path) -> String {
+    let mut named = self.named_by_secrets.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = named.entry(covered.clone()).or_default();
+    let at = files.iter().position(|file| file == full).unwrap_or_else(|| {
+      files.push(full.into());
+      files.len() - 1
+    });
+    match at {
+      0 => covered,
+      _ => format!("{covered} ({})", at + 1),
+    }
   }
 
   pub(crate) fn record_picture(&self, record: &Record) -> bool {
