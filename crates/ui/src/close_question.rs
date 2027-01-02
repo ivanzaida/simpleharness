@@ -43,6 +43,16 @@ pub(crate) enum Answers<A> {
   Below { width: f32, choices: [Choice<A>; 3] },
 }
 
+impl<A: Copy> Answers<A> {
+  fn main(&self) -> Option<A> {
+    let choices: &[Choice<A>] = match self {
+      Self::Beside(choices) => choices,
+      Self::Below { choices, .. } => choices,
+    };
+    choices.iter().find(|choice| choice.is_main).map(|choice| choice.answer)
+  }
+}
+
 impl CloseQuestion {
   pub fn create(ctx: &mut Ctx) -> Self {
     Self {
@@ -67,17 +77,24 @@ impl CloseQuestion {
       button.size(ButtonSize::Sm).id(choice.id).on_click(presses)
     };
     let on_key = {
-      let (keys, on_press, keeps) = (self.keys.clone(), asked.on_press.clone(), asked.keeps);
+      let (keys, on_press) = (self.keys.clone(), asked.on_press.clone());
+      let (keeps, main) = (asked.keeps, asked.answers.main());
       move |event: KeyboardEvent| {
-        if event.key == "Escape" && event.focus_within && !keys.is_held() {
+        let is_plain = !(event.ctrl || event.alt || event.shift || event.meta);
+        let answer = match &*event.key {
+          "Escape" => Some(keeps),
+          "Enter" if is_plain && !event.focus_takes_enter => main,
+          _ => None,
+        };
+        if let Some(answer) = answer.filter(|_| event.focus_within && !keys.is_held()) {
           event.stop_propagation();
           event.prevent_default();
-          on_press(keeps);
+          on_press(answer);
         }
       }
     };
     let says = Text::new(&asked.says).variant(Type::Label.wrapped());
-    let card = card(asked.id, asked.says.clone()).on_key_down(on_key).child(says);
+    let card = card(asked.id, asked.says.clone()).child(says);
     let card = match asked.answers {
       Answers::Beside(choices) => card.child(buttons(choices.map(|choice| Element::from(button(choice))))),
       Answers::Below { width, choices } => {
@@ -86,6 +103,12 @@ impl CloseQuestion {
         card.width(width).child(below)
       }
     };
-    over_the_page().padding(Space::Lg).child(card)
+    // Wherever one presses in it, it has the keys from then on.
+    over_the_page()
+      .focusable(true)
+      .tab_stop(false)
+      .padding(Space::Lg)
+      .on_key_down(on_key)
+      .child(card)
   }
 }
