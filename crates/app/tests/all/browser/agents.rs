@@ -1847,8 +1847,8 @@ fn browser_agent_that_uses_a_page_is_asked_about_before_it_closes() {
 #[test]
 fn browser_agent_question_before_closing_keeps_tab_and_goes_with_esc_from_all_of_the_pane() {
   let stage = codex_works_with(IMPORT);
-  let (mut window, _, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
-  let cross = format!("close-page-{number}");
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let cross = window.screen.ids("tab-page-")[0].replacen("tab-", "close-", 1);
   let focus = |window: &Beside<'_>| window.screen.focus();
   presses_the_cross_of_the_page(&mut window.screen);
   for key in ["Tab", "Shift+Tab"] {
