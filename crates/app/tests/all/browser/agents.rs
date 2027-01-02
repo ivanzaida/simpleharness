@@ -1845,6 +1845,52 @@ fn browser_agent_that_uses_a_page_is_asked_about_before_it_closes() {
 }
 
 #[test]
+fn browser_agent_question_before_closing_keeps_tab_and_goes_with_esc_from_all_of_the_pane() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let cross = window.screen.ids("tab-page-")[0].replacen("tab-", "close-", 1);
+  let focus = |window: &Beside<'_>| window.screen.focus();
+  presses_the_cross_of_the_page(&mut window.screen);
+  for key in ["Tab", "Shift+Tab"] {
+    for to in [
+      "browser-close-anyway",
+      "browser-keep-open",
+      "browser-close-anyway",
+      "browser-keep-open",
+    ] {
+      window.screen.key(key);
+      window.screen.settle();
+      assert_eq!(focus(&window).as_deref(), Some(to), "{key}");
+    }
+  }
+
+  window.screen.click("message-text");
+  window.screen.key("Esc");
+  window.screen.settle();
+  assert!(window.screen.is_there("browser-in-use"), "that is none for the pane");
+
+  for from in [&*cross, "browser-address", "browser-take-over"] {
+    if !window.screen.is_there("browser-in-use") {
+      presses_the_cross_of_the_page(&mut window.screen);
+    }
+    window.screen.begins_to_write_in(from);
+    window.screen.settle();
+    assert_eq!(focus(&window).as_deref(), Some(from));
+    window.screen.key("Esc");
+    window.screen.settle();
+    assert!(!window.screen.is_there("browser-in-use"), "{from}");
+    assert!(window.screen.is_there("browser-page"), "{from}");
+    assert_eq!(focus(&window).as_deref(), Some(from));
+  }
+
+  presses_the_cross_of_the_page(&mut window.screen);
+  presses_the_cross_of_the_page(&mut window.screen);
+  window.screen.key("Esc");
+  window.screen.settle();
+  assert!(!window.screen.is_there("browser-in-use") && window.screen.is_there("browser-page"));
+}
+
+#[test]
 fn browser_agent_box_goes_with_the_turn_and_closes_nothing_then() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, _) = Beside::with_a_page_of_codex(&stage, IMPORT);

@@ -663,6 +663,16 @@ impl Terminals {
     own.is_some_and(has) && self.is_in_front_in(chat)
   }
 
+  pub fn has_dismissed_the_question(&self, chat: &OpenChat) -> bool {
+    let own = self.known_of(chat);
+    let Some(own) = own.filter(|own| own.closing.with_untracked(Option::is_some)) else {
+      return false;
+    };
+    self.does(&own, Does::Closes(Closes::Keep));
+    own.leads_the_keyboard_here();
+    true
+  }
+
   pub fn leads_the_keyboard_into(&self, chat: &OpenChat) {
     self.of(chat).leads_the_keyboard_here();
   }

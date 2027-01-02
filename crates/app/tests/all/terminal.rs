@@ -238,6 +238,27 @@ fn terminal_asks_before_it_ends_what_runs() {
 }
 
 #[test]
+fn terminal_question_goes_with_esc_after_a_second_press_on_the_cross() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  something_runs(&stage);
+  presses_the_cross(&mut screen);
+  screen.awaits_id("terminal-closing");
+  screen.click("message-text");
+  screen.key("Esc");
+  screen.settle();
+  assert!(screen.is_there("terminal-closing"), "that is none for the pane");
+  presses_the_cross(&mut screen);
+  screen.begins_to_write_in("close-terminal");
+  assert_eq!(screen.focus().as_deref(), Some("close-terminal"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("terminal-closing") && is_there(&stage, CSV));
+  assert_eq!(screen.focus().as_deref(), Some(SCREEN));
+  assert_eq!(typed(&stage), []);
+}
+
+#[test]
 fn terminal_question_goes_when_what_ran_is_over() {
   let stage = stage();
   let mut screen = opened(&stage);

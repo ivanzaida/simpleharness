@@ -934,6 +934,16 @@ impl Pages {
     self.brings_what_waits_if_nobody_decides(&own);
   }
 
+  pub fn has_dismissed_the_question(&self, chat: &OpenChat) -> bool {
+    let own = self.of(chat);
+    own.asks_no_more_about_what_nobody_uses();
+    let is_asked = own.closing.with_untracked(Option::is_some);
+    if is_asked {
+      self.keeps_open(chat);
+    }
+    is_asked
+  }
+
   /// If the turn has ended at that moment nothing is asked any more, and nothing is closed.
   pub fn closes_anyway(&self, chat: &OpenChat) {
     let own = self.of(chat);

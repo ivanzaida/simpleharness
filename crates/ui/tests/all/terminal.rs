@@ -410,6 +410,17 @@ fn closing_asks_what_becomes_of_what_runs() {
       .shows("3 programs are still running. Closing the terminal ends them.")
   );
   stage.screen.picture("terminal-closing");
+  let buttons = [
+    "terminal-close-to-background",
+    "terminal-keep-open",
+    "terminal-close-and-end",
+  ];
+  for (key, order) in [("Tab", [1, 2, 0, 1, 2, 0]), ("Shift+Tab", [2, 1, 0, 2, 1, 0])] {
+    for to in order {
+      stage.screen.key(key);
+      assert_eq!(stage.screen.focus().as_deref(), Some(buttons[to]), "{key}");
+    }
+  }
   let heard = stage.hears(|screen| screen.click("terminal-close-and-end"));
   assert_eq!(heard, [Does::Closes(Closes::AndEnds)]);
   let heard = stage.hears(|screen| {

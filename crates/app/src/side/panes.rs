@@ -83,8 +83,16 @@ impl Component for Panes {
     };
     Self {
       pages: desk.pages.of(&chat),
-      keys_of_pages: KeysOfPane::new(&desk, desk.pages.of(&chat)),
-      keys_of_terminal: KeysOfPane::new(&desk, desk.terminals.of(&chat)),
+      keys_of_pages: {
+        let (pages, chat) = (desk.pages.clone(), chat.clone());
+        KeysOfPane::new(&desk, pages.of(&chat), move || pages.has_dismissed_the_question(&chat))
+      },
+      keys_of_terminal: {
+        let (terminals, chat) = (desk.terminals.clone(), chat.clone());
+        KeysOfPane::new(&desk, terminals.of(&chat), move || {
+          terminals.has_dismissed_the_question(&chat)
+        })
+      },
       layout: ctx.use_context::<Layout>(),
       focus: ctx.focus_handle(),
       way_in: ElementRef::new(),
