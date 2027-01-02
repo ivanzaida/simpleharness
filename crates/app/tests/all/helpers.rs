@@ -36,7 +36,7 @@ fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       let key = chat.identity.to_string();
       let works = match *open {
         Pane::Helpers { helper } => ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
-        Pane::Tasks { task } => ctx.mount_keyed::<Tasks>(&key, TasksProps { chat, task }),
+        Pane::Tasks { .. } => ctx.mount_keyed::<Tasks>(&key, TasksProps { chat }),
         _ => unreachable!("no other pane is opened here"),
       };
       pane::pane(Sum::default()).holds(works)
@@ -574,17 +574,6 @@ fn helpers_keep_the_output_of_a_command_that_is_gone() {
   screen.awaits("Compiled");
   assert!(!screen.shows("Listening"), "a new runner counts from 1 again");
   assert!(!is_busy(&mut screen, "stop-pane-task-1"));
-}
-
-#[test]
-fn helpers_say_that_an_output_is_no_longer_there() {
-  let stage = stage_with(with_tasks([task(1, SERVER, TaskState::Running)]));
-  let mut screen = page(&stage, tasks(Some(9)));
-  screen.awaits("The output is no longer there");
-  assert!(!is_chosen(&mut screen, "pane-task-1"));
-  let stage = stage_with(with_tasks([]));
-  let mut screen = page(&stage, tasks(Some(9)));
-  screen.awaits("The output is no longer there");
 }
 
 #[test]

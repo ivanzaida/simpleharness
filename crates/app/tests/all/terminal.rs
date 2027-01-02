@@ -387,7 +387,7 @@ fn terminal_that_changes_places_leaves_nothing_of_the_task_that_went_into_it() {
 }
 
 #[test]
-fn terminal_that_changes_places_while_another_page_is_shown_leaves_nothing_of_the_task_either() {
+fn terminal_that_takes_the_only_task_back_from_another_window_leaves_nothing_of_it() {
   let mut world = world();
   let others = scene::with_many_others(&mut world);
   let chat = world.chat_mut(CSV).unwrap();
@@ -398,36 +398,23 @@ fn terminal_that_changes_places_while_another_page_is_shown_leaves_nothing_of_th
     ..chat.tasks[0].clone()
   };
   chat.tasks.clear();
-  for id in 1..=5 {
-    chat.runs(Task { id, ..task.clone() });
-    chat.prints(id, &format!("printed by {id}\n"));
-  }
+  chat.runs(Task { id: 1, ..task });
+  chat.prints(1, "48 of 128 rows\n");
   let stage = Stage::with(world);
   let mut screen = screen_on(&stage);
-  let other_pages = [
-    vec![Place::Settings(Page::General)],
-    vec![Place::Chat(HEIC)],
-    others.into_iter().map(Place::Chat).collect(),
-  ];
-  for (task, pages) in (2..).zip(other_pages) {
-    let output = format!("output-of-task-{task}");
-    screen.open(CSV);
-    screen.desk.side.open(Pane::Tasks { task: Some(task) });
-    screen.awaits_id(&output);
-    for page in pages {
-      screen.desk.places.go(page);
-      screen.settle();
-    }
-    stage.chat(CSV, |chat| chat.tasks.retain(|own| own.id != task));
-    screen.settle();
-    for _ in 0..2 {
-      screen.open(CSV);
-      screen.awaits_id("output-of-task-1");
-      screen.settle();
-      assert!(!screen.is_there(&output), "{output}");
-      screen.open(PARSER);
-    }
+  screen.desk.side.open(Pane::Tasks { task: Some(1) });
+  screen.awaits("48 of 128 rows");
+  let was = screen.desk.known.shown().get_untracked().identity;
+  for other in others {
+    screen.open(other);
   }
+  stage.chat(CSV, |chat| chat.tasks.clear());
+  screen.open(CSV);
+  let is = screen.desk.known.shown().get_untracked().identity;
+  assert_ne!(is, was, "the window has let go of it");
+  screen.awaits("Nothing runs in the background");
+  assert!(!screen.shows("48 of 128 rows"));
+  assert_eq!(shown(&screen), Some(Pane::Tasks { task: None }));
 }
 
 #[test]

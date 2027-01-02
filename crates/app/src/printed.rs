@@ -30,6 +30,15 @@ impl Default for ReadSoFar {
   }
 }
 
+impl ReadSoFar {
+  pub fn has_something(&self) -> bool {
+    self.printed.with_untracked(|printed| {
+      let is_whole = printed.is_over && !printed.is_gone;
+      !printed.pieces.is_empty() || is_whole
+    })
+  }
+}
+
 pub struct Following {
   pub printed: Signal<Printed>,
   _asking: AbortOnDropHandle<()>,
