@@ -778,6 +778,7 @@ async fn chat_history_hides_a_secret_where_a_long_text_is_cut() {
     account_name: None,
     agent_alias: None,
     accounts: Vec::new(),
+    free: None,
     helper: 1,
     name: "part 1".into(),
     by,

@@ -658,7 +658,11 @@ async fn helper_at_its_limit_can_be_stopped_while_the_other_accounts_are_looked_
   in_time(room.stop_helper(1)).await;
   screen.done().await;
   let told = given_to(&office, CLAUDE).pop().unwrap().prompt;
-  assert!(told.contains("Accounts in order: `Main`, `Work`, `Team`."), "{told}");
+  assert!(told.contains("for the look at them was interrupted."), "{told}");
+  assert!(
+    !told.contains("`Team`") && !told.contains("Accounts in order"),
+    "{told}"
+  );
 }
 
 #[tokio::test]
@@ -2670,6 +2674,7 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
     prompt.contains("has failed after ") && prompt.contains(" It can be used again at "),
     "{prompt}"
   );
+  assert!(prompt.contains(NONE_IS_FREE), "{prompt}");
   is_quiet(&room).await;
 
   let other = NewAccount {

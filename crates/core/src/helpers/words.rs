@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use simpleharness_link::helper::{Left, OfHelper, Role};
+use simpleharness_link::helper::{Free, Left, OfHelper, Role};
 use simpleharness_link::mail::{Mail, Party};
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::Names;
@@ -104,19 +104,18 @@ pub(super) fn reset_time(until: Option<u64>) -> String {
     .map_or(String::new(), |at| format!(" It can be used again at {at}."))
 }
 
-pub(super) fn free(names: &[String]) -> String {
-  match names.is_empty() {
-    true => " None of its other accounts is free.".into(),
-    false => format!(" Free: {}.", super::listed(names)),
+pub(super) fn free(free: &Free) -> String {
+  let names = super::listed(&free.accounts);
+  match (free.accounts.is_empty(), free.is_cut_short) {
+    (true, false) => " None of its other accounts is free.".into(),
+    (true, true) => " None of its other accounts is known to be free, for the look at them was interrupted.".into(),
+    (false, false) => format!(" Free: {names}."),
+    (false, true) => format!(" Free: {names}. There may be more, for the look at them was interrupted."),
   }
 }
 
-/// With its own among them they are all accounts, not the free ones: in an older chat, or if it was stopped before those were known.
-pub(super) fn instead(kind: &FailureKind, own: Option<&str>, names: &[String]) -> String {
-  match (kind, own) {
-    (FailureKind::AtLimit { .. }, Some(own)) if !names.iter().any(|name| name == own) => free(names),
-    _ => accounts(names),
-  }
+pub(super) fn instead(of_limit: Option<&Free>, names: &[String]) -> String {
+  of_limit.map_or_else(|| accounts(names), free)
 }
 
 pub(super) fn accounts(names: &[String]) -> String {
@@ -206,7 +205,7 @@ fn became(of: &OfHelper) -> String {
       if let FailureKind::AtLimit { until } = failure.kind {
         failed += &reset_time(until);
       }
-      failed += &instead(&failure.kind, of.account_name.as_deref(), &of.accounts);
+      failed += &instead(of.free.as_ref(), &of.accounts);
       failed.trim_end_matches('.').to_owned()
     }
   }
@@ -353,6 +352,7 @@ mod tests {
       account_name: None,
       agent_alias: None,
       accounts: Vec::new(),
+      free: None,
       helper: 3,
       name: "winter".into(),
       by: Begun {
@@ -442,28 +442,40 @@ mod tests {
   }
 
   #[test]
-  fn helper_at_its_limit_names_what_is_free_but_not_from_an_older_chat() {
-    for (own, accounts, said) in [
-      (Some("Main"), vec!["Work"], " Free: `Work`."),
-      (Some("Main"), vec![], " None of its other accounts is free."),
+  fn helper_at_its_limit_names_what_is_known_to_be_free() {
+    let all = || vec!["Main".to_owned(), "Work".to_owned()];
+    let free = |accounts: &[&str], is_cut_short| {
+      let accounts = accounts.iter().map(|&name| name.into()).collect();
+      Some(Free { accounts, is_cut_short })
+    };
+    for (free, accounts, said) in [
+      (free(&["Work"], false), vec![], "Free: `Work`. To go on"),
+      (free(&[], false), vec![], "None of its other accounts is free. To go on"),
       (
-        Some("Main"),
-        vec!["Main", "Work"],
-        " Accounts in order: `Main`, `Work`.",
+        free(&["Work"], true),
+        vec![],
+        "Free: `Work`. There may be more, for the look at them was interrupted.",
       ),
-      (None, vec![], " To go on"),
+      (
+        free(&[], true),
+        vec![],
+        "None of its other accounts is known to be free, for the look at them was interrupted.",
+      ),
+      // As older chats have it.
+      (None, all(), "Accounts in order: `Main`, `Work`."),
+      (None, vec![], "To go on"),
     ] {
       let limit = OfHelper {
-        account_name: own.map(Into::into),
-        accounts: accounts.into_iter().map(Into::into).collect(),
+        free,
+        accounts,
         ..of(Ended::Failed(Failure {
           kind: FailureKind::AtLimit { until: None },
           told: simpleharness_link::told!("agent.at_limit", agent = "Codex"),
         }))
       };
-      let told = told(&limit);
-      let after = told.split_once("The account is at its limit.").unwrap().1;
-      assert!(after.replace("It changed no files. ", "").starts_with(said), "{told}");
+      let told = told(&limit).replace("It changed no files. ", "");
+      let after = told.split_once("The account is at its limit. ").unwrap().1;
+      assert!(after.starts_with(said), "{told}");
     }
   }
 
