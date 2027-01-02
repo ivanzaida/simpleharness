@@ -589,7 +589,7 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("", Then::Stays, ""), ("", Then::ComesBack, "")]);
 }
 
-#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.92 sends the form again")]
+#[cfg_attr(target_os = "macos", ignore = "lurq_browser 0.93 sends the form again")]
 #[test]
 fn browser_real_loads_a_place_again_without_sending_the_form_again() {
   loads_a_forms_result_again(&[("?in", Then::Stays, "#in"), ("", Then::FollowsALink, "#there")]);

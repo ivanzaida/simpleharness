@@ -365,16 +365,12 @@ fn mount_details(
     return None;
   }
   let is_shown = is_shown && view == View::Chat;
-  // One for each place: rendered anew while its old place still fades, lurq would draw it without its cards.
-  let [beside, over] = [false, true].map(|is_over| {
-    let key = format!("details-{}-{is_over}", chat.identity);
-    let props = DetailsProps {
-      chat: chat.clone(),
-      lie_over: is_over,
-    };
-    mount_on_offstage::<Details>(ctx, &key, desk, props, is_shown && is_over == lie_over)
-  });
-  let details = if lie_over { over } else { beside };
+  let key = format!("details-{}", chat.identity);
+  let props = DetailsProps {
+    chat: chat.clone(),
+    lie_over,
+  };
+  let details = mount_on_offstage::<Details>(ctx, &key, desk, props, is_shown);
   is_shown.then(|| {
     let details = dimmed(details, is_off);
     match lie_over {
