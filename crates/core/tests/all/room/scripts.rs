@@ -2034,9 +2034,18 @@ fn showed(seen: &[(u64, What)]) -> Vec<&ScriptNews> {
 
 #[tokio::test]
 async fn script_line_that_is_the_path_of_a_file_of_the_project_leads_there() {
-  let office = Office::new(&[("app/docs/a b.md", "one"), ("app/.env", "KEY=1"), ("outside.md", "no")]).await;
+  let named_by_a_secret = format!("app/{VALUE}.md");
+  let office = Office::new(&[
+    ("app/docs/a b.md", "one"),
+    ("app/.env", "KEY=1"),
+    ("outside.md", "no"),
+    (&named_by_a_secret, "one"),
+  ])
+  .await;
+  add_secret(&office, "GITHUB_TOKEN").await;
   let body = "show('docs/a b.md');
     show('Written:\\n  docs/a b.md  \\nand docs/a b.md');
+    show('made-up/./Value.4711.md');
     for (const path of ['docs', 'docs/none.md', '.env', '../outside.md', '']) show(path);";
   write(&office, "files", &script("", body));
   let room = office.room(Mode::Write).await;
@@ -2051,6 +2060,7 @@ async fn script_line_that_is_the_path_of_a_file_of_the_project_leads_there() {
     text("Written:"),
     file(),
     text("and docs/a b.md"),
+    text("[hidden].md"),
     text("docs"),
     text("docs/none.md"),
     text(".env"),
