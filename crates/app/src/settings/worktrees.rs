@@ -157,7 +157,7 @@ struct Beats(Signal<u64>);
 
 impl Beats {
   fn provide(ctx: &mut Ctx, desk: &Desk) -> AbortOnDropHandle<()> {
-    let beats = Self(ctx.signal(0));
+    let beats = Self(Signal::new(0));
     ctx.provide(beats.clone());
     let is_in_front = desk.places.is_seen().clone();
     let (own, clock) = (beats, desk.clock.clone());
