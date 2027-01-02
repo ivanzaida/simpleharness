@@ -792,7 +792,7 @@ fn browser_real_page_opens_no_window_by_itself() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&site.page("/windows"), "Windows");
+  window.goes_to(&site.page("/windows"), "Windows 0");
   window.rests();
   assert_eq!(window.tabs(), 1, "nobody has pressed anything");
   window.ends();
@@ -808,13 +808,21 @@ fn browser_real_press_opens_one_window() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&site.page("/windows"), "Windows");
+  window.goes_to(&site.page("/windows"), "Windows 0");
   window.rests();
-  window.presses_once((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");
+  window.presses_once((50.0, 50.0), "the two hear each other", |screen| {
+    title(screen) == "Opened answered"
+  });
   window.rests();
   let opened = site.asked().iter().filter(|asked| asked.contains("/opened")).count();
   assert_eq!((window.tabs(), opened), (2, 1), "one press opens one window");
-  window.presses_once((50.0, 50.0), "it closes itself", |screen| title(screen) == "Windows");
+  window.presses_once((50.0, 50.0), "it closes itself", |screen| {
+    title(screen) == "Windows 1 greeted"
+  });
+  assert_eq!(window.tabs(), 1);
+  window.presses_once((50.0, 350.0), "the page gets nothing and goes on", |screen| {
+    title(screen) == "Windows null"
+  });
   assert_eq!(window.tabs(), 1);
   window.ends();
 }
