@@ -5,21 +5,23 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::Choice;
 
 use super::works::Count;
-use crate::known::OpenChat;
+use crate::known::{Known, OpenChat};
 use crate::place::Pane;
 use crate::side::changes::all_lines;
 
 #[derive(Clone, PartialEq)]
 pub struct CanOpen {
+  terminal: bool,
   changes: Option<Lines>,
   helpers: usize,
   tasks: Count,
 }
 
 impl CanOpen {
-  pub fn now(chat: &OpenChat) -> Self {
+  pub fn now(known: &Known, chat: &OpenChat) -> Self {
     let lines = |files: &[Arc<Edited>]| all_lines(files.iter().filter_map(|file| file.lines));
     Self {
+      terminal: known.terminals().possible().get(),
       changes: chat.files.with(|files| (!files.is_empty()).then(|| lines(files))),
       helpers: chat.helpers.with(|helpers| helpers.len()),
       tasks: Count::of_tasks_in(chat),
@@ -38,6 +40,9 @@ impl CanOpen {
       lines: Some(lines),
       ..choice(Pane::Changes { file: None }, "file-diff", "panes.changes", None)
     });
+    let terminal = self
+      .terminal
+      .then(|| choice(Pane::Terminal, "terminal", "panes.terminal", None));
     let browser = choice(Pane::Browser, "globe", "browser.title", None);
     let helpers = (self.helpers > 0).then(|| {
       let many = words.number(self.helpers);
@@ -52,13 +57,14 @@ impl CanOpen {
       let pane = Pane::Tasks { task: None };
       choice(pane, "square-terminal", "panes.background_tasks", Some(says))
     });
-    let all = [changes, Some(browser), helpers, tasks];
+    let all = [terminal, changes, Some(browser), helpers, tasks];
     all.into_iter().flatten().collect()
   }
 }
 
 pub fn pane_of(key: &str) -> Option<Pane> {
   let all = [
+    Pane::Terminal,
     Pane::Changes { file: None },
     Pane::Browser,
     Pane::Helpers { helper: None },

@@ -30,6 +30,7 @@ use simpleharness_link::worktree::{Stage, Worktrees};
 
 use super::conversation::{Conversation, MOST_WAIT, fits, one_line};
 use super::settings::sign_in_of;
+use super::terminals::Terminals;
 use super::worktrees::{BesideGit, Tree};
 
 pub type Answer = Result<Reply, Refusal>;
@@ -84,6 +85,7 @@ pub struct World {
   pub seen: Option<Seen>,
   pub importable: Importable,
   pub saw_import: bool,
+  pub terminals: Terminals,
   pub given: Given,
 }
 
@@ -583,6 +585,7 @@ impl World {
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
       Ask::KeepWorking => {}
+      Ask::Terminal { chat, wish } => return self.wishes(*chat, wish, now),
       // Only the connection to the relay asks it.
       Ask::UpdateTo { .. } => return refused("No window asks for this."),
       Ask::LookForUpdate => self.update.looked = Some(now),
@@ -641,7 +644,6 @@ impl World {
       | Ask::Open { .. }
       | Ask::Close { .. }
       | Ask::Output { .. }
-      | Ask::Terminal { .. }
       | Ask::SignInWith(_, _)
       | Ask::SignIn(_)
       | Ask::CancelSignIn(_)
@@ -809,6 +811,7 @@ impl World {
 
   pub(super) fn breaks_off(&mut self, now: u64) {
     self.given.crashes += 1;
+    self.terminals.breaks_off();
     // Far above all that a window can have seen and the crash has lost.
     let base = self.given.crashes << 32;
     self.chats.iter_mut().for_each(|chat| chat.breaks_off(base, now));

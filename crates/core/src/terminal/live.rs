@@ -82,6 +82,7 @@ impl Live {
     size: Size,
     leaves: Leaves,
   ) -> Result<Arc<Self>, StartError> {
+    let size = size.within_a_screen();
     let Started {
       console,
       shell,
@@ -135,6 +136,7 @@ impl Live {
 
   /// Of several at the same time only the last one is done.
   pub async fn resize(&self, size: Size) {
+    let size = size.within_a_screen();
     *locked(&self.wanted) = size;
     let _one = self.resizing.lock().await;
     {

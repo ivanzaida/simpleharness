@@ -784,7 +784,7 @@ fn answers(stage: &Stage) -> usize {
   stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(())).len()
 }
 
-fn waits_for_approval(stage: &Stage, screen: &mut Screen<'_>) {
+pub fn waits_for_approval(stage: &Stage, screen: &mut Screen<'_>) {
   let call = ToolCall {
     id: "x9".to_owned(),
     tool: "run_command".to_owned(),

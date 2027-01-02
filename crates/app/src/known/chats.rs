@@ -5,7 +5,7 @@ mod stand;
 mod waiting;
 
 pub use list::OfList;
-pub use sending::{send, stop, try_again, waits, waits_no_more};
+pub use sending::{begin_unsaid, send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 use waiting::hold_again;
 pub use waiting::{

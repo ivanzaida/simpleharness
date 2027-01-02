@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use lurq::core::{Effect, ElementRef, Signal};
 use serde::{Deserialize, Serialize};
@@ -248,6 +248,7 @@ pub enum Pane {
   },
   /// Of all pages, each of which has a tab. The runner remembers this, so it says nothing of them.
   Browser,
+  Terminal,
 }
 
 impl Pane {
@@ -267,6 +268,7 @@ impl Pane {
       Self::Helpers { .. } => "helpers".into(),
       Self::Tasks { .. } => "tasks".into(),
       Self::Browser => "browser".into(),
+      Self::Terminal => "terminal".into(),
     }
   }
 }
@@ -291,6 +293,8 @@ pub struct Tabs {
   /// It was open without a tab as the first one came behind, and goes on so until one comes to the front.
   #[serde(skip)]
   has_none_in_front: bool,
+  #[serde(skip)]
+  has_a_new_task: bool,
 }
 
 impl Tabs {
@@ -302,10 +306,12 @@ impl Tabs {
     self.all.iter_mut().find(|tab| tab.pane.is_like(pane))
   }
 
-  /// The pages have ended with the window in which they were.
-  fn has_lost_the_pages(&mut self) {
+  /// The pages have ended with the window in which they were, and a terminal is there again only once it is asked for.
+  fn has_lost_what_ends_with_the_window(&mut self) {
     let many = self.all.len();
-    self.all.retain(|tab| tab.pane != Pane::Browser);
+    self
+      .all
+      .retain(|tab| !matches!(tab.pane, Pane::Browser | Pane::Terminal));
     self.is_open &= !self.all.is_empty() || many == 0;
   }
 
@@ -328,6 +334,7 @@ pub struct OpenTabs {
   /// It can be open without any tab.
   pub is_open: bool,
   pub has_an_unseen_change: bool,
+  pub has_a_new_task: bool,
 }
 
 impl OpenTabs {
@@ -457,6 +464,7 @@ struct SideInner {
   way_in: ElementRef,
   has_room_beside: Signal<bool>,
   turned_from_pages: Signal<Option<u64>>,
+  terminal_has_the_keys: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -571,6 +579,7 @@ impl Side {
       way_in: ElementRef::new(),
       has_room_beside: Signal::new(true),
       turned_from_pages: Signal::new(None),
+      terminal_has_the_keys: OnceLock::new(),
     }))
   }
 
@@ -697,8 +706,17 @@ impl Side {
   }
 
   pub(crate) fn lets_a_page_come(&self, chat: ChatHere) -> bool {
-    let has_room = self.0.has_room_beside.get_untracked();
+    let has_room = self.0.has_room_beside.get_untracked() && !self.is_written_in_terminal();
     self.is_of(chat) && self.0.stand.look(|stand| stand.lets_a_page_come(has_room))
+  }
+
+  /// While this says so, nothing comes before the terminal by itself.
+  pub(crate) fn asks_whether_terminal_has_the_keys(&self, asks: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = self.0.terminal_has_the_keys.set(Box::new(asks));
+  }
+
+  pub(crate) fn is_written_in_terminal(&self) -> bool {
+    self.0.terminal_has_the_keys.get().is_some_and(|asks| asks())
   }
 
   pub(crate) fn a_page_comes(&self, chat: ChatHere) {
@@ -707,6 +725,22 @@ impl Side {
         stand.open(Pane::Browser);
       }
     });
+  }
+
+  /// The person may have gone to another chat since they asked for it.
+  pub(crate) fn opens_in(&self, chat: ChatHere, pane: Pane) {
+    match self.is_of(chat) {
+      true => self.open(pane),
+      false => self.change(|stand| stand.opens_in(chat, pane)),
+    }
+  }
+
+  pub(crate) fn closes_in(&self, chat: ChatHere, pane: &Pane) {
+    self.change(|stand| stand.closes_in(chat, pane));
+  }
+
+  pub(crate) fn has_a_new_task(&self, chat: ChatHere, task: u32) {
+    self.change(|stand| stand.has_a_new_task(chat, task));
   }
 
   pub(crate) fn has_a_page(&self, chat: ChatHere) {
@@ -819,7 +853,7 @@ impl Side {
 
   pub(crate) fn put(&self, here: ChatHere, mut kept: KeptTabs) {
     let all = kept.of_chats.values_mut().chain(kept.of_new_chats.values_mut());
-    all.for_each(Tabs::has_lost_the_pages);
+    all.for_each(Tabs::has_lost_what_ends_with_the_window);
     self.change(|stand| {
       stand.of_chats = kept.of_chats;
       stand.of_new_chats = kept.of_new_chats;
@@ -885,6 +919,9 @@ impl Stand {
   fn looks_what_is_in_front(&mut self) {
     self.own.has_pages_put_away &= !self.own.is_open;
     self.own.has_none_in_front &= self.own.is_open && !self.has_no_tabs();
+    if matches!(self.opened().shown(), Some(Pane::Tasks { .. })) {
+      self.own.has_a_new_task = false;
+    }
     if self.own.is_open && !self.own.has_none_in_front {
       self.ranks_what_is_in_front();
     }
@@ -920,6 +957,7 @@ impl Stand {
       (Pane::Proposed { question }, shown.came)
     });
     let (tabs, came): (Vec<Pane>, Vec<u64>) = own.chain(change).unzip();
+    let tabs_have_tasks = tabs.iter().any(|pane| matches!(pane, Pane::Tasks { .. }));
     let front = came.iter().enumerate().max_by_key(|(_, came)| **came);
     OpenTabs {
       front: front.map(|(at, _)| at).filter(|_| !self.own.has_none_in_front),
@@ -929,6 +967,7 @@ impl Stand {
         .change
         .shown
         .is_some_and(|shown| shown.waits && !shown.was_in_front),
+      has_a_new_task: self.own.has_a_new_task && tabs_have_tasks,
     }
   }
 
@@ -965,6 +1004,34 @@ impl Stand {
       _ => self.own.all.retain(|tab| !tab.pane.is_like(pane)),
     }
     self.is_closed_without_tabs();
+  }
+
+  fn opens_in(&mut self, chat: ChatHere, pane: Pane) {
+    if chat.identity == self.identity() {
+      self.open(pane);
+      return;
+    }
+    let change = chat.number.and_then(|number| self.changes_of_chats.get(&number));
+    let change = change
+      .and_then(|change| change.shown)
+      .map_or(BEHIND, |shown| shown.came);
+    let tabs = self.of_another(chat);
+    let came = tabs.latest().max(change) + 1;
+    (tabs.is_open, tabs.has_none_in_front) = (true, false);
+    match tabs.find(&pane) {
+      Some(tab) => *tab = Tab { pane, came },
+      None => tabs.all.push(Tab { pane, came }),
+    }
+  }
+
+  fn has_a_new_task(&mut self, chat: ChatHere, task: u32) {
+    let tabs = self.tabs_of(chat);
+    let pane = Pane::Tasks { task: Some(task) };
+    match tabs.find(&pane) {
+      Some(tab) => tab.pane = pane,
+      None => tabs.all.push(Tab { pane, came: BEHIND }),
+    }
+    tabs.has_a_new_task = true;
   }
 
   fn closes_in(&mut self, chat: ChatHere, pane: &Pane) {

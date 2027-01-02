@@ -10,6 +10,7 @@ mod looks;
 mod notices;
 mod remembered;
 mod suggesting;
+mod terminals;
 mod usage;
 mod worktrees;
 
@@ -19,6 +20,7 @@ pub use changing::{Held, Is};
 pub use for_all::ForAll;
 pub use installs::{Ended, Installing};
 pub use simpleharness_link::sign_in::SignInTo;
+pub use terminals::Terminals;
 pub use usage::{Room, allowances};
 pub use worktrees::{Again, Choice, makes_worktree};
 
@@ -104,6 +106,7 @@ struct Inner {
   remembered: Remembered,
   owed: for_all::Owed,
   kept_with: KeptWith,
+  terminals: Terminals,
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
@@ -217,6 +220,7 @@ impl Known {
         owed: for_all::Owed::default(),
         kept_with,
         name_here: Mutex::default(),
+        terminals: Terminals::default(),
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
@@ -296,7 +300,7 @@ impl Known {
   }
 
   /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
-  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool + Sync) -> Result<bool, Refusal> {
     connection::stop_all(self, is_wanted).await
   }
 
@@ -1483,6 +1487,10 @@ impl OpenChat {
 
   pub fn try_again(&self) {
     chats::try_again(self);
+  }
+
+  pub(crate) async fn begin_unsaid(&self) -> Result<ChatId, Refusal> {
+    chats::begin_unsaid(self).await
   }
 
   pub fn change_goal(&self, does: OfGoal) {

@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::select;
 use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
@@ -114,7 +115,14 @@ impl Set {
 
   async fn to_background(&self, terminal: TerminalId, closes: bool) -> u32 {
     match self.wishes(Wish::ToBackground { terminal, closes }).await {
-      Answer::InBackground(Some(task)) => task,
+      Answer::InBackground {
+        task: Some(task),
+        begins,
+      } => {
+        assert_eq!(begins.is_none(), closes, "{begins:?}");
+        assert_ne!(begins.map(|begins| begins.id), Some(terminal));
+        task
+      }
       other => panic!("{other:?}"),
     }
   }
@@ -203,8 +211,11 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
         terminal.is_some_and(|terminal| terminal.types == Types::OnlyThePerson)
       })
       .await;
+    assert_eq!(set.wishes(Wish::SayWhatRuns(id)).await, Answer::Runs(Runs::Nothing));
     set.types(id, "start waits\r").await;
     set.until_runs().await;
+    let runs = set.wishes(Wish::SayWhatRuns(id)).await;
+    assert!(matches!(runs, Answer::Runs(Runs::Programs(_))), "{runs:?}");
     let close = |even_if_it_runs| Wish::Close {
       terminal: id,
       even_if_it_runs,
@@ -218,7 +229,9 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
     for program in stage.started() {
       stage.ended(program).await;
     }
-    assert_eq!(set.wishes(close(true)).await, Answer::Gone);
+    for wish in [close(true), Wish::SayWhatRuns(id)] {
+      assert_eq!(set.wishes(wish).await, Answer::Gone);
+    }
 
     let next = set.opens().await.id;
     assert!(next > id);
@@ -226,6 +239,47 @@ fn terminal_of_a_chat_is_one_and_is_closed_only_with_a_yes_while_something_runs(
     set.until_shell(|shell| *shell == Shell::Ended(Some(4))).await;
     set.says(next, "ferries> exit 4").await;
     assert!(set.opens().await.id > next);
+  });
+}
+
+#[test]
+fn terminal_keeps_one_look_of_a_window_waiting() {
+  with_shell(async |near, _| {
+    let set = Set::up(near, []).await;
+    let id = set.opens().await.id;
+    set.types(id, "say one\r").await;
+    set.says(id, "one").await;
+    let seen = Some(set.view(id, None).await.number);
+    let look = || {
+      let look = Look {
+        terminal: id,
+        seen,
+        top: None,
+      };
+      Box::pin(set.wishes(Wish::Look(look)))
+    };
+    let (answer, waits) = soon(select(look(), look())).await.factor_first();
+    assert!(matches!(answer, Answer::View(_)), "{answer:?}");
+    set.types(id, "say two\r").await;
+    assert!(matches!(soon(waits).await, Answer::View(_)));
+  });
+}
+
+#[test]
+fn terminal_is_never_larger_than_a_screen() {
+  with_shell(async |near, _| {
+    let set = Set::up(near, []).await;
+    let far_too_large = Size {
+      columns: u16::MAX,
+      rows: u16::MAX,
+    };
+    let terminal = opened(set.wishes(Wish::Open(far_too_large)).await).id;
+    assert_eq!(set.view(terminal, None).await.size, Size::MOST);
+    let without_any = Size { columns: 0, rows: 0 };
+    for (size, held) in [(without_any, Size { columns: 1, rows: 1 }), (far_too_large, Size::MOST)] {
+      assert_eq!(set.wishes(Wish::Resize { terminal, size }).await, Answer::Done);
+      assert_eq!(set.view(terminal, None).await.size, held);
+    }
   });
 }
 
@@ -261,7 +315,7 @@ fn terminal_ends_with_its_chat_its_project_and_the_runner() {
       if place == 3 {
         let closes = Wish::ToBackground { terminal, closes: true };
         let moved = wishes(&set.screen, *chat, closes).await;
-        assert!(matches!(moved, Answer::InBackground(Some(_))), "{moved:?}");
+        assert!(matches!(moved, Answer::InBackground { task: Some(_), .. }), "{moved:?}");
       }
     }
     let started = stage.started();
@@ -391,7 +445,11 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
       closes: true,
     };
     set.until_shell(|shell| *shell == Shell::Works(Runs::Nothing)).await;
-    assert_eq!(set.wishes(nothing).await, Answer::InBackground(None));
+    let stays = Answer::InBackground {
+      task: None,
+      begins: None,
+    };
+    assert_eq!(set.wishes(nothing).await, stays);
     set.types(first, "say before\r").await;
     set.types(first, "run hears\r").await;
     set.says(first, "hears is here").await;

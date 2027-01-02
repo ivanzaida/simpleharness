@@ -26,7 +26,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
 use crate::known::{
-  Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered,
+  Connection, Inner, KeptWith, Known, accounts, chats, coming_back, for_all, lock, notices, remembered, terminals,
 };
 use crate::other_version;
 use crate::web::agent::{InPage, Wanted};
@@ -182,26 +182,18 @@ pub fn until_answered(
 }
 
 /// `false` if it is not wanted any more by the end, and then all goes on.
-pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool + Sync) -> Result<bool, Refusal> {
   let stops = &known.0.line.stops;
   let own = stops.fetch_add(1, Ordering::Relaxed) + 1;
-  let stopped = loop {
-    let mut not_reached = known.0.line.times_not_reached.subscribe();
-    let another = another(known);
-    let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
-    match asking(known, Ask::StopAll).await {
-      Ok(_) => break Ok(()),
-      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => break Ok(()),
-      Err(No::Lost(_)) => tokio::select! {
-        () = another => {}
-        // Without a runner nothing goes on.
-        _ = not_reached.changed() => break Ok(()),
-      },
-      Err(no) => break Err(no.refusal()),
+  let stops_all = || async {
+    asking(known, Ask::StopAll).await?;
+    match is_wanted() {
+      true => terminals::end_all(known).await,
+      false => Ok(()),
     }
-    if !is_wanted() {
-      return Ok(false);
-    }
+  };
+  let Some(stopped) = also_in_the_next_runner(known, &is_wanted, stops_all).await else {
+    return Ok(false);
   };
   let is_wanted = is_wanted();
   // Whoever has pressed once more meanwhile decides for both.
@@ -210,6 +202,31 @@ pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool) -> Result<boo
     let _ = ask(known, Ask::KeepWorking).await;
   }
   stopped.map(|()| is_wanted)
+}
+
+/// Without a runner nothing goes on, so there is nothing to ask. `None` if it is not wanted any more before one could be asked.
+pub(super) async fn also_in_the_next_runner<F: Future<Output = Result<(), No>> + Send>(
+  known: &Known,
+  is_wanted: impl Fn() -> bool,
+  asks: impl Fn() -> F,
+) -> Option<Result<(), Refusal>> {
+  loop {
+    let mut not_reached = known.0.line.times_not_reached.subscribe();
+    let another = another(known);
+    let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
+    match asks().await {
+      Ok(()) => return Some(Ok(())),
+      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => return Some(Ok(())),
+      Err(No::Lost(_)) => tokio::select! {
+        () = another => {}
+        _ = not_reached.changed() => return Some(Ok(())),
+      },
+      Err(no) => return Some(Err(no.refusal())),
+    }
+    if !is_wanted() {
+      return None;
+    }
+  }
 }
 
 async fn ask_another(
@@ -606,7 +623,7 @@ fn hear(known: &Known, all: Vec<News>) {
   let (mut settings, mut servers, mut held, mut limits) = (None, None, None, None);
   let (mut not_read, mut origins, mut have_worktrees_changed) = (None, None, false);
   let (mut usage, mut update, mut storage, mut crash) = (None, None, None, None);
-  let (mut list, mut in_pages) = (Vec::new(), Vec::new());
+  let (mut list, mut in_pages, mut terminals) = (Vec::new(), Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
   let mut of_look = |chat, look, news| looks.entry((chat, look)).or_default().push(news);
   for news in all {
@@ -629,8 +646,7 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Tasks { chat, look, tasks } => of_look(chat, look, OfLook::Tasks(tasks)),
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
-      // There is no tab for it so far.
-      News::Terminal { .. } => {}
+      News::Terminal { chat, said } => terminals.push((chat, said)),
       News::SignInAt { page, to } => coming_back::shows(known, page, to),
       News::BrowserCameBack { reception, visit, path } => coming_back::has_come(known, reception, visit, path),
       News::InPage {
@@ -696,6 +712,10 @@ fn hear(known: &Known, all: Vec<News>) {
   }
   if let Some(crash) = crash {
     set(&inner.crash, crash.map(Arc::from));
+  }
+  let are_all = list.iter().any(|news| matches!(news, OfList::All(_)));
+  if are_all || !terminals.is_empty() {
+    inner.terminals.told(terminals, are_all);
   }
   if !list.is_empty() {
     chats::told(known, list);

@@ -1,8 +1,8 @@
 # The terminal
 
 Each chat can have one real terminal, in a tab of the side pane. The person types in it, and agents of the chat can read it and, once
-they may, type as well. The runner has its part of this by now, on Windows. The component, the tab and the tools of the agents are still
-to come, and so is [the Mac](#what-is-left-for-the-mac).
+they may, type as well. The runner, the component and the tab are there by now, on Windows. The tools of the agents are still to come, and so
+is [the Mac](#what-is-left-for-the-mac).
 
 ## Who has what
 
@@ -17,7 +17,7 @@ to come, and so is [the Mac](#what-is-left-for-the-mac).
 | The task of the person | `crates/core/src/tasks/of_terminal.rs` | goes on until nothing runs in it |
 | What both say to each other | `crates/link/src/terminal.rs` | plain data |
 | The drawing and the keys | `crates/ui/src/terminal.rs` | takes what `link` has, says what was typed |
-| The tab | `crates/app/src/side/terminal.rs` | fills the component |
+| The tab | `crates/app/src/side/terminal.rs` and the folder beside it | fills the component, asks before it closes, knows who has the keyboard |
 
 The screen is kept in the runner and nowhere else. So an agent reads the same as the person sees, a window that comes later sees all of
 it, and one on another computer needs no more. Only the two files of the first row know which system it is. A window asks the runner
@@ -114,8 +114,14 @@ the programs in it notice nothing.
 - If something runs in the terminal when a task comes back, the two change places. Else the terminal ends and the task takes its place.
 - Agents find it in `list_tasks` and can read it, and neither type into it nor stop it. It wakes nobody, holds up no goal, and
   is not named in the memory of a chat that is summed up.
-- Stopping everything in a chat ends its tasks and leaves its terminal. What runs in a terminal counts before the runner lets itself be
-  closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is ended for these.
+- Stopping everything in a chat ends its tasks and leaves its terminal. No terminal outlives the window here, though the runner may
+  stay for what is planned. So a window that closes asks the runner what runs, `SayWhatRuns`, for what it was told can be old. If nothing
+  does, it ends the shells. Otherwise it asks the person: "Stop everything and close" ends all terminals, and "Close and keep working" makes
+  a task of what runs in each. The window closes only once the runner has said of every terminal that it has ended or moved. Otherwise it
+  stays and says why, after 5 seconds also if no answer comes. A runner that hangs is not to hold it for ever: "Close and keep working"
+  once more then closes it without waiting. A window for another computer leaves the terminals there alone. What runs in a terminal counts
+  before the runner lets itself be closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is
+  ended for these.
 
 ## What is shared
 
@@ -123,7 +129,9 @@ the programs in it notice nothing.
   In `Ask`, `Reply` and `News` of `messages.rs` the chat stands beside them.
 - **A screen goes only to who asks for it.** A window sends `Look` with the number of the view that it has. The answer comes once there is
   something newer, and has the rows that differ. So whatever comes between two frames is left out, the last state never is, and a slow
-  window makes nobody wait.
+  window makes nobody wait. Of one window only one `Look` at a terminal waits: a newer one has the one before answered at once.
+- **No size is larger than a screen.** A window can be one on another computer, and each of the 10,000 lines takes memory for every column.
+  So the runner holds what it is asked for to 1,000 columns and 500 rows, `Size::within_a_screen`.
 - **Lines have numbers**, from the first that was printed. Somebody who has scrolled up asks for a line and not for a distance, so new
   output does not move what they read. In another width all lines are wrapped anew and numbered anew.
 - **Cells.** A `Piece` has letters that look alike. Of `Letters::Each` every `char` has one cell. A letter of two cells, or one of several
@@ -133,7 +141,8 @@ the programs in it notice nothing.
 - **Keys** become codes in the window, by the `Modes` of the last view. What is pasted goes as it is, and the runner makes `marked` of it,
   for only there it is sure whether the program asks for the mark at this moment.
 - **The number of a terminal** is that of its shell. What is asked for another one than the chat has is answered with `Gone`. So neither a
-  key nor the yes to an agent reaches a shell that came later.
+  key nor the yes to an agent reaches a shell that came later. What is typed while a new one is asked for waits
+  for the answer that names it, and is dropped if none comes.
 - **A task of the person** has `Task::from_terminal`, and `Task::can_go_to_terminal` says whether it can be brought back.
 
 ## What the measurements have shown

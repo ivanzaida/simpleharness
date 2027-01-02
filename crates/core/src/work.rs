@@ -898,7 +898,7 @@ impl Work {
       Ask::Terminal { chat, wish } => {
         let terminals = self.rooms.terminals();
         let answer = match wish {
-          Wish::Look(look) => while_there(window, async { Ok(terminals.look(chat, look).await) }).await?,
+          Wish::Look(look) => while_there(window, async { Ok(terminals.look(window, chat, look).await) }).await?,
           wish => terminals.wish(&self.rooms, chat, wish).await?,
         };
         return Ok(Reply::Terminal(answer));

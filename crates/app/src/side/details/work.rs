@@ -122,9 +122,9 @@ impl Component for TasksOfChat {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let tasks = self.tasks.get();
+    let (tasks, words) = (self.tasks.get(), Words::of(ctx));
     let card = (!tasks.is_empty()).then(|| Tasks {
-      tasks,
+      tasks: tasks.iter().map(|task| with_you(&words, task.clone())).collect(),
       is_open: self.is_open.clone(),
       on_press: ctx.props::<CardProps>().on_press.clone(),
     });
@@ -137,6 +137,17 @@ pub(in crate::side) fn place(state: State) -> u8 {
     State::Running { .. } | State::LastSeen { .. } => 0,
     State::Failed { .. } => 1,
     State::Done { .. } | State::Stopped { .. } => 2,
+  }
+}
+
+/// Only a task from the terminal comes without an agent.
+pub(in crate::side) fn with_you(words: &Words, task: Task) -> Task {
+  match task.agent.is_empty() {
+    true => Task {
+      agent: words.t("terminal.strips.you"),
+      ..task
+    },
+    false => task,
   }
 }
 

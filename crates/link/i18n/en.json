@@ -250,6 +250,14 @@
     "not_ended_partly_unknown": "Not everything in the terminal has ended. These programs are still running: {{programs}}. What is still running is not known in these background tasks: {{tasks}}.",
     "not_ended_in_tasks": "Not everything has ended in these background tasks: {{tasks}}. Which programs are still running is not known."
   },
+  "terminal_of_window": {
+    "no_answer": "The runner, which does the work, has not answered for 5 seconds. Press “Close and keep working” again to close the window without waiting for it.",
+    "not_ready": "A terminal is not ready yet, so the window stays. Try again in a moment.",
+    "too_slow": "A terminal has not ended yet, so the window stays. Try again in a moment.",
+    "still_runs": "Something still runs in a terminal, so the window stays.",
+    "typed_for_nothing": "What you have typed meanwhile was not sent, for no new terminal has begun.",
+    "typed_for_nothing_why": "{{why}} What you have typed meanwhile was not sent."
+  },
   "goal": {
     "none": "This chat has no goal.",
     "without_words": "Write behind `/goal` what is to hold.",
