@@ -243,10 +243,15 @@ fn storage_brings_into_sight_why_a_folder_will_not_do() {
         }
         refuses_folders(&stage, &why);
         stage.picks(r"H:\");
-        let looked = stage.asked(|ask| matches!(ask, Ask::LookAtFolder(_)).then_some(())).len();
+        let looked = stage
+          .asked(|ask| matches!(ask, Ask::LookAtFolder(_)).then_some(()))
+          .len();
         screen.key("Enter");
         screen.until("the folder was looked at", |_| {
-          stage.asked(|ask| matches!(ask, Ask::LookAtFolder(_)).then_some(())).len() > looked
+          stage
+            .asked(|ask| matches!(ask, Ask::LookAtFolder(_)).then_some(()))
+            .len()
+            > looked
         });
         screen.awaits(&why.sentence);
         screen.settle();
@@ -294,7 +299,11 @@ fn storage_scrolls_no_further_than_to_why_a_folder_will_not_do() {
   brings_button_to(&mut screen, 100.0);
   let before = screen.bounds("move-data").y;
   screen.wait(Duration::from_secs(1));
-  assert_eq!(screen.bounds("move-data").y, before, "whoever scrolls on is not brought back");
+  assert_eq!(
+    screen.bounds("move-data").y,
+    before,
+    "whoever scrolls on is not brought back"
+  );
 }
 
 #[test]
