@@ -50,6 +50,8 @@ pub(super) async fn set(near: &Near) -> Set {
   commit(&folder, &[("a.txt", "one\n")]);
   let one = Screen::following(near).await;
   let project = one.add_project(&folder).await;
+  // The real path, as agents are told it: on a Mac the folder for what is temporary leads through a link.
+  let folder = project.clone().into();
   Set { one, project, folder }
 }
 
