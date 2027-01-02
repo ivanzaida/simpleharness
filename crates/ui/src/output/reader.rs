@@ -56,7 +56,7 @@ impl Says {
 impl Item {
   pub(super) fn key(&self) -> String {
     let known_by = match self {
-      Self::Page(page) => return page.number.to_string(),
+      Self::Page(page) => return page.begins.to_string(),
       Self::Top => "top",
       Self::Says(Says::Before { .. }) => "before",
       Self::Says(_) => "after",
@@ -68,7 +68,6 @@ impl Item {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Page {
-  number: usize,
   /// In bytes of all that was printed.
   begins: u64,
   ends: u64,
@@ -282,7 +281,6 @@ impl Reader {
     line.write_into(&mut self.page);
     if self.page.lines == LINES || self.page.text.len() >= LONGEST {
       let next = Page {
-        number: self.page.number + 1,
         begins: self.at,
         ..Page::default()
       };

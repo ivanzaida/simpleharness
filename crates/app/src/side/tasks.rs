@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{Memo, Ref, Signal};
+use lurq::layout::layout_kind::ScrollState;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
@@ -13,6 +15,7 @@ use simpleharness_link::task;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::scroll;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
 use simpleharness_ui::sent;
@@ -26,7 +29,7 @@ use crate::desk::Desk;
 use crate::known::connection::last_seen;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
-use crate::printed::Following;
+use crate::printed::{Following, ReadSoFar};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MOST_OF_COMMAND: Dimension = Dimension::Px(240.0);
@@ -53,7 +56,7 @@ pub struct Tasks {
   /// A runner that has begun anew counts from 1 again, so the number alone does not tell whose output it is. It stays when
   /// the task is gone, and with it what is printed.
   follows: Ref<Option<(u32, u64)>>,
-  in_the_terminal: Signal<Option<u32>>,
+  in_the_terminal: Signal<BTreeSet<u32>>,
   on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
 }
 
@@ -69,16 +72,24 @@ impl Component for Tasks {
         stops.with(|stops| tasks.with(|tasks| rows(tasks, stops, last_seen)))
       })
     };
-    let in_the_terminal = ctx.signal(None);
+    let kept = Kept::of(ctx);
+    let in_the_terminal = kept.get("in_the_terminal", || Signal::new(BTreeSet::new()));
+    let before = kept.get("before", || Ref::new(chat.tasks.get_untracked()));
+    // It can also have gone while another page was shown.
+    if chat.opening.get_untracked() == Opening::There {
+      let now = chat.tasks.get_untracked();
+      let gone = went_to_the_terminal(&before.get(), &now);
+      in_the_terminal.update(|all| all.extend(gone));
+      before.set(now);
+    }
     {
       let (side, here, went) = (desk.side.clone(), chat.clone(), in_the_terminal.clone());
-      let before = ctx.create_ref(chat.tasks.get_untracked());
       ctx.watch(&chat.tasks, move |now| {
         let gone = went_to_the_terminal(&before.get(), now);
         before.set(now.clone());
-        if let Some(task) = gone {
-          went.set(Some(task));
-          side.shows_task_no_more(here.here(), task);
+        if !gone.is_empty() {
+          went.update(|all| all.extend(&gone));
+          gone.iter().for_each(|task| side.shows_task_no_more(here.here(), *task));
         }
       });
     }
@@ -98,8 +109,8 @@ impl Component for Tasks {
     Self {
       desk,
       rows,
-      first: ctx.create_ref(None),
-      follows: ctx.create_ref(None),
+      first: kept.get("first", || Ref::new(None)),
+      follows: kept.get("follows", || Ref::new(None)),
       in_the_terminal,
       on_press: Arc::new(on_press),
     }
@@ -110,7 +121,7 @@ impl Component for Tasks {
     let words = Words::of(ctx);
     let (rows, is_read) = (self.rows.get(), chat.opening.get() == Opening::There);
     let in_the_terminal = self.in_the_terminal.get();
-    let is_there = |task: &u32| Some(*task) != in_the_terminal || rows.shown.iter().any(|row| row.task.id == *task);
+    let is_there = |task: &u32| !in_the_terminal.contains(task) || rows.shown.iter().any(|row| row.task.id == *task);
     self.first.set(self.first.get().filter(is_there));
     let task = task.filter(is_there);
     let chosen = chosen(&self.first, task, rows.shown.first().map(|row| row.task.id));
@@ -136,6 +147,7 @@ impl Component for Tasks {
       chat: ctx.props::<TasksProps>().chat.clone(),
       number: chat,
       task,
+      begun: follows.1,
       label,
       command,
       can_go_to_terminal: shown.is_some_and(|row| row.can_go_to_terminal) && !self.desk.known.is_away(),
@@ -160,10 +172,10 @@ impl Component for Tasks {
 }
 
 /// Nothing else takes one that still runs out of the list: where the runner breaks off, it has ended before.
-fn went_to_the_terminal(before: &[Arc<task::Task>], now: &[Arc<task::Task>]) -> Option<u32> {
+fn went_to_the_terminal(before: &[Arc<task::Task>], now: &[Arc<task::Task>]) -> Vec<u32> {
   let is_gone = |task: &&Arc<task::Task>| !now.iter().any(|now| now.id == task.id);
-  let mut could_go = before.iter().filter(|task| task.can_go_to_terminal());
-  could_go.find(is_gone).map(|task| task.id)
+  let could_go = before.iter().filter(|task| task.can_go_to_terminal());
+  could_go.filter(is_gone).map(|task| task.id).collect()
 }
 
 fn rows(tasks: &[Arc<task::Task>], stops: &Stops, last_seen: Option<u64>) -> Rows<Row> {
@@ -217,6 +229,7 @@ struct OutputProps {
   chat: OpenChat,
   number: ChatId,
   task: u32,
+  begun: u64,
   label: Arc<str>,
   command: Option<Arc<str>>,
   can_go_to_terminal: bool,
@@ -224,6 +237,7 @@ struct OutputProps {
 
 struct OutputOfTask {
   following: Following,
+  scroll_of_command: ScrollState,
   brings_back: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -232,9 +246,18 @@ impl Component for OutputOfTask {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let OutputProps { chat, number, task, .. } = ctx.props::<OutputProps>().clone();
+    let OutputProps {
+      chat,
+      number,
+      task,
+      begun,
+      ..
+    } = ctx.props::<OutputProps>().clone();
+    let kept = Kept::of(ctx).within(&format!("{task}-{begun}"));
+    ctx.provide(kept.clone());
     Self {
-      following: Following::begin(&desk, number, task),
+      following: Following::goes_on(&desk, number, task, kept.get("read", ReadSoFar::default)),
+      scroll_of_command: kept.get("command", ScrollState::new),
       brings_back: Arc::new(move || desk.terminals.brings_back(&chat, task)),
     }
   }
@@ -254,10 +277,11 @@ impl Component for OutputOfTask {
         .padding_horizontal(Space::Lg)
         .padding_top(Space::Md)
         .child(sent::command(&format!("{id}-command"), &command));
-      Column::new()
-        .width(ALL)
-        .flex_shrink(0.0)
-        .child(scroll(command).max_height(MOST_OF_COMMAND))
+      Column::new().width(ALL).flex_shrink(0.0).child(
+        scroll(command)
+          .max_height(MOST_OF_COMMAND)
+          .scroll_state(self.scroll_of_command.clone()),
+      )
     });
     let output = Output {
       id: id.into(),

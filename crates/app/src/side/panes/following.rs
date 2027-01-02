@@ -4,6 +4,7 @@ use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::told::Told;
+use simpleharness_ui::kept::Kept;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::State;
 use tokio::sync::Notify;
@@ -31,12 +32,14 @@ impl<T: PartialEq + Send + Sync + 'static> Following<T> {
   pub fn begin(
     ctx: &mut Ctx,
     desk: &Desk,
+    kept: &Kept,
     chat: &OpenChat,
     pane: Option<Pane>,
     ask: impl Fn() -> Option<Ask> + Send + Sync + 'static,
     read: fn(Reply) -> Option<T>,
   ) -> Self {
-    let (got, again) = (Signal::new(Got::NotYet), Arc::new(Notify::new()));
+    let got = kept.get("got", || Signal::new(Got::NotYet));
+    let again = Arc::new(Notify::new());
     let steps = {
       let chat = chat.clone();
       ctx.memo(move || {

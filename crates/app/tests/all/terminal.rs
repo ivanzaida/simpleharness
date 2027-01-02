@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 use simpleharness::closing;
-use simpleharness::place::{Pane, Place};
+use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::{Approval, Need};
 use simpleharness_link::chat::{ChatId, Now, Outcome, Question};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::terminal::{Input, Runs, Shell, Types, Wish};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Step, ToolCall};
@@ -383,6 +384,50 @@ fn terminal_that_changes_places_leaves_nothing_of_the_task_that_went_into_it() {
   screen.click("tab-tasks");
   screen.settle();
   assert!(!screen.shows(server.1) && screen.ids("pane-task-").is_empty());
+}
+
+#[test]
+fn terminal_that_changes_places_while_another_page_is_shown_leaves_nothing_of_the_task_either() {
+  let mut world = world();
+  let others = scene::with_many_others(&mut world);
+  let chat = world.chat_mut(CSV).unwrap();
+  let task = Task {
+    from_terminal: true,
+    background: true,
+    state: TaskState::Running,
+    ..chat.tasks[0].clone()
+  };
+  chat.tasks.clear();
+  for id in 1..=5 {
+    chat.runs(Task { id, ..task.clone() });
+    chat.prints(id, &format!("printed by {id}\n"));
+  }
+  let stage = Stage::with(world);
+  let mut screen = screen_on(&stage);
+  let other_pages = [
+    vec![Place::Settings(Page::General)],
+    vec![Place::Chat(HEIC)],
+    others.into_iter().map(Place::Chat).collect(),
+  ];
+  for (task, pages) in (2..).zip(other_pages) {
+    let output = format!("output-of-task-{task}");
+    screen.open(CSV);
+    screen.desk.side.open(Pane::Tasks { task: Some(task) });
+    screen.awaits_id(&output);
+    for page in pages {
+      screen.desk.places.go(page);
+      screen.settle();
+    }
+    stage.chat(CSV, |chat| chat.tasks.retain(|own| own.id != task));
+    screen.settle();
+    for _ in 0..2 {
+      screen.open(CSV);
+      screen.awaits_id("output-of-task-1");
+      screen.settle();
+      assert!(!screen.is_there(&output), "{output}");
+      screen.open(PARSER);
+    }
+  }
 }
 
 #[test]

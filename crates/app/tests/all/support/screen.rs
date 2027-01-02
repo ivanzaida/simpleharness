@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::WindowHandle;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness::computers::{Computers, Reaches};
 use simpleharness::desk::Desk;
@@ -153,6 +154,45 @@ impl<'s> Screen<'s> {
       let shown = known.shown().get_untracked();
       shown.number.get_untracked() == Some(chat) && shown.opening.get_untracked() == Opening::There
     });
+  }
+
+  #[track_caller]
+  pub fn stands_in(&mut self, id: &str) -> Vec<(i32, String)> {
+    let region = self.bounds(id);
+    let painted = self.painted().into_iter();
+    let inside = painted.filter(|quad| {
+      let is_beside = quad.x >= region.x && quad.x < region.x + region.width;
+      is_beside && quad.y < region.y + region.height && quad.y + quad.height > region.y
+    });
+    let texts = inside.filter_map(|quad| {
+      let text = match quad.content {
+        QuadContent::Text { text, .. } => text,
+        QuadContent::RichText { spans, .. } => spans.iter().map(|span| &*span.text).collect(),
+        _ => return None,
+      };
+      Some(((quad.y - region.y).round() as i32, text))
+    });
+    texts.collect()
+  }
+
+  /// Without waiting for anything else, so that it is seen as it stands at first.
+  #[track_caller]
+  pub fn stands_at_first_in(&mut self, id: &str) -> Vec<(i32, String)> {
+    self.until_in_a_frame(id);
+    self.stands_in(id)
+  }
+
+  #[track_caller]
+  fn until_in_a_frame(&mut self, id: &str) {
+    let began = Instant::now();
+    while began.elapsed() < PATIENCE {
+      if self.is_there(id) {
+        return;
+      }
+      self.turn();
+      std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("`{id}` does not come");
   }
 
   pub fn dot(&mut self, id: &str) -> Option<String> {
