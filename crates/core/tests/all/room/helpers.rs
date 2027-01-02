@@ -2156,8 +2156,8 @@ async fn helper_that_only_reads_can_change_nothing_and_asks_about_nothing() {
   office.connects(notes.server()).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
   let reviews = async |stage: Stage| {
-    let expected = "read_file list_files search task_output list_tasks web_search web_fetch ask_user update_plan skill \
-                    list_mcp_resources read_mcp_resource chat_history send_message";
+    let expected = "read_file list_files search task_output list_tasks terminal_output web_search web_fetch ask_user update_plan \
+                    skill list_mcp_resources read_mcp_resource chat_history send_message";
     let mut offered = stage.offered();
     let mut expected: Vec<_> = expected.split_whitespace().collect();
     offered.sort_unstable();

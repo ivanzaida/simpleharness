@@ -17,6 +17,8 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
+pub(crate) use self::output::cut;
+pub(crate) use self::terminal::clean;
 use self::wake::{Listener, Pace, Wake, Waker};
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;

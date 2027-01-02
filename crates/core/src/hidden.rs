@@ -4,6 +4,7 @@ mod system;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::ops::Range;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::Value as Json;
@@ -648,9 +649,30 @@ impl Hidden {
     }
   }
 
-  /// `None` if nothing is hidden in it. Unless this is all, it stops before what could be the beginning of a value, and says where.
-  /// `before` is what came last until now.
+  /// In bytes, and in their order.
+  pub fn places_in(&self, text: &str) -> Vec<Range<usize>> {
+    self.places(b"", text.as_bytes(), true).0
+  }
+
+  /// `None` if nothing is hidden in it. It stops where [`Self::places`] does.
   fn cover(&self, before: &[u8], bytes: &[u8], is_all: bool) -> (Option<Vec<u8>>, usize) {
+    let (places, at) = self.places(before, bytes, is_all);
+    if places.is_empty() {
+      return (None, at);
+    }
+    let (mut covered, mut copied) = (Vec::new(), 0);
+    for place in places {
+      covered.extend_from_slice(&bytes[copied..place.start]);
+      covered.extend_from_slice(MARK.as_bytes());
+      copied = place.end;
+    }
+    covered.extend_from_slice(&bytes[copied..at]);
+    (Some(covered), at)
+  }
+
+  /// Unless this is all, it stops before what could be the beginning of a value, and says where. `before` is what came last until
+  /// now.
+  fn places(&self, before: &[u8], bytes: &[u8], is_all: bool) -> (Vec<Range<usize>>, usize) {
     let forms = self.forms();
     let mut begins = [false; 256];
     for byte in forms.iter().flat_map(Form::can_begin_with) {
@@ -659,8 +681,7 @@ impl Hidden {
     for escape in [b'\\', b'%'] {
       begins[usize::from(escape)] = !forms.is_empty();
     }
-    let mut covered: Option<Vec<u8>> = None;
-    let (mut at, mut copied) = (0, 0);
+    let (mut places, mut at) = (Vec::new(), 0);
     while at < bytes.len() {
       let is_behind_dots = !forms.is_empty() && is_behind_dots(before, &bytes[..at]);
       if !begins[usize::from(bytes[at])] && !is_behind_dots {
@@ -670,18 +691,13 @@ impl Hidden {
       match reaches(&forms, bytes, at, is_behind_dots, is_all) {
         Reach::GoesOnFrom(from) if from - at <= LONGEST_CHAIN => break,
         Reach::To(end) | Reach::GoesOnFrom(end) => {
-          let covered = covered.get_or_insert_default();
-          covered.extend_from_slice(&bytes[copied..at]);
-          covered.extend_from_slice(MARK.as_bytes());
-          (at, copied) = (end, end);
+          places.push(at..end);
+          at = end;
         }
         Reach::Nowhere => at += 1,
       }
     }
-    if let Some(covered) = &mut covered {
-      covered.extend_from_slice(&bytes[copied..at]);
-    }
-    (covered, at)
+    (places, at)
   }
 
   fn is_much_of_one(&self, before: &[u8], bytes: &[u8], from: usize) -> bool {

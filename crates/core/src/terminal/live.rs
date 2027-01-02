@@ -1,8 +1,8 @@
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,9 @@ use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
-use super::screen::Screen;
+use super::keyboard::{Arrives, Keyboard, keyboard};
+use super::keys::Strokes;
+use super::screen::{Passage, Screen};
 use super::{Console, Ending, Held, Program, Shell, StartError, Started, counted, environment, runs, start};
 
 const LOOKS_EVERY: Duration = Duration::from_millis(500);
@@ -22,6 +24,10 @@ const LOOKS_AT_REST: Duration = Duration::from_secs(5);
 const IS_ACTIVE: Duration = Duration::from_secs(3);
 const SETTLES_EVERY: Duration = Duration::from_millis(10);
 const LAST_WORDS: Duration = Duration::from_secs(2);
+/// What answers a key has mostly begun by then, and is over once nothing came for so long.
+const IS_QUIET: Duration = Duration::from_millis(500);
+/// Something that prints all the time is never quiet.
+const LONGEST_MOMENT: Duration = Duration::from_secs(3);
 
 pub type Leaves = Arc<dyn Fn(Vec<(u32, u64)>) -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -49,7 +55,7 @@ pub struct Live {
 struct Shared {
   screen: Mutex<Screen>,
   changes: watch::Sender<()>,
-  input: mpsc::Sender<Vec<u8>>,
+  keyboard: Keyboard,
   active: Mutex<Instant>,
   stirs: Notify,
   settles: Notify,
@@ -90,11 +96,11 @@ impl Live {
       input,
       ending,
     } = start(shell, Path::new(folder), &environment(), size)?;
-    let (typed, to_type) = mpsc::channel();
+    let (keyboard, writes) = keyboard();
     let shared = Arc::new(Shared {
       screen: Mutex::new(Screen::new(size)),
       changes: watch::Sender::new(()),
-      input: typed,
+      keyboard,
       active: Mutex::new(Instant::now()),
       stirs: Notify::new(),
       settles: Notify::new(),
@@ -120,7 +126,7 @@ impl Live {
     });
     let (reads, waits) = (shared.clone(), shared.clone());
     begin("what a terminal prints", move || reads.read(output))?;
-    begin("what is typed into a terminal", move || write(input, &to_type))?;
+    begin("what is typed into a terminal", move || writes.write(input))?;
     begin("the end of a shell", move || waits.wait(ending))?;
     let tasks = [
       tokio::spawn(keep_looking(Arc::downgrade(&live), shared.clone())),
@@ -168,6 +174,31 @@ impl Live {
     };
     self.shared.types(text);
     self.shared.stir();
+  }
+
+  pub fn presses(&self, strokes: &Strokes) -> Arrives {
+    let codes = strokes.codes(self.shared.screen().arrows_of_program());
+    let arrives = self.shared.keyboard.types_for_agent(codes);
+    self.shared.stir();
+    arrives
+  }
+
+  pub fn changes(&self) -> watch::Receiver<()> {
+    self.shared.changes.subscribe()
+  }
+
+  /// `changes` from before what is waited for.
+  pub async fn until_quiet(&self, mut changes: watch::Receiver<()>) {
+    let quiet = async { while let Ok(Ok(())) = timeout(IS_QUIET, changes.changed()).await {} };
+    let _ = timeout(LONGEST_MOMENT, quiet).await;
+  }
+
+  /// With the codes for its colours. Without `lines` it is what the screen shows.
+  pub async fn reads(&self, lines: Option<usize>) -> Passage {
+    while self.shared.screen().is_waiting() {
+      sleep(SETTLES_EVERY).await;
+    }
+    self.shared.screen().passage(lines)
   }
 
   pub async fn view(&self, look: Look) -> View {
@@ -276,6 +307,9 @@ impl Live {
     self
       .is_only_for_the_person
       .store(is_only_for_the_person, Ordering::Relaxed);
+    if is_only_for_the_person {
+      self.shared.keyboard.is_taken_over();
+    }
   }
 
   pub fn begins_transcript(&self) -> u64 {
@@ -319,8 +353,7 @@ impl Shared {
   }
 
   fn types(&self, text: String) {
-    // Without the other end the console is gone.
-    let _ = self.input.send(text.into_bytes());
+    self.keyboard.types(text);
   }
 
   fn stir(&self) {
@@ -393,15 +426,6 @@ async fn keep_looking(live: Weak<Live>, shared: Arc<Shared>) {
 
 fn begin(name: &str, what: impl FnOnce() + Send + 'static) -> io::Result<()> {
   thread::Builder::new().name(name.into()).spawn(what).map(drop)
-}
-
-fn write(mut input: File, typed: &mpsc::Receiver<Vec<u8>>) {
-  for bytes in typed {
-    if let Err(error) = input.write_all(&bytes) {
-      tracing::debug!(%error, "nothing can be typed into a terminal any more");
-      return;
-    }
-  }
 }
 
 /// Without what was given to them, for that can be a secret.

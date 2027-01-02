@@ -442,3 +442,25 @@ fn terminal_tells_a_task_what_stays_of_a_line_and_nothing_of_the_second_screen()
     format!("token {}.\n\n{red}", " ".repeat(10))
   );
 }
+
+#[test]
+fn terminal_is_read_in_whole_lines_from_the_last_one() {
+  let mut screen = Screen::new(Size { columns: 10, rows: 3 });
+  screen.print("first\r\nsecond\r\nlong \x1b[31mred\x1b[0m lines of text\r\n\x1b[8mhidden\x1b[0m>".as_bytes());
+  let read = |lines| {
+    let passage = screen.passage(lines);
+    (
+      passage.text.replace("\x1b[0;38;5;1m", "").replace("\x1b[0m", ""),
+      passage.goes_on_above,
+    )
+  };
+  // The screen begins in the middle of the long line.
+  let long = "long red lines of text\n      >\n";
+  assert_eq!(read(None), (long.into(), true));
+  assert_eq!(read(Some(1)), ("      >\n".into(), true));
+  assert_eq!(read(Some(3)), (format!("second\n{long}"), true));
+  assert_eq!(read(Some(100)), (format!("first\nsecond\n{long}"), false));
+  screen.print(b"\x1b[?1049h\x1b[2J\x1b[Hon top");
+  let passage = screen.passage(Some(100));
+  assert_eq!((passage.text.as_str(), passage.goes_on_above), ("on top\n", false));
+}

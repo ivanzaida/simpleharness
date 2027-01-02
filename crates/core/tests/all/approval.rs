@@ -8,6 +8,7 @@ use futures_util::FutureExt;
 use serde_json::{Value, json};
 use simpleharness_core::mcp::ServerPlace;
 use simpleharness_core::question::{Asked, Question, Questions};
+use simpleharness_core::terminal::keys::{Key, Strokes};
 use simpleharness_core::tools::apply_patch::ApplyPatch;
 use simpleharness_core::tools::approval::{self, Grant, Mode, Need, Request, SetUp};
 use simpleharness_core::tools::change::FileChange;
@@ -212,6 +213,10 @@ impl Tool for Takes {
           text: part(1),
           close: what[2] == true,
         },
+        "terminal" => Need::Terminal {
+          terminal: what[0].as_u64().unwrap(),
+          strokes: Strokes::new(&part(1), vec![Key::Esc]).unwrap(),
+        },
         "search" => Need::Search {
           query: one(),
           with: "Codex, Work".into(),
@@ -373,6 +378,7 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": "prod.env"}), true, false),
     (json!({"command": ["dir", "PowerShell", ".", false]}), true, true),
     (json!({"input": ["python", "exit()"]}), true, true),
+    (json!({"terminal": [1, "exit()"]}), true, true),
     (json!({"search": "ferries"}), true, true),
     (json!({"page": "https://example.com/a"}), true, true),
     (json!({"tool": ["github", "create_issue"]}), true, true),

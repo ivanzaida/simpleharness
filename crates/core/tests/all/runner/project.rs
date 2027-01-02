@@ -662,7 +662,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 32] {
+fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 34] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -681,6 +681,8 @@ fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 32] {
     ("task_output", json!({"task": 1})),
     ("list_tasks", json!({})),
     ("stop_task", json!({"task": 1})),
+    ("terminal_output", json!({})),
+    ("send_to_terminal", json!({"text": "hello"})),
     ("web_search", json!({"query": "ferries"})),
     ("web_fetch", json!({"url": "https://ferries.invalid/"})),
     ("browser", json!({"code": "await page.goto('https://example.com/');"})),
@@ -813,6 +815,9 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       assert_eq!(
         failed,
         [
+          // The person has opened none.
+          "terminal_output",
+          "send_to_terminal",
           "web_fetch",
           "browser",
           "start_chat",
@@ -826,6 +831,7 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       let asks = |tool: &BuiltIn| match tool.asks_up_to {
         // It asks in the middle of its script, for which there is no browser here.
         _ if tool.name == "browser" => false,
+        _ if tool.name == "send_to_terminal" => false,
         None => false,
         Some(Mode::Read) => mode == Mode::Read,
         Some(_) => mode != Mode::Autopilot,

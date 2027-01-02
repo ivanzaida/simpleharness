@@ -1,19 +1,19 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::select;
 use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
-use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Compacted, Message, What};
+use simpleharness_link::approval::{Mode, Need, Part, Typed};
+use simpleharness_link::chat::{ChatId, Compacted, Message, Question, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Ask, Reply};
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, NewSecret, Typed as Secret};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::terminal::{Answer, Input, Look, Runs, Shell, Size, Terminal, TerminalId, Types, View, Wish};
-use simpleharness_link::turn::Step;
+use simpleharness_link::turn::{Step, ToolAnswer};
 use simpleharness_link::worktree::Stand;
 use tokio::time::sleep;
 
@@ -22,6 +22,7 @@ use crate::runner::near::{Near, near_in};
 use crate::runner::screen::{Screen, soon, with};
 use crate::runner::stage::Stage;
 use crate::runner::{WITH_PLAYED_SHELL, means, project};
+use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 use crate::support::repository::{commit, git};
 use crate::terminal::played::shell;
@@ -36,9 +37,14 @@ struct Set {
 }
 
 fn with_shell(test: impl AsyncFnOnce(&Near, &Stage)) {
+  with_shell_and(Arc::default(), test);
+}
+
+fn with_shell_and(keys: Arc<MemoryKeys>, test: impl AsyncFnOnce(&Near, &Stage)) {
   let (stage, folder) = (Stage::new(), tempfile::tempdir().unwrap());
   let means = Means {
     shell: Some(shell(stage.port())),
+    keys,
     ..means(Arc::new(OfSettings))
   };
   near_in(folder.path(), means, async |near| test(near, &stage).await);
@@ -46,8 +52,12 @@ fn with_shell(test: impl AsyncFnOnce(&Near, &Stage)) {
 
 impl Set {
   async fn up(near: &Near, script: impl IntoIterator<Item = Say>) -> Self {
+    Self::up_in(Mode::Autopilot, near, script).await
+  }
+
+  async fn up_in(mode: Mode, near: &Near, script: impl IntoIterator<Item = Say>) -> Self {
     let (mut screen, model, account, project) = near.set_up(script).await;
-    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    let chat = screen.begin(&project, Some(mode)).await;
     screen.open(chat).await;
     assert!(screen.terminal_is_possible);
     Self {
@@ -111,6 +121,36 @@ impl Set {
     self
       .until_shell(|shell| matches!(shell, Shell::Works(Runs::Programs(_))))
       .await;
+  }
+
+  async fn until_types(&mut self, is_so: impl Fn(&Types) -> bool) {
+    let chat = self.chat;
+    let is_so = |screen: &Screen| screen.terminals.get(&chat).is_some_and(|there| is_so(&there.types));
+    self.screen.until(is_so).await;
+  }
+
+  fn answers(&self) -> Vec<ToolAnswer> {
+    let entries = self.screen.open[&self.chat].entries.iter();
+    let answers = entries.filter_map(|entry| match &entry.what {
+      What::Step(Step::ToolResult { answer, .. }) => Some(answer.clone()),
+      _ => None,
+    });
+    answers.collect()
+  }
+
+  async fn has_secret(&self, value: &str) {
+    let secret = NewSecret {
+      name: "TOKEN".into(),
+      value: Secret::new(value),
+      purpose: String::new(),
+      project: None,
+    };
+    self.screen.change(Change::AddSecret(secret)).await;
+  }
+
+  async fn turn(&mut self, number: usize) {
+    self.screen.say(self.chat, &self.account, "Go.").await;
+    self.screen.until_ended(self.chat, number).await;
   }
 
   async fn to_background(&self, terminal: TerminalId, closes: bool) -> u32 {
@@ -534,6 +574,7 @@ fn terminal_task_ends_with_its_program_and_has_all_of_its_output() {
   with_shell(async |near, stage| {
     let script = [
       Say::call("list_tasks", json!({})),
+      Say::call("task_output", json!({"task": 1})),
       Say::call("send_to_task", json!({"task": 1, "text": "x"})),
       Say::call("stop_task", json!({"task": 1})),
       Say::text("Done."),
@@ -548,13 +589,13 @@ fn terminal_task_ends_with_its_program_and_has_all_of_its_output() {
     set.output(task, "number 200.").await;
     set.screen.say(set.chat, &set.account, "Go.").await;
     set.screen.until_ended(set.chat, 1).await;
-    let entries = set.screen.open[&set.chat].entries.iter();
-    let answers = entries.filter_map(|entry| match &entry.what {
-      What::Step(Step::ToolResult { answer, .. }) => Some(answer.text.clone()),
-      _ => None,
-    });
-    let [listed, sent, stopped] = answers.collect::<Vec<_>>().try_into().unwrap();
+    let answers = set.answers().into_iter().map(|answer| answer.text);
+    let [listed, read, sent, stopped] = answers.collect::<Vec<_>>().try_into().unwrap();
     assert!(listed.contains("started by the user in their terminal"), "{listed}");
+    assert!(
+      read.contains("you can only read it") && read.contains("number 200."),
+      "{read}"
+    );
     assert!(sent.contains("cannot type into it"), "{sent}");
     assert!(stopped.contains("Ask them to stop it"), "{stopped}");
 
@@ -607,6 +648,250 @@ fn terminal_in_the_background_is_named_to_no_model_that_did_not_ask() {
       !asked.iter().any(|body| body.contains("terminal_helper_that_plays")),
       "{asked:?}"
     );
+  });
+}
+
+#[test]
+fn terminal_is_read_and_typed_into_by_an_agent_until_the_person_takes_over() {
+  with_shell(async |near, _| {
+    let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
+    let reads = |arguments| Say::call("terminal_output", arguments);
+    let script = [
+      reads(json!({})),
+      types("say one"),
+      Say::text("Done."),
+      Say::text("I have not looked."),
+      reads(json!({})),
+      reads(json!({"lines": 30})),
+      types("run hears"),
+      types("harbour"),
+      Say::text("Done."),
+      reads(json!({"lines": 1})),
+      types("say never"),
+      Say::text("Done."),
+      types("end"),
+      Say::text("Done."),
+    ];
+    let mut set = Set::up(near, script).await;
+    set.has_secret("made-up/Value.4711").await;
+    set.turn(1).await;
+    for answer in set.answers() {
+      assert!(
+        answer.failed && answer.text.contains("Only the user can open one"),
+        "{answer:?}"
+      );
+    }
+
+    let id = set.opens().await.id;
+    set.types(id, "lines 40\r").await;
+    set.types(id, "say with made-up/Value.4711\r").await;
+    set.says(id, "with made-up/Value.4711").await;
+    set.turn(2).await;
+    let asked = set.model.asked();
+    assert!(!asked.iter().any(|asked| asked.body.to_string().contains("line 40")));
+    set.turn(3).await;
+    let [screen, more, _, heard] = &set.answers()[2..] else {
+      panic!()
+    };
+    assert!(
+      screen.text.starts_with("What stands between the two lines with ")
+        && screen.text.contains("the terminal of the user"),
+      "{screen:?}"
+    );
+    assert!(
+      screen.text.contains("line 40\n") && !screen.text.contains("line 12\n"),
+      "{screen:?}"
+    );
+    assert!(
+      screen.text.contains("with [hidden]") && !screen.text.contains("4711"),
+      "{screen:?}"
+    );
+    assert!(screen.text.contains("More lines are above the screen"), "{screen:?}");
+    assert!(
+      more.text.contains("line 15\n") && !more.text.contains("line 12\n"),
+      "{more:?}"
+    );
+    assert!(heard.text.contains("\nheard harbour."), "{heard:?}");
+    let who = |types: &Types| matches!(types, Types::Agent(who) if who.helper.is_none());
+    let types = set.screen.terminals[&set.chat].types.clone();
+    assert!(who(&types), "{types:?}");
+    set.until_types(|types| *types == Types::All).await;
+
+    assert_eq!(set.wishes(Wish::TakeOver(id)).await, Answer::Done);
+    set.turn(4).await;
+    let [read, typed] = &set.answers()[6..] else { panic!() };
+    assert!(!read.failed && read.text.contains("has taken it over"), "{read:?}");
+    assert!(
+      typed.failed && typed.text.contains("no agent can type there until they give it back"),
+      "{typed:?}"
+    );
+    set.types(id, "mine\r").await;
+    set.says(id, "heard mine.").await;
+    assert_eq!(set.wishes(Wish::GiveBack(id)).await, Answer::Done);
+    set.turn(5).await;
+    set.says(id, "hears ended badly").await;
+    let all = lines(&[set.view(id, None).await]);
+    assert!(!all.iter().any(|line| line.contains("never")), "{all:?}");
+  });
+}
+
+#[test]
+fn terminal_is_told_only_if_each_secret_in_it_can_be_hidden() {
+  let keys = Arc::new(MemoryKeys::default());
+  with_shell_and(keys.clone(), async |near, _| {
+    let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
+    let script = [
+      Say::call("terminal_output", json!({})),
+      types("say typed"),
+      Say::text("Done."),
+      Say::call("terminal_output", json!({})),
+      Say::text("Done."),
+    ];
+    let mut set = Set::up(near, script).await;
+    let folder = Path::new(&set.project)
+      .file_name()
+      .unwrap()
+      .to_str()
+      .unwrap()
+      .to_owned();
+    set.has_secret(&folder).await;
+    keys.lock(true);
+    let id = set.opens().await.id;
+    set.types(id, &format!("say in {folder}\r")).await;
+    set.says(id, &format!("in {folder}")).await;
+    set.turn(1).await;
+    set.says(id, "typed").await;
+    let [read, typed] = &set.answers()[..] else { panic!() };
+    assert!(
+      read.failed && read.text.contains("cannot be read now") && read.text.contains("it is locked"),
+      "{read:?}"
+    );
+    assert!(!typed.failed && typed.text.contains("It is typed."), "{typed:?}");
+    for answer in [read, typed] {
+      assert!(!answer.text.contains(&folder), "{answer:?}");
+    }
+
+    keys.lock(false);
+    set.turn(2).await;
+    let read = &set.answers()[2];
+    assert!(read.text.contains("\nin [hidden]"), "{read:?}");
+    assert!(
+      read.text.contains("[hidden]`.") && !read.text.contains(&folder),
+      "{read:?}"
+    );
+  });
+}
+
+#[test]
+fn terminal_that_came_back_says_as_long_that_an_agent_types() {
+  with_shell(async |near, _| {
+    let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
+    let script = [
+      types("run hears"),
+      Say::text("Done."),
+      types("harbour"),
+      Say::text("Done."),
+    ];
+    let mut set = Set::up(near, script).await;
+    let id = set.opens().await.id;
+    set.turn(1).await;
+    set.until_runs().await;
+    let task = set.to_background(id, true).await;
+    assert_eq!(opened(set.back(task).await).id, id);
+    let types_again = Instant::now();
+    set.turn(2).await;
+    set.until_types(|types| matches!(types, Types::Agent(_))).await;
+    set.until_types(|types| *types == Types::All).await;
+    assert!(types_again.elapsed() >= Duration::from_secs(5));
+  });
+}
+
+#[test]
+fn terminal_is_typed_into_only_with_a_yes_for_this_one_and_this_time() {
+  with_shell(async |near, _| {
+    let types = |text: &str| Say::call("send_to_terminal", json!({"text": text}));
+    let script = [
+      types("say taken"),
+      Say::text("Done."),
+      types("say other"),
+      Say::text("Done."),
+      types("say third"),
+      types("say third"),
+      Say::text("Done."),
+      Say::call("terminal_output", json!({})),
+      types("say beside"),
+      Say::text("Done."),
+    ];
+    let mut set = Set::up_in(Mode::Write, near, script).await;
+    let (chat, account) = (set.chat, set.account.clone());
+    let first = set.opens().await.id;
+    set.screen.say(chat, &account, "Go.").await;
+    let question = set.screen.until_asked(chat).await;
+    let asked = set.screen.open[&chat].entries.iter();
+    let mut asked = asked.filter_map(|entry| match &entry.what {
+      What::Asked {
+        question: Question::Approval(approval),
+        ..
+      } => Some(approval.clone()),
+      _ => None,
+    });
+    let approval = asked.next_back().unwrap();
+    let typed = vec![Typed::Text("say taken".into()), Typed::Key("Enter".into())];
+    let typed = Part::Whole(typed);
+    assert_eq!(approval.needs, [Need::Terminal { typed }]);
+    assert!(approval.offers.is_empty());
+    set.wishes(Wish::TakeOver(first)).await;
+    set.screen.allow(chat, question).await;
+    set.screen.until_ended(chat, 1).await;
+
+    set.wishes(Wish::GiveBack(first)).await;
+    set.screen.say(chat, &account, "Go.").await;
+    let question = set.screen.until_asked(chat).await;
+    let closes = Wish::Close {
+      terminal: first,
+      even_if_it_runs: true,
+    };
+    assert_eq!(set.wishes(closes).await, Answer::Done);
+    let second = set.opens().await.id;
+    set.screen.allow(chat, question).await;
+    set.screen.until_ended(chat, 2).await;
+
+    set.screen.say(chat, &account, "Go.").await;
+    for _ in 0..2 {
+      let question = set.screen.until_asked(chat).await;
+      set.screen.allow(chat, question).await;
+      set.screen.until(|screen| screen.open[&chat].asked().is_empty()).await;
+    }
+    set.screen.until_ended(chat, 3).await;
+    let [taken, other, third, again] = &set.answers()[..] else {
+      panic!()
+    };
+    assert!(taken.failed && taken.text.contains("has taken over"), "{taken:?}");
+    assert!(
+      other.failed && other.text.contains("has changed while the user was asked"),
+      "{other:?}"
+    );
+    for typed in [third, again] {
+      assert!(!typed.failed && typed.text.contains("\nthird"), "{typed:?}");
+    }
+    let shown = lines(&[set.view(second, None).await]);
+    let says = shown.iter().filter(|line| line.contains("say "));
+    assert!(
+      says.clone().count() == 2 && says.clone().all(|line| line.ends_with("say third")),
+      "{shown:?}"
+    );
+
+    set.chat = set.screen.begin(&set.project, Some(Mode::Autopilot)).await;
+    set.screen.open(set.chat).await;
+    set.turn(1).await;
+    let answers = set.answers();
+    assert_eq!(answers.len(), 2);
+    for answer in answers {
+      assert!(
+        answer.failed && answer.text.contains("No terminal is open in this chat"),
+        "{answer:?}"
+      );
+    }
   });
 }
 

@@ -201,7 +201,7 @@ impl Tool for WatchedTool {
       || needs.iter().any(|need| {
         matches!(
           need,
-          Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
+          Need::Command { .. } | Need::Input { .. } | Need::Terminal { .. } | Need::ServerTool { .. }
         )
       });
     let act = match act {

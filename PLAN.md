@@ -156,7 +156,8 @@ each does, takes and refuses.
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
   `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one,
-  and `chat_history`, with which an agent looks up what was said earlier in its chat. An agent makes worktrees beside its chat and deletes
+  `chat_history`, with which an agent looks up what was said earlier in its chat, and `terminal_output` and `send_to_terminal`, with which it
+  reads the terminal that you have open and types into it after asking. An agent makes worktrees beside its chat and deletes
   them with `worktree_add` and `worktree_delete`, which a helper does not have either.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
   `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`

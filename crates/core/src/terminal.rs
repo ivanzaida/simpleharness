@@ -2,6 +2,8 @@
 #[cfg_attr(not(windows), path = "terminal/mac.rs")]
 mod system;
 
+pub mod keyboard;
+pub mod keys;
 pub mod live;
 pub mod screen;
 mod transcript;

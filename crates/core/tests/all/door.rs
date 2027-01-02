@@ -528,6 +528,8 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("send_to_task", json!({"task": 1, "text": "x"})),
     ("list_tasks", json!({})),
     ("stop_task", json!({"task": 1})),
+    ("terminal_output", json!({"lines": 1})),
+    ("send_to_terminal", json!({"text": "x", "keys": ["Esc"]})),
     ("web_search", json!({"query": "ferries", "sites": ["example.com"]})),
     ("web_fetch", json!({"url": site.url("/")})),
     ("browser", json!({"code": "show(1);"})),

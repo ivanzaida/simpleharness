@@ -51,6 +51,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `tests` | asks for tests in the background and ends its turn; about five seconds later they have ended, one of them failed, and the agent goes on by itself |
 | `serve` | asks for a server in the background, and goes on by itself when that prints that it listens, three seconds later; a minute later it ends, and the agent is told of that as well |
 | `weeks` | asks for one command after the other in the background, a new one whenever the last is over; after 20 of them the chat waits for you. Allow them all, or take Autopilot |
+| `terminal` | reads the terminal of the chat and types three commands into it. Open one first, or the agent says that only you can. Each asks, and not in Autopilot. Press "Take over" above it meanwhile, and the next one is refused |
 | `outside` | asks for a file outside of the project, whose folder can be trusted |
 | `question` | asks one question with three choices, and repeats the answer |
 | `questions` | asks three: choices, several choices, and one to be answered in words |

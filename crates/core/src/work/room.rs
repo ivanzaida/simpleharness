@@ -66,6 +66,7 @@ pub(super) mod refusal;
 mod scripts;
 mod suggesting;
 mod system;
+mod terminal;
 mod waking;
 mod worktrees;
 #[cfg(feature = "testing")]

@@ -7,6 +7,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use simpleharness_link::approval::Typed;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press, Want, When};
 use simpleharness_ui::explained::Explained;
@@ -366,6 +367,21 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       asks(
         "typed",
         [beside(want("Type", About::Typed("yes\n".to_owned())), "into npm init")],
+        [],
+      ),
+    ),
+    (
+      "Typed in the terminal, with each key that nobody sees",
+      asks(
+        "pressed",
+        [want(
+          "Type in the terminal",
+          About::Pressed(vec![
+            Typed::Key("Ctrl+C".to_owned()),
+            Typed::Text("cargo run -- import harbour.csv".to_owned()),
+            Typed::Key("Enter".to_owned()),
+          ]),
+        )],
         [],
       ),
     ),

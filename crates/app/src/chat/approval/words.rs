@@ -119,6 +119,13 @@ pub fn wants(
         explained: said.explains(words, command),
         ..typed(words, command, text, *close)
       }),
+      Need::Terminal { typed } => {
+        let types = |about: About| want(words, "approvals.type_in_terminal", about, &[]);
+        wants.push(match typed {
+          Part::Whole(typed) => types(About::Pressed(typed.clone())),
+          Part::LeftOut { bytes } => types(About::Words(words.t("approvals.a_text").to_string())).without(*bytes),
+        });
+      }
       Need::Search { query, with } => {
         let with = with.as_ref();
         let with = with.map(|account| words.t_args("approvals.with_account", [("account", account)]));
