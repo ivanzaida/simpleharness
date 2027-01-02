@@ -596,6 +596,9 @@ async fn delegate_refused_for_want_of_money_names_only_accounts_that_are_free() 
   let used = second_codex(&office).await;
   office.shows_usage(&used, used_up(None)).await;
   let last = another_codex(&office, "Spare").await;
+  for account in [&used, &last] {
+    office.cast.lists(account, vec![model("b", "B", &[])]);
+  }
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   for free in ["Free: `Spare`.", NONE_IS_FREE] {
     if free == NONE_IS_FREE {
