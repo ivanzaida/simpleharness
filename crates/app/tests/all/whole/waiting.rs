@@ -113,11 +113,11 @@ fn whole_keeps_messages_until_the_agent_can_have_them() {
   });
 }
 
-fn pixels() -> ClipboardImage {
+pub fn pixels() -> ClipboardImage {
   ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap()
 }
 
-fn has_pictures(window: &mut Window, count: usize) {
+pub fn has_pictures(window: &mut Window, count: usize) {
   let chat = window.desk.known.shown().get_untracked();
   window.until(&format!("{count} pictures are in the box"), |_| {
     chat

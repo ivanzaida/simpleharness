@@ -1,14 +1,14 @@
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Stack};
 use lurq::core::{ElementRef, Signal};
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{
-  AddressRow, AgentRow, Answer, At, Choice, Chosen, Command, Does, Fault, Given, InUse, Instead, LeftBehind, OnTab,
-  Opened, Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Tab, Tabs, Uses, Who, Why, Wish,
+  AddressRow, AgentRow, Answer, At, Choice, Chosen, Command, Does, Fault, Given, InUse, Instead, LeftBehind, Opened,
+  Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Why, Wish,
 };
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
@@ -43,14 +43,6 @@ fn parsed(address: &str) -> Url {
   Url::parse(address).unwrap()
 }
 
-fn tab(number: u64, name: &str) -> Tab {
-  Tab {
-    number,
-    name: Some(name.into()),
-    who: Who::You,
-  }
-}
-
 fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow {
   AddressRow {
     field: ElementRef::new(),
@@ -61,7 +53,6 @@ fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow
     is_refused: false,
     is_shared: None,
     zoom_percent: None,
-    can_be_closed: false,
     asks_for_focus: 0,
     on_press: on_press.clone(),
   }
@@ -247,7 +238,6 @@ fn browser_says_what_was_pressed_beside_the_address() {
     can_go_forward: true,
     is_shared: Some(false),
     zoom_percent: Some(100),
-    can_be_closed: true,
     ..row(OFFICE, &on_press)
   });
   let mut screen = shows(PANE, &now);
@@ -263,7 +253,6 @@ fn browser_says_what_was_pressed_beside_the_address() {
     ("browser-open-outside", Press::OpenOutside),
     ("browser-copy-address", Press::CopyAddress),
     ("browser-sign-out", Press::SignOut),
-    ("browser-close-page", Press::Close),
   ] {
     screen.click("browser-more");
     screen.settle();
@@ -318,96 +307,6 @@ fn browser_that_goes_nowhere_yet_has_nothing_to_press() {
     screen.click(id);
   }
   assert!(take(&heard).is_empty());
-}
-
-fn many() -> Arc<[Tab]> {
-  let names = [
-    "Harbour and Skerry Island, timetable",
-    "Berths in January",
-    "csv - Rust",
-    "Parcels",
-    "Ferry times",
-  ];
-  (1..).zip(names).map(|(number, name)| tab(number, name)).collect()
-}
-
-#[test]
-fn browser_shows_the_tabs_that_fit_and_the_one_in_front() {
-  let (heard, on_press) = hears();
-  let of = |front| Tabs {
-    tabs: many(),
-    front,
-    on_press: on_press.clone(),
-  };
-  let now = Signal::new(of(1));
-  let mut screen = shows((480, 400), &now);
-  screen.settle();
-  assert_eq!(screen.ids("browser-tab-"), ["browser-tab-1", "browser-tab-2"]);
-  assert_eq!(screen.label("browser-more-pages"), "3 more pages");
-  assert_eq!(screen.said("browser-tab-1", "a11y_selected").as_deref(), Some("true"));
-  screen.click("browser-more-pages");
-  screen.settle();
-  screen.click("browser-page-5");
-  assert_eq!(take(&heard), [OnTab::Front(5)]);
-  now.set(of(5));
-  screen.settle();
-  assert!(screen.is_there("browser-tab-5"), "{:?}", screen.ids("browser-tab-"));
-  assert!(screen.sticks_out_of("browser-tabs").is_empty());
-
-  screen.click("browser-tab-1");
-  screen.click("browser-close-5");
-  assert_eq!(take(&heard), [OnTab::Front(1), OnTab::Close(5)]);
-  let (x, y) = screen.bounds("browser-tab-1").center();
-  screen.click_at(x, y, lurq::app::events::MouseButton::Middle, 1);
-  assert_eq!(take(&heard), [OnTab::Close(1)]);
-
-  screen.resize(1200, 400);
-  screen.settle();
-  assert_eq!(screen.ids("browser-tab-").len(), 5);
-  assert!(!screen.is_there("browser-more-pages"));
-}
-
-/// What moves under the pointer as a tab goes must not go as well.
-#[test]
-fn browser_closes_one_tab_for_a_double_click() {
-  let tabs = Signal::new(Vec::from(&*many()));
-  let shown = tabs.clone();
-  let on_press: Arc<dyn Fn(OnTab) + Send + Sync> = Arc::new({
-    let tabs = tabs.clone();
-    move |press| {
-      if let OnTab::Close(number) = press {
-        tabs.update(|tabs| tabs.retain(|tab| tab.number != number));
-      }
-    }
-  });
-  let mut screen = Screen::of((1200, 300), move |_| {
-    let tabs = shown.get();
-    Tabs {
-      front: tabs.first().map_or(0, |tab| tab.number),
-      tabs: tabs.into(),
-      on_press: on_press.clone(),
-    }
-    .into()
-  });
-  screen.settle();
-  screen.double_click("browser-close-1");
-  screen.settle();
-  assert_eq!(tabs.get_untracked().len(), 4);
-}
-
-#[test]
-fn browser_renders_only_the_tab_that_has_changed() {
-  let (_, on_press) = hears();
-  let of = |tabs: Vec<Tab>| Tabs {
-    tabs: tabs.into(),
-    front: 1,
-    on_press: on_press.clone(),
-  };
-  let now = Signal::new(of(vec![tab(1, "One"), tab(2, "Two"), tab(3, "Three")]));
-  let mut screen = shows(PANE, &now);
-  let renders = screen.renders(|_| now.set(of(vec![tab(1, "One"), tab(2, "Other"), tab(3, "Three")])));
-  let of_tabs: BTreeMap<_, _> = renders.iter().filter(|(name, _)| name.contains("OneTab")).collect();
-  assert_eq!(of_tabs.values().copied().sum::<usize>(), 1, "{renders:?}");
 }
 
 #[test]
@@ -493,7 +392,7 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   let shown = is_there.clone();
   let mut screen = Screen::of(PANE, move |_| {
     let in_use = shown.get().then(|| InUse {
-      uses: Uses::Agent("Codex".into()),
+      agent: "Codex".into(),
       asks_for_focus: 0,
       on_press: on_press.clone(),
     });
@@ -512,6 +411,12 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   screen.key("Enter");
   screen.key("Esc");
   assert_eq!(take(&heard), [Answer::Keep, Answer::Keep]);
+  let question = screen.bounds("browser-in-use");
+  for key in ["Enter", "Esc"] {
+    screen.click_at(question.x - 10.0, question.y, MouseButton::Left, 1);
+    screen.key(key);
+    assert_eq!(take(&heard), [Answer::Keep], "{key} after a press beside the question");
+  }
   screen.click("browser-close-anyway");
   assert_eq!(take(&heard), [Answer::Close]);
   screen.click("beside");

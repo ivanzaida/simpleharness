@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use simpleharness_link::agent::Model;
+use simpleharness_link::agent::{Limit, Model};
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
 use simpleharness_link::told;
 
@@ -12,17 +12,15 @@ use crate::tools::log::hash;
 use crate::tools::path::shortened;
 
 impl Seat {
-  pub(super) async fn choose(&mut self, order: &Order, label: &str) -> Result<(), NotGiven> {
+  pub(super) async fn choose(&mut self, order: &Order, label: &str, names_account: bool) -> Result<(), NotGiven> {
     let model = order.model.as_deref();
     let same = model.is_none() || model == self.model.as_deref();
     let mut effort = order.effort.clone();
-    if (order.helper.is_some() || order.account.is_some()) && same && effort.is_none() {
+    if (order.helper.is_some() || names_account) && same && effort.is_none() {
       effort.clone_from(&self.effort);
     }
-    let validate = model.is_some()
-      || effort.is_some()
-      || order.account.is_some()
-      || (self.model.is_some() && order.helper.is_some());
+    let validate =
+      model.is_some() || effort.is_some() || names_account || (self.model.is_some() && order.helper.is_some());
     let mut from_list = None;
     if self.model.is_none() && model.is_none() {
       match ModelDefault::of(self.listing.as_ref().map(|list| &list.kind)) {
@@ -59,6 +57,35 @@ impl Seat {
       choices.select(self, label, model, effort.as_deref())?;
     }
     Ok(())
+  }
+
+  pub(super) fn is_held_by(&self, limit: &Limit) -> bool {
+    let Some(limited_as) = &limit.model else { return true };
+    let Some(id) = &self.model else { return false };
+    let has_it = |name: &str| name.to_lowercase().contains(&limited_as.to_lowercase());
+    let is_listed_so = |own: Model| has_it(&own.name) || own.limited_as.as_ref() == Some(limited_as);
+    limit.ran_as.contains(id) || has_it(id) || self.listed().is_some_and(is_listed_so)
+  }
+
+  pub(super) fn knows_its_model(&self) -> bool {
+    self.listed().is_some()
+  }
+
+  /// Only the list tells which model an alias such as `default` is, and asking for it can start a program.
+  pub(super) async fn learns_its_model(&mut self) {
+    let Ok(known) = self.models().await else { return };
+    if self.model.is_none() {
+      self.model = match ModelDefault::of(self.listing.as_ref().map(|list| &list.kind)) {
+        Ok(ModelDefault::Known(id)) => Some(id.into()),
+        Ok(ModelDefault::Listed(find)) => find(&known.choices().models).map(|own| own.id.clone()),
+        Err(_) => None,
+      };
+    }
+  }
+
+  fn listed(&self) -> Option<Model> {
+    let models = self.listing.as_ref()?.models()?;
+    models.iter().find(|own| Some(&own.id) == self.model.as_ref()).cloned()
   }
 
   pub(super) async fn models(&self) -> Result<Known, AgentError> {
@@ -137,6 +164,11 @@ impl Lists {
 }
 
 impl Listing {
+  fn models(&self) -> Option<Arc<[Model]>> {
+    let choices = self.choices.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(choices.as_ref()?.models.clone())
+  }
+
   pub fn update(&self, models: Option<Vec<Model>>) -> Option<Choices> {
     let list = models.map(|models| Choices::new(&self.kind, models));
     *self.choices.lock().unwrap_or_else(PoisonError::into_inner) = list.clone();
@@ -302,6 +334,7 @@ impl Choices {
 }
 
 pub struct Named {
+  pub account: String,
   pub name: String,
   pub choices: Option<Choices>,
 }
@@ -533,6 +566,7 @@ pub(super) fn describe(agents: &Agents, accounts: impl Fn(&str) -> Vec<Named>) -
     let mut own = accounts(name);
     if own.is_empty() {
       own.push(Named {
+        account: String::new(),
         name: String::new(),
         choices: None,
       });
@@ -708,6 +742,7 @@ mod tests {
     let agents = Agents::new(vec!["One".into(), "Two".into()]);
     let text = describe(&agents, |_| {
       vec![Named {
+        account: "a".into(),
         name: "Private".into(),
         choices: Some(list.clone()),
       }]
@@ -717,6 +752,7 @@ mod tests {
     let many = describe(&agents, |_| {
       ["Main", "Work"]
         .map(|name| Named {
+          account: name.into(),
           name: name.into(),
           choices: Some(list.clone()),
         })

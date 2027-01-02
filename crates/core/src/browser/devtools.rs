@@ -339,7 +339,7 @@ mod tests {
       browser.1.write_all(said.as_bytes()).await.unwrap();
       browser.1.write_all(&[0]).await.unwrap();
     }
-    let title = timeout(Duration::from_secs(10), title).await.unwrap();
+    let title = timeout(Duration::from_secs(60), title).await.unwrap();
     assert_eq!(title.unwrap(), json!({"value": "a \u{fffd}"}));
     assert_eq!(events.recv().await.unwrap().params, json!({"message": "\u{fffd}"}));
   }

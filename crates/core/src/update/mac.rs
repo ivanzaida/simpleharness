@@ -30,6 +30,8 @@ pub const PACKAGE_ENDS: &str = match cfg!(target_arch = "aarch64") {
 const IS_PUBLISHED: &str = r#"identifier "dev.lurq.simpleharness" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "VP2ABUDBC7""#;
 const PROGRAMS: &str = "Contents/MacOS";
 const COURIER: &str = "simpleharness-courier";
+/// Nobody has a window of it that could be closed. The next window starts it again.
+const REMOTE: &str = "simpleharness-remote";
 const ASIDE: &str = ".simpleharness-update";
 const OPEN: &str = "/usr/bin/open";
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -118,6 +120,7 @@ impl Installer for App {
   }
 
   fn lets_go(&self) -> Result<(), Told> {
+    ends_the_remote(&self.app);
     have_ended(&self.app, PATIENCE)
   }
 
@@ -246,6 +249,16 @@ fn runs((program, arguments): Invocation) -> io::Result<String> {
   match ran.status.success() {
     true => Ok(said.join("\n")),
     false => Err(io::Error::other(said.join(" ").trim().to_owned())),
+  }
+}
+
+fn ends_the_remote(app: &Path) {
+  let program = app.join(PROGRAMS).join(REMOTE);
+  for number in processes() {
+    if file_of(number).as_ref() == Some(&program) {
+      // SAFETY: it takes two numbers.
+      unsafe { libc::kill(number, libc::SIGTERM) };
+    }
   }
 }
 

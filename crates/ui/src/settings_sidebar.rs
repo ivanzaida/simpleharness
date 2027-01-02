@@ -23,12 +23,16 @@ pub enum Page {
   Agents,
   Usage,
   Servers,
-  /// By the folder of the project, for two can have the same name.
+  Worktrees,
+  Devices,
+  /// By the id of the project, for two can have the same name.
   Project(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
+  /// Its folder, and with it the computer if that is another one.
+  pub id: Arc<str>,
   pub folder: Arc<str>,
   pub name: String,
   pub differs_in: Option<String>,
@@ -39,6 +43,8 @@ pub struct SettingsSidebar {
   pub id: Arc<str>,
   pub open: Page,
   pub projects: Arc<[Project]>,
+  /// Not in a window that works with another computer: they are those of this one.
+  pub has_devices: bool,
   pub are_pages_disabled: bool,
   pub open_entry: ElementRef,
   /// Made once, in `create`, as the other one.
@@ -50,6 +56,7 @@ impl PartialEq for SettingsSidebar {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.open, &self.projects, self.are_pages_disabled)
       == (&other.id, &other.open, &other.projects, other.are_pages_disabled)
+      && self.has_devices == other.has_devices
       && Arc::ptr_eq(&self.on_open, &other.on_open)
       && Arc::ptr_eq(&self.on_back, &other.on_back)
   }
@@ -88,13 +95,14 @@ impl Component for Drawn {
       ctx.scroll_into_view(&shown.open_entry);
     }
     let words = Words::of(ctx);
-    let link = |symbol, label: &str, differs_in: Option<&str>, id: String, page: Page| {
+    let link = |symbol, label: &str, project: Option<&Project>, id: String, page: Page| {
       let is_open = page == shown.open;
       let props = Leads {
         id,
         symbol,
         label: label.to_owned(),
-        differs_in: differs_in.map(str::to_owned),
+        folder: project.map(|project| project.folder.clone()),
+        differs_in: project.and_then(|project| project.differs_in.clone()),
         page,
         is_open,
         is_disabled: shown.are_pages_disabled,
@@ -112,16 +120,13 @@ impl Component for Drawn {
       .id(id("back"))
       .on_click(Keys::of(ctx).presses().once(&id("back"), move || on_back()));
     let heading = |says: &str| heading(&words.t(says)).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
+    let devices = shown.has_devices.then(|| {
+      let label = words.t("settings_sidebar.devices");
+      link("monitor-smartphone", &label, None, id("devices"), Page::Devices)
+    });
     let projects = shown.projects.iter().map(|project| {
-      let page = Page::Project(project.folder.clone());
-      link(
-        "folder",
-        &project.name,
-        project.differs_in.as_deref(),
-        id(&project.folder),
-        page,
-      )
-      .key(project.folder.clone())
+      let page = Page::Project(project.id.clone());
+      link("folder", &project.name, Some(project), id(&project.id), page).key(project.id.clone())
     });
     column(&shown.id)
       .ref_element(self.beside.frame())
@@ -149,6 +154,14 @@ impl Component for Drawn {
         id("servers"),
         Page::Servers,
       ))
+      .child(link(
+        "git-branch",
+        &words.t("common.worktrees"),
+        None,
+        id("worktrees"),
+        Page::Worktrees,
+      ))
+      .with_children(devices)
       .with_children((!shown.projects.is_empty()).then(|| heading("settings_sidebar.projects")))
       .child(scrolls(ctx, scroll(Column::new().width(ROWS).with_children(projects))))
   }
@@ -159,6 +172,7 @@ struct Leads {
   id: String,
   symbol: &'static str,
   label: String,
+  folder: Option<Arc<str>>,
   differs_in: Option<String>,
   page: Page,
   is_open: bool,
@@ -169,7 +183,7 @@ struct Leads {
 impl PartialEq for Leads {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.symbol, &self.page) == (&other.id, other.symbol, &other.page)
-      && (&self.label, &self.differs_in) == (&other.label, &other.differs_in)
+      && (&self.label, &self.folder, &self.differs_in) == (&other.label, &other.folder, &other.differs_in)
       && (self.is_open, self.is_disabled) == (other.is_open, other.is_disabled)
       && Arc::ptr_eq(&self.on_open, &other.on_open)
   }
@@ -189,15 +203,16 @@ impl Component for Link {
       id,
       symbol,
       label,
+      folder,
       differs_in,
       page,
       is_open,
       is_disabled,
       on_open,
     } = ctx.props::<Leads>().clone();
-    let link = match &page {
-      Page::Project(folder) => sidebar_link(symbol, &label).whole(written_out(folder)),
-      _ => sidebar_link(symbol, &label),
+    let link = match folder {
+      Some(folder) => sidebar_link(symbol, &label).whole(written_out(&folder)),
+      None => sidebar_link(symbol, &label),
     };
     let link = match differs_in {
       Some(folder) => link.detail(folder),

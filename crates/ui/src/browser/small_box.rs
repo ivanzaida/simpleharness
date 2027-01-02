@@ -12,7 +12,7 @@ use crate::theme::{Radius, Shade, Space};
 
 const WIDEST: f32 = 360.0;
 
-pub(super) fn card(id: &'static str, name: Arc<str>) -> Column {
+pub(crate) fn card(id: &'static str, name: Arc<str>) -> Column {
   Column::new()
     .id(id)
     .max_width(WIDEST)
@@ -26,7 +26,7 @@ pub(super) fn card(id: &'static str, name: Arc<str>) -> Column {
     .describe("a11y_name", name)
 }
 
-pub(super) fn buttons(buttons: impl IntoIterator<Item = Element>) -> Row {
+pub(crate) fn buttons(buttons: impl IntoIterator<Item = Element>) -> Row {
   Row::new()
     .width(ALL)
     .spacing(Space::Sm)
@@ -34,7 +34,7 @@ pub(super) fn buttons(buttons: impl IntoIterator<Item = Element>) -> Row {
     .with_children(buttons)
 }
 
-pub(super) fn over_the_page() -> Column {
+pub(crate) fn over_the_page() -> Column {
   Column::new()
     .absolute(0.0, 0.0, ALL, ALL)
     .align_items(Alignment::Center)

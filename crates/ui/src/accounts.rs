@@ -17,6 +17,7 @@ use crate::controls::{ON, Rename, icon_button_in_list, menu_button, plain, quiet
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::Handle;
+use crate::motion::{come_and_go, unfolds};
 use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::{self, in_one_line};
@@ -182,6 +183,9 @@ impl<T: Copy + PartialEq> Becomes<T> {
 pub enum Help {
   HowToInstall,
   HowToUpdate,
+  /// On another computer, which does it by itself.
+  Install,
+  Update,
   SignIn,
   Cancel,
   AddAccount,
@@ -196,6 +200,8 @@ impl Help {
     let (id, label, whose) = match self {
       Self::HowToUpdate => ("how-to-update", "common.how_to_update", "common.of.how_to_update"),
       Self::HowToInstall => ("how-to-install", "common.how_to_install", "common.of.how_to_install"),
+      Self::Install => ("install", "common.install", "common.of.install"),
+      Self::Update => ("update", "common.update", "common.of.update"),
       Self::SignIn => ("sign-in", "common.sign_in", "common.of.sign_in"),
       Self::Cancel => ("cancel", "common.cancel", "common.of.cancel"),
       Self::AddAccount => ("add-account", "common.add_account", "common.of.add_account"),
@@ -315,7 +321,7 @@ impl Component for Heading {
       .describe("a11y_role", "group")
       .describe("a11y_name", name)
       .child(line)
-      .with_children(heading.refused.as_deref().map(refusal))
+      .child(unfolds("refused", heading.refused.as_deref().map(refused_below)))
   }
 }
 
@@ -467,7 +473,7 @@ impl Component for Account {
       .describe("a11y_role", "group")
       .describe("a11y_name", name)
       .child(row)
-      .with_children(account.refused.as_deref().map(refusal))
+      .child(unfolds("refused", account.refused.as_deref().map(refused_below)))
   }
 }
 
@@ -510,13 +516,14 @@ fn sentence(why: &str) -> Text {
     .color(Shade::Attention)
 }
 
-pub(crate) fn refusal(why: &str) -> Column {
+pub(crate) fn refused_below(why: &str) -> Element {
   Column::new()
     .width(ALL)
     .padding_left(NAMES_BEGIN)
     .padding_right(Space::Lg)
     .padding_bottom(Space::Sm)
     .child(sentence(why))
+    .into()
 }
 
 pub struct Keyed<Agent> {
@@ -557,15 +564,16 @@ pub fn first_start_card(agents: impl IntoIterator<Item = Keyed<impl Into<Element
 
 pub(crate) fn lined(groups: impl IntoIterator<Item = (Arc<str>, Column)>) -> Column {
   let groups = groups.into_iter().enumerate().map(|(at, (key, group))| {
-    let group = group.key(key).width(ALL);
-    match at {
+    let group = group.width(ALL);
+    let group = match at {
       0 => group,
       _ => group.border_top(Border::inside(1.0, Shade::Line)),
-    }
+    };
+    (key, group)
   });
   Column::new()
     .width(ALL)
     .rounded(Radius::Xl)
     .background(Shade::Raised)
-    .with_children(groups)
+    .child(come_and_go("lines").rows(groups))
 }

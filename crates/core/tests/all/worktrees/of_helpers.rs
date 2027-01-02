@@ -52,7 +52,9 @@ async fn worktree_of_a_helper_is_named_also_if_git_never_answers() {
     (waits_for_ever(desk.folder.path()).1, Duration::from_millis(200)),
     (fails("no"), LONG),
   ] {
-    let git = stand_in(desk.folder.path(), "status", &then, false);
+    // Windows can still have the program of the one before open when it has only just been ended.
+    let folder = tempfile::tempdir().unwrap();
+    let git = stand_in(folder.path(), "status", &then, false);
     desk.again(Some(git)).await;
     let left = desk.worktrees.left_or_unknown(row.id, sleep(patience)).await.unwrap();
     assert!(left.is_unknown, "{left:?}");

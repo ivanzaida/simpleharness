@@ -114,7 +114,12 @@ impl InPage {
       shown = shown.counts(false);
     }
     match self.asks {
-      Some(asks) => shown.below(Text::new(&asks).variant(Type::Body)),
+      Some(asks) => shown.below(
+        Text::new(&asks)
+          .variant(Type::Body)
+          .id(format!("{id}-asks"))
+          .selectable(true),
+      ),
       None => shown,
     }
   }

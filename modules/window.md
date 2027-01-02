@@ -794,7 +794,7 @@ how they are used in `examples/` and `tests/`.
 - **Done when.**
   - The field grows with its text and then scrolls. Enter sends and Shift+Enter makes a new line; an Enter that only ends the writing of a Japanese or Chinese word does not send, nor does one that is
     still held from choosing this chat somewhere else. Ctrl+Enter belongs to what an agent asks: here it neither sends nor makes a new line. Nothing is sent that has neither text nor picture.
-  - Until the runner has taken the message it stays in the field, dimmed and locked, and cannot be sent twice. While its pictures are prepared the box says so, and the button takes the message back.
+  - Until the runner has taken the message it stays in the field, dimmed, and cannot be sent twice. What is typed meanwhile stays when it goes. While its pictures are prepared the box says so, and the button takes the message back.
     If it is refused, the sentence stands above the box and can be closed, and everything can be changed and sent again. A first message that is refused leaves no empty chat behind.
   - While an agent works or waits for an answer the button stops it, and Enter sends nothing, but one can go on writing. In the empty field stands "Describe a task" in a new chat, "Ask for a
     follow-up" when nothing runs, "Claude Code is working" while an agent works, "Codex waits for your answer" while an approval is open and "Answer the question above" while a question is. The name
@@ -1195,7 +1195,7 @@ how they are used in `examples/` and `tests/`.
     given.
   - Enter sends and Shift+Enter makes a new line. An Enter that only ends the writing of a Japanese or Chinese word does not send, nor does one that is held since before. Ctrl+Enter does neither. With
     neither text nor picture there is nothing to send, and the button is dimmed.
-  - While an agent works the button stops it and Enter does nothing, but one can go on writing. While the message is on its way the text, the pictures and the plus are dimmed and locked, with pictures
+  - While an agent works the button stops it and Enter does nothing, but one can go on writing. While the message is on its way the text, the pictures and the plus are dimmed, and all but the text is locked, with pictures
     the ring and "Preparing 2 pictures" stand beside the plus, and the button takes the message back.
   - Pictures stand above the text, each with its cross, in as many rows as they need; after three rows they scroll. The box says that the plus was pressed, which pictures were pasted and which files
     were dropped, and reads none of them itself. "This model can't see pictures" stands beside the plus if the box is told so and has some. A refused one has the orange edge.

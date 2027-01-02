@@ -31,6 +31,11 @@ pub(super) fn length(what: &What) -> u64 {
   text(what).map_or(1, |text| text.len() as u64)
 }
 
+/// A text has a number for each of its bytes, and a window names it by the first.
+pub(super) fn contains(entry: &Entry, number: u64) -> bool {
+  number <= entry.number && entry.number - number < length(&entry.what)
+}
+
 pub(super) fn join(entries: &mut Vec<Entry>, next: &Entry) {
   if !entries.last_mut().is_some_and(|last| last.join_piece(next)) {
     entries.push(next.clone());
@@ -61,6 +66,7 @@ mod tests {
       planned_by: None,
       was_planned: false,
       command: None,
+      device: None,
     }
   }
 

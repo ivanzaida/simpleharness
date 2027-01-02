@@ -16,7 +16,8 @@ pub struct AllowedPage {
   pub site: String,
 }
 
-/// Each is done whole or not at all, and is answered once the page has come to rest.
+/// Each is done whole or not at all, and is answered once the page has come to rest. Times are in milliseconds. Where `within` can
+/// be left out, the window decides how long it tries, and answers after that with what was in the way.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Does {
@@ -31,27 +32,51 @@ pub enum Does {
   Click {
     on: On,
     twice: bool,
+    #[serde(default)]
+    within: Option<Within>,
   },
   Fill {
     on: On,
     text: String,
+    #[serde(default)]
+    within: Option<Within>,
   },
   /// As Playwright writes them: `Enter`, `Control+a`.
   Press {
     on: Option<On>,
     keys: String,
+    #[serde(default)]
+    within: Option<Within>,
   },
   /// By the words of the choice, or by its value.
   Choose {
     on: On,
     choice: String,
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  /// A form that has led to a page is not sent again for it.
+  GoBack {
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  GoForward {
+    #[serde(default)]
+    within: Option<Within>,
+  },
+  /// In the same page, and only to its own site.
+  GoTo {
+    /// A whole one, or a part of one that begins where the page is.
+    address: String,
+    #[serde(default)]
+    within: Option<Within>,
   },
   /// In pixels of CSS.
   Scroll {
     right: f64,
     down: f64,
   },
-  /// Times are in milliseconds, and what does not come within them is [`WhyNot::TooLate`].
+  /// What does not come within its time is [`WhyNot::TooLate`].
   WaitForText {
     text: String,
     is_there: bool,
@@ -69,6 +94,34 @@ pub enum Does {
   /// person's until [`LeavePage`](crate::messages::News::LeavePage), at any site, and the window answers only with why not.
   Ask(String),
   Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Within {
+  pub left: u64,
+  /// It was tried at another site before, and [`WhyNot::Elsewhere`] said that this is left. Otherwise the time begins with the first
+  /// try that fails, and what waits for another agent before that has lost none.
+  #[serde(default)]
+  pub runs: bool,
+}
+
+impl Within {
+  pub fn new(left: u64) -> Self {
+    Self { left, runs: false }
+  }
+}
+
+/// Of [`Does::Press`]: the window does this itself, for the browser is told of keys only what a page may know, and would send a form
+/// once more.
+pub fn loads_again(keys: &str) -> bool {
+  let keys = keys.to_ascii_lowercase();
+  let mut held: Vec<&str> = keys.split('+').collect();
+  let key = held.pop();
+  held.retain(|held| *held != "shift");
+  matches!(
+    (key, &held[..]),
+    (Some("f5"), [] | ["control" | "controlormeta"]) | (Some("r"), ["control" | "controlormeta" | "meta"])
+  )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,8 +210,8 @@ pub enum Refused {
   Download(Url),
   Program(Url),
   /// As in [`AllowedPage::site`]: to where an agent wanted to take a page of the person, which stays at the site that they have
-  /// let agents into.
-  Site(String),
+  /// let agents into. `None` if they had the page meanwhile.
+  Site(Option<String>),
 }
 
 /// What only the person can end, and may not know of.
@@ -184,6 +237,9 @@ pub enum WhyNot {
     /// As in [`PageNow::by_way_of`].
     #[serde(default)]
     by_way_of: Vec<String>,
+    /// Of the time of what was asked, in milliseconds. `None` if none of it has run yet.
+    #[serde(default)]
+    left: Option<u32>,
   },
   /// The person came into the page while it was done.
   Unclear,

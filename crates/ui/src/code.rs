@@ -19,6 +19,7 @@ pub(crate) use self::coloured::{Coloured, LARGEST, Run, pieces};
 pub(crate) use self::language::Language;
 pub(crate) use self::lines::{Item, LONGEST, Line, Opens, Place, Sign, Texts, copied, list, parts, text_of};
 pub(crate) use self::note::{Ends, Note};
+pub use self::painted::ColouredLines;
 pub(crate) use self::painted::{painted, without_written_out};
 pub(crate) use self::reading::Reading;
 use crate::i18n::Words;

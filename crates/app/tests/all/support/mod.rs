@@ -2,12 +2,14 @@
 
 pub mod conversation;
 pub mod helping;
+pub mod keeper;
 pub mod later;
 pub mod runner;
 pub mod scene;
 pub mod screen;
 pub mod settings;
 pub mod stage;
+pub mod terminals;
 pub mod usage;
 pub mod web;
 pub mod window;

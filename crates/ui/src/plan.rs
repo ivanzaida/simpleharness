@@ -8,8 +8,9 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{focus, framed};
+use crate::controls::focus;
 use crate::i18n::Words;
+use crate::motion::{self, room_above, room_beside, unfolds};
 use crate::step::{self, Opens, State, Word};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
@@ -26,6 +27,8 @@ pub struct PlanStep {
 pub enum PlanState {
   Done,
   AtWork,
+  /// At work when its computer was last reached.
+  LastSeen,
   ToCome,
   StoppedHere,
 }
@@ -39,6 +42,7 @@ pub struct Plan {
   pub steps: Option<Vec<Element>>,
   /// Is made once, in `create`, as that of a step.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
+  pub moves: bool,
 }
 
 pub fn plan(words: &Words, plan: Plan) -> Element {
@@ -51,27 +55,46 @@ pub fn plan(words: &Words, plan: Plan) -> Element {
   let head = step::step(plan.id, State::Done { after: None }, &did)
     .about(about)
     .result(Some(words.t_args("plan.count", count).to_string()))
-    .opens(Opens::Below { is_open }, plan.on_press);
+    .opens(Opens::Below { is_open }, plan.on_press)
+    .moves(plan.moves);
+  let around = if is_open { Space::Lg.px() } else { 0.0 };
+  let head = Row::new()
+    .width(ALL)
+    .overflow_visible()
+    .child(room_beside("before", around).moves(plan.moves))
+    .child(Column::new().flex(1.0).min_width(0.0).overflow_visible().child(head))
+    .child(room_beside("behind", around).moves(plan.moves));
+  // As wide from the first frame on as in the end, or their words would wrap anew on the way.
+  let steps = plan.steps.map(|steps| {
+    let steps = Column::new()
+      .width(ALL)
+      .padding_horizontal(Space::Lg)
+      .describe("a11y_role", "list")
+      .with_children(steps);
+    steps.into()
+  });
   // The head keeps its place in the tree, and so the focus, whether there is a frame or not.
   let column = Column::new()
     .width(ALL)
     .overflow_visible()
-    .spacing(Space::Sm)
-    .child(head);
-  let Some(steps) = plan.steps else {
-    return column.id(block).into();
+    .rounded(Radius::Xl)
+    .child(room_above("above", around).moves(plan.moves))
+    .child(head)
+    .child(unfolds("steps", steps).above(Space::Sm.px()).moves(plan.moves))
+    .child(room_above("below", around).moves(plan.moves));
+  let column = motion::frame_comes(column, plan.moves);
+  let column = match is_open {
+    true => column.border_inside(1.0, Shade::Line),
+    false => column,
   };
-  let steps = Column::new()
-    .width(ALL)
-    .describe("a11y_role", "list")
-    .with_children(steps);
-  framed(column).padding_vertical(Space::Lg).child(steps).id(block).into()
+  column.id(block).into()
 }
 
 pub fn step(words: &Words, step: &PlanStep) -> Element {
   let (symbol, shade, of, says) = match step.state {
     PlanState::Done => ("check", Shade::Soft, Type::Label, "plan.done"),
     PlanState::AtWork => ("loader-circle", Shade::Text, Type::Name, "plan.at_work"),
+    PlanState::LastSeen => ("loader-circle", Shade::Text, Type::Label, "plan.at_work"),
     PlanState::ToCome => ("circle-dashed", Shade::Soft, Type::Label, "plan.to_come"),
     PlanState::StoppedHere => ("circle-pause", Shade::Text, Type::Label, "plan.stopped_here"),
   };

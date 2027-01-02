@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use simpleharness_link::project::name_of;
 use simpleharness_link::settings::Project;
 use simpleharness_ui::words::split_path;
 
@@ -7,9 +8,13 @@ pub struct Apart<'p>(HashMap<&'p str, String>);
 
 impl<'p> Apart<'p> {
   pub fn of(projects: &'p [Project]) -> Self {
+    Self::among(projects.iter().map(|project| &*project.folder))
+  }
+
+  pub fn among(folders: impl IntoIterator<Item = &'p str>) -> Self {
     let mut named: HashMap<&str, Vec<&str>> = HashMap::new();
-    for project in projects {
-      named.entry(project.name()).or_default().push(&project.folder);
+    for folder in folders {
+      named.entry(name_of(folder)).or_default().push(folder);
     }
     let mut apart = HashMap::new();
     for folders in named.into_values().filter(|folders| folders.len() > 1) {

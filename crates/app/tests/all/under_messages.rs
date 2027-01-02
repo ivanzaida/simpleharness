@@ -4,7 +4,7 @@ use lurq::app::theme::MotionDuration;
 use lurq::core::ElementRect;
 use serde_json::json;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
-use simpleharness_link::chat::What;
+use simpleharness_link::chat::{Message, What};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::screen::time;
@@ -35,6 +35,34 @@ fn asked() -> Conversation {
   chat.said("Check it.");
   chat.begins(&scene::codex());
   chat
+}
+
+#[test]
+fn under_messages_say_always_on_which_phone_one_was_written() {
+  let mut chat = asked();
+  chat.text("All is well.");
+  chat.ends(Ended::Done);
+  chat.said_as(&Message {
+    text: "From the sofa.".into(),
+    device: Some("Kim’s iPhone".into()),
+    ..Message::default()
+  });
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let froms = |screen: &Screen<'_>| {
+    let mut ids = screen.ids("under-");
+    ids.retain(|id| id.ends_with("-from"));
+    ids
+  };
+  let from = froms(&screen);
+  assert_eq!(from.len(), 1, "nothing is said of what was written here: {from:?}");
+  assert_eq!(screen.text(&from[0]), "From Kim’s iPhone");
+  assert!(screen.is_seen(&from[0]), "without the pointer on it");
+
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  screen.picture("message-from-a-phone");
 }
 
 pub fn rows(screen: &Screen<'_>) -> Vec<String> {
@@ -408,6 +436,21 @@ fn under_messages_a_row_fades_and_stays_while_the_pointer_goes_to_its_buttons() 
   }
 }
 
+/// The line at work fades away in the same place, and is drawn before the row.
+fn seen_of_the_last_drawn(screen: &mut Screen<'_>, id: &str) -> f32 {
+  let (bounds, list) = (screen.bounds(id), screen.drawn());
+  let is_in = |x: f32, y: f32| {
+    (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
+  };
+  let letters = list.glyphs.iter();
+  let letters = letters.filter(|glyph| is_in(glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0));
+  letters.max_by_key(|glyph| glyph.order).map_or(0.0, |glyph| {
+    let around = list.layers.iter();
+    let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+    glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+  })
+}
+
 #[test]
 fn under_messages_a_row_that_comes_under_the_pointer_fades_in() {
   let mut chat = asked();
@@ -436,23 +479,24 @@ fn under_messages_a_row_that_comes_under_the_pointer_fades_in() {
     screen.rest();
 
     stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    let seen = |screen: &mut Screen<'_>| seen_of_the_last_drawn(screen, "under-2");
     let mut in_first_frame = None;
     screen.until("the row is there", |screen| {
       let is_there = screen.is_there("under-2");
       if is_there {
-        in_first_frame.get_or_insert_with(|| screen.seen("under-2"));
+        in_first_frame.get_or_insert_with(|| seen(screen));
       }
       is_there
     });
     assert_eq!(in_first_frame, Some(0.0), "{name}");
     screen.settle();
-    assert_eq!(screen.seen("under-2"), 0.0, "{name}");
+    assert_eq!(seen(&mut screen), 0.0, "{name}");
     let whole = screen.lasts(MotionDuration::Base);
     screen.after(whole / 2);
-    let half = screen.seen("under-2");
+    let half = seen(&mut screen);
     assert!(0.0 < half && half < 1.0, "{name}: {half}");
     screen.after(whole / 2);
-    assert_eq!(screen.seen("under-2"), 1.0, "{name}");
+    assert_eq!(seen(&mut screen), 1.0, "{name}");
   }
 }
 

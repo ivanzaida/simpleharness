@@ -5,6 +5,7 @@ use url::Url;
 use crate::chat::ChatId;
 use crate::later::Times;
 use crate::turn::ToolCall;
+use crate::worktree::Look;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,6 +62,9 @@ pub enum Need {
     text: Part<String>,
     close: bool,
   },
+  Terminal {
+    typed: Part<Vec<Typed>>,
+  },
   Search {
     query: String,
     #[serde(default)]
@@ -109,6 +113,8 @@ pub enum Need {
   MouseAndKeyboard {
     script: Part<String>,
   },
+  /// It is asked about in every mode, and only if something would be lost. The names in it are as on the disk, as in every [`Look`].
+  DeleteWorktree(Box<Look>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +145,14 @@ pub struct FileChange {
   pub path: String,
   pub before: Option<Part<String>>,
   pub after: Option<Part<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Typed {
+  Text(String),
+  /// By its name, such as `Enter` or `Ctrl+C`. So a text that says the same is told from it.
+  Key(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

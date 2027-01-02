@@ -1,8 +1,11 @@
+use std::cell::Cell;
 use std::env;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -13,9 +16,10 @@ use windows::core::{HSTRING, PCWSTR, w};
 use super::tests::looks_different;
 use super::tree::tests::{raws, tree};
 use super::*;
-use crate::hands::{Action, Button, Call, Did, Largest, Program, Runner, Way, Why, Wish, act};
+use crate::hands::{Action, Button, Call, Control, Did, Largest, Program, Runner, Way, Why, Wish, act};
 
 const MINUTE: Duration = Duration::from_secs(60);
+const PAUSE: Duration = Duration::from_secs(1);
 /// A computer that builds something else beside the tests makes every app slow.
 const PATIENT: Limits = Limits {
   controls: 14,
@@ -139,16 +143,25 @@ struct Looking {
 
 impl Looking {
   fn new(window: Window) -> Self {
+    Self::within(window, PATIENT)
+  }
+
+  fn within(window: Window, limits: Limits) -> Self {
     // SAFETY: it lasts as long as the program.
     unsafe { CoIncrementMTAUsage() }.unwrap();
-    let eyes = Eyes::new(PATIENT).unwrap();
+    let eyes = Eyes::new(limits).unwrap();
     let mut looking = Self { eyes, window };
+    looking.until_it_is_drawn();
+    looking
+  }
+
+  fn until_it_is_drawn(&mut self) {
     let began = Instant::now();
     loop {
-      let mark = looking.mark();
+      let mark = self.mark();
       thread::sleep(Duration::from_millis(100));
-      if !looking.has_changed(mark) {
-        return looking;
+      if !self.has_changed(mark) {
+        return;
       }
       assert!(began.elapsed() < MINUTE, "the window is still drawn");
     }
@@ -159,6 +172,18 @@ impl Looking {
     loop {
       match ask(&mut self.eyes, &self.window) {
         Err(Trouble::Hangs { .. }) if began.elapsed() < MINUTE => {}
+        answer => return answer,
+      }
+    }
+  }
+
+  /// On a busy computer a window can take too long to be drawn for a picture. It still draws the one that nobody waits for any
+  /// more, so to ask at once again would only make it slower.
+  fn until_it_is_captured<T>(&mut self, ask: impl Fn(&mut Eyes, &Window) -> Result<T, Trouble>) -> Result<T, Trouble> {
+    let began = Instant::now();
+    loop {
+      match self.until_it_answers(&ask) {
+        Err(trouble) if trouble == missing_picture() && began.elapsed() < MINUTE => thread::sleep(PAUSE),
         answer => return answer,
       }
     }
@@ -188,10 +213,19 @@ impl Looking {
       side: 4000,
       pixels: 16_000_000,
     };
-    self.see(&Wanted {
+    let wanted = Wanted {
       picture: Some(largest),
       ..Wanted::default()
-    })
+    };
+    let began = Instant::now();
+    loop {
+      let seen = self.see(&wanted);
+      if seen.picture.is_some() {
+        return seen;
+      }
+      assert!(began.elapsed() < MINUTE, "there is never a picture:\n{}", seen.text);
+      thread::sleep(PAUSE);
+    }
   }
 
   /// More than the app takes for the rows of a quick list, and less than for those of a slow one.
@@ -259,17 +293,49 @@ impl Looking {
   }
 
   fn aim(&mut self, target: Target) -> Result<Aim, Trouble> {
-    self.until_it_answers(|eyes, window| eyes.aim(window, target))
+    self.until_it_is_captured(|eyes, window| eyes.aim(window, target))
   }
 
   fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
     self.aim(Target::Control(number))
   }
+
+  /// `prepare` runs before each try, for what is to happen during one happens only once.
+  fn aim_prepared(&mut self, target: Target, prepare: impl Fn(&mut Eyes)) -> Result<Aim, Trouble> {
+    self.until_it_is_captured(|eyes, window| {
+      prepare(eyes);
+      eyes.aim(window, target)
+    })
+  }
+
+  fn has_read_all(&self) -> bool {
+    self.eyes.read[&self.window.handle].tree.tells(None) != Tells::Part
+  }
+
+  /// What was not read is refused as well, and that says nothing of whether it has changed.
+  fn aim_with_all_read(&mut self, target: Target) -> Result<Aim, Trouble> {
+    let began = Instant::now();
+    loop {
+      let aim = self.aim(target);
+      if self.has_read_all() {
+        return aim;
+      }
+      assert!(began.elapsed() < MINUTE, "it is never read to its end: {:?}", aim.err());
+    }
+  }
+}
+
+#[test]
+#[should_panic(expected = "0 passed")]
+fn look_fails_when_no_test_has_the_name_it_starts() {
+  apart::on_a_desktop_of_its_own("hands::look::windows_tests::no_test_has_this_name");
 }
 
 #[test]
 fn look_rejects_a_canvas_repaint_during_the_control_read() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_rejects_a_canvas_repaint_during_the_control_read") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_rejects_a_canvas_repaint_during_the_control_read",
+  ) {
     return;
   }
   let canvas = made::made(|| made::window("canvas", Point { x: 100, y: 100 }, (400, 300), None));
@@ -282,15 +348,18 @@ fn look_rejects_a_canvas_repaint_during_the_control_read() {
   };
   looking.aim(target).unwrap();
   let tree = looking.eyes.read[&canvas].tree.clone();
-  looking.eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
-  assert!(matches!(looking.aim(target), Err(Trouble::LooksDifferent(_))));
+  let aim = looking.aim_prepared(target, |eyes| {
+    made::colour(canvas, made::RED);
+    eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
+  });
+  assert!(matches!(aim, Err(Trouble::LooksDifferent(_))));
   assert!(Rc::ptr_eq(&tree, &looking.eyes.read[&canvas].tree));
 }
 
 #[test]
 fn look_checks_the_button_after_capture_even_when_brought_forward() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_checks_the_button_after_capture_even_when_brought_forward",
+    "hands::look::windows_tests::look_checks_the_button_after_capture_even_when_brought_forward",
   ) {
     return;
   }
@@ -309,31 +378,43 @@ fn look_checks_the_button_after_capture_even_when_brought_forward() {
     .unwrap();
   then.is_front = !then.is_front;
   assert_eq!(looking.aim(target).unwrap().control.unwrap().name, "Save");
-  looking.eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
-  assert!(looking.aim(target).is_err());
+  let aim = looking.aim_prepared(target, |eyes| {
+    send(button, WM_SETTEXT, "Save");
+    eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
+  });
+  assert!(matches!(aim, Err(Trouble::Changed | Trouble::LooksDifferent(_))));
 }
 
 #[test]
 fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_takes_a_second_picture_after_aiming_at_a_point") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_never_takes_a_second_picture_after_aiming_at_a_point",
+  ) {
     return;
   }
   let (window, _) = window_with(|_| ());
   let mut looking = Looking::new(window);
   let seen = looking.look_with_a_picture();
-  let before = looking.eyes.camera.pictures;
-  looking
-    .aim(Target::Point {
-      seen: seen.mark,
-      at: Point { x: 100, y: 100 },
-    })
-    .unwrap();
-  assert_eq!(looking.eyes.camera.pictures - before, 1);
+  let target = Target::Point {
+    seen: seen.mark,
+    at: Point { x: 100, y: 100 },
+  };
+  let taken = Cell::new(0);
+  let aim = looking.until_it_is_captured(|eyes, window| {
+    let before = eyes.camera.pictures;
+    let aim = eyes.aim(window, target);
+    taken.set(eyes.camera.pictures - before);
+    aim
+  });
+  assert!(aim.is_ok());
+  assert_eq!(taken.get(), 1);
 }
 
 #[test]
 fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_presses_when_a_mixed_drag_loses_either_frame") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_never_presses_when_a_mixed_drag_loses_either_frame",
+  ) {
     return;
   }
   let (window, row) = window_with(|window| child(window, w!("STATIC"), "File A", WINDOW_STYLE(0), [10, 70, 120, 40]));
@@ -354,7 +435,7 @@ fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
       let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
       let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
       let start = looking.eyes.last_place(&window, from).unwrap().1;
-      let checked = Rc::new(std::cell::Cell::new(false));
+      let checked = Rc::new(Cell::new(false));
       let (at_start, read) = (desk.clone(), checked.clone());
       looking.eyes.before_pair = Some(Box::new(move |eyes| {
         // The message probe may also check both ends before moving the pointer.
@@ -387,8 +468,9 @@ fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
 
 #[test]
 fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_requires_a_frame_even_when_a_button_comes_to_the_front")
-  {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_requires_a_frame_even_when_a_button_comes_to_the_front",
+  ) {
     return;
   }
   let (window, _) = window_with(|window| child(window, w!("BUTTON"), "Save", WINDOW_STYLE(0), [10, 10, 120, 40]));
@@ -397,7 +479,8 @@ fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
   let at = Point { x: 60, y: 30 };
   for _ in 0..2 {
     looking.eyes.camera.fail_at = Some(looking.eyes.camera.pictures + 1);
-    assert_eq!(looking.aim(Target::Point { at, seen }).unwrap_err(), missing_picture());
+    let aim = looking.until_it_answers(|eyes, window| eyes.aim(window, Target::Point { at, seen }));
+    assert_eq!(aim.unwrap_err(), missing_picture());
     assert!(looking.eyes.aim_mark(&looking.window).is_none());
     let (_, then) = looking.eyes.marks.iter_mut().find(|(mark, _)| *mark == seen).unwrap();
     then.is_front = !then.is_front;
@@ -405,9 +488,100 @@ fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
 }
 
 #[test]
+fn look_takes_no_picture_of_a_popup_that_is_not_drawn_yet() {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_takes_no_picture_of_a_popup_that_is_not_drawn_yet",
+  ) {
+    return;
+  }
+  let (window, _) = window_with(|_| ());
+  let mut looking = Looking::new(window);
+  let owner = looking.window.handle;
+  let popup = made::made(move || made::popup(owner, Point { x: 150, y: 360 }));
+  made::colour(popup, made::BLUE);
+  let alone = Window {
+    handle: popup,
+    ..looking.window.clone()
+  };
+  let first = looking.until_it_is_captured(|eyes, _| {
+    let taken = eyes.camera.take(&alone, &[], picture::Stands::Alone, &Stop::never());
+    taken.map_err(|_| missing_picture())
+  });
+  let largest = Largest {
+    side: 1000,
+    pixels: 1_000_000,
+  };
+  let picture = first.unwrap().picture(largest).unwrap();
+  let image = image::load_from_memory(&picture.image.bytes).unwrap().into_rgb8();
+  assert_eq!(image.get_pixel(20, 60).0, [0, 0, 255]);
+}
+
+#[test]
+fn look_takes_no_unfinished_picture_for_an_answer() {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_takes_no_unfinished_picture_for_an_answer") {
+    return;
+  }
+  let (window, label) = window_with(|window| {
+    child(window, w!("STATIC"), "End", WINDOW_STYLE(0), [160, 70, 120, 40]);
+    child(window, w!("STATIC"), "Start", WINDOW_STYLE(0), [10, 70, 120, 40])
+  });
+  let mut looking = Looking::new(window);
+  looking.look_with_a_picture();
+  let target = Target::Control(looking.number("End").unwrap());
+  let Looking { mut eyes, window } = looking;
+  let scroll = Action::Scroll {
+    target,
+    down: 1,
+    right: 0,
+  };
+  let black = |pixels: &mut [u32], width: usize, rows: std::ops::Range<usize>| {
+    pixels[rows.start * width..rows.end * width].fill(0xff00_0000);
+  };
+  for (is_before, answers) in [(true, false), (false, false), (false, true)] {
+    let desk = desk::MadeUpDesk::new(window.handle);
+    desk.covers(window.handle);
+    desk.turns_the_animations_off();
+    let call = Call::new(Stop::never(), Rc::new(Granted));
+    let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
+    let has_scrolled = {
+      let desk = desk.clone();
+      move || {
+        let sent = desk.sent();
+        sent
+          .iter()
+          .flatten()
+          .any(|event| matches!(event, act::Event::Wheel { .. }))
+      }
+    };
+    let mut count = 0;
+    eyes.camera.spoils_each_print(Box::new(move |pixels, width| {
+      if has_scrolled() == is_before {
+        return;
+      }
+      count += 1;
+      if is_before {
+        // The last one of those that are taken again is unfinished.
+        if count % 2 == 0 {
+          black(pixels, width, 200..300);
+        }
+      } else {
+        // It is never at rest, so the time ends with a picture that none has confirmed.
+        let top = 150 + count % 5 * 60;
+        black(pixels, width, top..top + 50);
+        if answers && count == 1 {
+          send(label, WM_SETTEXT, "Moved");
+        }
+      }
+    }));
+    let done = hand.act(&mut eyes, &window, &scroll).unwrap();
+    assert_eq!(done.arrived, answers, "before: {is_before}");
+  }
+}
+
+#[test]
 fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
+    "hands::look::windows_tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
   ) {
     return;
   }
@@ -421,7 +595,7 @@ fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
   let target = Target::Control(looking.number("Keep").unwrap());
   let [from, to] = ["Start", "End"].map(|name| Target::Control(looking.number(name).unwrap()));
   let Looking { mut eyes, window } = looking;
-  let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
+  let call = Call::new(Stop::never(), Rc::new(Granted));
   let desk = desk::MadeUpDesk::new(window.handle);
   desk.covers(button);
   desk.turns_the_animations_off();
@@ -518,7 +692,7 @@ fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
 #[test]
 fn look_does_not_read_again_what_was_read_when_the_window_had_just_settled() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_does_not_read_again_what_was_read_when_the_window_had_just_settled",
+    "hands::look::windows_tests::look_does_not_read_again_what_was_read_when_the_window_had_just_settled",
   ) {
     return;
   }
@@ -545,7 +719,7 @@ fn look_does_not_read_again_what_was_read_when_the_window_had_just_settled() {
 
 #[test]
 fn look_reads_more_of_a_part_than_of_a_whole_window() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_reads_more_of_a_part_than_of_a_whole_window") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_reads_more_of_a_part_than_of_a_whole_window") {
     return;
   }
   let (window, _) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 16)]);
@@ -593,7 +767,9 @@ fn look_reads_more_of_a_part_than_of_a_whole_window() {
 
 #[test]
 fn look_inside_what_is_around_a_part_takes_nothing_of_it_away() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_inside_what_is_around_a_part_takes_nothing_of_it_away") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_inside_what_is_around_a_part_takes_nothing_of_it_away",
+  ) {
     return;
   }
   let (window, _) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 16)]);
@@ -617,7 +793,8 @@ fn look_inside_what_is_around_a_part_takes_nothing_of_it_away() {
 
 #[test]
 fn look_says_where_a_control_is_that_is_no_longer_read() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_says_where_a_control_is_that_is_no_longer_read") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_says_where_a_control_is_that_is_no_longer_read")
+  {
     return;
   }
   let lists = &[("Long", 12), ("First", 6), ("Second", 6), ("Third", 6), ("Fourth", 6)];
@@ -662,7 +839,7 @@ fn look_says_where_a_control_is_that_is_no_longer_read() {
 
 #[test]
 fn look_ends_with_the_call_however_slow_the_app_is() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_ends_with_the_call_however_slow_the_app_is") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_ends_with_the_call_however_slow_the_app_is") {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 40)]);
@@ -697,7 +874,7 @@ fn look_ends_with_the_call_however_slow_the_app_is() {
 
 #[test]
 fn look_tells_all_again_once_an_app_is_no_longer_busy() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_tells_all_again_once_an_app_is_no_longer_busy") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_tells_all_again_once_an_app_is_no_longer_busy") {
     return;
   }
   // Nothing in it has a value, for those are read in the same time as the steps.
@@ -722,7 +899,7 @@ fn look_tells_all_again_once_an_app_is_no_longer_busy() {
 
 #[test]
 fn look_waits_as_long_for_an_app_as_an_action_does() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_waits_as_long_for_an_app_as_an_action_does") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_waits_as_long_for_an_app_as_an_action_does") {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 1)]);
@@ -734,7 +911,7 @@ fn look_waits_as_long_for_an_app_as_an_action_does() {
 
 #[test]
 fn look_loses_no_mark_that_somebody_holds() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_loses_no_mark_that_somebody_holds") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_loses_no_mark_that_somebody_holds") {
     return;
   }
   let window = nowhere();
@@ -768,7 +945,7 @@ fn look_loses_no_mark_that_somebody_holds() {
 
 #[test]
 fn look_ends_in_time_however_much_was_looked_inside() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_ends_in_time_however_much_was_looked_inside") {
+  if !apart::on_a_desktop_of_its_own("hands::look::windows_tests::look_ends_in_time_however_much_was_looked_inside") {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 6)]);
@@ -803,7 +980,9 @@ fn look_ends_in_time_however_much_was_looked_inside() {
 
 #[test]
 fn look_comes_to_what_was_asked_for_before_the_time_is_over() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_comes_to_what_was_asked_for_before_the_time_is_over") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_comes_to_what_was_asked_for_before_the_time_is_over",
+  ) {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 6)]);
@@ -852,7 +1031,9 @@ fn look_comes_to_what_was_asked_for_before_the_time_is_over() {
 
 #[test]
 fn look_comes_to_a_menu_when_the_window_takes_all_the_time() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_comes_to_a_menu_when_the_window_takes_all_the_time") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_comes_to_a_menu_when_the_window_takes_all_the_time",
+  ) {
     return;
   }
   let (window, (lists, colours)) = window_with(|window| {
@@ -892,8 +1073,9 @@ fn look_comes_to_a_menu_when_the_window_takes_all_the_time() {
 
 #[test]
 fn look_knows_what_has_the_focus_also_where_it_reads_no_further() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_knows_what_has_the_focus_also_where_it_reads_no_further")
-  {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_knows_what_has_the_focus_also_where_it_reads_no_further",
+  ) {
     return;
   }
   let (window, ()) = window_with(|window| {
@@ -925,7 +1107,7 @@ fn look_knows_what_has_the_focus_also_where_it_reads_no_further() {
 #[test]
 fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_takes_a_field_for_the_same_that_only_has_another_border_in_front",
+    "hands::look::windows_tests::look_takes_a_field_for_the_same_that_only_has_another_border_in_front",
   ) {
     return;
   }
@@ -963,8 +1145,11 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
       SetWindowLongPtrW(own.into(), GWL_EXSTYLE, WS_EX_CLIENTEDGE.0 as isize);
       let how = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
       SetWindowPos(own.into(), None, 0, 0, 0, 0, how).unwrap();
+      // A busy thread would draw it only later, between the two pictures that are compared below.
+      let _ = UpdateWindow(own.into());
     }
   }
+  looking.until_it_is_drawn();
   for point in [point, on_the_text, below_the_files] {
     assert_eq!(looking.aim(point).unwrap_err(), looks_different());
   }
@@ -991,9 +1176,67 @@ fn look_takes_a_field_for_the_same_that_only_has_another_border_in_front() {
 }
 
 #[test]
+fn look_notices_other_rows_in_a_table_whose_names_only_count() {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_notices_other_rows_in_a_table_whose_names_only_count",
+  ) {
+    return;
+  }
+  // SAFETY: this process has asked nothing of Windows yet that would depend on it.
+  unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
+  let script = made::script(made::OF_FORMS);
+  let limits = Limits {
+    controls: 1000,
+    // Step by step the table takes many times as long, so there has to be time to ask for all at once.
+    at_once: Duration::from_secs(10),
+    one_by_one: Duration::from_secs(10),
+    whole_reading: Duration::from_secs(30),
+    slow_for: Duration::from_secs(1),
+  };
+  let mut looking = Looking::within(whose::window(script.window, &power_shell()), limits);
+  let began = Instant::now();
+  let seen = loop {
+    let seen = looking.look_with_a_picture();
+    if seen.tells != Tells::Part {
+      break seen;
+    }
+    assert!(began.elapsed() < MINUTE, "it is never read to its end:\n{}", seen.text);
+  };
+  let third = seen.controls.iter().filter(|control| control.name == "Row 2");
+  let those: Vec<_> = third.cloned().collect();
+  let kinds: Vec<_> = those.iter().map(|control| &*control.kind).collect();
+  assert_eq!(kinds, ["row", "cell", "cell"], "{}", seen.text);
+  let point = |control: &Control| Target::Point {
+    at: middle(control.place),
+    seen: seen.mark,
+  };
+  for control in &those {
+    let by_number = looking.aim_with_all_read(Target::Control(control.number));
+    assert!(by_number.unwrap().is_in_sight);
+    assert!(looking.aim_with_all_read(point(control)).is_ok());
+  }
+  let sort = looking.number("Sort").unwrap();
+  made::press(&looking.aim_with_all_read(Target::Control(sort)).unwrap());
+  let began = Instant::now();
+  loop {
+    let since = looking.since(&seen);
+    if since.contains("\"Person 9\"") && looking.has_read_all() {
+      break;
+    }
+    assert!(began.elapsed() < MINUTE, "the table is not sorted:\n{since}");
+  }
+  for control in &those {
+    let by_point = looking.aim_with_all_read(point(control));
+    assert_eq!(by_point.unwrap_err(), looks_different());
+    let trouble = looking.aim_with_all_read(Target::Control(control.number)).unwrap_err();
+    assert!(matches!(trouble, Trouble::Renumbered(_)), "{trouble}");
+  }
+}
+
+#[test]
 fn look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control",
+    "hands::look::windows_tests::look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control",
   ) {
     return;
   }
@@ -1039,7 +1282,7 @@ fn look_does_not_take_a_button_that_comes_up_in_a_control_for_that_control() {
 #[test]
 fn look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait() {
   if !apart::on_a_desktop_of_its_own(
-    "hands::look::tests::look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait",
+    "hands::look::windows_tests::look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait",
   ) {
     return;
   }
@@ -1072,7 +1315,9 @@ fn look_names_what_has_come_to_the_middle_of_a_control_also_after_a_wait() {
 
 #[test]
 fn look_gives_a_new_number_to_what_was_not_read_to_its_end() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_gives_a_new_number_to_what_was_not_read_to_its_end") {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_gives_a_new_number_to_what_was_not_read_to_its_end",
+  ) {
     return;
   }
   let (window, ()) = window_with(|window| {
@@ -1100,8 +1345,9 @@ fn look_gives_a_new_number_to_what_was_not_read_to_its_end() {
 
 #[test]
 fn look_blames_no_colours_where_something_unread_can_have_come() {
-  if !apart::on_a_desktop_of_its_own("hands::look::tests::look_blames_no_colours_where_something_unread_can_have_come")
-  {
+  if !apart::on_a_desktop_of_its_own(
+    "hands::look::windows_tests::look_blames_no_colours_where_something_unread_can_have_come",
+  ) {
     return;
   }
   let (window, lists) = window_with_lists(&[("First", 6), ("Second", 6), ("Third", 16)]);
@@ -1231,6 +1477,15 @@ fn look_tells_what_has_come_over_a_place_from_what_has_only_changed_there() {
     [(None, None), (None, Some(2)), (Some(2), None)].map(|(was, is)| is_still_in_front(&before, was, &beside, is)),
     [true, false, false]
   );
+}
+
+fn power_shell() -> App {
+  let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+  App {
+    name: "Windows PowerShell".into(),
+    program: Program::File(whose::real_path(&system.join(r"WindowsPowerShell\v1.0\powershell.exe"))),
+    signer: None,
+  }
 }
 
 fn test_window(handle: Handle) -> Window {

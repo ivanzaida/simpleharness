@@ -10,10 +10,10 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Space;
 
 use crate::chat::attached::queue::Over;
 use crate::chat::attached::{LeftOut, NoLongerKept};
+use crate::chat::comes::{comes, moves_for_the_reader};
 use crate::chat::going_back::StayAfterAll;
 use crate::desk::Desk;
 use crate::known::{Edits, NotDone, OpenChat};
@@ -157,7 +157,6 @@ impl Component for Refused {
       ),
       on_close: self.close_over_the_size.clone(),
     });
-    let over = over_the_number.into_iter().chain(over_the_size);
     let NoLongerKept(many) = chat.own(Key::Entry(0)).get();
     let no_longer_kept = (many > 0).then(|| NoticeProps {
       id: "no-longer-kept-close",
@@ -190,21 +189,22 @@ impl Component for Refused {
       says: words.t_count_args("message_box.missing_pictures", missing.len(), [("numbers", numbers)]),
       on_close: self.close_missing.clone(),
     });
-    let notices = refused
-      .into_iter()
-      .chain(left_out)
-      .chain(over)
-      .chain(no_longer_kept)
-      .chain(missing);
-    let notices: Vec<Element> = notices
-      .chain(stay)
-      .chain(read_already)
-      .map(|notice| ctx.mount_keyed::<Notice>(notice.id, notice))
-      .collect();
-    Column::new()
-      .width(Dimension::Pct(100.0))
-      .spacing(Space::Sm)
-      .with_children(notices)
+    let notices = [
+      ("refused", refused),
+      ("left-out", left_out),
+      ("over-the-number", over_the_number),
+      ("over-the-size", over_the_size),
+      ("no-longer-kept", no_longer_kept),
+      ("missing-pictures", missing),
+      ("stay", stay),
+      ("read-already", read_already),
+    ];
+    let moves = moves_for_the_reader(&ctx.props::<RefusedProps>().chat);
+    let notices = notices.map(|(id, notice)| {
+      let notice = notice.map(|notice| ctx.mount_keyed::<Notice>(notice.id, notice));
+      comes(id, notice, moves)
+    });
+    Column::new().width(Dimension::Pct(100.0)).with_children(notices)
   }
 }
 

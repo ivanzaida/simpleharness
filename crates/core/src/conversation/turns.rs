@@ -4,8 +4,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Changed, ChatId, Entry, What};
 use simpleharness_link::question::Who;
 
-use super::changes::Texts;
 use super::changes::kept::Kept;
+use super::changes::{Texts, WithMark};
 use super::database::{json, raw, sql};
 use super::kind::Kind;
 
@@ -126,6 +126,13 @@ fn turns(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Vec<(u6
     }
   }
   Ok(turns)
+}
+
+pub(super) fn with_mark(look: &Connection, chat: ChatId) -> rusqlite::Result<WithMark> {
+  let mut names = WithMark::default();
+  let turns = turns(look, chat, 0)?;
+  turns.iter().for_each(|(_, files)| files.with_mark(&mut names));
+  Ok(names)
 }
 
 pub(super) fn since(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Kept> {

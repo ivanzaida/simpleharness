@@ -76,6 +76,7 @@ async fn conversation_goes_back_before_a_message() {
     text: "Two?".into(),
     images: vec![image(b"kept"), image(b"sent")],
     command: None,
+    device: None,
   };
   let two = window.say(second.clone(), by("Codex", &agent)).await;
   clock_moves_on();

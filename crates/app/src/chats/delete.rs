@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,22 +11,22 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Reply, Shown};
 use simpleharness_link::visible::written_out;
-use simpleharness_link::worktree::{Stage, WorktreeId};
+use simpleharness_link::worktree::{Look, Stage, Stand, WorktreeId};
 use simpleharness_ui::controls::{main, quiet, spinner};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, card, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::{Ago, split_path};
+use simpleharness_ui::worktree::DeletedToo;
 
-use super::losses::{Asked, Losses, Told, has_grown, is_at_a_branch, row_of, unmerged, works};
+use super::losses::{Asked, Losses, Told, commits_stay, deleted, has_grown, is_at_a_branch, unmerged, works};
 use super::menu::{Elsewhere, busy, listed};
 use crate::closing::with_state;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Busy, OpenChat, Opening};
 use crate::place::{Opened, Place};
-use crate::side::worktree::name;
 use crate::story::last_turn_is_over;
 
 /// Of a chat without a worktree the answer is mostly there before anybody could read that it is waited for.
@@ -150,8 +151,8 @@ impl Component for DeleteChat {
     let looks = worktrees.is_none() && cannot_look.is_none();
     let looks = looks && (self.takes_long.get() || shown.as_deref().is_some_and(has_worktree));
     let looks = looks.then(|| card().child(row(&words.t("worktrees.looks")).leading(spinner())));
-    let several = own.as_ref().and_then(What::several);
-    let several = several.map(|rows| card().with_children(rows));
+    let deleted = own.as_ref().and_then(What::deleted_too);
+    let goes_too = own.as_ref().and_then(What::goes_with_them);
     let chat_row = shown
       .as_deref()
       .map(|shown| card().child(self.row(&words, shown, busy)));
@@ -172,10 +173,11 @@ impl Component for DeleteChat {
     question(ctx, &opened, &words.t("search.delete.title"))
       .id("delete-chat")
       .children(chat_row)
-      .children(several)
       .children(what_goes.map(|what_goes| says(&what_goes)))
       .children(looks)
+      .children(deleted)
       .children(losses.drawn("lost-file"))
+      .children(goes_too.map(|goes_too| says(&goes_too)))
       .children(is_refused)
       .footer(buttons([
         delete,
@@ -215,30 +217,29 @@ struct What<'a> {
 }
 
 impl What<'_> {
-  fn going(&self) -> impl Iterator<Item = &WorktreeOfChat> {
-    self.worktrees.iter().filter(|own| own.look.chats.len() <= 1)
-  }
-
-  fn has_only_its_own(&self) -> bool {
-    matches!(self.worktrees, [WorktreeOfChat { helper: None, look }] if look.worktree.id == self.own_id())
-  }
-
-  fn own_id(&self) -> WorktreeId {
-    let own = self.shown.chat.worktree.as_ref();
-    own.map_or(WorktreeId::MAX, |own| own.id)
+  fn going(&self) -> Vec<&WorktreeOfChat> {
+    let own = self.shown.chat.worktree.as_ref().map(|own| own.id);
+    let mut going: Vec<_> = self.worktrees.iter().filter(|own| own.look.chats.len() <= 1).collect();
+    going.sort_by_key(|of| {
+      let id = of.look.worktree.id;
+      let is_of_a_helper_at_work = of.helper.is_some() && of.look.busy.is_some();
+      let newest_first = of.made_by_chat.then_some(Reverse(id));
+      (!is_of_a_helper_at_work, Some(id) != own, !of.made_by_chat, newest_first)
+    });
+    going
   }
 
   fn losses(&self) -> Losses {
-    Losses::of(self.words, self.going().map(|own| &own.look), !self.has_only_its_own())
+    let going = self.going();
+    Losses::of(self.words, going.iter().map(|own| &own.look), going.len() > 1)
   }
 
-  fn several(&self) -> Option<Vec<Element>> {
-    if self.worktrees.is_empty() || self.has_only_its_own() {
-      return None;
-    }
-    let mut own: Vec<_> = self.worktrees.iter().collect();
-    own.sort_by_key(|own| own.look.busy.is_none());
-    Some(own.into_iter().map(|own| row_of(self.words, own)).collect())
+  fn deleted_too(&self) -> Option<DeletedToo> {
+    let worktrees: Arc<[_]> = self.going().into_iter().map(|own| deleted(self.words, own)).collect();
+    (!worktrees.is_empty()).then(|| DeletedToo {
+      id: "deleted-worktree".into(),
+      worktrees,
+    })
   }
 
   fn goes(&self, at_work: Option<AtWork>) -> String {
@@ -256,35 +257,40 @@ impl What<'_> {
       agent: known == 0,
     });
     let helpers = if self.busy.is_some() { at_work.helpers } else { 0 };
-    let going = self.going().count();
-    let is_shared = going < self.worktrees.len();
-    let mut says: Vec<Arc<str>> = self.stops(at_work.agent).into_iter().collect();
-    if self.has_only_its_own() && going == 1 && helpers == 0 {
-      says.push(words.t("worktrees.delete.with_its_folder"));
-      says.extend(self.commits_of_its_own());
-    } else {
-      says.push(match helpers {
-        0 => words.t("worktrees.delete.all_is_gone"),
-        helpers => words.t_count("worktrees.delete.helpers_stop", helpers),
-      });
-      if going > 0 {
-        says.push(words.t_count("worktrees.delete.folders", going));
+    let is_gone = match helpers {
+      0 => words.t("worktrees.delete.all_is_gone"),
+      helpers => words.t_count("worktrees.delete.helpers_stop", helpers),
+    };
+    let staying = self.worktrees.len() - self.going().len();
+    let stays = (staying > 0).then(|| match self.worktrees.len() {
+      1 => words.t("worktrees.delete.worktree_stays"),
+      _ => words.t_count("worktrees.delete.some_stay", staying),
+    });
+    let says = [Some(is_gone), self.stops(at_work.agent), stays, self.planned()];
+    says.into_iter().flatten().collect::<Vec<_>>().join(" ")
+  }
+
+  fn goes_with_them(&self) -> Option<String> {
+    let going = self.going();
+    let has_a_folder = going
+      .iter()
+      .any(|own| !matches!(own.look.stand, Stand::Gone | Stand::Replaced | Stand::NotMade));
+    let ignored = has_a_folder.then(|| self.words.t("worktrees.delete.ignored_too"));
+    let commits = match &*going {
+      [own] => self.commits_of(&own.look),
+      going => {
+        let is_unmerged = going.iter().any(|own| unmerged(&own.look) > 0);
+        is_unmerged.then(|| self.words.t("worktrees.delete.unmerged_stay"))
       }
-      if is_shared && self.has_only_its_own() {
-        says.push(words.t("worktrees.delete.worktree_stays"));
-      }
-      if self.going().any(|own| unmerged(&own.look) > 0) {
-        says.push(words.t("worktrees.delete.unmerged_stay"));
-      }
-    }
-    says.extend(self.planned());
-    says.join(" ")
+    };
+    let says: Vec<_> = ignored.into_iter().chain(commits).collect();
+    (!says.is_empty()).then(|| says.join(" "))
   }
 
   fn goes_whatever_is_found(&self, at_work: Option<AtWork>) -> String {
     let says = [
-      self.stops(at_work.is_some_and(|at_work| at_work.agent)),
       Some(self.words.t("worktrees.delete.all_is_gone")),
+      self.stops(at_work.is_some_and(|at_work| at_work.agent)),
       self.planned(),
     ];
     says.into_iter().flatten().collect::<Vec<_>>().join(" ")
@@ -305,15 +311,8 @@ impl What<'_> {
     is_planned.then(|| self.words.t("worktrees.delete.planned"))
   }
 
-  fn commits_of_its_own(&self) -> Option<Arc<str>> {
-    let look = &self.worktrees.first()?.look;
-    let many = usize::try_from(unmerged(look)).unwrap_or(usize::MAX);
-    let branch = name(&look.worktree, Some(look));
-    let branch = [("branch", written_out(&branch))];
-    (many > 0).then(|| match is_at_a_branch(look) {
-      true => self.words.t_count_args("worktrees.delete.commits_stay", many, branch),
-      false => self.words.t_count("worktrees.delete.commits_get_a_branch", many),
-    })
+  fn commits_of(&self, look: &Look) -> Option<Arc<str>> {
+    commits_stay(self.words, unmerged(look), is_at_a_branch(look))
   }
 
   fn goes_without_worktrees(&self) -> String {
@@ -338,7 +337,7 @@ impl DeleteChat {
   fn now(&self) -> AsRead {
     let shown = self.shown.get();
     AsRead {
-      busy: shown.as_deref().and_then(|shown| busy(&self.desk.known, shown)),
+      busy: shown.as_ref().and_then(|shown| busy(&self.desk.known, shown)),
       at_work: self.at_work.get(),
       shown,
     }

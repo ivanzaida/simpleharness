@@ -32,7 +32,7 @@ use gate::Gate;
 pub use gate::{Net, says_it_is_here};
 pub use page::{Arrived, File as WebFile, Page, PageError, Snapshot};
 pub use script::{NewProblem, Said, Script, Wrong};
-pub use tab::{Button, Choice, Click, Fault, Held, Host, Picture, Pressed, Source, Tab, Target};
+pub use tab::{Button, Choice, Click, Fault, Held, Host, OfTheBrowser, Picture, Pressed, Source, Tab, Target};
 
 const PAGES_AT_ONCE: usize = 4;
 const LOADING: Duration = Duration::from_secs(30);

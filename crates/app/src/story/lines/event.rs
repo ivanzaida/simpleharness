@@ -31,6 +31,7 @@ pub enum News {
     was_planned: bool,
     is_meanwhile: bool,
     command: Option<Command>,
+    device: Option<Arc<str>>,
   },
   Woken {
     woken: Option<Woken>,
@@ -45,7 +46,10 @@ pub enum News {
     call: String,
     terms: Box<Terms>,
   },
-  Read(Arc<[Arc<str>]>),
+  Read {
+    texts: Arc<[Arc<str>]>,
+    mail: Vec<Mail>,
+  },
   Stage(Stage),
   StoppedBy(Stopper),
   Text(String),
@@ -128,6 +132,7 @@ impl From<Entry> for Event {
       planned_by,
       was_planned,
       command,
+      device,
       ..
     } = entry;
     let said = |text, is_meanwhile| News::Said {
@@ -137,6 +142,7 @@ impl From<Entry> for Event {
       was_planned,
       is_meanwhile,
       command: command.clone(),
+      device: device.as_deref().map(Into::into),
     };
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, false)),
@@ -162,7 +168,10 @@ impl From<Entry> for Event {
           },
           HelperNews::Step(step) => of_step(step, pictures),
           HelperNews::Woken(all) => woken(&all.into_iter().map(Became::from).collect::<Vec<_>>(), true),
-          HelperNews::Read(all) => News::Read(all.into_iter().map(|mail| mail.text.into()).collect()),
+          HelperNews::Read(mail) => News::Read {
+            texts: mail.iter().map(|mail| mail.text.as_str().into()).collect(),
+            mail,
+          },
           HelperNews::Ended(how) => News::Ended(how),
           HelperNews::Stage(stage) => News::Stage(stage),
           HelperNews::StoppedBy(stopper) => News::StoppedBy(stopper),
