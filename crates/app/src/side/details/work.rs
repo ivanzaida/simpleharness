@@ -10,7 +10,6 @@ use simpleharness_link::task::{self, TaskState};
 use simpleharness_ui::details::{Changes, Helpers, Tasks};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{Helper, Task};
-use simpleharness_ui::signals::set;
 use simpleharness_ui::step::State;
 
 use super::{CardProps, Kept, card_if_any};
@@ -63,14 +62,9 @@ impl Component for HelpersOfChat {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<CardProps>().chat.clone());
     let shown = followed(ctx, &desk, &chat);
-    let branches = ctx.signal(BTreeMap::new());
-    ctx.on_effect({
-      let (desk, chat, branches) = (desk.clone(), chat.clone(), branches.clone());
-      move || set(&branches, branches_of_helpers(&desk, &chat))
-    });
     Self {
+      branches: branches_of_helpers(ctx, &desk, &chat),
       desk,
-      branches,
       rows: shown,
       is_open: Kept::with(&chat).shows_all_helpers,
     }
