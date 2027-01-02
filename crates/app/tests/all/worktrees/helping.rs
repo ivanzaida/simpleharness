@@ -6,7 +6,7 @@ use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Choice;
 use simpleharness_link::turn::Ended;
-use simpleharness_link::worktree::Stand;
+use simpleharness_link::worktree::{Stage as Made, Stand};
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use super::{SECOND, goes_to, looks, opened, restored, says};
@@ -16,7 +16,7 @@ use crate::support::helping::{
   has_failed, side_by_side, went_on, with_lines,
 };
 use crate::support::scene::{
-  self, CODEX, CSV, FERRY_TIMES, NORTHWIND, claude, codex, deepseek_flash, time, world_with,
+  self, CODEX, CSV, FERRY_TIMES, NORTHWIND, ROUTES as ROUTES_CHAT, claude, codex, deepseek_flash, time, world_with,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -536,6 +536,51 @@ fn helping_the_folder_of_a_helper_is_gone() {
   screen.click("restore-branch-of-1");
   screen.until("it is there again", |screen| !screen.is_there("restore-branch-of-1"));
   assert_eq!(restored(&stage), 1);
+}
+
+#[test]
+fn helping_in_a_worktree_is_said_only_until_that_is_removed() {
+  let stage = Stage::with(side_by_side());
+  let mut screen = opened(&stage);
+  let says_worktree = |screen: &Screen<'_>, helper: u32| {
+    let row = format!("helper-{helper}");
+    screen.is_there(&row).then(|| says(screen, &row).contains("worktree"))
+  };
+  let remove = |tree| {
+    stage.change(move |world| {
+      world.tree(tree).worktree.stage = Made::Removed;
+      world.tree(tree).stand = Stand::Gone;
+    });
+  };
+  screen.until("somebody has looked", |screen| {
+    says_worktree(screen, WINTER) == Some(true) && says_worktree(screen, ROUTES) == Some(true)
+  });
+  remove(12);
+  screen.until("it is removed", |screen| says_worktree(screen, WINTER) == Some(false));
+  assert_eq!(says_worktree(&screen, ROUTES), Some(true), "that one is still there");
+
+  screen.open(ROUTES_CHAT);
+  screen.settle();
+  remove(13);
+  screen.open(CSV);
+  screen.until("it was removed meanwhile", |screen| {
+    says_worktree(screen, ROUTES) == Some(false)
+  });
+
+  stage.change(|world| {
+    world.tree(12).worktree.stage = Made::Made;
+    world.tree(12).stand = Stand::There(contents("winter", 2, 2, &[]));
+  });
+  screen.until("it is there again", |screen| says_worktree(screen, WINTER) == Some(true));
+
+  helpers(&mut screen, Some(WINTER));
+  screen.until("its page is there", |screen| {
+    says(screen, "branch-of-2").contains("2 commits")
+  });
+  remove(12);
+  screen.until("its page says so too", |screen| {
+    says(screen, "branch-of-2").contains("removed")
+  });
 }
 
 #[test]
