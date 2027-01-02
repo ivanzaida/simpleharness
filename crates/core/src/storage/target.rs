@@ -2,15 +2,13 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use simpleharness_link::data_folder::{
-  holds_data, is_a_share, is_empty, is_on_the_network, is_same, keeps_rights, within,
-};
+use simpleharness_link::data_folder::{holds_data, is_a_share, is_empty, is_same, keeps_rights, within};
 use simpleharness_link::storage::Target;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::{below, shown, system};
-use crate::tools::path::{is_link, leads_to, on_this_computer};
+use crate::tools::path::{NoPlace, is_link, leads_to, on_this_computer};
 
 /// So that the app can also work there.
 const TO_SPARE: u64 = 200 * 1000 * 1000;
@@ -32,17 +30,10 @@ impl WorkedIn {
 
 /// Where the data would lie if somebody chose this folder.
 pub fn look(from: &Path, chosen: &Path, worked_in: &[WorkedIn], size: u64) -> Result<Target, Told> {
-  if is_on_the_network(chosen) {
-    return Err(told!("storage.network", folder = shown(chosen)));
-  }
-  // A short name, a link or a drive made of a folder can lead into the present one, or to a share.
-  let real = fs::canonicalize(chosen).ok().filter(|real| real.is_dir());
-  let Some(real) = real.filter(|_| chosen.is_absolute()) else {
-    return Err(told!("storage.not_a_folder", folder = shown(chosen)));
-  };
-  if is_on_the_network(&real) {
-    return Err(told!("storage.network", folder = shown(chosen)));
-  }
+  let real = real_folder(chosen).map_err(|why| match why {
+    NoPlace::OnTheNetwork => told!("storage.network", folder = shown(chosen)),
+    _ => told!("storage.not_a_folder", folder = shown(chosen)),
+  })?;
   let chosen = PathBuf::from(shown(&real));
   let is_drive = chosen.parent().is_none();
   let to = match !is_drive && is_empty(&chosen) {
@@ -55,6 +46,21 @@ pub fn look(from: &Path, chosen: &Path, worked_in: &[WorkedIn], size: u64) -> Re
     free,
     size,
   })
+}
+
+/// A short name, a link or a drive made of a folder can lead into the present one, or to a share, which is not asked.
+fn real_folder(chosen: &Path) -> Result<PathBuf, NoPlace> {
+  if is_a_share(chosen) {
+    return Err(NoPlace::OnTheNetwork);
+  }
+  // Without the dots and spaces at the end of a name, which Windows drops.
+  let whole = std::path::absolute(chosen).ok().filter(|_| chosen.is_absolute());
+  let real = on_this_computer(&whole.ok_or(NoPlace::ABadLink)?, &leads_to)?;
+  // Of what could not be read nobody knows whether it is a link to a server.
+  match leads_there(&real, &is_link).is_ok() && real.is_dir() {
+    true => Ok(real),
+    false => Err(NoPlace::ABadLink),
+  }
 }
 
 fn free_below(from: &Path, chosen: &Path) -> Result<PathBuf, Told> {
@@ -123,11 +129,11 @@ fn is_outside(from: &Path, to: &Path) -> Result<(), Told> {
 
 /// Once the app has gone back from there, what is left would be open to every agent that works there.
 fn is_where_no_agent_works(to: &Path, worked_in: &[WorkedIn]) -> Result<(), Told> {
-  let real_to = on_this_computer(to, &leads_to).unwrap_or_else(|| to.into());
+  let real_to = on_this_computer(to, &leads_to).unwrap_or_else(|_| to.into());
   // A server that does not answer would hold this up, and nothing on one can be chosen.
   let holds = |one: &&WorkedIn| {
     let folder = on_this_computer(one.folder(), &leads_to);
-    folder.is_some_and(|folder| below(&real_to, &folder).is_some())
+    folder.is_ok_and(|folder| below(&real_to, &folder).is_some())
   };
   match worked_in.iter().find(holds) {
     Some(WorkedIn::Project(project)) => Err(told!("storage.in_project", project = shown(project))),
@@ -203,7 +209,8 @@ mod tests {
       (r"C:\none\here\ferries", Some(r"\\?\C:\none\near\ferries")),
     ] {
       let found = on_this_computer(Path::new(folder), &leads_to);
-      assert_eq!(found.as_deref(), real.map(Path::new), "{folder}");
+      let real = real.map(PathBuf::from).ok_or(NoPlace::OnTheNetwork);
+      assert_eq!(found, real, "{folder}");
     }
     let unreadable = |path: &Path| match path.ends_with("moved") {
       true => Err(io::ErrorKind::PermissionDenied.into()),

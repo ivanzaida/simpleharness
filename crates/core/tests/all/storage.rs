@@ -10,6 +10,8 @@ use simpleharness_core::storage::{Step, Stopped, WorkedIn, clears, fits, look, m
 use simpleharness_link::data_folder::{DATABASE, FILE, Home, rights};
 use tempfile::TempDir;
 
+use crate::paths::raw_junction;
+
 mod browsers;
 
 const LIST: &str = "moved.list";
@@ -640,6 +642,50 @@ fn storage_goes_through_no_link_below_the_chosen_folder() {
   };
   assert_eq!(why.key, "storage.leads_elsewhere");
   assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+/// Had anybody asked the server, which does not exist, the folder would be none at all.
+#[test]
+fn storage_chosen_by_a_link_to_a_share_is_refused_without_following_it() {
+  let pc = Pc::new();
+  let all = pc.all.path();
+  let path = |name: &str| all.join(name).to_str().unwrap().to_owned();
+  raw_junction(&path("share"), r"\??\UNC\server.invalid\team");
+  raw_junction(&path("twice"), &format!(r"\??\{}", path("share")));
+  raw_junction(&path("around"), &format!(r"\??\{}", path("")));
+  for chosen in [
+    "share",
+    "share.",
+    r"share\maps",
+    "twice",
+    r"twice\maps",
+    r"around\share\maps",
+  ] {
+    let why = look(&pc.old, &all.join(chosen), &[], 0).unwrap_err();
+    assert_eq!(why.key, "storage.network", "{chosen}");
+    assert!(why.sentence.contains(&path(chosen)), "{}", why.sentence);
+  }
+}
+
+#[test]
+fn storage_chosen_by_a_link_within_this_computer_goes_where_it_leads() {
+  let pc = Pc::new();
+  let all = pc.all.path();
+  let path = |name: &str| all.join(name).to_str().unwrap().to_owned();
+  let disk = path("disk");
+  let (drive, rest) = disk.split_at(3);
+  let volume = Command::new("mountvol").args([drive, "/L"]).output().unwrap();
+  let volume = String::from_utf8(volume.stdout)
+    .unwrap()
+    .trim()
+    .replacen(r"\\?\", r"\??\", 1);
+  junction(&all.join("link"), &all.join("disk"));
+  raw_junction(&path("twice"), &format!(r"\??\{}", path("link")));
+  raw_junction(&path("by volume"), &format!("{volume}{rest}"));
+  for chosen in ["link", "twice", "by volume"] {
+    let target = look(&pc.old, &all.join(chosen), &[], 0).unwrap();
+    assert_eq!(target.folder, path("disk"), "{chosen}");
+  }
 }
 
 #[test]
