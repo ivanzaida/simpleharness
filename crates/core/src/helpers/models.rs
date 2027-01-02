@@ -334,6 +334,7 @@ impl Choices {
 }
 
 pub struct Named {
+  pub account: String,
   pub name: String,
   pub choices: Option<Choices>,
 }
@@ -565,6 +566,7 @@ pub(super) fn describe(agents: &Agents, accounts: impl Fn(&str) -> Vec<Named>) -
     let mut own = accounts(name);
     if own.is_empty() {
       own.push(Named {
+        account: String::new(),
         name: String::new(),
         choices: None,
       });
@@ -740,6 +742,7 @@ mod tests {
     let agents = Agents::new(vec!["One".into(), "Two".into()]);
     let text = describe(&agents, |_| {
       vec![Named {
+        account: "a".into(),
         name: "Private".into(),
         choices: Some(list.clone()),
       }]
@@ -749,6 +752,7 @@ mod tests {
     let many = describe(&agents, |_| {
       ["Main", "Work"]
         .map(|name| Named {
+          account: name.into(),
           name: name.into(),
           choices: Some(list.clone()),
         })

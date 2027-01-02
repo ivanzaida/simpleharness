@@ -22,7 +22,7 @@ use super::gate::{Gate, Pass, Shut};
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
-use super::terminals::{Terminals, not_ended};
+use super::terminals::Terminals;
 use super::worktrees::will_have;
 use crate::conversation::{Chat, Cover, since_1970, stopped, title};
 use crate::hidden::Hidden;
@@ -465,8 +465,8 @@ impl Rooms {
     let place = self.place(chat);
     let nobody = place.stop(What::Everything).await;
     let done = async {
-      if let Some(names) = place.room().and_then(|room| room.tasks().terminal_not_ended()) {
-        return Err(not_ended(&names));
+      if let Some(left) = place.room().and_then(|room| room.tasks().terminals_not_ended()) {
+        return Err(refused(left.told()));
       }
       self.terminals.ends_of(chat).await?;
       end().await

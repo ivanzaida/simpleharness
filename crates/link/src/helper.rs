@@ -76,6 +76,9 @@ pub struct OfHelper {
   pub agent_alias: Option<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub accounts: Vec<String>,
+  /// Only after a limit. Older chats have all accounts instead, in the field above.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub free: Option<Free>,
   pub helper: u32,
   pub name: String,
   pub by: Begun,
@@ -101,6 +104,13 @@ pub struct OfHelper {
   /// A long one is cut in its middle.
   #[serde(default)]
   pub said: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Free {
+  pub accounts: Vec<String>,
+  /// Somebody has stopped the look, so there may be more.
+  pub is_cut_short: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

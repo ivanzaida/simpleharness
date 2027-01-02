@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::{BoxFuture, join_all};
+use futures_util::future::{BoxFuture, join, join_all};
 use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::Begun;
-use simpleharness_link::helper::{Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
+use simpleharness_link::helper::{Free, Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
 use simpleharness_link::mail::{Mail, Party};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
@@ -328,6 +328,7 @@ impl NotGiven {
 
 struct Ready {
   after: Option<u64>,
+  with: Option<With>,
   seat: Seat,
   wanted: Option<Row>,
   /// As the chat shows it.
@@ -1134,6 +1135,8 @@ impl Helpers {
       had_to_wait: place.is_none(),
       of_role: self.told_once_of_role(&order),
       left: None,
+      accounts: Vec::new(),
+      free: None,
     };
     match order.in_background {
       true => {
@@ -1144,13 +1147,22 @@ impl Helpers {
     }
 
     let mut said = Said::default();
+    let with = ready.with.take();
     let work = self.run(&entered, &order, ready, place, &stop, &mut said);
     let ended = unbroken(number, work).await;
     let cover = self.cover().await;
     // Before it is cut, for half a secret is not found.
     said.last = cover(mem::take(&mut said.last));
     said.before = cover(mem::take(&mut said.before));
-    let left = self.left(&entered, &stop).await;
+    let is_at_limit = matches!(&ended, Ended::Failed(why) if matches!(why.kind, FailureKind::AtLimit { .. }));
+    let looks_for_free = async {
+      match is_at_limit {
+        true => Some(self.free_beside(&by.account, &order, with.as_ref(), &stop).await),
+        false => None,
+      }
+    };
+    let (left, free) = join(self.left(&entered, &stop), looks_for_free).await;
+    let accounts = self.accounts_on_failure(&order.agent, &ended);
     let stopped_by = self
       .known()
       .get(&number)
@@ -1187,7 +1199,8 @@ impl Helpers {
       let of = OfHelper {
         account_name: beside.account.clone(),
         agent_alias: beside.agent_alias.clone(),
-        accounts: self.accounts_on_failure(&order.agent, &ended),
+        accounts: accounts.clone(),
+        free: free.clone(),
         helper: number,
         name: entered.name.clone(),
         by: by.clone(),
@@ -1209,7 +1222,12 @@ impl Helpers {
     }
     self.tell(number, HelperNews::Ended(ended.clone())).await;
     let did = tools.map_or_else(|| NOTHING_CHANGED.into(), |tools| tools.did());
-    let beside = Beside { left, ..beside };
+    let beside = Beside {
+      left,
+      accounts,
+      free,
+      ..beside
+    };
     let answer = self.answer(number, &by, ended, stopped_by, &said, &did, &beside);
     answer.map_err(NotGiven::to_agent)
   }
@@ -1256,10 +1274,9 @@ impl Helpers {
         .as_ref()
         .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
-      if why.is_of_a_limit()
-        && let Some(refused) = &seat.account_name
-      {
-        why.to_agent += &words::free(&self.free_beside(refused, order, with).await);
+      if why.is_of_a_limit() && seat.account_name.is_some() {
+        let never = CancellationToken::new();
+        why.to_agent += &words::free(&self.free_beside(&seat.account, order, with, &never).await);
       }
       return Err(why);
     }
@@ -1276,13 +1293,24 @@ impl Helpers {
     held.max_by_key(|limit| limit.until)
   }
 
-  async fn free_beside(&self, refused: &str, order: &Order, with: Option<&With>) -> Vec<String> {
-    let names = self.staff.accounts(&order.agent).into_iter().map(|own| own.name);
-    let looks = names.filter(|name| name != refused).map(async |name| {
-      let is_free = timeout(LONGEST_LOOK_ELSEWHERE, self.is_free(&name, order, with)).await;
-      is_free.unwrap_or_default().then_some(name)
+  /// Whoever stops it gets those that are known by then.
+  async fn free_beside(&self, refused: &str, order: &Order, with: Option<&With>, stop: &CancellationToken) -> Free {
+    let all = self.staff.accounts(&order.agent).into_iter();
+    // Before any look, for one that finds money left takes back a limit without an end.
+    let others = all.filter(|own| own.account != refused);
+    let looks = others.map(async |models::Named { name, .. }| {
+      let look = timeout(LONGEST_LOOK_ELSEWHERE, self.is_free(&name, order, with));
+      let is_free = stop.run_until_cancelled(look).await;
+      (name, is_free.map(Result::unwrap_or_default))
     });
-    join_all(looks).await.into_iter().flatten().collect()
+    let looked = join_all(looks).await;
+    Free {
+      is_cut_short: looked.iter().any(|(_, is_free)| is_free.is_none()),
+      accounts: looked
+        .into_iter()
+        .filter_map(|(name, is_free)| is_free?.then_some(name))
+        .collect(),
+    }
   }
 
   async fn is_free(&self, account: &str, order: &Order, with: Option<&With>) -> bool {
@@ -1348,6 +1376,7 @@ impl Helpers {
       };
       return Ok(Ready {
         after,
+        with,
         seat,
         wanted,
         task: order.task.clone(),
@@ -1375,6 +1404,7 @@ impl Helpers {
     if session.is_some() && !is_from_person {
       return Ok(Ready {
         after,
+        with,
         telling: goes_on_with(order.task.clone()),
         name,
         seat,
@@ -1398,6 +1428,7 @@ impl Helpers {
     if session.is_some() && !has_begun {
       return Ok(Ready {
         after,
+        with,
         telling: goes_on_with(past.task.clone()),
         name,
         seat,
@@ -1410,6 +1441,7 @@ impl Helpers {
     let role = terms.role.filter(|_| session.is_none());
     Ok(Ready {
       after,
+      with,
       name,
       seat,
       wanted: None,
@@ -1748,7 +1780,6 @@ impl Helpers {
       "Helper {number} ({})",
       words::who(by, beside.agent_alias.as_deref(), beside.account.as_deref())
     );
-    let accounts = self.accounts_on_failure(agent, &ended);
     let has_session = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
     let has_task = said.begun || ended == Ended::Done;
     let go_on = match (has_session, has_task) {
@@ -1785,6 +1816,7 @@ impl Helpers {
       Ended::Failed(Failure { kind, told }) => {
         let sentence = words::reason(&told).trim_end_matches('.');
         let instead = self.instead_of(agent);
+        let accounts = words::instead(beside.free.as_ref(), &beside.accounts);
         let what_now = match kind {
           FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => {
             format!("{} {instead}{go_on}", words::ONLY_THE_USER)
@@ -1796,19 +1828,19 @@ impl Helpers {
           FailureKind::SessionLost => "Leave out `helper`, and give the whole task to a new one.".into(),
           FailureKind::Picture(_) | FailureKind::Other => format!("{instead}{go_on}"),
         };
-        Err(format!(
-          "{who} failed: {sentence}. {did} {what_now}{}",
-          words::accounts(&accounts)
-        ))
+        Err(format!("{who} failed: {sentence}. {did} {what_now}{accounts}"))
       }
     }
   }
 
+  /// None after a limit: only a look at each can tell which ones are free.
   fn accounts_on_failure(&self, agent: &str, ended: &Ended) -> Vec<String> {
-    if !matches!(ended, Ended::Failed(_)) {
-      return Vec::new();
+    match ended {
+      Ended::Failed(failure) if !matches!(failure.kind, FailureKind::AtLimit { .. }) => {
+        models::names(self.staff.accounts(agent), false)
+      }
+      _ => Vec::new(),
     }
-    models::names(self.staff.accounts(agent), false)
   }
 
   fn instead_of(&self, agent: &str) -> String {
@@ -1933,6 +1965,8 @@ struct Beside {
   had_to_wait: bool,
   of_role: String,
   left: Option<Left>,
+  accounts: Vec<String>,
+  free: Option<Free>,
 }
 
 impl Beside {

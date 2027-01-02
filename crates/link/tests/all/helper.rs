@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply as Answer, What};
-use simpleharness_link::helper::{Left, OfHelper, Role, Stage, Stopper, Terms, WorktreeOfChat};
+use simpleharness_link::helper::{Free, Left, OfHelper, Role, Stage, Stopper, Terms, WorktreeOfChat};
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::told::Told;
@@ -106,6 +106,10 @@ fn of_helper(ended: Ended) -> OfHelper {
     account_name: None,
     agent_alias: None,
     accounts: Vec::new(),
+    free: matches!(ended, Ended::Failed(_)).then(|| Free {
+      accounts: vec!["Work".into()],
+      is_cut_short: true,
+    }),
     helper: 3,
     name: "winter".into(),
     by: by("Codex"),

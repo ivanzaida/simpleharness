@@ -6,6 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::join_all;
 pub use simpleharness_link::task::{Printed, Task, TaskState};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
@@ -308,10 +310,13 @@ impl Tasks {
   }
 
   /// Once all were stopped, for until then a terminal that only works is taken for one that does not end.
-  pub(crate) fn terminal_not_ended(&self) -> Option<String> {
+  pub(crate) fn terminals_not_ended(&self) -> Option<NotEnded> {
     let known = self.known();
-    let left = known.entries.values().find_map(|entry| entry.live.as_ref())?;
-    Some(left.not_ended().borrow().clone().unwrap_or_default())
+    let left = known.entries.iter().filter_map(|(id, entry)| {
+      let names = entry.live.as_ref()?.not_ended().borrow().clone();
+      Some((*id, names.unwrap_or_default()))
+    });
+    NotEnded::of(left)
   }
 
   pub(crate) async fn stop_let_go(&self, turn: u64) {
@@ -478,6 +483,36 @@ impl Tasks {
 
   fn known(&self) -> MutexGuard<'_, Known> {
     self.0.known()
+  }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct NotEnded {
+  programs: Vec<String>,
+  tasks_of_unknown: Vec<u32>,
+}
+
+impl NotEnded {
+  fn of(left: impl Iterator<Item = (u32, String)>) -> Option<Self> {
+    let mut all = Self::default();
+    for (task, names) in left {
+      match names.is_empty() {
+        true => all.tasks_of_unknown.push(task),
+        false => all.programs.push(names),
+      }
+    }
+    (all != Self::default()).then_some(all)
+  }
+
+  pub fn told(&self) -> Told {
+    let programs = self.programs.join(", ");
+    let tasks: Vec<_> = self.tasks_of_unknown.iter().map(u32::to_string).collect();
+    let tasks = tasks.join(", ");
+    match (programs.is_empty(), tasks.is_empty()) {
+      (false, true) => told!("terminal.not_ended", programs),
+      (false, false) => told!("terminal.not_ended_partly_unknown", programs, tasks),
+      (true, _) => told!("terminal.not_ended_in_tasks", tasks),
+    }
   }
 }
 
@@ -688,6 +723,29 @@ mod tests {
 
   fn kept(tasks: &Tasks) -> Vec<u32> {
     tasks.watch().borrow().iter().map(|task| task.id).collect()
+  }
+
+  #[test]
+  fn terminal_tasks_that_do_not_end_are_told_of_also_if_their_programs_are_not_known() {
+    for (left, said) in [
+      (
+        vec![(1, "a.exe (7)"), (2, "b.exe (8)")],
+        "still running: a.exe (7), b.exe (8).",
+      ),
+      (
+        vec![(1, "a.exe (7)"), (2, ""), (4, "")],
+        "still running: a.exe (7). What is still running is not known in these background tasks: 2, 4.",
+      ),
+      (
+        vec![(1, ""), (2, "")],
+        "Not everything has ended in these background tasks: 1, 2. Which programs are still running is not known.",
+      ),
+    ] {
+      let left = left.into_iter().map(|(task, names)| (task, names.to_owned()));
+      let told = NotEnded::of(left).unwrap().told().whole().sentence;
+      assert!(told.ends_with(said), "{told}");
+    }
+    assert_eq!(NotEnded::of(std::iter::empty()), None);
   }
 
   #[tokio::test]

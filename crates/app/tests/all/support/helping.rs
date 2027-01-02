@@ -166,6 +166,7 @@ pub fn became(
     account_name: None,
     agent_alias: None,
     accounts: Vec::new(),
+    free: None,
     helper: number,
     name: order.name.to_owned(),
     by: order.by.clone(),
