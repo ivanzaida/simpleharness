@@ -115,7 +115,11 @@ pub enum Answer {
   View(Box<View>),
   /// The task that it has become. `None` if it is sure that nothing runs in it any more: then all stays as it is, and it was not
   /// closed.
-  InBackground(Option<u32>),
+  InBackground {
+    task: Option<u32>,
+    /// The one in its place, unless it was to close.
+    begins: Option<Box<Terminal>>,
+  },
   StillRuns(Runs),
   Runs(Runs),
   Gone,

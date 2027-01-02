@@ -182,33 +182,18 @@ pub fn until_answered(
 }
 
 /// `false` if it is not wanted any more by the end, and then all goes on.
-pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool + Sync) -> Result<bool, Refusal> {
   let stops = &known.0.line.stops;
   let own = stops.fetch_add(1, Ordering::Relaxed) + 1;
-  let stopped = loop {
-    let mut not_reached = known.0.line.times_not_reached.subscribe();
-    let another = another(known);
-    let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
-    let stops = async {
-      asking(known, Ask::StopAll).await?;
-      match is_wanted() {
-        true => terminals::end_all(known).await,
-        false => Ok(()),
-      }
-    };
-    match stops.await {
-      Ok(_) => break Ok(()),
-      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => break Ok(()),
-      Err(No::Lost(_)) => tokio::select! {
-        () = another => {}
-        // Without a runner nothing goes on.
-        _ = not_reached.changed() => break Ok(()),
-      },
-      Err(no) => break Err(no.refusal()),
+  let stops_all = || async {
+    asking(known, Ask::StopAll).await?;
+    match is_wanted() {
+      true => terminals::end_all(known).await,
+      false => Ok(()),
     }
-    if !is_wanted() {
-      return Ok(false);
-    }
+  };
+  let Some(stopped) = also_in_the_next_runner(known, &is_wanted, stops_all).await else {
+    return Ok(false);
   };
   let is_wanted = is_wanted();
   // Whoever has pressed once more meanwhile decides for both.
@@ -217,6 +202,31 @@ pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool) -> Result<boo
     let _ = ask(known, Ask::KeepWorking).await;
   }
   stopped.map(|()| is_wanted)
+}
+
+/// Without a runner nothing goes on, so there is nothing to ask. `None` if it is not wanted any more before one could be asked.
+pub(super) async fn also_in_the_next_runner<F: Future<Output = Result<(), No>> + Send>(
+  known: &Known,
+  is_wanted: impl Fn() -> bool,
+  asks: impl Fn() -> F,
+) -> Option<Result<(), Refusal>> {
+  loop {
+    let mut not_reached = known.0.line.times_not_reached.subscribe();
+    let another = another(known);
+    let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
+    match asks().await {
+      Ok(()) => return Some(Ok(())),
+      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => return Some(Ok(())),
+      Err(No::Lost(_)) => tokio::select! {
+        () = another => {}
+        _ = not_reached.changed() => return Some(Ok(())),
+      },
+      Err(no) => return Some(Err(no.refusal())),
+    }
+    if !is_wanted() {
+      return None;
+    }
+  }
 }
 
 async fn ask_another(

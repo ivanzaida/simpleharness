@@ -115,7 +115,14 @@ impl Set {
 
   async fn to_background(&self, terminal: TerminalId, closes: bool) -> u32 {
     match self.wishes(Wish::ToBackground { terminal, closes }).await {
-      Answer::InBackground(Some(task)) => task,
+      Answer::InBackground {
+        task: Some(task),
+        begins,
+      } => {
+        assert_eq!(begins.is_none(), closes, "{begins:?}");
+        assert_ne!(begins.map(|begins| begins.id), Some(terminal));
+        task
+      }
       other => panic!("{other:?}"),
     }
   }
@@ -308,7 +315,7 @@ fn terminal_ends_with_its_chat_its_project_and_the_runner() {
       if place == 3 {
         let closes = Wish::ToBackground { terminal, closes: true };
         let moved = wishes(&set.screen, *chat, closes).await;
-        assert!(matches!(moved, Answer::InBackground(Some(_))), "{moved:?}");
+        assert!(matches!(moved, Answer::InBackground { task: Some(_), .. }), "{moved:?}");
       }
     }
     let started = stage.started();
@@ -438,7 +445,11 @@ fn terminal_in_the_background_is_a_task_until_its_program_is_over() {
       closes: true,
     };
     set.until_shell(|shell| *shell == Shell::Works(Runs::Nothing)).await;
-    assert_eq!(set.wishes(nothing).await, Answer::InBackground(None));
+    let stays = Answer::InBackground {
+      task: None,
+      begins: None,
+    };
+    assert_eq!(set.wishes(nothing).await, stays);
     set.types(first, "say before\r").await;
     set.types(first, "run hears\r").await;
     set.says(first, "hears is here").await;

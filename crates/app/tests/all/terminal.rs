@@ -536,6 +536,26 @@ fn goes_on(stage: &Stage) -> usize {
   stage.asked(|ask| matches!(ask, Ask::KeepWorking).then_some(())).len()
 }
 
+fn is_open(ask: &Ask) -> bool {
+  matches!(
+    ask,
+    Ask::Terminal {
+      wish: Wish::Open(_),
+      ..
+    }
+  )
+}
+
+fn is_move(ask: &Ask) -> bool {
+  matches!(
+    ask,
+    Ask::Terminal {
+      wish: Wish::ToBackground { .. },
+      ..
+    }
+  )
+}
+
 fn is_close(ask: &Ask) -> bool {
   matches!(
     ask,
@@ -599,6 +619,103 @@ fn terminal_is_waited_for_if_the_window_closes_while_it_opens() {
   screen.settle();
   assert_eq!(window.asked(), 0);
   held.go();
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert!(!is_there(&stage, CSV));
+}
+
+fn is_still_closed_by_the_next_press(screen: &mut Screen<'_>, window: &Window) {
+  window.asked();
+  closing::ask(&screen.desk);
+  screen.until("it is closed", |_| window.asked() == 1);
+}
+
+#[test]
+fn terminal_that_never_opens_keeps_the_window_open_and_says_why() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = Screen::with(&stage, window.handle());
+  screen.desk.side.widen(520.0, true);
+  screen.open(CSV);
+  let held = stage.holds(is_open);
+  screen.desk.side.bring_back();
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  screen.click("choice-terminal");
+  screen.awaits_id(SCREEN);
+  for way in ["", "closing-stop", "closing-keep"] {
+    match way {
+      "" => closing::ask(&screen.desk),
+      button => screen.click(button),
+    }
+    screen.settle();
+    assert!(!screen.shows("A terminal is not ready yet"), "{way}");
+    screen.wait(Duration::from_secs(6));
+    screen.awaits("A terminal is not ready yet");
+    assert!(screen.is_there("closing"), "{way}");
+  }
+  held.go();
+  screen.awaits("PS>");
+  is_still_closed_by_the_next_press(&mut screen, &window);
+  assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_that_begins_anew_is_waited_for_if_the_window_closes() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  something_runs(&stage);
+  screen.wait(Duration::from_secs(3));
+  screen.awaits_id("terminal-to-background");
+  let held = stage.holds_replies(is_move);
+  let news = stage.holds_news();
+  screen.click("terminal-to-background");
+  screen.settle();
+  closing::ask(&screen.desk);
+  screen.awaits_id("closing");
+  window.asked();
+  screen.click("closing-stop");
+  screen.settle();
+  assert_eq!(window.asked(), 0);
+  held.go();
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert!(!is_there(&stage, CSV));
+  drop(news);
+}
+
+#[test]
+fn terminal_at_rest_that_does_not_end_keeps_the_window_open_and_says_why() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  stage.refuses(is_close, "The shell does not end.");
+  closing::ask(&screen.desk);
+  screen.awaits("The shell does not end.");
+  assert!(screen.is_there("closing") && is_there(&stage, CSV));
+  stage.obeys();
+
+  let held = stage.holds(is_close);
+  closing::ask(&screen.desk);
+  screen.settle();
+  screen.wait(Duration::from_secs(6));
+  screen.awaits("A terminal has not ended yet");
+  held.go();
+  is_still_closed_by_the_next_press(&mut screen, &window);
+  assert!(!is_there(&stage, CSV));
+}
+
+#[test]
+fn terminal_that_cannot_become_a_task_keeps_the_window_open_and_says_why() {
+  let (stage, window) = (with_nothing_else_running(), Window::new());
+  let mut screen = opened_in(&stage, &window);
+  something_runs(&stage);
+  screen.settle();
+  closing::ask(&screen.desk);
+  screen.awaits_id("closing");
+  window.asked();
+  stage.refuses(is_move, "There is no place for its output.");
+  screen.click("closing-keep");
+  screen.awaits("There is no place for its output.");
+  assert_eq!((window.asked(), is_there(&stage, CSV)), (0, true));
+  stage.obeys();
+  screen.click("closing-keep");
   screen.until("it is closed", |_| window.asked() == 1);
   assert!(!is_there(&stage, CSV));
 }
@@ -676,15 +793,7 @@ fn letters(letters: &[&str]) -> Vec<Input> {
 fn terminal_gets_all_that_was_typed_before_it_was_there() {
   let stage = stage();
   let mut screen = screen_on(&stage);
-  let held = stage.holds(|ask| {
-    matches!(
-      ask,
-      Ask::Terminal {
-        wish: Wish::Open(_),
-        ..
-      }
-    )
-  });
+  let held = stage.holds(is_open);
   let news = stage.holds_news();
   screen.desk.side.bring_back();
   screen.settle();
@@ -706,23 +815,47 @@ fn terminal_that_begins_anew_gets_what_was_typed_since_the_press() {
   something_runs(&stage);
   screen.wait(Duration::from_secs(3));
   screen.awaits_id("terminal-to-background");
-  let held = stage.holds(|ask| {
-    matches!(
-      ask,
-      Ask::Terminal {
-        wish: Wish::ToBackground { .. },
-        ..
-      }
-    )
-  });
-  screen.click("terminal-to-background");
-  screen.settle();
-  screen.click(SCREEN);
-  types(&mut screen, &["l", "s"]);
+  let held = stage.holds(is_move);
+  types_after_the_move(&mut screen);
+  let news = stage.holds_news();
   held.go();
   screen.until("the new one has it", |_| {
     change(&stage, |terminals| terminals.in_background()) == 1 && typed(&stage) == letters(&["l", "s"])
   });
+  types(&mut screen, &["x"]);
+  screen.until("the rest as well", |_| typed(&stage) == letters(&["l", "s", "x"]));
+  drop(news);
+}
+
+fn types_after_the_move(screen: &mut Screen<'_>) {
+  screen.click("terminal-to-background");
+  screen.settle();
+  screen.click(SCREEN);
+  types(screen, &["l", "s"]);
+}
+
+#[test]
+fn terminal_that_stays_gets_nothing_that_was_typed_for_a_new_one() {
+  for is_refused in [true, false] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    something_runs(&stage);
+    screen.wait(Duration::from_secs(3));
+    screen.awaits_id("terminal-to-background");
+    let held = stage.holds(is_move);
+    types_after_the_move(&mut screen);
+    match is_refused {
+      true => stage.refuses(is_move, "There is no place for its output."),
+      false => change(&stage, |terminals| terminals.is(CSV, Shell::Works(Runs::Nothing))),
+    }
+    held.go();
+    screen.awaits("What you have typed meanwhile was not sent");
+    assert_eq!(screen.shows("There is no place for its output."), is_refused);
+    screen.click(SCREEN);
+    types(&mut screen, &["x"]);
+    screen.until("it is typed", |_| !typed(&stage).is_empty());
+    assert_eq!(typed(&stage), letters(&["x"]));
+  }
 }
 
 #[test]

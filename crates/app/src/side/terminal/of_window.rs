@@ -7,6 +7,7 @@ use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::terminal::{Answer, Input, Runs, Shell, Size, Terminal, TerminalId, Wish};
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
@@ -16,6 +17,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::known::connection::refusal;
 use crate::known::{Connection, Known, OpenChat, lock};
 use crate::place::{Dialogs, Pane, Places, Side};
 use crate::side::browser::HasKeyboard;
@@ -40,6 +42,7 @@ struct Inner {
   looking: Mutex<Option<Looking>>,
   rules: Mutex<Vec<Effect>>,
   closes: Arc<()>,
+  why_not_closed: Signal<Option<Told>>,
 }
 
 pub struct OfChat {
@@ -52,7 +55,8 @@ pub struct OfChat {
   size: Mutex<Option<Size>>,
   tab: Mutex<Tab>,
   is_starting: AtomicBool,
-  early: Mutex<Early>,
+  /// What is typed while one is asked for, and goes only to the one that comes of it.
+  early: Mutex<Option<Vec<Input>>>,
   /// What the runner tells meanwhile comes of this, and the answer says what becomes of the tab.
   is_leaving: AtomicBool,
   has_focus: AtomicBool,
@@ -61,18 +65,6 @@ pub struct OfChat {
   led_before: AtomicU64,
   scrolls: Notify,
   told_anew: AtomicU64,
-}
-
-#[derive(Default)]
-struct Early {
-  waits_for: Option<Next>,
-  typed: Vec<Input>,
-}
-
-#[derive(Clone, Copy)]
-enum Next {
-  Any,
-  After(TerminalId),
 }
 
 #[derive(Default)]
@@ -163,10 +155,19 @@ impl OfChat {
     }
   }
 
+  fn keeps_what_is_typed(&self) {
+    lock(&self.early).get_or_insert_default();
+  }
+
+  /// Whether there was something.
+  fn forgets_what_was_typed(&self) -> bool {
+    lock(&self.early).take().is_some_and(|typed| !typed.is_empty())
+  }
+
   fn has_no_tab_any_more(&self) {
     let before = std::mem::take(&mut *lock(&self.tab));
     drop(before);
-    *lock(&self.early) = Early::default();
+    self.forgets_what_was_typed();
     self.closing.set(None);
     set(&self.refused, None);
     self.screen.set(Screen::default());
@@ -194,6 +195,7 @@ impl Terminals {
       looking: Mutex::default(),
       rules: Mutex::default(),
       closes: Arc::default(),
+      why_not_closed: Signal::new(None),
     }));
     let go_with_the_runner = {
       let (terminals, all) = (Arc::downgrade(&terminals.0), known.terminals().all().clone());
@@ -239,6 +241,10 @@ impl Terminals {
       }
     });
     terminals
+  }
+
+  pub(crate) fn why_not_closed(&self) -> &Signal<Option<Told>> {
+    &self.0.why_not_closed
   }
 
   /// `None` while somebody still has what this gave before.
@@ -304,15 +310,9 @@ impl Terminals {
       }
       Does::Types(input) => {
         let mut early = lock(&own.early);
-        let there = own.chat.number.get_untracked().zip(self.there(own));
-        let id = there.as_ref().map(|(_, there)| there.id);
-        let is_to_come = id.is_none() && own.has_a_tab() && own.refused.with_untracked(Option::is_none);
-        if early.waits_for.is_none() && (is_to_come || own.is_starting.load(Ordering::Relaxed)) {
-          early.waits_for = Some(id.map_or(Next::Any, Next::After));
-        }
-        if early.waits_for.is_some() {
-          early.typed.push(input);
-        } else if let Some((chat, there)) = there {
+        if let Some(typed) = &mut *early {
+          typed.push(input);
+        } else if let Some((chat, there)) = own.chat.number.get_untracked().zip(self.there(own)) {
           let terminal = there.id;
           self.tells(chat, Wish::Type { terminal, input });
         }
@@ -338,19 +338,12 @@ impl Terminals {
       .tells(simpleharness_link::messages::Ask::Terminal { chat, wish });
   }
 
-  fn gives_what_was_typed_early(&self, own: &OfChat) {
+  fn gives_what_was_typed(&self, own: &OfChat, chat: ChatId, to: &Terminal) {
     let mut early = lock(&own.early);
-    let there = own.chat.number.get_untracked().zip(self.there(own));
-    let (Some(next), Some((chat, there))) = (early.waits_for, there) else {
-      return;
-    };
-    if matches!(next, Next::After(before) if before == there.id) {
-      return;
-    }
-    let typed = std::mem::take(&mut *early).typed;
-    if matches!(there.shell, Shell::Works(_)) {
-      let terminal = there.id;
+    let typed = early.take().unwrap_or_default();
+    if matches!(to.shell, Shell::Works(_)) {
       for input in typed {
+        let terminal = to.id;
         self.tells(chat, Wish::Type { terminal, input });
       }
     }
@@ -364,6 +357,7 @@ impl Terminals {
 
   fn starts(&self, own: &Arc<OfChat>) {
     let Some(size) = *lock(&own.size) else { return };
+    own.keeps_what_is_typed();
     if own.is_starting.swap(true, Ordering::Relaxed) {
       return;
     }
@@ -394,11 +388,11 @@ impl Terminals {
             let terminal = opened.id;
             terminals.tells(chat, Wish::Resize { terminal, size: now });
           }
-          terminals.waits_for_no_other(&own);
+          terminals.gives_what_was_typed(&own, chat, &opened);
         }
-        Ok(_) => {}
+        Ok(_) => _ = own.forgets_what_was_typed(),
         Err(why) => {
-          *lock(&own.early) = Early::default();
+          own.forgets_what_was_typed();
           if own.has_a_tab() {
             own.refused.set(Some(why.told));
           }
@@ -435,22 +429,26 @@ impl Terminals {
       closes,
     };
     if !closes && !own.is_leaving.load(Ordering::Relaxed) {
-      lock(&own.early).waits_for = Some(Next::After(there.id));
+      own.keeps_what_is_typed();
     }
     self.leaves(own, chat, moves, move |terminals, own, answer| match answer {
-      Answer::InBackground(Some(task)) if closes => terminals.goes_by_a_press(own, Some(task)),
-      Answer::InBackground(Some(task)) => terminals.0.side.has_a_new_task(own.chat.here(), task),
+      Answer::InBackground { task: Some(task), .. } if closes => terminals.goes_by_a_press(own, Some(task)),
+      Answer::InBackground {
+        task: Some(task),
+        begins: Some(begins),
+      } => {
+        terminals.gives_what_was_typed(own, chat, &begins);
+        terminals.0.side.has_a_new_task(own.chat.here(), task);
+      }
       // Nothing runs in it any more.
-      Answer::InBackground(None) if closes => terminals.ends(own, false),
-      _ => terminals.waits_for_no_other(own),
+      Answer::InBackground { .. } if closes => terminals.ends(own, false),
+      _ => {
+        if own.forgets_what_was_typed() {
+          let why = refusal(told!("terminal_of_window.typed_for_nothing"));
+          own.chat.refused.set(Some(why.into()));
+        }
+      }
     });
-  }
-
-  fn waits_for_no_other(&self, own: &OfChat) {
-    if let Some(next) = &mut lock(&own.early).waits_for {
-      *next = Next::Any;
-    }
-    self.gives_what_was_typed_early(own);
   }
 
   fn leaves(
@@ -464,18 +462,23 @@ impl Terminals {
       return;
     }
     let (terminals, own, known) = (Arc::downgrade(&self.0), own.clone(), self.0.known.clone());
+    let begins = matches!(wish, Wish::BringBack { .. } | Wish::ToBackground { closes: false, .. });
+    let starts = begins.then(|| known.terminals().starts());
     self.0.known.spawn(async move {
       let answer = known.wishes(chat, wish).await;
+      drop(starts);
       own.is_leaving.store(false, Ordering::Relaxed);
       let Some(terminals) = terminals.upgrade().map(Self) else {
         return;
       };
       match answer {
         Ok(answer) => then(&terminals, &own, answer),
-        Err(why) => {
+        Err(mut why) => {
           own.closing.set(None);
+          if own.forgets_what_was_typed() {
+            why.told = told!("terminal_of_window.typed_for_nothing_why", why = why.told.whole());
+          }
           own.chat.refused.set(Some(why.into()));
-          terminals.waits_for_no_other(&own);
         }
       }
       terminals.settles(&own);
@@ -525,7 +528,6 @@ impl Terminals {
 
   /// With what the runner tells. Another window can have closed the terminal, and a new runner has none.
   fn settles(&self, own: &OfChat) {
-    self.gives_what_was_typed_early(own);
     if own.is_leaving.load(Ordering::Relaxed) {
       return;
     }

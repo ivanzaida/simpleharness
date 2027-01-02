@@ -326,7 +326,10 @@ impl Terminals {
     };
     let runs = live.looks().await;
     if runs == Runs::Nothing {
-      return Ok(Answer::InBackground(None));
+      return Ok(Answer::InBackground {
+        task: None,
+        begins: None,
+      });
     }
     let project = self.project(chat);
     let task = moves_to(tasks, &live, &runs).await?;
@@ -336,7 +339,11 @@ impl Terminals {
       self.leaves(chat);
       return Err(why);
     }
-    Ok(Answer::InBackground(Some(task)))
+    let begins = (!closes).then(|| self.shown(chat).ok_or_else(fault)).transpose()?;
+    Ok(Answer::InBackground {
+      task: Some(task),
+      begins: begins.map(Box::new),
+    })
   }
 
   async fn bring_back(self: &Arc<Self>, chat: ChatId, task: u32, size: Size, tasks: &Tasks) -> Result<Answer, Refusal> {

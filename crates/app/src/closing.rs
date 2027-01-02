@@ -6,12 +6,14 @@ use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::chat::{ChatId, Listed, Question};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, Mark, card, folding, row};
+use simpleharness_ui::signals::set;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -27,8 +29,8 @@ pub fn ask(desk: &Desk) {
   if desk.known.elsewhere().is_some() {
     close(desk);
   } else if GoesOn::now(desk).is_asked_about {
-    asks(desk);
-  } else if !desk.known.is_there() || !desk.known.terminals().are_there() {
+    asks(desk, None);
+  } else if !desk.known.terminals().are_there() {
     close(desk);
   } else {
     looks_into_the_terminals_and_closes(desk);
@@ -43,15 +45,21 @@ fn looks_into_the_terminals_and_closes(desk: &Desk) {
   desk.clone().spawn(async move {
     let _one_at_a_time = one_at_a_time;
     let runs = known.something_runs_in_a_terminal().await;
-    let goes_on = runs || GoesOn::now(&desk).is_asked_about || !known.ends_the_terminals_at_rest().await;
-    match goes_on && known.is_there() {
-      true => asks(&desk),
-      false => close(&desk),
+    let ends = match runs {
+      Ok(runs) if runs || GoesOn::now(&desk).is_asked_about => return asks(&desk, None),
+      Ok(_) => known.ends_the_terminals_at_rest().await,
+      Err(why) => Err(why),
+    };
+    match ends {
+      Ok(()) => close(&desk),
+      Err(_) if GoesOn::now(&desk).is_asked_about => asks(&desk, None),
+      Err(why) => asks(&desk, Some(why.told)),
     }
   });
 }
 
-fn asks(desk: &Desk) {
+fn asks(desk: &Desk, why_not_closed: Option<Told>) {
+  set(desk.terminals.why_not_closed(), why_not_closed);
   desk.window.set_minimized(false);
   desk.dialogs.open_over(Dialog::Closing);
   // This one question is about all of it.
@@ -228,35 +236,47 @@ impl Component for Closing {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let opened = ctx.props::<ClosingProps>().opened.clone();
     let words = Words::of(ctx);
-    let (is_stopping, refusal) = (self.stopping.is_busy(), self.stopping.refused());
-    let is_keeping = self.keeping.is_busy();
+    let (is_stopping, is_keeping) = (self.stopping.is_busy(), self.keeping.is_busy());
+    let refusal = self.stopping.refused().or(self.keeping.refused());
+    let refusal = refusal.map(|refusal| refusal.told);
+    let refusal = refusal.or(self.desk.terminals.why_not_closed().get());
     let goes_on = self.goes_on.get();
     let rows = goes_on.chats.iter().map(|chat| chat.row(&words, &self.desk.clock));
     let rows: Vec<_> = rows.collect();
     let card = (!rows.is_empty()).then(|| card().child(folding(ctx, "closing-more", &self.has_all, AT_FIRST, rows)));
     let presses = self.desk.keys.presses();
     let stop = {
-      let (desk, stopping, opened) = (self.desk.clone(), self.stopping.clone(), opened.clone());
+      let (desk, opened) = (self.desk.clone(), opened.clone());
+      let (stopping, keeping) = (self.stopping.clone(), self.keeping.clone());
       quiet(&words.t("closing.stop"))
         .id("closing-stop")
         .loading(is_stopping)
         .disabled(is_keeping)
-        .on_click(presses.once("closing-stop", move || stop_all_and_close(&desk, &stopping, &opened)))
+        .on_click(presses.once("closing-stop", move || {
+          keeping.forget();
+          set(desk.terminals.why_not_closed(), None);
+          stop_all_and_close(&desk, &stopping, &opened);
+        }))
     };
     let keep = {
-      let (desk, keeping, opened) = (self.desk.clone(), self.keeping.clone(), opened.clone());
+      let (desk, opened) = (self.desk.clone(), opened.clone());
+      let (stopping, keeping) = (self.stopping.clone(), self.keeping.clone());
       main(&words.t("closing.keep"))
         .id("closing-keep")
         .loading(is_keeping)
         .disabled(is_stopping)
-        .on_click(presses.once("closing-keep", move || keep_working_and_close(&desk, &keeping, &opened)))
+        .on_click(presses.once("closing-keep", move || {
+          stopping.forget();
+          set(desk.terminals.why_not_closed(), None);
+          keep_working_and_close(&desk, &keeping, &opened);
+        }))
     };
     question(ctx, &opened, &words.t("closing.title"))
       .id("closing")
       .children(card)
       .children(goes_on.says_of_pages(&words).map(|what| says(&what)))
       .children(goes_on.says(&words).map(|what| says(&what)))
-      .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
+      .children(refusal.map(|refusal| refused(&words.told(&refusal))))
       .footer(buttons([stop, keep]))
   }
 }
@@ -264,7 +284,7 @@ impl Component for Closing {
 /// Another window can have stopped everything, and then the last word counts.
 fn keep_working_and_close(desk: &Desk, keeping: &Errand, opened: &Opened) {
   let known = desk.known.clone();
-  if !known.is_there() || !known.terminals().are_there() {
+  if !known.terminals().are_there() {
     desk.spawn(async move { drop(known.ask(Ask::KeepWorking).await) });
     close(desk);
     return;
@@ -272,8 +292,7 @@ fn keep_working_and_close(desk: &Desk, keeping: &Errand, opened: &Opened) {
   let (closes, opened) = (desk.clone(), opened.clone());
   let keep = async move {
     drop(known.ask(Ask::KeepWorking).await);
-    known.leaves_the_terminals().await;
-    Ok(())
+    known.leaves_the_terminals().await
   };
   keeping.run(desk, keep, move |()| {
     if closes.dialogs.all().with_untracked(|all| all.contains(&opened)) {

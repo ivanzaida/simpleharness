@@ -117,8 +117,9 @@ the programs in it notice nothing.
 - Stopping everything in a chat ends its tasks and leaves its terminal. No terminal outlives the window here, though the runner may
   stay for what is planned. So a window that closes asks the runner what runs, `SayWhatRuns`, for what it was told can be old. If nothing
   does, it ends the shells. Otherwise it asks the person: "Stop everything and close" ends all terminals, and "Close and keep working" makes
-  a task of what runs in each. A window for another computer leaves the terminals there alone. What runs in a terminal counts before the runner lets itself be
-  closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is ended for these.
+  a task of what runs in each. The window closes only once the runner has said of every terminal that it has ended or
+  moved. Otherwise it stays and says why, after 5 seconds also if no answer comes. A window for another computer leaves the terminals
+  there alone. What runs in a terminal counts before the runner lets itself be closed, is updated or moves its data, and before a worktree is removed. A shell in which nothing runs is ended for these.
 
 ## What is shared
 
@@ -138,7 +139,8 @@ the programs in it notice nothing.
 - **Keys** become codes in the window, by the `Modes` of the last view. What is pasted goes as it is, and the runner makes `marked` of it,
   for only there it is sure whether the program asks for the mark at this moment.
 - **The number of a terminal** is that of its shell. What is asked for another one than the chat has is answered with `Gone`. So neither a
-  key nor the yes to an agent reaches a shell that came later.
+  key nor the yes to an agent reaches a shell that came later. What is typed while a new one is asked for waits
+  for the answer that names it, and is dropped if none comes.
 - **A task of the person** has `Task::from_terminal`, and `Task::can_go_to_terminal` says whether it can be brought back.
 
 ## What the measurements have shown

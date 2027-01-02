@@ -279,7 +279,11 @@ impl World {
         if task.is_some() && !closes {
           self.terminals.begins(chat, folder, size);
         }
-        Answer::InBackground(task)
+        let begins = self.terminals.of(chat).filter(|_| task.is_some());
+        Answer::InBackground {
+          task,
+          begins: begins.map(|open| open.terminal.clone().into()),
+        }
       }
     };
     Ok(Reply::Terminal(answer))

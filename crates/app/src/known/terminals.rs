@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,10 +8,11 @@ use lurq::core::Signal;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::terminal::{Answer, Runs, Said, Shell, Terminal, TerminalId, Wish};
+use simpleharness_link::told;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::signals::{set, until};
 
-use super::connection::{No, asking};
+use super::connection::{No, also_in_the_next_runner, asking, refusal};
 use super::{Known, lock};
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -107,7 +108,7 @@ impl Terminals {
 
 impl Terminals {
   pub(crate) fn are_there(&self) -> bool {
-    self.starting.get_untracked() > 0 || self.all.with_untracked(|all| !all.is_empty())
+    self.starting.get_untracked() > 0 || !self.each().is_empty()
   }
 
   pub(crate) fn starts(&self) -> Starts {
@@ -115,14 +116,13 @@ impl Terminals {
     Starts(self.starting.clone())
   }
 
-  async fn until_all_have_started(&self, clock: &Clock) {
-    in_time(clock, until(&self.starting, |starting| *starting == 0)).await;
-  }
-
-  fn each(&self) -> impl Iterator<Item = (ChatId, TerminalId)> + use<> {
-    let all = self.all.get_untracked();
-    let each: Vec<_> = all.iter().map(|(chat, terminal)| (*chat, terminal.id)).collect();
-    each.into_iter()
+  /// Also those that stand in only one of the two while the runner tells of all anew.
+  fn each(&self) -> Vec<(ChatId, TerminalId)> {
+    let kept = lock(&self.kept);
+    let shown = self.all.get_untracked();
+    let each = kept.all.iter().chain(shown.iter());
+    let each: BTreeSet<_> = each.map(|(chat, terminal)| (*chat, terminal.id)).collect();
+    each.into_iter().collect()
   }
 
   /// The answer can be here before the news.
@@ -150,7 +150,8 @@ impl Terminals {
 
   fn changes(&self, change: impl FnOnce(&mut Kept) -> bool) {
     let mut kept = lock(&self.kept);
-    let now = (!kept.is_told_anew && change(&mut kept)).then(|| Arc::new(kept.all.clone()));
+    let has_changed = change(&mut kept);
+    let now = (has_changed && !kept.is_told_anew).then(|| Arc::new(kept.all.clone()));
     drop(kept);
     if let Some(now) = now {
       set(&self.all, now);
@@ -177,9 +178,9 @@ impl Known {
   }
 
   /// The runner is asked, for what it has told can be older than what runs by now.
-  pub(crate) async fn something_runs_in_a_terminal(&self) -> bool {
-    self.terminals().until_all_have_started(&self.0.clock).await;
-    let asked = self.terminals().each().map(|(chat, terminal)| async move {
+  pub(crate) async fn something_runs_in_a_terminal(&self) -> Result<bool, Refusal> {
+    have_all_started(self).await.map_err(No::refusal)?;
+    let asked = self.terminals().each().into_iter().map(|(chat, terminal)| async move {
       let says = wishes(self, chat, Wish::SayWhatRuns(terminal));
       let runs = match in_time(&self.0.clock, says).await {
         Some(Ok(Answer::Runs(runs))) => runs,
@@ -190,41 +191,83 @@ impl Known {
       self.terminals().runs(chat, terminal, runs);
       something
     });
-    join_all(asked).await.contains(&true)
+    Ok(join_all(asked).await.contains(&true))
   }
 
   /// No terminal outlives its window. What runs in one goes on as a task.
-  pub(crate) async fn leaves_the_terminals(&self) {
-    self.terminals().until_all_have_started(&self.0.clock).await;
-    let left = self.terminals().each().map(|(chat, terminal)| async move {
-      let moves = Wish::ToBackground { terminal, closes: true };
-      let close = Wish::Close {
-        terminal,
-        even_if_it_runs: false,
-      };
-      if let Ok(Answer::InBackground(None) | Answer::Gone) = wishes(self, chat, moves).await {
-        drop(wishes(self, chat, close).await);
-      }
-    });
-    in_time(&self.0.clock, join_all(left)).await;
+  pub(crate) async fn leaves_the_terminals(&self) -> Result<(), Refusal> {
+    have_gone_in_time(self, Goes::ToTheTasks).await
   }
 
-  /// `false` if something has begun to run in one meanwhile, and that one is still there.
-  pub(crate) async fn ends_the_terminals_at_rest(&self) -> bool {
-    let ended = self.terminals().each().map(|(chat, terminal)| async move {
-      let close = Wish::Close {
-        terminal,
-        even_if_it_runs: false,
-      };
-      match in_time(&self.0.clock, wishes(self, chat, close)).await {
-        Some(Ok(Answer::StillRuns(runs))) => {
-          self.terminals().runs(chat, terminal, runs);
-          false
-        }
-        _ => true,
+  pub(crate) async fn ends_the_terminals_at_rest(&self) -> Result<(), Refusal> {
+    have_gone_in_time(self, Goes::IfAtRest).await
+  }
+}
+
+#[derive(Clone, Copy)]
+enum Goes {
+  ToTheTasks,
+  IfAtRest,
+  InAnyCase,
+}
+
+impl Goes {
+  /// `false` if it has to be asked again.
+  async fn now(self, known: &Known, chat: ChatId, terminal: TerminalId) -> Result<bool, No> {
+    if let Self::ToTheTasks = self {
+      let moves = Wish::ToBackground { terminal, closes: true };
+      if !matches!(
+        wishes(known, chat, moves).await?,
+        Answer::InBackground { task: None, .. }
+      ) {
+        return Ok(true);
       }
-    });
-    !join_all(ended).await.contains(&false)
+    }
+    let close = Wish::Close {
+      terminal,
+      even_if_it_runs: matches!(self, Self::InAnyCase),
+    };
+    let Answer::StillRuns(runs) = wishes(known, chat, close).await? else {
+      return Ok(true);
+    };
+    known.terminals().runs(chat, terminal, runs);
+    match self {
+      Self::ToTheTasks => Ok(false),
+      Self::IfAtRest | Self::InAnyCase => Err(No::Refused(refusal(told!("terminal_of_window.still_runs")))),
+    }
+  }
+}
+
+async fn have_gone_in_time(known: &Known, goes: Goes) -> Result<(), Refusal> {
+  let gone = also_in_the_next_runner(known, || true, || have_gone(known, goes));
+  match in_time(&known.0.clock, gone).await {
+    Some(gone) => gone.unwrap_or(Ok(())),
+    None => Err(refusal(told!("terminal_of_window.too_slow"))),
+  }
+}
+
+async fn have_all_started(known: &Known) -> Result<(), No> {
+  let have_started = until(&known.terminals().starting, |starting| *starting == 0);
+  let is_so = in_time(&known.0.clock, have_started).await;
+  is_so.ok_or_else(|| No::Refused(refusal(told!("terminal_of_window.not_ready"))))
+}
+
+/// The word of the runner counts for each, also for one that opens meanwhile.
+async fn have_gone(known: &Known, goes: Goes) -> Result<(), No> {
+  let mut gone = BTreeSet::new();
+  loop {
+    have_all_started(known).await?;
+    let mut left = known.terminals().each();
+    left.retain(|one| !gone.contains(one));
+    if left.is_empty() {
+      return Ok(());
+    }
+    let went = left.iter().map(|(chat, terminal)| goes.now(known, *chat, *terminal));
+    for (one, went) in left.iter().zip(join_all(went).await) {
+      if went? {
+        gone.insert(*one);
+      }
+    }
   }
 }
 
@@ -239,8 +282,12 @@ async fn in_time<T>(clock: &Clock, what: impl Future<Output = T>) -> Option<T> {
 async fn wishes(known: &Known, chat: ChatId, wish: Wish) -> Result<Answer, No> {
   match asking(known, Ask::Terminal { chat, wish }).await? {
     Reply::Terminal(answer) => {
-      if let Answer::Opened(terminal) = &answer {
-        known.terminals().is_opened(chat, terminal);
+      match &answer {
+        Answer::Opened(terminal)
+        | Answer::InBackground {
+          begins: Some(terminal), ..
+        } => known.terminals().is_opened(chat, terminal),
+        _ => {}
       }
       Ok(answer)
     }
@@ -250,13 +297,5 @@ async fn wishes(known: &Known, chat: ChatId, wish: Wish) -> Result<Answer, No> {
 
 /// What agents do is stopped by [`Ask::StopAll`], and it leaves the terminals of the person.
 pub(super) async fn end_all(known: &Known) -> Result<(), No> {
-  known.terminals().until_all_have_started(&known.0.clock).await;
-  let ended = known.terminals().each().map(|(chat, terminal)| {
-    let close = Wish::Close {
-      terminal,
-      even_if_it_runs: true,
-    };
-    wishes(known, chat, close)
-  });
-  join_all(ended).await.into_iter().try_for_each(|ended| ended.map(drop))
+  have_gone(known, Goes::InAnyCase).await
 }
