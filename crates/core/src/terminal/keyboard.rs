@@ -30,7 +30,6 @@ enum Typed {
 
 struct Call {
   codes: Vec<String>,
-  /// How it was when it was typed.
   before: Withdrawn,
   agents: Arc<Mutex<Agents>>,
   passes: Mutex<Passes>,
@@ -357,7 +356,6 @@ mod tests {
     assert_eq!(refused, Some(NotTyped::Moved(Reached::Nothing)));
     stalled.keyboard.types("m".into());
     stalled.keyboard.is_back();
-    // Only what is typed from now on.
     let again = stalled.agent("!");
     stalled.takes_one();
     assert_eq!(waiting.within(LONG).await, Err(NotTyped::Moved(Reached::Nothing)));

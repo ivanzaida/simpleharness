@@ -138,9 +138,9 @@ impl Set {
     answers.collect()
   }
 
-  async fn has_secret(&self, value: &str) {
+  async fn has_secret(&self, name: &str, value: &str) {
     let secret = NewSecret {
-      name: "TOKEN".into(),
+      name: name.into(),
       value: Secret::new(value),
       purpose: String::new(),
       project: None,
@@ -675,7 +675,7 @@ fn terminal_is_read_and_typed_into_by_an_agent_until_the_person_takes_over() {
       Say::text("Done."),
     ];
     let mut set = Set::up(near, script).await;
-    set.has_secret("made-up/Value.4711").await;
+    set.has_secret("TOKEN", "made-up/Value.4711").await;
     set.turn(1).await;
     for answer in set.answers() {
       assert!(
@@ -756,7 +756,7 @@ fn terminal_is_told_only_if_each_secret_in_it_can_be_hidden() {
       .to_str()
       .unwrap()
       .to_owned();
-    set.has_secret(&folder).await;
+    set.has_secret("TOKEN", &folder).await;
     keys.lock(true);
     let id = set.opens().await.id;
     set.types(id, &format!("say in {folder}\r")).await;
@@ -798,7 +798,7 @@ fn terminal_in_the_background_is_told_only_if_each_secret_in_it_can_be_hidden() 
     let mut set = Set::up(near, [looks(), looks(), looks()].concat()).await;
     let folder = Path::new(&set.project).file_name().unwrap().to_str().unwrap();
     let folder = folder.to_owned();
-    set.has_secret(&folder).await;
+    set.has_secret("TOKEN", &folder).await;
     keys.lock(true);
     let id = set.opens().await.id;
     set.types(id, &format!("say in {folder}\r")).await;
@@ -834,7 +834,7 @@ fn terminal_in_the_background_is_told_only_if_each_secret_in_it_can_be_hidden() 
     );
 
     // It stands in the command line, which was taken down before anybody called it a secret.
-    set.has_secret("terminal_helper_that_plays").await;
+    set.has_secret("OTHER", "terminal_helper_that_plays").await;
     set.turn(3).await;
     let listed = &set.answers()[5].text;
     assert!(
