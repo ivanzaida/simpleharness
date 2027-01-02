@@ -76,6 +76,14 @@ fn edge_of_the_pane_is_dragged_from_320_to_where_the_chat_has_440() {
   }
   screen.double_click(EDGE);
   assert_eq!(wide(&mut screen), 400.0);
+  for by in [1.0, -30.0] {
+    drags(&mut screen, -100.0);
+    let (x, y) = screen.bounds(EDGE).center();
+    screen.drag_with_the_second_press((x, y), (x + by, y));
+    assert_eq!(wide(&mut screen), 400.0, "a second press that slips by {by}");
+  }
+  drags(&mut screen, -10.0);
+  assert_eq!(wide(&mut screen), 410.0);
 }
 
 #[test]
@@ -95,6 +103,85 @@ fn edge_of_the_pane_follows_the_pointer_and_nothing_slides() {
   screen.let_go_at(x + 10.0, y);
   screen.hover_at(x - 200.0, y);
   assert_eq!(wide(&mut screen), 390.0);
+}
+
+#[test]
+fn edge_of_the_pane_is_dragged_beside_the_text_of_a_long_chat() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.resize(SIZE.0, 500);
+  screen.settle();
+  let mut replies = screen.ids("reply-");
+  let last = replies.last().expect("there is a reply").clone();
+  let stood = screen.bounds(&last).y;
+  screen.scroll("lines-in-sight", -150.0);
+  screen.settle();
+  assert_eq!(
+    screen.bounds(&last).y,
+    stood + 150.0,
+    "the chat is longer than what one sees"
+  );
+  let seen = lines(&mut screen);
+  replies.retain(|reply| {
+    let line = screen.bounds(reply);
+    line.y >= seen.y && line.y + line.height <= seen.y + seen.height
+  });
+  assert!(!replies.is_empty());
+  let mut copied_before = None;
+  for reply in replies {
+    let line = screen.bounds(&reply);
+    let y = line.y + 10.0;
+    screen.drag((line.x + 1.0, y), (line.x + line.width - 1.0, y));
+    screen.key("Ctrl+C");
+    let copied = screen.copied();
+    assert_ne!(copied, copied_before, "{reply} is a text to select");
+    for by in [-20.0, 20.0] {
+      let before = wide(&mut screen);
+      let x = screen.bounds(EDGE).center().0;
+      screen.drag((x, y), (x + by, y));
+      assert_eq!(wide(&mut screen), before - by, "beside {copied:?}");
+    }
+    copied_before = copied;
+  }
+}
+
+#[test]
+fn edge_of_the_pane_is_dragged_over_a_page_and_back() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.desk.show_beside(&"http://localhost:8080/".parse().unwrap());
+  screen.settle();
+  let page = screen.bounds("played-page");
+  let (x, y) = screen.bounds(EDGE).center();
+  assert!((page.y..page.y + page.height).contains(&y));
+  let before = wide(&mut screen);
+  screen.hold_down(EDGE);
+  for by in [-80.0, 60.0, -40.0] {
+    screen.hover_at(x + by, y);
+    assert_eq!(wide(&mut screen), before - by, "{by}");
+    assert_eq!(screen.cursor(), CursorIcon::EwResize, "{by}");
+  }
+  screen.let_go_at(x - 40.0, y);
+  assert_eq!(wide(&mut screen), before + 40.0);
+}
+
+#[test]
+fn edge_of_the_pane_is_let_go_of_when_the_pane_goes() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  let (x, y) = screen.bounds(EDGE).center();
+  screen.hold_down(EDGE);
+  screen.hover_at(x - 50.0, y);
+  screen.desk.side.put_away();
+  screen.settle();
+  screen.hover_at(x - 90.0, y);
+  screen.desk.side.open(CHANGES);
+  assert_eq!(wide(&mut screen), 450.0);
+  screen.hover_at(x - 120.0, y);
+  assert_eq!(wide(&mut screen), 450.0);
+  screen.let_go_at(x - 120.0, y);
+  drags(&mut screen, -10.0);
+  assert_eq!(wide(&mut screen), 460.0);
 }
 
 #[test]
@@ -284,6 +371,64 @@ fn details_end_above_the_message_box_beside_the_chat_and_over_it() {
     let last = screen.bounds("servers");
     assert!(last.y + last.height <= ends, "{window:?}: {last:?} below {ends}");
     assert!(screen.is_there(place));
+  }
+}
+
+fn tops_of_cards_in(screen: &mut Screen<'_>, place: &str) -> Vec<f32> {
+  let top = screen.bounds(place).y;
+  let cards = ["project-folder", "context", "context-Codex", "servers"];
+  cards.map(|card| screen.bounds(card).y - top).to_vec()
+}
+
+#[test]
+fn details_go_from_beside_the_chat_to_over_it_and_back_as_they_were() {
+  const HIGH: u32 = 500;
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  for waits in [true, false] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(SIZE.0, HIGH);
+    screen.open(CSV);
+    screen.settle();
+    screen.click("context");
+    screen.settle();
+    let mut stood = Vec::new();
+    for down in [0.0, 60.0] {
+      screen.scroll("place-of-details", down);
+      screen.settle();
+      let beside = tops_of_cards_in(&mut screen, "place-of-details");
+      screen.resize(700, HIGH);
+      if waits {
+        screen.settle();
+      }
+      screen.click("title-bar-details");
+      if waits {
+        screen.settle();
+      }
+      let over = tops_of_cards_in(&mut screen, "details-over");
+      screen.settle();
+      assert_eq!(tops_of_cards_in(&mut screen, "details-over"), over, "{waits}, {down}");
+      screen.resize(SIZE.0, HIGH);
+      if waits {
+        screen.settle();
+      }
+      assert_eq!(
+        tops_of_cards_in(&mut screen, "place-of-details"),
+        beside,
+        "{waits}, {down}"
+      );
+      screen.settle();
+      assert_eq!(
+        tops_of_cards_in(&mut screen, "place-of-details"),
+        beside,
+        "{waits}, {down}"
+      );
+      assert!(!screen.is_there("details-over"));
+      stood.push([beside[0], over[0]]);
+    }
+    let [[beside, over], [beside_scrolled, over_scrolled]] = stood[..] else {
+      panic!("it was scrolled once")
+    };
+    assert_eq!((beside - beside_scrolled, over - over_scrolled), (60.0, 60.0));
   }
 }
 

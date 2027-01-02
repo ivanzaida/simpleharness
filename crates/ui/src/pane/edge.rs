@@ -2,18 +2,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
+use lurq::app::events::{DragEvent, KeyboardEvent, MouseButtonMask, MouseEvent, TapEvent};
 use lurq::components::{Column, Row};
-use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::background_color::BackgroundColor;
 use lurq::node::color::Color;
-use lurq::node::{CursorIcon, Element, TextColor};
+use lurq::node::{CursorIcon, Element};
 
 use super::ALL;
-use crate::held::Held;
 use crate::i18n::Words;
-use crate::signals::set;
 use crate::theme::{Radius, Shade, Space};
 
 const LINE: f32 = 2.0;
@@ -56,6 +53,7 @@ struct Stand {
   width: f32,
   least: f32,
   most: f32,
+  dragged_from: Option<f32>,
 }
 
 impl Stand {
@@ -65,32 +63,27 @@ impl Stand {
     self.width = width;
     is_other.then_some(Widened::To(width))
   }
+
+  fn is_dragged(&mut self, by: f32) -> Option<Widened> {
+    self.dragged_from.and_then(|from| self.becomes(from - by))
+  }
 }
 
+/// lurq goes on with the handlers of the press while the edge is dragged, so what they need of later renders is in here.
 #[derive(Clone, Default)]
-struct Stands(Arc<Mutex<Stand>>);
+struct Drawn(Arc<Mutex<Stand>>);
 
-impl Stands {
+impl Drawn {
   fn with<R>(&self, does: impl FnOnce(&mut Stand) -> R) -> R {
     does(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
   }
 }
 
-struct Drawn {
-  stands: Stands,
-  held: Held,
-  is_dragged: Signal<bool>,
-}
-
 impl Component for Drawn {
   type Props = Edge;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    Self {
-      stands: Stands::default(),
-      held: Held::of(ctx),
-      is_dragged: ctx.signal(false),
-    }
+  fn create(_: &mut Ctx) -> Self {
+    Self::default()
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -101,25 +94,32 @@ impl Component for Drawn {
       most,
       on_change,
     } = ctx.props::<Edge>().clone();
-    self.stands.with(|stand| *stand = Stand { width, least, most });
+    self.with(|stand| {
+      *stand = Stand {
+        width,
+        least,
+        most,
+        ..*stand
+      }
+    });
     let line = Column::new()
       .size(LINE, ALL)
       .rounded(Radius::Full)
       .background(BackgroundColor::CurrentForeground);
-    let at_rest = match self.is_dragged.get() {
-      true => Shade::Edge.into(),
-      false => TextColor::from(Color::new(0, 0, 0, 0)),
-    };
+    let (starts, moves, ends, twice) = (self.clone(), self.clone(), self.clone(), self.clone());
+    let (moved, clicked, tapped) = (on_change.clone(), on_change.clone(), on_change.clone());
     Row::new()
       .id(id)
       .size(Space::Sm.px(), ALL)
       .flex_shrink(0.0)
       .justify(Justify::Center)
       .padding_vertical(Space::Lg)
-      .foreground(at_rest)
+      .foreground(Color::new(0, 0, 0, 0))
       .cursor(CursorIcon::EwResize)
       .tab_index(0)
+      .focus_on_press(false)
       .hovered(|style| style.foreground(Shade::Edge))
+      .active(|style| style.foreground(Shade::Edge))
       .focus_visible(|style| style.foreground(Shade::Focus))
       .describe("a11y_role", "separator")
       .describe("a11y_orientation", "vertical")
@@ -127,52 +127,37 @@ impl Component for Drawn {
       .describe("a11y_valuenow", width.round().to_string())
       .describe("a11y_valuemin", least.round().to_string())
       .describe("a11y_valuemax", most.round().to_string())
-      // Only then lurq says of its release wherever the pointer is.
-      .repeat_press(true)
-      .on_mouse_down(self.is_pressed(on_change.clone()))
-      .on_press_end({
-        let (held, is_dragged) = (self.held.clone(), self.is_dragged.clone());
-        move || {
-          held.ends();
-          set(&is_dragged, false);
+      .start_drag_buttons(MouseButtonMask::LEFT)
+      .on_drag_start(move |_: DragEvent| starts.with(|stand| stand.dragged_from = Some(stand.width)))
+      .on_drag_move(move |event: DragEvent| {
+        if let Some(widened) = moves.with(|stand| stand.is_dragged(event.total_delta_x)) {
+          moved(widened);
+        }
+      })
+      .on_drag_end(move |_: DragEvent| ends.with(|stand| stand.dragged_from = None))
+      // The second press has begun a drag before it is told as a double click.
+      .on_dblclick(move |_: MouseEvent| {
+        twice.with(|stand| stand.dragged_from = None);
+        clicked(Widened::Back);
+      })
+      .on_double_tap(move |event: TapEvent| {
+        if event.fingers == 1 {
+          tapped(Widened::Back);
         }
       })
       .on_key_down(self.hears_keys(on_change))
       .child(line)
   }
 
+  /// lurq goes on with a drag whose element is gone.
   fn on_unmounted(&self) {
-    if self.is_dragged.get_untracked() {
-      self.held.ends();
-    }
+    self.with(|stand| stand.dragged_from = None);
   }
 }
 
 impl Drawn {
-  fn is_pressed(&self, on_change: OnChange) -> impl Fn(MouseEvent) + Send + Sync + 'static {
-    let (stands, held, is_dragged) = (self.stands.clone(), self.held.clone(), self.is_dragged.clone());
-    move |event| {
-      if event.button != MouseButton::Left {
-        return;
-      }
-      // Else lurq begins to select the text beside it, and whoever writes loses the focus.
-      event.prevent_default();
-      if event.click_count == 2 {
-        return on_change(Widened::Back);
-      }
-      let (from, at) = (stands.with(|stand| stand.width), event.x);
-      let (stands, on_change) = (stands.clone(), on_change.clone());
-      held.begins(Arc::new(move |now| {
-        if let Some(widened) = stands.with(|stand| stand.becomes(from + at - now)) {
-          on_change(widened);
-        }
-      }));
-      set(&is_dragged, true);
-    }
-  }
-
   fn hears_keys(&self, on_change: OnChange) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let stands = self.stands.clone();
+    let steps = self.clone();
     move |event| {
       if !event.focus_within || event.composing || event.default_prevented() {
         return;
@@ -186,7 +171,7 @@ impl Drawn {
         return;
       }
       event.prevent_default();
-      if let Some(widened) = stands.with(|stand| stand.becomes(stand.width + by)) {
+      if let Some(widened) = steps.with(|stand| stand.becomes(stand.width + by)) {
         on_change(widened);
       }
     }
