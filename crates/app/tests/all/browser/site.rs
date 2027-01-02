@@ -16,10 +16,13 @@ const FORM: &str = "<title>Sign in</title><form method=post action=/enter><input
   <button id=go style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>";
 /// One by a press, twenty-nine right after it, and some before anybody has pressed anything.
 const WINDOWS: &str = "<title>Windows</title><body style='margin:0'><script>\
-  for(let i=0;i<30;i++)open('/by-itself?'+i);\
-  onclick=()=>{for(let i=0;i<30;i++)open('/opened?'+i)}</script>\
-  <div style='width:300px;height:300px'>Press</div>";
-const OPENED: &str = "<title>Opened</title><body style='margin:0'><script>onclick=()=>close()</script>\
+  const opens=to=>Array.from({length:30},(_,i)=>open(to+i)).filter(got=>got!==null);\
+  const says=got=>document.title=`Windows ${got}`;says(opens('/by-itself?').length);\
+  let got=[];onmessage=e=>{if(e.source===got[0]){says(`${got.length} ${e.data}`);e.source.postMessage('answered','*')}}</script>\
+  <div style='width:300px;height:300px' onclick=\"got=opens('/opened?')\">Press</div>\
+  <div style='width:300px;height:100px' onclick=\"says(window.open('mailto:kim@ferries.example'))\">Mail</div>";
+const OPENED: &str = "<title>Opened</title><body style='margin:0'><script>onclick=()=>close();\
+  onmessage=e=>document.title=`Opened ${e.data}`;opener?.postMessage('greeted','*')</script>\
   <div style='width:300px;height:300px'>Close</div>";
 
 const FULL: &str = "<title>Small</title><body style='margin:0'><div id=d style='width:300px;height:300px'>Larger</div>\
