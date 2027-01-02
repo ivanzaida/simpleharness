@@ -190,7 +190,11 @@ impl Output {
   }
 
   pub async fn next(self: &Arc<Self>, from: u64, hidden: &Hidden) -> io::Result<Printed> {
-    let (mut after, mut most) = (from, PIECE);
+    self.next_piece(from, PIECE, hidden).await
+  }
+
+  async fn next_piece(self: &Arc<Self>, from: u64, mut most: usize, hidden: &Hidden) -> io::Result<Printed> {
+    let mut after = from;
     loop {
       self.more(after).await;
       let (output, hidden) = (self.clone(), hidden.clone());
@@ -440,32 +444,31 @@ mod tests {
 
   #[tokio::test]
   async fn commands_output_is_followed_without_a_secret_that_no_command_has_had() {
+    const PIECE: usize = 8;
     let hidden = Hidden::default();
-    let longer_than_a_piece: String = (0..15_000).map(|number| format!("{number}-")).collect();
-    assert!(longer_than_a_piece.len() > PIECE);
-    for secret in ["made-up/T\u{f6}ken.4711", &longer_than_a_piece] {
-      hidden.add_any(&Secret::new(secret));
-    }
+    hidden.add_any(&Secret::new("made-up/T\u{f6}ken.4711"));
     let output = Arc::new(Output::new(Hidden::default()).unwrap());
-    let next = async |from: u64| {
-      let next = tokio::time::timeout(Duration::from_secs(60), output.next(from, &hidden));
-      let piece = next.await.expect("the next piece").unwrap();
-      (piece.text, piece.next)
+    let reads = async |mut from: u64, expected: &str| {
+      let mut text = String::new();
+      while text != expected {
+        let next = tokio::time::timeout(Duration::from_secs(60), output.next_piece(from, PIECE, &hidden));
+        let piece = next.await.expect("the next piece").unwrap();
+        text.push_str(&piece.text);
+        assert!(expected.starts_with(&text), "{text}");
+        from = piece.next;
+      }
+      from
     };
     output.add("got made-up/T\u{f6}".as_bytes());
-    assert_eq!(next(0).await, ("got ".into(), 4));
+    let from = reads(0, "got ").await;
     output.add(b"ken.4711 ...");
-    let (text, dots) = next(4).await;
-    assert_eq!(text, "[hidden] ...");
-    output.add(b"ken.4711, ");
-    let (text, long) = next(dots).await;
-    assert_eq!(text, "[hidden], ");
-    output.add(longer_than_a_piece.as_bytes());
-    output.add(b" and made-up/T");
-    let (text, last) = next(long).await;
-    assert_eq!(text, "[hidden] and ");
+    let from = reads(from, "[hidden] ...").await;
+    output.add(b"ken.4711, made-up/T");
+    let from = reads(from, "[hidden], ").await;
+    output.add(b"ree made-up/T");
+    let from = reads(from, "made-up/Tree ").await;
     output.close();
-    assert_eq!(next(last).await.0, "made-up/T");
+    reads(from, "[hidden]").await;
   }
 
   #[test]
