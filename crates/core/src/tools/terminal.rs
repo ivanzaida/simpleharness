@@ -16,7 +16,7 @@ use crate::prompts;
 use crate::question::Who;
 use crate::secrets::Covers;
 use crate::tasks::{clean, cut};
-use crate::terminal::keyboard::NotTyped;
+use crate::terminal::keyboard::{NotTyped, Reached};
 use crate::terminal::keys::{Key, Strokes};
 use crate::terminal::screen::Passage;
 
@@ -30,9 +30,6 @@ const GONE: &str =
   "Nothing was typed: that terminal is no longer there. Look with `terminal_output` what the chat has now.";
 const ENDED: &str =
   "Nothing can be typed there any more, for the shell in the terminal has ended. Only the user can start it again.";
-
-const NOT_TAKEN: &str = "The terminal did not take it: nothing of it was typed, or only its beginning. A program there may not read what \
-                         is typed. Look with `terminal_output` before you try it again.";
 
 pub trait ChatTerminal: Send + Sync + 'static {
   fn terminal(&self) -> Result<Terminal, String>;
@@ -49,14 +46,26 @@ pub trait ChatTerminal: Send + Sync + 'static {
 
 impl NotTyped {
   fn told(self) -> String {
-    match self {
-      Self::Gone => GONE,
-      Self::Ended => ENDED,
-      Self::TakenOver => TAKEN_OVER,
-      Self::TakenOverMeanwhile => return format!("Only the beginning of it was typed. {TAKEN_OVER}"),
-      Self::NotTaken => NOT_TAKEN,
-    }
-    .into()
+    let (reached, more) = match self {
+      Self::Gone => return GONE.into(),
+      Self::Ended => return ENDED.into(),
+      Self::TakenOver(Reached::Nothing) => return TAKEN_OVER.into(),
+      Self::TakenOver(reached) => (reached, TAKEN_OVER),
+      Self::NotTaken(reached) => (
+        reached,
+        "The terminal does not take what is typed, maybe because a program there does not read it. Look with `terminal_output` what \
+         stands there before you type anything more.",
+      ),
+    };
+    let reached = match reached {
+      Reached::Nothing => "Nothing of it was typed.",
+      Reached::Beginning => "At most its beginning was typed.",
+      Reached::MaybeAll => {
+        "It is not known whether all of it was typed, also its last key. So it can have been carried out, now or later: do not type it \
+         a second time."
+      }
+    };
+    format!("{reached} {more}")
   }
 }
 
@@ -262,4 +271,21 @@ fn shown(said: &str, passage: &Passage, counts: bool, cover: &Cover) -> Result<S
     "{}\n\n[{said}{above}]",
     from_outside("the terminal of the user", &text)?
   ))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn terminal_that_was_taken_over_is_told_so_whatever_was_typed() {
+    for reached in [Reached::Nothing, Reached::Beginning, Reached::MaybeAll] {
+      let told = NotTyped::TakenOver(reached).told();
+      assert!(told.contains(TAKEN_OVER), "{told}");
+    }
+    for told in [NotTyped::TakenOver, NotTyped::NotTaken] {
+      let told = told(Reached::MaybeAll).told();
+      assert!(told.contains("do not type it a second time"), "{told}");
+    }
+  }
 }

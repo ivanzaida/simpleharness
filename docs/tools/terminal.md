@@ -41,7 +41,9 @@ It never asks, and there is no waiting for more: an agent reads again when it ne
 
 It types as if at your keyboard, so also into a program that waits for an answer. Then it waits until nothing has changed on the screen for
 half a second, three seconds at most, and gives what stands there. One call types up to 8 KB and 50 keys. A `text` with a control character
-that no key types is refused. If a program does not take the keys within three seconds, what is left of them is dropped and the agent is told.
+that no key types is refused. If a program does not take the keys within three seconds, what is left
+of them is dropped. The agent is told whether nothing, a beginning or maybe all of it was typed: the one key that is on its way in that
+moment cannot be called back. If it was the last one, the agent hears that it must not type the same again.
 
 - **It asks each time** in "Workspace read" and "Workspace write". There is no offer for the rest of the chat. In Autopilot it runs.
 - **The question shows all that would be typed.** Keys that nobody can see stand in it as marks: Enter, Esc, Ctrl+C. Words that
@@ -56,7 +58,7 @@ that no key types is refused. If a program does not take the keys within three s
 While an agent types, and for five seconds after that, a strip above the terminal says who it is. "Take over" there stops all agents from
 typing until you press "Give back". That holds in Autopilot, and for a question that you had said yes to before. What an agent has typed
 and no program has taken yet is dropped, but for the one key that is on its way in that moment. Reading goes on.
-The agent is told in words that you have taken over, and that it is not to look for another way.
+The agent is told in words that you have taken over, also if its keys were still waiting then, and that it is not to look for another way.
 
 ## What you have sent to the background
 

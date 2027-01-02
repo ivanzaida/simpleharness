@@ -13,7 +13,7 @@ use simpleharness_link::terminal::{Answer, Look, Runs, Shell, Size, Terminal, Te
 use simpleharness_link::told;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -25,7 +25,7 @@ use super::rooms::{Rooms, busy};
 use super::worktrees::is_to_be_made;
 use crate::store::Store;
 use crate::tasks::Tasks;
-use crate::terminal::keyboard::NotTyped;
+use crate::terminal::keyboard::{NotTyped, Reached};
 use crate::terminal::keys::Strokes;
 use crate::terminal::live::{Leaves, Live, names};
 use crate::terminal::screen::Passage;
@@ -529,7 +529,7 @@ impl Terminals {
       let slot = slot.ok_or(NotTyped::Gone)?;
       let live = slot.live.clone().ok_or(NotTyped::Ended)?;
       if live.who_types() == Types::OnlyThePerson {
-        return Err(NotTyped::TakenOver);
+        return Err(NotTyped::TakenOver(Reached::Nothing));
       }
       if live.is_shell_over() {
         return Err(NotTyped::Ended);
@@ -539,11 +539,7 @@ impl Terminals {
       self.agent_types(chat, slot, who.clone());
       (live, changes, arrives)
     };
-    timeout(TAKES_KEYS, arrives)
-      .await
-      .map_or(Err(NotTyped::NotTaken), |arrived| {
-        arrived.unwrap_or(Err(NotTyped::NotTaken))
-      })?;
+    arrives.within(TAKES_KEYS).await?;
     if let Some(slot) = self.slots().get_mut(&chat).filter(|slot| slot.id == terminal)
       && live.who_types() != Types::OnlyThePerson
     {

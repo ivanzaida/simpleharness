@@ -131,7 +131,8 @@ the programs in it notice nothing.
 - **Whether it may is looked at where it is typed**, in `work/terminals.rs`, under the same lock that "Take over" needs. So
   a shell that came later gets nothing that was meant for the one before.
 - **What is typed waits in `keyboard.rs`**, for a program can be slow to take it. There the keys of an agent go in one by one, each only if
-  nobody has taken over since they were typed. The agent is told of its keys only once the last one is in.
+  nobody has taken over since they were typed. The agent is told that they are typed only once the last one is in,
+  and after three seconds how far they can have come.
 - `Types` says who types: everybody, an agent by its name, or only the person. An agent stands there from its keys on until five seconds after
   the last ones, so that the strip can be read and pressed. The window only draws it.
 - The arrows, Home and End have other codes while a program asks for them, as `vim` does. So the runner makes the codes when it types and not
