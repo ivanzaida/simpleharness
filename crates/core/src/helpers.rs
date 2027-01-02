@@ -1154,11 +1154,10 @@ impl Helpers {
     // Before it is cut, for half a secret is not found.
     said.last = cover(mem::take(&mut said.last));
     said.before = cover(mem::take(&mut said.before));
-    let own = beside.account.as_deref();
     let is_at_limit = matches!(&ended, Ended::Failed(why) if matches!(why.kind, FailureKind::AtLimit { .. }));
     let looks_for_free = async {
       match is_at_limit {
-        true => Some(self.free_beside(own, &order, with.as_ref(), &stop).await),
+        true => Some(self.free_beside(&by.account, &order, with.as_ref(), &stop).await),
         false => None,
       }
     };
@@ -1275,11 +1274,9 @@ impl Helpers {
         .as_ref()
         .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
-      if why.is_of_a_limit()
-        && let Some(refused) = &seat.account_name
-      {
+      if why.is_of_a_limit() && seat.account_name.is_some() {
         let never = CancellationToken::new();
-        why.to_agent += &words::free(&self.free_beside(Some(refused), order, with, &never).await);
+        why.to_agent += &words::free(&self.free_beside(&seat.account, order, with, &never).await);
       }
       return Err(why);
     }
@@ -1297,16 +1294,11 @@ impl Helpers {
   }
 
   /// Whoever stops it gets those that are known by then.
-  async fn free_beside(
-    &self,
-    refused: Option<&str>,
-    order: &Order,
-    with: Option<&With>,
-    stop: &CancellationToken,
-  ) -> Free {
-    let names = self.staff.accounts(&order.agent).into_iter().map(|own| own.name);
-    let others = names.filter(|name| Some(name.as_str()) != refused);
-    let looks = others.map(async |name| {
+  async fn free_beside(&self, refused: &str, order: &Order, with: Option<&With>, stop: &CancellationToken) -> Free {
+    let all = self.staff.accounts(&order.agent).into_iter();
+    // Before any look, for one that finds money left takes back a limit without an end.
+    let others = all.filter(|own| own.account != refused);
+    let looks = others.map(async |models::Named { name, .. }| {
       let look = timeout(LONGEST_LOOK_ELSEWHERE, self.is_free(&name, order, with));
       let is_free = stop.run_until_cancelled(look).await;
       (name, is_free.map(Result::unwrap_or_default))

@@ -508,6 +508,7 @@ impl Staff for Kit {
       .accounts(&self.settings().accounts, agent)
       .into_iter()
       .map(|(own, name)| Named {
+        account: own.id.clone(),
         name,
         choices: self.parts.models.get(own),
       })

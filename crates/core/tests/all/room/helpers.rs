@@ -643,6 +643,38 @@ async fn helper_that_meets_its_limit_at_work_names_only_accounts_that_take_the_s
 }
 
 #[tokio::test]
+async fn helper_at_its_limit_never_names_its_own_account_as_free() {
+  for gets_another in [false, true] {
+    let office = Office::new(&[]).await;
+    office.cast.tells_balance(CODEX);
+    let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+    let go = CancellationToken::new();
+    let goes = go.clone();
+    office.cast.plays(
+      CODEX,
+      Box::new(move |stage: Stage| {
+        Box::pin(async move {
+          goes.cancelled().await;
+          is_at_limit(None)(stage).await
+        })
+      }),
+    );
+    office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+    office.cast.plays(CLAUDE, says("c", "I see."));
+    say(&room, "Go.", CLAUDE).await;
+    screen.done().await;
+    if gets_another {
+      let other = second_codex(&office).await;
+      office.shows_usage(&other, used_up(None)).await;
+    }
+    go.cancel();
+    screen.done().await;
+    let told = given_to(&office, CLAUDE).pop().unwrap().prompt;
+    assert!(told.contains(NONE_IS_FREE), "{told}");
+  }
+}
+
+#[tokio::test]
 async fn helper_at_its_limit_can_be_stopped_while_the_other_accounts_are_looked_at() {
   let office = Office::new(&[]).await;
   second_codex(&office).await;
