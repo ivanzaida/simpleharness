@@ -476,6 +476,7 @@
     "search_web": "Wants to search the web for {{query}}",
     "start": "Wants to start {{command}} in the background",
     "type": "Wants to type into {{command}}",
+    "type_in_terminal": "Wants to type in the terminal",
     "use": "Wants to use {{tool}}",
     "use_mouse": "Wants to use your mouse and keyboard"
   },
@@ -846,6 +847,7 @@
     "change": "Change {{path}}",
     "run": "Run {{command}}",
     "type": "Type into {{command}}:\n{{text}}",
+    "type_in_terminal": "Type in the terminal:\n{{text}}",
     "close_input": "Then close the input of {{command}}",
     "search_web": "Search the web for {{query}}",
     "open": "Open {{page}}",

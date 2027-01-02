@@ -249,6 +249,12 @@
     "did": "Read the output of {{task}}",
     "helper": "{{helper}} is reading the output of {{task}}"
   },
+  "read_terminal": {
+    "wants": "Read the terminal",
+    "does": "Reading the terminal",
+    "did": "Read the terminal",
+    "helper": "{{helper}} is reading the terminal"
+  },
   "read_page": {
     "wants": "Read {{page}}",
     "does": "Reading {{page}}",
@@ -408,6 +414,24 @@
     "does": "Taking out a planned message",
     "did": "Took out a planned message",
     "helper": "{{helper}} is taking out a planned message"
+  },
+  "press_in_terminal": {
+    "wants": "Press {{keys}} in the terminal",
+    "does": "Pressing {{keys}} in the terminal",
+    "did": "Pressed {{keys}} in the terminal",
+    "helper": "{{helper}} is pressing {{keys}} in the terminal"
+  },
+  "type_in_terminal": {
+    "wants": "Type {{text}} in the terminal",
+    "does": "Typing {{text}} in the terminal",
+    "did": "Typed {{text}} in the terminal",
+    "helper": "{{helper}} is typing {{text}} in the terminal"
+  },
+  "type_in_terminal_with": {
+    "wants": "Type {{text}} in the terminal and press {{keys}}",
+    "does": "Typing {{text}} in the terminal and pressing {{keys}}",
+    "did": "Typed {{text}} in the terminal and pressed {{keys}}",
+    "helper": "{{helper}} is typing {{text}} in the terminal and pressing {{keys}}"
   },
   "update_plan": {
     "wants": "Update the plan",

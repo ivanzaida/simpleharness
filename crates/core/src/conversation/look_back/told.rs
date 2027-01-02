@@ -156,6 +156,7 @@ fn origin(tool: &str) -> &'static str {
     "web_search" | "web_fetch" | "browser" => "the web",
     "read_file" | "list_files" | "search" => "files",
     "run_command" | "task_output" | "send_to_task" => "a command",
+    "terminal_output" | "send_to_terminal" => "the terminal of the user",
     "delegate" | "helpers" => "a helper",
     "list_chats" | "start_chat" => "other chats",
     "list_mcp_resources" | "read_mcp_resource" => "a server",

@@ -30,6 +30,7 @@ pub mod search;
 pub mod send_message;
 pub mod skill;
 pub mod steered;
+pub mod terminal;
 pub mod text;
 pub mod tool;
 pub mod update_plan;

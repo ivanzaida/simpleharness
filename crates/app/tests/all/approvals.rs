@@ -3,7 +3,7 @@ use std::time::Duration;
 use lurq::app::events::MouseButton;
 use serde_json::{Value, json};
 use simpleharness::place::{Dialog, Pane, Place, Proposal};
-use simpleharness_link::approval::{Approval, Decision, FarReaching, FileChange, Need, Offer, Part, Special};
+use simpleharness_link::approval::{Approval, Decision, FarReaching, FileChange, Need, Offer, Part, Special, Typed};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::later::{End, Every, Times};
@@ -264,6 +264,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
     text: Part::Whole(text.to_owned()),
     close,
   };
+  let in_terminal = |typed| Need::Terminal { typed };
   let runs_in = |shell: &str, folder: &str, background| Need::Command {
     secrets: Vec::new(),
     command: "ls".to_owned(),
@@ -315,6 +316,14 @@ fn approvals_have_words_for_everything_that_is_needed() {
     ),
     ("send_to_task", types("", true), "Close the input of npm init"),
     ("send_to_task", types("\n", false), "Type Enter into npm init"),
+    (
+      "send_to_terminal",
+      in_terminal(Part::Whole(vec![
+        Typed::Text("cargo run -- import harbour.csv".to_owned()),
+        Typed::Key("Enter".to_owned()),
+      ])),
+      "Type in the terminal cargo run -- import harbour.csv Enter",
+    ),
     ("read_file", read(r"E:\old\winter.csv"), r"Read E:\old\winter.csv"),
     ("list_files", read(r"E:\old"), r"List E:\old"),
     ("search", read(r"E:\old"), r"Search E:\old"),
@@ -596,6 +605,15 @@ fn approvals_say_what_was_left_out() {
     (
       asks("send_to_task", [typed]),
       "Type a text into sqlite3 and then close its input 17 MB left out, too large to be shown",
+    ),
+    (
+      asks(
+        "send_to_terminal",
+        [Need::Terminal {
+          typed: Part::LeftOut { bytes: 17_000_000 },
+        }],
+      ),
+      "Type in the terminal a text 17 MB left out, too large to be shown",
     ),
     (
       asks("GitHub__create_issue", [sent]),

@@ -55,6 +55,12 @@ impl Timeout for HoldsNothingBack {
   }
 }
 
+pub struct Passage {
+  pub text: String,
+  /// Whether there are lines above it.
+  pub goes_on_above: bool,
+}
+
 struct Cells(Size);
 
 impl Dimensions for Cells {
@@ -185,6 +191,33 @@ impl Screen {
 
   pub fn marks_pasted(&self) -> bool {
     self.term.mode().contains(TermMode::BRACKETED_PASTE)
+  }
+
+  pub fn arrows_of_program(&self) -> bool {
+    self.term.mode().contains(TermMode::APP_CURSOR)
+  }
+
+  /// Whole lines, also where the first one begins above the screen: half a secret would not be known as one.
+  pub fn passage(&self, lines: Option<usize>) -> Passage {
+    let end = self.last_with_text().max(self.cursor_row());
+    let mut first = match lines {
+      None => self.line_with(self.first_on_screen()),
+      Some(_) => self.line_with(end),
+    };
+    for _ in 1..lines.unwrap_or(1) {
+      first = self.line_before(first);
+    }
+    let (mut text, mut next) = (String::new(), first);
+    while next <= end {
+      let (line, after) = self.line(next);
+      text.push_str(&line);
+      text.push('\n');
+      next = after;
+    }
+    Passage {
+      text,
+      goes_on_above: first > self.first,
+    }
   }
 
   /// `None` if there is nothing newer than what was seen.

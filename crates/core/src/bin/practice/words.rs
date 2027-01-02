@@ -26,7 +26,7 @@ const FIRST_WEEK: u32 = 24;
 const LONG_SUGGESTION: &str = "think about the ferry at 19:05 that is missing on the page, and say in which of the files it gets \
                                lost before you change anything";
 
-pub const WORDS: [(&str, &str); 64] = [
+pub const WORDS: [(&str, &str); 65] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -73,6 +73,10 @@ pub const WORDS: [(&str, &str); 64] = [
   (
     "weeks",
     "starts one command after the other in the background, a new one whenever the last is over",
+  ),
+  (
+    "terminal",
+    "reads your terminal and types a command there, which asks you first; open it before that",
   ),
   ("outside", "reads a file outside of the project"),
   ("question", "asks you one question"),
@@ -199,6 +203,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "tests" => commands::tests(scene).await,
     "serve" => commands::serve(scene).await,
     "weeks" => commands::week(scene, FIRST_WEEK).await,
+    "terminal" => commands::in_terminal(scene).await,
     "outside" => files::outside(scene).await,
     "question" => together::question(scene).await,
     "questions" => together::questions(scene).await,

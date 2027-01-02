@@ -259,7 +259,14 @@ impl Call {
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let is_alone_once_done = matches!(
       &*self.tool,
-      "update_plan" | "list_tasks" | "stop_task" | "send_to_task" | "start_chat" | "hold_file" | "chat_history"
+      "update_plan"
+        | "list_tasks"
+        | "stop_task"
+        | "send_to_task"
+        | "send_to_terminal"
+        | "start_chat"
+        | "hold_file"
+        | "chat_history"
     );
     let runs = matches!(stands.state, State::Running { .. });
     let step = self.step(stands);
@@ -621,7 +628,9 @@ impl Call {
       ("read_file", State::Done { .. }) => {
         text(&self.arguments, "path").map_or_else(sent, |path| Opens::Pane(Pane::File { path: path.to_owned() }))
       }
-      ("web_fetch" | "web_search", State::Done { .. }) => sent_and(self.answer_without_frame()),
+      ("web_fetch" | "web_search" | "terminal_output" | "send_to_terminal", State::Done { .. }) => {
+        sent_and(self.answer_without_frame())
+      }
       (_, State::Running { .. }) if !self.takes_time() || self.is("delegate") => Opens::Nothing,
       _ => sent(),
     }

@@ -123,6 +123,17 @@ texts! {
   WAIT_IN_BROWSER:
     "steps.wait_in_browser.wants", "steps.wait_in_browser.does",
     "steps.wait_in_browser.did", "steps.wait_in_browser.helper";
+  PRESS_IN_TERMINAL:
+    "steps.press_in_terminal.wants", "steps.press_in_terminal.does",
+    "steps.press_in_terminal.did", "steps.press_in_terminal.helper";
+  READ_TERMINAL:
+    "steps.read_terminal.wants", "steps.read_terminal.does", "steps.read_terminal.did", "steps.read_terminal.helper";
+  TYPE_IN_TERMINAL:
+    "steps.type_in_terminal.wants", "steps.type_in_terminal.does",
+    "steps.type_in_terminal.did", "steps.type_in_terminal.helper";
+  TYPE_IN_TERMINAL_WITH:
+    "steps.type_in_terminal_with.wants", "steps.type_in_terminal_with.does",
+    "steps.type_in_terminal_with.did", "steps.type_in_terminal_with.helper";
   UPDATE_PLAN: "steps.update_plan.wants", "steps.update_plan.does", "steps.update_plan.did", "steps.update_plan.helper";
   USE: "steps.use.wants", "steps.use.does", "steps.use.did", "steps.use.helper";
   WRITE_FILE: "steps.write_file.wants", "steps.write_file.does", "steps.write_file.did", "steps.write_file.helper";
@@ -279,6 +290,8 @@ fn says(call: &Call, is_done: bool) -> Says {
       None if call.arguments.get("close_input") == Some(&Value::Bool(true)) => CLOSE_INPUT.with([("task", task(call))]),
       None => SEND_ENTER.with([("task", task(call))]),
     },
+    "terminal_output" => READ_TERMINAL.with([]),
+    "send_to_terminal" => types_in_terminal(call, given("text")),
     "ask_user" => {
       let given = call.arguments.get("questions").and_then(Value::as_array);
       let many = call.asking.as_ref().map(|asking| asking.many());
@@ -361,6 +374,20 @@ fn says(call: &Call, is_done: bool) -> Says {
       None => used(call),
     },
     _ => used(call),
+  }
+}
+
+fn types_in_terminal(call: &Call, typed: Option<&str>) -> Says {
+  let keys = call.arguments.get("keys").and_then(Value::as_array);
+  let keys = keys.into_iter().flatten().filter_map(Value::as_str);
+  let keys = keys.map(one_line).collect::<Vec<_>>().join(", ");
+  let typed = typed.filter(|typed| !typed.is_empty());
+  let typed = typed.map(|typed| ("text", Word::Code(in_lines(typed))));
+  match (typed, keys.is_empty()) {
+    (Some(typed), true) => TYPE_IN_TERMINAL.with([typed]),
+    (Some(typed), false) => TYPE_IN_TERMINAL_WITH.with([typed, ("keys", Word::Plain(keys))]),
+    (None, true) => PRESS_IN_TERMINAL.with([("keys", Word::Plain("Enter".into()))]),
+    (None, false) => PRESS_IN_TERMINAL.with([("keys", Word::Plain(keys))]),
   }
 }
 

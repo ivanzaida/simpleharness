@@ -13,7 +13,8 @@ use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
-use super::screen::Screen;
+use super::keys::Strokes;
+use super::screen::{Passage, Screen};
 use super::{Console, Ending, Held, Program, Shell, StartError, Started, counted, environment, runs, start};
 
 const LOOKS_EVERY: Duration = Duration::from_millis(500);
@@ -22,6 +23,10 @@ const LOOKS_AT_REST: Duration = Duration::from_secs(5);
 const IS_ACTIVE: Duration = Duration::from_secs(3);
 const SETTLES_EVERY: Duration = Duration::from_millis(10);
 const LAST_WORDS: Duration = Duration::from_secs(2);
+/// What answers a key has mostly begun by then, and is over once nothing came for so long.
+const IS_QUIET: Duration = Duration::from_millis(500);
+/// Something that prints all the time is never quiet.
+const LONGEST_MOMENT: Duration = Duration::from_secs(3);
 
 pub type Leaves = Arc<dyn Fn(Vec<(u32, u64)>) -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -168,6 +173,30 @@ impl Live {
     };
     self.shared.types(text);
     self.shared.stir();
+  }
+
+  pub fn presses(&self, strokes: &Strokes) {
+    let codes = strokes.codes(self.shared.screen().arrows_of_program());
+    self.shared.types(codes);
+    self.shared.stir();
+  }
+
+  pub fn changes(&self) -> watch::Receiver<()> {
+    self.shared.changes.subscribe()
+  }
+
+  /// `changes` from before what is waited for.
+  pub async fn until_quiet(&self, mut changes: watch::Receiver<()>) {
+    let quiet = async { while let Ok(Ok(())) = timeout(IS_QUIET, changes.changed()).await {} };
+    let _ = timeout(LONGEST_MOMENT, quiet).await;
+  }
+
+  /// With the codes for its colours. Without `lines` it is what the screen shows.
+  pub async fn reads(&self, lines: Option<usize>) -> Passage {
+    while self.shared.screen().is_waiting() {
+      sleep(SETTLES_EVERY).await;
+    }
+    self.shared.screen().passage(lines)
   }
 
   pub async fn view(&self, look: Look) -> View {

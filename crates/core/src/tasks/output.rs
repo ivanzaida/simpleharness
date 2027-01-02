@@ -21,6 +21,7 @@ const MOST_TOLD: usize = 32 * 1024;
 const MOST_FOR_A_SCRIPT: usize = 1024 * 1024;
 /// Colours and progress bars take much of what is not told.
 const LOOKED_AT_FOR_EACH: usize = 8;
+const LESS: &str = "If you need them, let the command print less, or write into a file and search that.";
 const PIECE: usize = 64 * 1024;
 /// So much tells whether a secret is shortened in front, `...4711`.
 const BEFORE: u64 = 3;
@@ -309,8 +310,7 @@ impl Output {
       next = all.end();
       told = self.clean(&all.text());
       if told.len() > most {
-        let (head, tail) = (head(&told), tail(&told));
-        told = shortened(head, (told.len() - head.len() - tail.len()) as u64, tail);
+        told = cut_to(&told, most, LESS);
       }
     } else {
       first.bytes.truncate(looked_at);
@@ -321,7 +321,7 @@ impl Output {
       let (first, last) = (self.clean(&first.text()), self.clean(&last.text()));
       let (head, tail) = (head(&first), tail(&last));
       let shown = (head.len() + tail.len()) as u64;
-      told = shortened(head, (printed - from).saturating_sub(shown), tail);
+      told = shortened(head, (printed - from).saturating_sub(shown), tail, LESS);
     }
     if broken {
       told.push_str("\n[What it printed after this is lost: the disk took no more of it.]");
@@ -366,14 +366,26 @@ fn tail(text: &str, most: usize) -> &str {
   }
 }
 
-fn shortened(head: &str, missing: u64, tail: &str) -> String {
+/// As much as is told of the output of a command, with the beginning and the end.
+pub(crate) fn cut(text: &str, advice: &str) -> String {
+  match text.len() > MOST_TOLD {
+    true => cut_to(text, MOST_TOLD, advice),
+    false => text.into(),
+  }
+}
+
+fn cut_to(text: &str, most: usize, advice: &str) -> String {
+  let (head, tail) = (head(text, most / 2), tail(text, most / 2));
+  shortened(head, (text.len() - head.len() - tail.len()) as u64, tail, advice)
+}
+
+fn shortened(head: &str, missing: u64, tail: &str, advice: &str) -> String {
   let missing = match missing {
     ..1_048_576 => format!("{} KB", missing.div_ceil(1024)),
     _ => format!("{:.1} MB", missing as f64 / 1_048_576.0),
   };
   format!(
-    "{}\n\n[{missing} are left out here. If you need them, let the command print less, or write into a file and search \
-     that.]\n\n{tail}",
+    "{}\n\n[{missing} are left out here. {advice}]\n\n{tail}",
     head.trim_end_matches('\n')
   )
 }

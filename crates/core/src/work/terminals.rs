@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures_util::future::join_all;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Messages, Refusal};
+use simpleharness_link::question::Who;
 use simpleharness_link::serve::Window;
 use simpleharness_link::terminal::{Answer, Look, Runs, Shell, Size, Terminal, TerminalId, Types, Wish};
 use simpleharness_link::told;
@@ -24,11 +25,16 @@ use super::rooms::{Rooms, busy};
 use super::worktrees::is_to_be_made;
 use crate::store::Store;
 use crate::tasks::Tasks;
+use crate::terminal::keys::Strokes;
 use crate::terminal::live::{Leaves, Live, names};
+use crate::terminal::screen::Passage;
 use crate::terminal::{self, StartError, end_left, is_possible};
+use crate::tools::terminal::NotTyped;
 
 const LEFT: &str = "left by terminals";
 const TRIES_AGAIN: Duration = Duration::from_secs(1);
+/// Longer than an agent waits for what its keys have done, so that whoever types again and again is seen to do so all the time.
+const SAYS_WHO_TYPES: Duration = Duration::from_secs(5);
 
 type Left = Vec<(u32, u64)>;
 
@@ -68,6 +74,8 @@ struct Slot {
   project: String,
   /// Also once its shell has ended, for the screen can still be read. `None` if it was never started.
   live: Option<Arc<Live>>,
+  /// How often an agent has typed here.
+  typed: u64,
   _follower: Option<AbortOnDropHandle<()>>,
 }
 
@@ -259,6 +267,7 @@ impl Terminals {
       id,
       project: project.into(),
       live: None,
+      typed: 0,
       _follower: None,
     };
     self.puts(chat, slot, terminal)
@@ -276,6 +285,7 @@ impl Terminals {
       id: live.id,
       project: project.into(),
       live: Some(live),
+      typed: 0,
       _follower: Some(AbortOnDropHandle::new(follower)),
     };
     self.puts(chat, slot, terminal)
@@ -482,6 +492,11 @@ impl Terminals {
     if let Some(live) = &slot.live {
       live.lets(&types);
     }
+    self.says_who_types(chat, terminal, types);
+    Answer::Done
+  }
+
+  fn says_who_types(&self, chat: ChatId, terminal: TerminalId, types: Types) {
     self.all.send_if_modified(|all| {
       let there = all.get_mut(&chat).filter(|there| there.id == terminal);
       let Some(there) = there.filter(|there| there.types != types) else {
@@ -490,7 +505,61 @@ impl Terminals {
       there.types = types;
       true
     });
-    Answer::Done
+  }
+
+  pub async fn reads(&self, chat: ChatId, terminal: TerminalId, lines: Option<usize>) -> Option<Passage> {
+    Some(self.live(chat, terminal)?.reads(lines).await)
+  }
+
+  /// Once what was typed has had a moment to answer.
+  pub async fn types_for(
+    self: &Arc<Self>,
+    chat: ChatId,
+    terminal: TerminalId,
+    who: Who,
+    strokes: &Strokes,
+  ) -> Result<Option<Passage>, NotTyped> {
+    let (live, changes, typed) = {
+      // Held until it is typed: once "Take over" is answered nothing of an agent comes any more.
+      let mut slots = self.slots();
+      let slot = slots.get_mut(&chat).filter(|slot| slot.id == terminal);
+      let slot = slot.ok_or(NotTyped::Gone)?;
+      let live = slot.live.clone().ok_or(NotTyped::Ended)?;
+      if live.who_types() == Types::OnlyThePerson {
+        return Err(NotTyped::TakenOver);
+      }
+      if live.is_shell_over() {
+        return Err(NotTyped::Ended);
+      }
+      let changes = live.changes();
+      live.presses(strokes);
+      slot.typed += 1;
+      self.says_who_types(chat, terminal, Types::Agent(who));
+      (live, changes, slot.typed)
+    };
+    let this = Arc::downgrade(self);
+    tokio::spawn(async move {
+      sleep(SAYS_WHO_TYPES).await;
+      if let Some(this) = this.upgrade() {
+        this.has_typed(chat, terminal, typed);
+      }
+    });
+    live.until_quiet(changes).await;
+    Ok(match self.is_there(chat, terminal) {
+      true => Some(live.reads(None).await),
+      false => None,
+    })
+  }
+
+  fn has_typed(&self, chat: ChatId, terminal: TerminalId, typed: u64) {
+    let slots = self.slots();
+    let is_last = slots
+      .get(&chat)
+      .is_some_and(|slot| slot.id == terminal && slot.typed == typed);
+    let is_shown = |there: Terminal| matches!(there.types, Types::Agent(_));
+    if is_last && self.shown(chat).is_some_and(is_shown) {
+      self.says_who_types(chat, terminal, Types::All);
+    }
   }
 
   async fn turn(&self, chat: ChatId) -> tokio::sync::OwnedMutexGuard<()> {
@@ -516,7 +585,7 @@ impl Terminals {
     slots.get(&chat).map(|slot| slot.project.clone()).unwrap_or_default()
   }
 
-  fn shown(&self, chat: ChatId) -> Option<Terminal> {
+  pub fn shown(&self, chat: ChatId) -> Option<Terminal> {
     self.all.borrow().get(&chat).cloned()
   }
 

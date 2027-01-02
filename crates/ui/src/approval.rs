@@ -19,6 +19,7 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonSize};
+use simpleharness_link::approval::Typed;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
@@ -77,6 +78,8 @@ pub enum About {
   /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
   Code(String),
   Typed(String),
+  /// As `Typed`, where each key that writes no letter stands at its place.
+  Pressed(Vec<Typed>),
   ToolWith {
     tool: String,
     sent: Vec<Listed>,
@@ -646,6 +649,10 @@ impl Asking {
         let text = Pieces::from_the_left(words).typed(text);
         (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
       }
+      About::Pressed(typed) => {
+        let typed = Pieces::from_the_left(words).pressed(typed);
+        (spelled(&look, &typed, Type::Code, Shade::Text).into(), Type::Code)
+      }
       About::ToolWith { tool, sent } => {
         let letter = texts
           .ctx
@@ -1211,6 +1218,24 @@ impl<'w> Pieces<'w> {
     }
     self.line(last);
     self.gap(self.words.t("keys.enter"));
+    self.all
+  }
+
+  /// What comes after an Enter begins a line.
+  fn pressed(mut self, all: &[Typed]) -> Vec<Piece> {
+    let mut all = all.iter().peekable();
+    while let Some(typed) = all.next() {
+      match typed {
+        Typed::Text(text) => self.lines(text),
+        Typed::Key(name) => {
+          self.gap(written_out(name).into());
+          if name == "Enter" && all.peek().is_some() {
+            self.text.push('\n');
+          }
+        }
+      }
+    }
+    self.end();
     self.all
   }
 

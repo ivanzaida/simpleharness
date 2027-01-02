@@ -497,6 +497,9 @@ fn of_the_person(id: u32) -> String {
   format!("The user has started task {id} in their terminal.")
 }
 
+const OF_THE_PERSON: &str =
+  " The user has started it in their terminal: you can only read it, and are not told when it ends.";
+
 pub struct TaskOutput(pub Tasks);
 
 #[derive(Deserialize)]
@@ -574,7 +577,8 @@ impl Tool for TaskOutput {
         } else {
           ""
         };
-        let said = format!("Task {id} {}.{let_go}", stands(&task));
+        let whose = if task.from_terminal { OF_THE_PERSON } else { "" };
+        let said = format!("Task {id} {}.{let_go}{whose}", stands(&task));
         let printed = tasks.read(&task, &who, from_start).await;
         Ok(with_output(said, printed, "It has printed nothing new.").into())
       }),

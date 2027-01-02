@@ -3,12 +3,13 @@ use super::approval::Need;
 
 /// One that is not here is refused, also one that is added later: some change something without needing anything, such as the
 /// end of a task, or a press in a page that is open already.
-pub const READING: [&str; 18] = [
+pub const READING: [&str; 19] = [
   "read_file",
   "list_files",
   "search",
   "task_output",
   "list_tasks",
+  "terminal_output",
   "web_search",
   "web_fetch",
   "ask_user",

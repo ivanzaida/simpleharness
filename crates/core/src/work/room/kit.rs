@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::refusal::{fault, of_chat, of_settings, refused};
 use super::scripts::tool::Catalog;
+use super::terminal::OfThisChat;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
@@ -54,6 +55,7 @@ use crate::tools::path::MadeWorktree;
 use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
+use crate::tools::terminal::{OfChat, SendToTerminal, TerminalOutput};
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
@@ -72,14 +74,19 @@ const LONGEST_CONNECTING: Duration = Duration::from_secs(15);
 
 /// Without `delegate`, `helpers`, `present_plan`, `schedule` and `chat_history`, for helpers have these too.
 fn tools(
-  parts: &Parts,
+  parts: &Arc<Parts>,
+  chat: ChatId,
   questions: Questions,
   tasks: &Tasks,
   shells: Shells,
-  secrets: &Secrets,
+  (secrets, covers): (&Secrets, &Arc<Covers>),
   browser: &Arc<UseBrowser>,
   skill: &Arc<Skill>,
 ) -> Vec<Arc<dyn Tool>> {
+  let of_chat: Arc<dyn OfChat> = Arc::new(OfThisChat {
+    parts: parts.clone(),
+    chat,
+  });
   vec![
     Arc::new(ReadFile),
     Arc::new(ListFiles),
@@ -92,6 +99,14 @@ fn tools(
     Arc::new(SendToTask(tasks.clone())),
     Arc::new(ListTasks(tasks.clone())),
     Arc::new(StopTask(tasks.clone())),
+    Arc::new(TerminalOutput {
+      of_chat: of_chat.clone(),
+      covers: covers.clone(),
+    }),
+    Arc::new(SendToTerminal {
+      of_chat,
+      covers: covers.clone(),
+    }),
     parts.search.clone(),
     Arc::new(WebFetch::new(parts.browser.clone())),
     browser.clone(),
@@ -181,10 +196,11 @@ impl Kit {
       let servers = parts.servers.of_chat(chat.id);
       let mut tools = tools(
         &parts,
+        chat.id,
         questions.clone(),
         &tasks,
         shells.clone(),
-        &secrets,
+        (&secrets, &covers),
         &browser,
         &skill,
       );
@@ -683,10 +699,11 @@ impl Kit {
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
     let mut tools = tools(
       &self.parts,
+      self.chat,
       questions,
       &self.tasks,
       shells,
-      &self.secrets,
+      (&self.secrets, &self.covers),
       &self.browser,
       &skill,
     );

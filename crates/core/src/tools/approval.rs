@@ -12,6 +12,7 @@ pub use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
+use simpleharness_link::terminal::TerminalId;
 use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
 use simpleharness_link::worktree::{Look, Stand};
@@ -29,6 +30,7 @@ use crate::hidden::Hidden;
 use crate::question::{Questions, Who};
 use crate::scripts::uses::{Named, Uses};
 use crate::secrets;
+use crate::terminal::keys::Strokes;
 use crate::times::millis;
 use crate::tools::computer::is_same_program;
 
@@ -57,6 +59,11 @@ pub enum Need {
     command: String,
     text: String,
     close: bool,
+  },
+  /// With its number, so that a yes holds for no other one that the chat has by then.
+  Terminal {
+    terminal: TerminalId,
+    strokes: Strokes,
   },
   Search {
     query: String,
@@ -146,6 +153,7 @@ impl Need {
       Self::Page { url } | Self::Open { url, .. } => url.origin().ascii_serialization(),
       Self::Command { command, .. } | Self::Input { command, .. } => command.clone(),
       Self::Program { shown, .. } => shown.clone(),
+      Self::Terminal { .. } => "the terminal of the chat".into(),
       Self::Secret(secret) => format!("the secret {}", secret.name),
       Self::Search { query, .. } => query.clone(),
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
@@ -193,7 +201,7 @@ impl Need {
     )
   }
 
-  /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything. Neither is a
+  /// Typing into a command or the terminal is never granted: whoever could type anything would no longer be asked about anything. Neither is a
   /// message for later: each has other words.
   fn grants(&self, tool: &str) -> Vec<Grant> {
     let tool = || Grant::Tool(tool.into());
@@ -204,7 +212,9 @@ impl Need {
       Self::Command {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
-      Self::Program { .. } | Self::Secret(_) | Self::Input { .. } | Self::Later { .. } => Vec::new(),
+      Self::Program { .. } | Self::Secret(_) | Self::Input { .. } | Self::Terminal { .. } | Self::Later { .. } => {
+        Vec::new()
+      }
       Self::App { .. } | Self::MouseAndKeyboard { .. } | Self::DeleteWorktree(_) => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
@@ -287,6 +297,9 @@ impl Need {
         command: visible(command),
         text: room.part(visible(text), text.len()),
         close: *close,
+      },
+      Self::Terminal { strokes, .. } => shown::Need::Terminal {
+        typed: room.part(typed_visible(strokes, hidden), strokes.text.len()),
       },
       Self::Search { query, with } => shown::Need::Search {
         query: visible(query),
@@ -423,6 +436,15 @@ fn look_at(needs: &[Need]) -> Vec<Looked<'_>> {
     need,
   });
   looked.collect()
+}
+
+fn typed_visible(strokes: &Strokes, hidden: &Hidden) -> Vec<shown::Typed> {
+  let typed = strokes.shown(|text| hidden.text(text)).into_iter();
+  let typed = typed.map(|typed| match typed {
+    shown::Typed::Text(text) => shown::Typed::Text(visible(&text)),
+    key => key,
+  });
+  typed.collect()
 }
 
 fn visible(text: &str) -> String {

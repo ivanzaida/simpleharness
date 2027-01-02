@@ -62,6 +62,10 @@ pub enum Need {
     text: Part<String>,
     close: bool,
   },
+  /// In the terminal of the chat.
+  Terminal {
+    typed: Part<Vec<Typed>>,
+  },
   Search {
     query: String,
     #[serde(default)]
@@ -142,6 +146,14 @@ pub struct FileChange {
   pub path: String,
   pub before: Option<Part<String>>,
   pub after: Option<Part<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Typed {
+  Text(String),
+  /// By its name, such as `Enter` or `Ctrl+C`. So a text that says the same is told from it.
+  Key(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

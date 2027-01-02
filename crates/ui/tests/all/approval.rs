@@ -6,6 +6,7 @@ use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
+use simpleharness_link::approval::Typed;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press, Want, When};
 use simpleharness_ui::clock::Clock;
@@ -910,6 +911,23 @@ fn approval_shows_the_enter_at_the_end_of_what_is_typed() {
   assert_eq!(typed("y\n\n"), "y\n\u{fffc} Enter");
   let long = typed("y\n\n\n\n\n");
   assert!(long.ends_with("3 empty lines Enter"), "{long}");
+}
+
+#[test]
+fn approval_shows_each_key_at_its_place_and_tells_it_from_the_same_text() {
+  let pressed = |typed: &[Typed]| {
+    let shown = row((760, 900), [want("Type", About::Pressed(typed.to_vec()))]);
+    let says = shown.screen.text("asks-body");
+    says.strip_prefix("Type ").unwrap().to_owned()
+  };
+  let (text, key) = (|text: &str| Typed::Text(text.into()), |name: &str| Typed::Key(name.into()));
+  assert_eq!(pressed(&[text("dir"), key("Enter")]), "dir\u{fffc} Enter");
+  assert_eq!(pressed(&[key("Ctrl+C")]), "\u{fffc} Ctrl+C");
+  assert_eq!(pressed(&[text("Ctrl+C")]), "Ctrl+C");
+  assert_eq!(
+    pressed(&[text("a"), key("Enter"), text("b\u{202e}"), key("Tab"), key("Enter")]),
+    "a\u{fffc}\nb\\u{202E}\u{fffc}\u{fffc} Enter Tab Enter"
+  );
 }
 
 fn listed(name: &str, text: &str) -> Listed {
