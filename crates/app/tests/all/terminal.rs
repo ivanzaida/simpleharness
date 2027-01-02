@@ -10,6 +10,7 @@ use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::terminal::{Input, Runs, Shell, Types, Wish};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Step, ToolCall};
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use crate::browser::{presses_beside_the_controls_of, puts_the_pane_away, waits_for_approval};
@@ -546,7 +547,8 @@ fn terminal_keeps_its_keys_from_what_the_chat_asks() {
   }
   screen.settle();
   assert_eq!((answers(&stage), screen.focus().as_deref()), (0, Some(SCREEN)));
-  assert_eq!(typed(&stage).len(), 4);
+  // ⌘↩ of a Mac is nothing to a shell.
+  assert_eq!(typed(&stage).len(), if IS_A_MAC { 3 } else { 4 });
 
   change(&stage, |terminals| terminals.goes(CSV));
   screen.until("its tab is gone", |screen| !has_tab(screen));

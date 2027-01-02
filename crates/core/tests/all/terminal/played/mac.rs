@@ -2,11 +2,15 @@ use std::os::unix::process::CommandExt;
 use std::process::Command;
 
 /// Both are for the shell of the person, and start no program.
+#[expect(dead_code, reason = "no terminal starts a shell on a Mac yet")]
 pub const SAYS_ITS_FOLDER: &str = "echo \"in ${PWD##*/}\"";
+#[expect(dead_code, reason = "no terminal starts a shell on a Mac yet")]
 pub const LOOPS: &str = "while true; do echo loops; done";
 /// What the system says of a file that is no program.
+#[expect(dead_code, reason = "no terminal starts a shell on a Mac yet")]
 pub const NAMES_WHAT_IS_BROKEN: bool = false;
 /// The system tells it only to whoever has started the program, and that is the shell.
+#[expect(dead_code, reason = "no terminal starts a shell on a Mac yet")]
 pub const CODE_OF_KILLED: i32 = 0;
 
 pub fn size() -> (i16, i16) {

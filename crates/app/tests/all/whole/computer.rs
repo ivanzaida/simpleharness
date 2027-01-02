@@ -131,6 +131,7 @@ impl Computer {
   }
 
   /// Of every runner from now on, and its words are in `tests/all/support/shell.rs` of the core.
+  #[cfg_attr(not(windows), expect(dead_code, reason = "no terminal starts a shell on a Mac yet"))]
   pub fn plays_the_shell(&self) {
     fs::write(self.data().join("practice").join("played-shell"), "").unwrap();
   }
