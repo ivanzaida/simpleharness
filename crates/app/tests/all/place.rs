@@ -86,6 +86,44 @@ fn place_of_what_is_gone_leaves_no_step_that_leads_nowhere() {
 }
 
 #[test]
+fn place_after_a_chat_that_is_gone_is_a_chat_and_no_page_of_the_settings() {
+  let gone = |place: &Place| *place == Place::Chat(2);
+  let goes_through_the_settings = |places: &Places| {
+    for page in [Page::General, Page::Agents] {
+      places.go(Place::Settings(page));
+    }
+  };
+  for (visits, before) in [(&[1, 3][..], Place::Chat(3)), (&[], new())] {
+    let places = places(visits);
+    goes_through_the_settings(&places);
+    places.go(Place::Chat(2));
+    places.forget(gone);
+    assert_eq!(now(&places), before);
+    assert_eq!(places.leads().get_untracked().back, !visits.is_empty());
+  }
+
+  let only_settings = Places::new(Place::Settings(Page::General));
+  only_settings.go(Place::Chat(2));
+  only_settings.forget(gone);
+  assert_eq!(now(&only_settings), new());
+
+  let elsewhere = places(&[1, 2]);
+  goes_through_the_settings(&elsewhere);
+  elsewhere.forget(gone);
+  assert_eq!(now(&elsewhere), Place::Settings(Page::Agents), "the chat was not shown");
+  elsewhere.back();
+  elsewhere.back();
+  assert_eq!(now(&elsewhere), Place::Chat(1));
+
+  let project = || Place::Settings(Page::Project(PHOTO_SORTER.to_owned()));
+  let of_settings = places(&[1]);
+  of_settings.go(Place::Settings(Page::Agents));
+  of_settings.go(project());
+  of_settings.forget(|place| *place == project());
+  assert_eq!(now(&of_settings), Place::Settings(Page::Agents));
+}
+
+#[test]
 fn place_of_a_new_chat_becomes_that_of_the_chat() {
   let places = places(&[1]);
   places.go(new());

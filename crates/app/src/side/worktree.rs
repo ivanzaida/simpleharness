@@ -10,6 +10,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::Now;
+use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Refusal, Shown};
 use simpleharness_link::visible::written_out;
 use simpleharness_link::worktree::{
@@ -205,11 +206,14 @@ impl OfWorktree {
     let own = Self::looked_at_with_all(ctx, desk, chat, id);
     let (id, says_more) = (own.id.clone(), ctx.memo(says_more));
     ctx.on_effect({
-      let (desk, id) = (desk.clone(), id.clone());
+      let (desk, id, before) = (desk.clone(), id.clone(), Mutex::new(None));
       move || {
         says_more.with(|_| ());
+        let changed = desk.known.worktrees_changed().get();
+        let hurries = lock(&before).replace(changed).is_some_and(|before| before != changed);
         if let Some(id) = id.get().filter(|_| desk.known.is_there()) {
-          desk.known.looks_at_worktree(id, Again::AfterARest);
+          let again = if hurries { Again::AtOnce } else { Again::AfterARest };
+          desk.known.looks_at_worktree(id, again);
         }
       }
     });
@@ -507,6 +511,7 @@ impl Component for BranchBeside {
 #[derive(Clone, PartialEq)]
 struct Reasons {
   told_anew: u64,
+  changed: u64,
   is_in_front: bool,
   listed: Option<Arc<Shown>>,
   says_more: Option<(usize, Option<NotDone>)>,
@@ -519,8 +524,7 @@ pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
   ctx.on_effect({
     let (desk, chat, has_made) = (desk.clone(), chat.clone(), has_made.clone());
     move || {
-      let all = chat.number.get().map(|id| desk.known.all_worktrees_of(id).get());
-      let all = all.flatten().unwrap_or_default();
+      let all = all_of(&desk, &chat).unwrap_or_default();
       set(&has_made, all.iter().any(|of| of.made_by_chat));
     }
   });
@@ -532,6 +536,7 @@ pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
   ctx.on_effect(move || {
     let now = Reasons {
       told_anew: chat.told_anew.get(),
+      changed: desk.known.worktrees_changed().get(),
       is_in_front: desk.places.in_front().get(),
       listed: chat.listed.get(),
       says_more: has_made.get().then(|| (lines.get(), chat.refused.get())),
@@ -553,8 +558,10 @@ pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
     if has_only_found_the_first {
       return;
     }
-    let hurries =
-      before.is_none_or(|before| before.told_anew != now.told_anew || now.is_in_front && !before.is_in_front);
+    let hurries = before.is_none_or(|before| {
+      let is_told = (before.told_anew, before.changed) != (now.told_anew, now.changed);
+      is_told || now.is_in_front && !before.is_in_front
+    });
     let again = if hurries { Again::AtOnce } else { Again::AfterARest };
     desk.known.looks_at_all_of(id, again);
   });
@@ -562,8 +569,7 @@ pub fn follows_all_of(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) {
 
 /// Not that in which the chat works itself, nor those of its helpers. The first of them come first.
 pub fn beside(desk: &Desk, chat: &OpenChat) -> Vec<WorktreeId> {
-  let all = chat.number.get().map(|id| desk.known.all_worktrees_of(id).get());
-  let all = all.flatten().unwrap_or_default();
+  let all = all_of(desk, chat).unwrap_or_default();
   let own = chat.worktree().map(|own| own.id);
   let made = all.iter().filter(|of| of.made_by_chat);
   let ids = made.map(|of| of.look.worktree.id).filter(|id| Some(*id) != own);
@@ -579,22 +585,56 @@ pub fn beside(desk: &Desk, chat: &OpenChat) -> Vec<WorktreeId> {
 }
 
 /// Of each helper that has one its branch, which is empty until that is known.
-pub fn branches_of_helpers(desk: &Desk, chat: &OpenChat) -> BTreeMap<u32, Arc<str>> {
-  let all = chat.number.get().map(|id| desk.known.all_worktrees_of(id).get());
-  let all = all.flatten().unwrap_or_default();
+pub fn branches_of_helpers(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) -> Signal<BTreeMap<u32, Arc<str>>> {
+  let branches = ctx.signal(BTreeMap::new());
+  ctx.on_effect({
+    let (desk, chat, branches) = (desk.clone(), chat.clone(), branches.clone());
+    move || set(&branches, branches_now(&desk, &chat))
+  });
+  let (desk, chat) = (desk.clone(), chat.clone());
+  ctx.on_effect(move || looks_at_those_not_listed(&desk, &chat));
+  branches
+}
+
+fn branches_now(desk: &Desk, chat: &OpenChat) -> BTreeMap<u32, Arc<str>> {
+  let all = all_of(desk, chat).unwrap_or_default();
   let helpers = chat.who_helps.get();
-  let branch = |id| {
-    let look = all.iter().map(|of| &of.look).find(|look| look.worktree.id == id);
-    match look {
-      Some(look) => name(&look.worktree, Some(look)),
-      None => desk.known.worktree(id).with(|look| {
-        let look = look.as_deref();
-        look.map(|look| name(&look.worktree, Some(look))).unwrap_or_default()
-      }),
-    }
+  let branch = |id| match listed(&all, id) {
+    Some(look) => Some(name(&look.worktree, Some(look))),
+    None => desk.known.worktree(id).with(|look| match look.as_deref() {
+      Some(look) if look.worktree.stage == Stage::Removed => None,
+      Some(look) => Some(name(&look.worktree, Some(look))),
+      None => Some(Arc::default()),
+    }),
   };
   helpers
     .iter()
-    .filter_map(|own| Some((own.number, branch(own.worktree?))))
+    .filter_map(|own| Some((own.number, branch(own.worktree?)?)))
     .collect()
+}
+
+/// The list leaves out both what was removed and what is not made yet, and can be older than the helper.
+fn looks_at_those_not_listed(desk: &Desk, chat: &OpenChat) {
+  let (all, helpers) = (all_of(desk, chat), chat.who_helps.get());
+  let Some(all) = all.filter(|_| desk.known.is_there()) else {
+    return;
+  };
+  let is_removed = |id| {
+    desk.known.worktree(id).with_untracked(|look| {
+      let look = look.as_ref();
+      look.is_some_and(|look| look.worktree.stage == Stage::Removed)
+    })
+  };
+  let ids = helpers.iter().filter_map(|own| own.worktree);
+  for id in ids.filter(|id| listed(&all, *id).is_none() && !is_removed(*id)) {
+    desk.known.looks_at_worktree(id, Again::AtOnce);
+  }
+}
+
+fn all_of(desk: &Desk, chat: &OpenChat) -> Option<Arc<[WorktreeOfChat]>> {
+  desk.known.all_worktrees_of(chat.number.get()?).get()
+}
+
+fn listed(all: &[WorktreeOfChat], id: WorktreeId) -> Option<&Look> {
+  all.iter().map(|of| &of.look).find(|look| look.worktree.id == id)
 }
